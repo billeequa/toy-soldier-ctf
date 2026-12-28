@@ -368,7 +368,7 @@ export class MatchSimulation {
   }
 
   setPaused(paused) {
-    if (!this.running || this.matchEnded) return;
+    if (!this.running || this.matchEnded || this.paused === paused) return;
     this.paused = paused;
     this.music.setState(paused ? 'menu' : 'combat');
     if (paused) {

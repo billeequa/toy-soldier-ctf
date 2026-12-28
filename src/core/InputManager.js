@@ -49,6 +49,10 @@ export class InputManager extends SimulationInput {
 
     this._onPointerLockChange = () => {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
+      if (this.isPointerLocked && !this.pointerLockEnabled) {
+        this.exitPointerLock();
+        return;
+      }
       if (!this.isPointerLocked) {
         this.mouseButtons.clear();
       }

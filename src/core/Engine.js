@@ -65,7 +65,7 @@ export class GameEngine extends MatchSimulation {
 
     window.addEventListener('resize', () => this._onResize());
     document.addEventListener('pointerlockchange', () => {
-      if (!this.input.isPointerLocked && this.running && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.battlefieldMapOpen && !this.matchEnded) {
+      if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.battlefieldMapOpen && !this.matchEnded) {
         this.setPaused(true);
       }
     });
@@ -127,7 +127,7 @@ export class GameEngine extends MatchSimulation {
 
   setPaused(paused) {
     if (!this.remote) return super.setPaused(paused);
-    if (!this.running) return;
+    if (!this.running || this.paused === paused) return;
     this.paused = paused;
     this.remote.neutral();
     if (paused) {
