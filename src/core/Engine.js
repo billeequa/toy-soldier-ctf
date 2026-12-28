@@ -814,9 +814,8 @@ export class GameEngine {
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this, aimPt);
         }
-        if (this.input.wasMousePressed(2) && this.input.isPointerLocked) {
-          heli.stores.fire(this, aimPt);
-        }
+        const firingStore = heli.stores.selected === 'rockets' ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
+        if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, aimPt);
       }
       return;
     }

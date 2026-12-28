@@ -20,7 +20,10 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 - **Weapons & Point Shop (`B`)**: Earn points from kills and flag plays to buy **Zipper SMG**, **Popper Shotgun**, **Longshot Sniper**, **Frag Grenades (`G`)**, **Thumper Grenade Launcher**, and **Field Medkits**.
 - **Charmingly Dumb Bots**: Supports **1v1**, **3v3**, **5v5**, and **10v10** matches. Bots hop around hills, aim imperfectly, toss occasional grenades, and jump into jeeps with you.
 - **Jeep (3rd Person + 360° Rear Bed Gunners)**: Drive over rolling hills in 3rd person, or hop into the rear bed (`E` near the back or `F` inside) to spin around 360° and shoot with any weapon. Friendly bots will hop into your rear seats to gun for you — or jump into the driver seat to chauffeur you if you hop in the back!
-- **Helicopter (1st-Person Cockpit)**: Board a helicopter (`E`) to transition into a 1st-person cockpit view with overhead spinning rotors, artificial horizon HUD, nose chaingun (`LMB`), and rocket salvo (`RMB`).
+- **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. One helicopter is assigned to each airbase. A destroyed or abandoned off-site airframe returns after 40 seconds of active match time, once the pad is clear. Occupied aircraft and aircraft parked at their own airbase stay in place.
+- **Hangar loadouts**: Stand near a parked friendly helicopter at its airbase and press `F`. Apply a loadout to refill the minigun and fit up to two stores. New helicopters start with the minigun and a rocket pod. Bombs (3), rocket salvos (6), napalm canisters (3), and air-to-surface missiles (2) have separate ammo counts. Napalm leaves a short-lived damage zone. Enemy pilots use different loadouts across sorties.
+- **Conquest**: Capture three objectives in Mekong Valley, Alpine Fjord, Redrock Oasis, or Coral Lagoon. Ground troops and ground vehicles can capture. Opposing teams inside a capture zone stall progress, and an enemy-owned site must be neutralized before it changes hands. Each death costs one ticket. Every four seconds, the team holding fewer points loses tickets equal to the difference. The first team to run out loses.
+- **Tactical deployment**: At the start of Conquest and after each elimination, the live map shows ticket totals, objective ownership, contest status, and both airbases. Select an uncontested friendly objective or your airbase, then click **Deploy**. If enemies make your selected objective unavailable, the map selects your airbase. CTF and Team Deathmatch keep automatic base respawns.
 
 ## Controls
 
@@ -28,19 +31,25 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 | --- | --- |
 | `W A S D` | Move (smooth vertical hopping) / Drive Jeep / Fly Heli |
 | `Mouse` | Aim / Look / Steer Helicopter / Aim Scoped Minigun |
-| `Space` | Exaggerated Jump / Jeep Brake / **Heli Start/Exit Hover or Orbit Scoped Minigun** |
-| `H` | **Toggle Helicopter Hover ↔ Orbit Mode** (Orbit lets you pick a ground target first) |
-| `Q` / `Shift` | Helicopter Ascend / Descend (`Shift` also sprints on foot) |
-| `Left Click` | Hitscan Fire / Heli Rotary Minigun / Lock Orbit Position |
-| `Right Click` | Aim / **4x Sniper Scope** / Heli Rockets |
+| `Space` | Jump / Jeep brake / Ascend in a helicopter / Cut a parachute |
+| `H` / `V` | Select helicopter Hover or Orbit / Open or close FLIR. In Orbit selection, click the ground to set the center. |
+| `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Sprint on foot |
+| `Q` | Launch an equipped FPV drone |
+| `Left Click` | Fire / Helicopter minigun / Confirm orbit center |
+| `Right Click` | Aim or scope / Fire selected helicopter store (hold for rocket salvos) / Cancel orbit selection |
+| `T` | Lock or clear a virtual ground marker with missiles selected in FLIR. Aim at dry ground in range, lock, then fire. |
 | `G` | Throw Frag Grenade |
-| `1`–`5` / Scroll | Switch Unlocked Weapons |
-| `R` | Reload |
+| `1`–`5` / Scroll | Switch infantry weapons. In a helicopter use `1` or `2` to select a fitted store. |
+| `R` | Reload on foot / Helicopter flares |
 | `E` | Enter / Exit Jeep or Helicopter |
-| `F` | Switch Jeep Seat (Driver ↔ Rear 360° Gunner) |
+| `F` | Switch vehicle seat / Open the hangar loadout from outside a parked friendly helicopter |
 | `B` | Open / Close Point Shop & Live Model Swapper |
 | `Tab` | Scoreboard |
 | `Esc` | Pause / Change Map, Mode, or Model |
+
+## Gameplay regression checks
+
+Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages.
 
 ---
 
@@ -59,7 +68,7 @@ Open `src/registries/characterModels.js`:
 ### 2. Adding a New Game Mode
 
 1. Create a subclass of `BaseMode` (see `src/modes/BaseMode.js`) implementing `onStart()`, `onUpdate(dt)`, `onSoldierKilled(victim, attacker)`, `getBotObjective(soldier, engine)`, and `getHUDStatus()`.
-   - See `src/modes/CaptureTheFlag.js` and `src/modes/TeamDeathmatch.js` as working examples.
+   - See `src/modes/CaptureTheFlag.js`, `src/modes/TeamDeathmatch.js`, and `src/modes/Conquest.js` for working examples. Modes can implement `getDeploymentState(team)` to enable the tactical deployment screen.
 2. Register it in `src/registries/gameModes.js` inside `GAME_MODES` (or call `registerGameMode(...)`). It will automatically appear as a selectable mode on the main menu.
 
 ### 3. Adding Weapons or Shop Items
