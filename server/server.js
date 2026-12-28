@@ -19,7 +19,14 @@ const normalize = opts => ({
   mapId: validMaps.has(opts?.mapId) ? opts.mapId : 'rolling_hills',
   modeId: typeof opts?.modeId === 'string' && Object.hasOwn(GAME_MODES, opts.modeId) ? opts.modeId : 'ctf',
 });
-const mime = { '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8' };
+const mime = {
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+};
 const same = x => typeof x === 'string' && x.length <= 128;
 
 export function createGameServer(config = {}) {
@@ -105,7 +112,8 @@ export function createGameServer(config = {}) {
     if (pathname === '/') pathname = '/index.html';
     // Only public browser assets. No filesystem browsing, config, git, logs or server source.
     if (!(pathname === '/index.html' || pathname === '/styles.css' ||
-      /^\/(?:src|vendor)\/[A-Za-z0-9_./-]+\.js$/.test(pathname)) || pathname.split('/').some(p => p === '..' || p.startsWith('.')) || pathname.includes('\\')) {
+      /^\/(?:src|vendor)\/[A-Za-z0-9_./-]+\.js$/.test(pathname) ||
+      /^\/assets\/sfx\/[A-Za-z0-9_.-]+\.(?:wav|ogg|mp3)$/.test(pathname)) || pathname.split('/').some(p => p === '..' || p.startsWith('.')) || pathname.includes('\\')) {
       res.writeHead(404); res.end('Not found'); return;
     }
     const path = resolve(root, '.' + pathname);

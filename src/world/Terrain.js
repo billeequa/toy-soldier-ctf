@@ -199,6 +199,15 @@ export class Terrain {
     return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
   }
 
+  isAtSpawnBunker(soldier) {
+    if (!soldier) return false;
+    const base = soldier.team === 'blue' ? this.blueBase : this.redBase;
+    if (Math.hypot(soldier.position.x - base.x, soldier.position.z - base.z) <= 42) return true;
+    const field = this.airfields?.[soldier.team];
+    if (field && field.isPaved(soldier.position.x, soldier.position.z)) return true;
+    return false;
+  }
+
   getSurfaceAt({ x, z }) {
     if (this.getHeight(x, z) < (this.getWaterLevel() ?? -Infinity)) return 'water';
     if (this._structureAt(x, z) || this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
@@ -699,6 +708,32 @@ export class Terrain {
         alive: true,
       });
     }
+
+    // Armored Spawn Armory Bunker Canopy + Overhead Sign right at team spawn!
+    const bunkerZ = center.z - facingDir * 11.2;
+    const bunkerY = this.getHeight(center.x, bunkerZ);
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x3b444c,
+      map: getConcreteTexture(),
+      roughness: 0.62,
+      metalness: 0.35,
+    });
+    const bunkerRoof = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.42, 6.2), roofMat);
+    bunkerRoof.position.set(center.x, bunkerY + 3.35, bunkerZ);
+    bunkerRoof.castShadow = true;
+    bunkerRoof.receiveShadow = true;
+    this.group.add(bunkerRoof);
+    for (const px of [-8.2, 8.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 3.35, 0.65), concreteMat);
+      pillar.position.set(center.x + px, bunkerY + 1.65, bunkerZ + facingDir * 2.75);
+      pillar.castShadow = true;
+      this.group.add(pillar);
+    }
+    const armoryBand = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.72, 0.18), teamMat);
+    armoryBand.position.set(center.x, bunkerY + 3.55, bunkerZ + facingDir * 3.12);
+    const armoryTrim = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.12, 0.22), stripeMat);
+    armoryTrim.position.set(center.x, bunkerY + 3.16, bunkerZ + facingDir * 3.14);
+    this.group.add(armoryBand, armoryTrim);
 
     // Jeep spawn pad
     const jeepX = center.x + facingDir * 20;

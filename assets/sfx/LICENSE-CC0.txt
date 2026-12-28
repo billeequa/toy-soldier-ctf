@@ -1,0 +1,10 @@
+All audio files in this directory are CC0 1.0 Universal (Public Domain) recordings curated from OpenGameArt.org:
+- rifle.ogg: The Free Firearm Sound Library (CC0)
+- sniper.wav, shotgun.wav, smg.wav, minigun_shot.wav: Gunshot Sounds (CC0)
+- cannon.ogg: Cannon Fire (CC0)
+- cannon_alt.ogg, grenade_blast.ogg, flak_blast.ogg, rifle_snap.ogg: 25 CC0 Bang/Firework SFX (CC0)
+- explosion_close.mp3: Chunky Explosion (CC0)
+- explosion_far.ogg: Muffled Distant Explosion (CC0)
+- clank1.wav, clank2.wav, clank3.wav, tread_clank.wav: Metal Clang Sounds (CC0)
+- grunt1.wav, grunt2.wav, grunt3.wav, death_yell1.wav, death_yell2.wav: Male Grunt/Yelling Sounds (CC0)
+- reload.mp3, pump.mp3: Gun Reload Sounds (CC0)

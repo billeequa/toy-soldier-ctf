@@ -52,7 +52,7 @@ export class AATruckVehicle extends BaseVehicle {
     this.samReloadTimer = 0;
     this.lockTarget = null;
     this.lockTimer = 0;
-    this.lockRequired = 4.0; // 4-second heat-seeking lock!
+    this.lockRequired = 4.2; // 4.2-second heat-seeking lock!
 
     this.truckWheels = [];
     this.trailerWheels = [];
@@ -195,26 +195,80 @@ export class AATruckVehicle extends BaseVehicle {
       dish.position.set(0, 0.96, -0.35);
       this.turretPitchGroup.add(dish);
     } else {
-      // Heavy Twin-Barrel Flak Autocannon + Sloped Armored Gun Shield!
-      const shield = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.15, 0.14), paintMat);
-      shield.position.set(0, 0.28, 0.62);
-      shield.rotation.x = -0.22;
-      shield.castShadow = true;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.16, 0.16), accentMat);
-      band.position.set(0, 0.62, 0.56);
-      band.rotation.x = -0.22;
-      this.turretPitchGroup.add(shield, band);
+      // Serious Military Twin 40mm Bofors / ZSU-Style Armored AA Carriage!
+      const shieldMat = new THREE.MeshStandardMaterial({
+        color: paintHex,
+        map: getMilitaryMetalTextures().map,
+        bumpMap: getMilitaryMetalTextures().bump,
+        bumpScale: 0.09,
+        roughness: 0.44,
+        metalness: 0.48,
+        envMapIntensity: 1.3,
+      });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xb5913b, roughness: 0.35, metalness: 0.8 });
 
-      for (const bx of [-0.28, 0.28]) {
-        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 1.05), darkMat);
-        breech.position.set(bx, 0.24, 0.05);
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.085, 3.25, 10).rotateX(Math.PI / 2), steelMat);
-        barrel.position.set(bx, 0.28, 1.85);
-        barrel.castShadow = true;
-        const flashHider = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 8).rotateX(-Math.PI / 2), darkMat);
-        flashHider.position.set(bx, 0.28, 3.48);
-        this.turretPitchGroup.add(breech, barrel, flashHider);
+      // Cruciform heavy steel outrigger stabilizer legs bolted to carriage base
+      for (const ang of [Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 1.45), darkMat);
+        leg.position.set(Math.sin(ang) * 1.15, 0.38, Math.cos(ang) * 1.15);
+        leg.rotation.y = ang;
+        leg.rotation.x = 0.28;
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.1, 8), darkMat);
+        pad.position.set(Math.sin(ang) * 1.65, 0.16, Math.cos(ang) * 1.65);
+        this.trailerGroup.add(leg, pad);
       }
+
+      // Faceted welded-steel armored gun shield (center + angled left & right flank wings!)
+      const shieldCenter = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.24, 0.12), shieldMat);
+      shieldCenter.position.set(0, 0.28, 0.62);
+      shieldCenter.rotation.x = -0.26;
+      shieldCenter.castShadow = true;
+      this.turretPitchGroup.add(shieldCenter);
+
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.18, 0.12), shieldMat);
+        wing.position.set(side * 0.78, 0.26, 0.48);
+        wing.rotation.set(-0.22, side * -0.45, 0);
+        wing.castShadow = true;
+        // Side geared elevation drum + traverse handwheel
+        const gearDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12).rotateZ(Math.PI / 2), darkMat);
+        gearDrum.position.set(side * 0.62, 0.05, -0.05);
+        const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 12).rotateY(Math.PI / 2), steelMat);
+        wheel.position.set(side * 0.72, -0.05, -0.35);
+        this.turretPitchGroup.add(wing, gearDrum, wheel);
+      }
+
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.14, 0.14), accentMat);
+      band.position.set(0, 0.68, 0.52);
+      band.rotation.x = -0.26;
+      this.turretPitchGroup.add(band);
+
+      // Twin heavy 40mm autocannon receivers, recoil jackets, fluted barrels, overhead ammo hoppers & conical flash suppressors!
+      for (const bx of [-0.26, 0.26]) {
+        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 1.22), darkMat);
+        breech.position.set(bx, 0.22, -0.02);
+        breech.castShadow = true;
+        const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 1.15, 12).rotateX(Math.PI / 2), darkMat);
+        jacket.position.set(bx, 0.26, 1.02);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.088, 3.05, 12).rotateX(Math.PI / 2), steelMat);
+        barrel.position.set(bx, 0.26, 2.08);
+        barrel.castShadow = true;
+        const flashHider = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.068, 0.36, 10).rotateX(Math.PI / 2), darkMat);
+        flashHider.position.set(bx, 0.26, 3.68);
+        // Overhead clip-fed ammo hopper with visible brass 40mm shell clip!
+        const hopper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.36), shieldMat);
+        hopper.position.set(bx, 0.6, 0.06);
+        const clip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.28), brassMat);
+        clip.position.set(bx, 0.84, 0.06);
+        this.turretPitchGroup.add(breech, jacket, barrel, flashHider, hopper, clip);
+      }
+
+      // Reflex spider-web AA iron ring sight mounted above center breech
+      const sightPost = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.38, 6), steelMat);
+      sightPost.position.set(0, 0.68, 0.22);
+      const sightRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 6, 16), steelMat);
+      sightRing.position.set(0, 0.92, 0.22);
+      this.turretPitchGroup.add(sightPost, sightRing);
     }
   }
 
@@ -273,9 +327,9 @@ export class AATruckVehicle extends BaseVehicle {
       }
 
       this.samAmmo--;
-      this.fireCooldown = 1.25;
+      this.fireCooldown = 5.5;
       if (this.samAmmo <= 0) {
-        this.samReloadTimer = 5.0;
+        this.samReloadTimer = 11.0;
       }
 
       const origin = this.getTurretEyePos(new THREE.Vector3()).addScaledVector(this.getTurretForward(), 1.6);
@@ -418,6 +472,26 @@ export class AATruckVehicle extends BaseVehicle {
     for (const w of this.truckWheels) w.rotation.x += this.speed * dt * 1.25;
     for (const w of this.trailerWheels) w.rotation.x += this.speed * dt * 1.35;
 
+    if (Math.abs(this.speed) > 3.5) {
+      this._dustTimer = (this._dustTimer || 0) - dt;
+      if (this._dustTimer <= 0) {
+        this._dustTimer = 0.11;
+        const dustIntensity = Math.min(1.4, Math.abs(this.speed) / 13);
+        const rx = -fz * 1.1;
+        const rz = fx * 1.1;
+        for (const side of [-1, 1]) {
+          engine.effects.spawnVehicleDust(
+            {
+              x: this.position.x - fx * 2.4 + rx * side,
+              y: this.position.y + 0.12,
+              z: this.position.z - fz * 2.4 + rz * side,
+            },
+            dustIntensity
+          );
+        }
+      }
+    }
+
     // 2. AA Turret Rotation (Flak has deliberately slow, heavy traverse speed!)
     if (this.aaKind === 'flak') {
       const maxYawStep = 0.82 * dt; // deliberately slow heavy flak traverse!
@@ -436,9 +510,9 @@ export class AATruckVehicle extends BaseVehicle {
     this.turretYawGroup.rotation.y = this.turretYaw - this.trailerYaw;
     this.turretPitchGroup.rotation.x = -this.turretPitch;
 
-    // 3. SAM 4-Second Heat-Seeking Lock Logic!
+    // 3. SAM 4.2-Second Heat-Seeking Lock Logic (only locks when ready to fire — no perpetual SAM spam!)
     const gunner = this.occupants[1];
-    if (this.aaKind === 'sam' && gunner && gunner.alive && this.samReloadTimer <= 0) {
+    if (this.aaKind === 'sam' && gunner && gunner.alive && this.samReloadTimer <= 0 && this.fireCooldown <= 0) {
       const aimDir = this.getTurretForward();
       const turretOrigin = this.getTurretEyePos(new THREE.Vector3());
       let bestHeli = null;
@@ -446,7 +520,6 @@ export class AATruckVehicle extends BaseVehicle {
 
       for (const v of engine.vehicles) {
         if (v.type !== 'helicopter' || !v.alive) continue;
-        // Lock onto enemy team helicopters (or enemy-piloted choppers!)
         const occupiedByEnemy = v.occupants[0] && v.occupants[0].team !== gunner.team;
         const enemyBaseHeli = v.team !== gunner.team && !v.occupants[0];
         if (!occupiedByEnemy && !enemyBaseHeli) continue;
@@ -468,7 +541,10 @@ export class AATruckVehicle extends BaseVehicle {
         }
         const prevSec = Math.floor(this.lockTimer * 2.5);
         this.lockTimer = Math.min(this.lockRequired, this.lockTimer + dt);
+        const progress = this.lockTimer / this.lockRequired;
         bestHeli.isBeingLocked = true;
+        bestHeli.samLockProgress = Math.max(bestHeli.samLockProgress || 0, progress);
+        bestHeli.samLockRemaining = Math.max(0, this.lockRequired - this.lockTimer);
 
         if (gunner.isPlayer && Math.floor(this.lockTimer * 2.5) > prevSec) {
           engine.sound.playVehicleToggle(this.lockTimer >= this.lockRequired);
@@ -782,13 +858,13 @@ export class GunboatVehicle extends BaseVehicle {
     this.mesh.rotation.x = -Math.max(0, this.speed) * 0.008;
     this.mesh.rotation.z = this.smoothSteer * Math.min(1, Math.abs(this.speed) / 10) * 0.12 + Math.sin(this.bobPhase * 0.8) * 0.03;
 
-    // Water wake spray particles behind twin jets!
-    if (Math.abs(this.speed) > 3) {
+    // Foaming twin V-wake & spray behind river gunboat!
+    if (Math.abs(this.speed) > 2.2) {
       this.wakeTimer -= dt;
       if (this.wakeTimer <= 0) {
-        this.wakeTimer = 0.06;
-        const wakePos = new THREE.Vector3(this.position.x - fx * 3.5, this.position.y + 0.25, this.position.z - fz * 3.5);
-        engine.effects.spawnHopDust(wakePos);
+        this.wakeTimer = 0.055;
+        const wakePos = new THREE.Vector3(this.position.x - fx * 3.55, this.position.y + 0.16, this.position.z - fz * 3.55);
+        engine.effects.spawnWaterWake(wakePos, { x: fx, z: fz }, Math.abs(this.speed));
       }
     }
 

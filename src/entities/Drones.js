@@ -155,7 +155,7 @@ export class DroneManager {
       engine.terrain.damageObstaclesInRadius(drone.position, blastRadius, blastDamage, engine, drone.operator);
 
       for (const s of engine.soldiers) {
-        if (!s.alive) continue;
+        if (!s.alive || s.vehicle?.type === 'tank') continue;
         const isSelf = s === drone.operator;
         if (!isSelf && s.team === drone.team) continue;
         const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);

@@ -21,6 +21,8 @@ export class TacticalDeployment {
     this.tickets = document.getElementById('deployment-tickets');
     this.deploy = document.getElementById('btn-deploy');
     this.deploy.addEventListener('click', () => engine.deployPlayer());
+    this.shopBtn = document.getElementById('btn-deploy-shop');
+    if (this.shopBtn) this.shopBtn.addEventListener('click', () => engine.toggleShop(true));
     this.markers = new Map();
   }
 

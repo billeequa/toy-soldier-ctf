@@ -172,8 +172,8 @@
               <input type="range" id="slider-fov" min="60" max="105" step="1" value="70" />
             </div>
             <div class="slider-item">
-              <span>Screen Shake Intensity: <strong id="val-shake">100%</strong></span>
-              <input type="range" id="slider-shake" min="0" max="100" step="10" value="100" />
+              <span>Screen Shake Intensity: <strong id="val-shake">40%</strong></span>
+              <input type="range" id="slider-shake" min="0" max="100" step="10" value="40" />
             </div>
           </div>
 
@@ -370,7 +370,10 @@
         </div>
         <footer class="deployment-footer">
           <p id="deployment-status" role="status"></p>
-          <button id="btn-deploy" type="button" class="btn-primary">Deploy</button>
+          <div class="deployment-actions">
+            <button id="btn-deploy-shop" type="button" class="btn-secondary">Armory [B]</button>
+            <button id="btn-deploy" type="button" class="btn-primary">Deploy</button>
+          </div>
         </footer>
       </section>
     </div>
@@ -439,6 +442,7 @@
         <div class="flir-tint"></div>
         <div class="flir-scanlines"></div>
         <div class="heli-scope-vignette"></div>
+        <div id="flir-threat-boxes"></div>
         <div class="heli-scope-box">
           <div class="hs-corner tl"></div>
           <div class="hs-corner tr"></div>
@@ -509,7 +513,7 @@
       <div id="respawn-banner" class="hidden">
         <div class="respawn-title">ELIMINATED</div>
         <div class="respawn-sub" id="respawn-timer">Respawning in 3...</div>
-        <div class="respawn-tip">Press <kbd>B</kbd> to spend your points in the Shop!</div>
+        <div class="respawn-tip">Press <kbd>B</kbd> to buy weapons &amp; gear in the Armory before deploying!</div>
       </div>
 
       <div class="hud-bottom-left">

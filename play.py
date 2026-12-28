@@ -19,6 +19,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         ".json": "application/json",
         ".glb": "model/gltf-binary",
         ".gltf": "model/gltf+json",
+        ".ogg": "audio/ogg",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
     }
 
     def __init__(self, *args, **kwargs):

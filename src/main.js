@@ -16,7 +16,7 @@ const DEFAULT_SETTINGS = {
   foliageDensity: 'high',
   effectQuality: 'full',
   fov: 70,
-  shakeScale: 1.0,
+  shakeScale: 0.4,
   showFps: true,
   lookSensitivity: 1.0,
   adsSensitivity: 1.0,

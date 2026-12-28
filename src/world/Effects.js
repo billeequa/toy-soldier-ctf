@@ -476,6 +476,76 @@ export class EffectsManager {
     );
   }
 
+  spawnVehicleDust(pos, intensity = 1, surface = null) {
+    if (this._quality === 'off') return;
+    const dustColor = (surface && SURFACE_DUST[surface]) || this._air.dust;
+    const size = (0.95 + Math.random() * 0.55) * Math.min(1.8, Math.max(0.55, intensity));
+    this._spawnPuff(
+      {
+        x: pos.x + (Math.random() - 0.5) * 0.85,
+        y: pos.y + 0.28,
+        z: pos.z + (Math.random() - 0.5) * 0.85,
+      },
+      dustColor,
+      size,
+      0.95 + Math.random() * 0.45,
+      0.34 * Math.min(1.2, intensity),
+      0.62 + Math.random() * 0.35,
+      0.85
+    );
+    if (this._quality === 'full' && Math.random() < 0.55) {
+      this._spawnParticle(
+        pos.x + (Math.random() - 0.5) * 0.7,
+        pos.y + 0.18,
+        pos.z + (Math.random() - 0.5) * 0.7,
+        (Math.random() - 0.5) * 2.4,
+        1.2 + Math.random() * 1.4,
+        (Math.random() - 0.5) * 2.4,
+        0.48,
+        0.34,
+        10,
+        dustColor
+      );
+    }
+  }
+
+  spawnWaterWake(pos, forward, speed = 10) {
+    if (this._quality === 'off') return;
+    const fx = forward?.x ?? 0;
+    const fz = forward?.z ?? 1;
+    // Perpendicular right vector for classic twin V-wake foam trails
+    const rx = -fz;
+    const rz = fx;
+    const strength = Math.min(1.5, Math.max(0.5, speed / 12));
+    for (const side of [-1, 1]) {
+      const px = pos.x + rx * side * (0.95 + Math.random() * 0.35);
+      const pz = pos.z + rz * side * (0.95 + Math.random() * 0.35);
+      this._spawnPuff(
+        { x: px, y: pos.y + 0.08, z: pz },
+        0xeaf8ff,
+        (0.85 + Math.random() * 0.4) * strength,
+        0.9 + Math.random() * 0.35,
+        0.48,
+        0.24,
+        0.35
+      );
+      if (this._quality === 'full') {
+        this._spawnParticle(
+          px,
+          pos.y + 0.15,
+          pz,
+          rx * side * (1.8 + Math.random() * 1.4) - fx * 1.2,
+          1.4 + Math.random() * 1.4,
+          rz * side * (1.8 + Math.random() * 1.4) - fz * 1.2,
+          0.34,
+          0.28,
+          14,
+          0xf0faff
+        );
+      }
+    }
+  }
+
   update(dt) {
     this._updatePuffs(dt);
     // 1. Update pooled tracer lines

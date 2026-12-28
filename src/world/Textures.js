@@ -238,6 +238,74 @@ export function getCamoUniformTexture() {
   return _cache.camo;
 }
 
+export function getSoldierFaceTexture() {
+  if (!_cache.face) {
+    _cache.face = makeCanvas(256, (ctx, s) => {
+      // Smooth realistic skin tone base + facial shading + intense eyes & tactical greasepaint
+      const grad = ctx.createRadialGradient(s * 0.5, s * 0.48, s * 0.08, s * 0.5, s * 0.5, s * 0.52);
+      grad.addColorStop(0, '#eab994');
+      grad.addColorStop(0.65, '#d59d74');
+      grad.addColorStop(1, '#a97450');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, s, s);
+
+      // Subtle hair/back-of-head wrap (u wraps horizontally; front face sits around x = 0.25 or 0.5 depending on rotation)
+      ctx.fillStyle = '#241b15';
+      ctx.fillRect(0, 0, s, s * 0.26);
+
+      // Front face centered at u = 0.75 (for SphereGeometry facing +Z)
+      const cx = s * 0.75;
+      // Shaded eye sockets
+      for (const side of [-1, 1]) {
+        const ex = cx + side * 16;
+        const ey = s * 0.47;
+        ctx.fillStyle = 'rgba(85,52,34,0.34)';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 11, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Sclera & iris
+        ctx.fillStyle = '#f3f5f8';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 7.5, 4.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#253342';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0c1118';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        // Stern angled eyebrow
+        ctx.strokeStyle = '#261b14';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(ex - side * 9, ey - 7);
+        ctx.lineTo(ex + side * 9, ey - 10);
+        ctx.stroke();
+        // Subtle CoD tactical dark eye-black smudge under eyes
+        ctx.fillStyle = 'rgba(28,32,26,0.48)';
+        ctx.fillRect(ex - 9, ey + 6, 18, 4.5);
+      }
+      // Shaded nose bridge
+      ctx.fillStyle = 'rgba(130,82,52,0.38)';
+      ctx.fillRect(cx - 3, s * 0.48, 6, 18);
+      // Gritty lower-face tactical dark gaiter/balaclava wrap
+      ctx.fillStyle = '#23282c';
+      ctx.fillRect(0, s * 0.62, s, s * 0.38);
+      ctx.strokeStyle = '#384047';
+      ctx.lineWidth = 2;
+      for (let y = s * 0.66; y < s; y += 9) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(s, y);
+        ctx.stroke();
+      }
+    });
+  }
+  return _cache.face;
+}
+
 export function getWornApronTexture() {
   if (!_cache.apron) {
     _cache.apron = makeCanvas(256, (ctx, size) => {

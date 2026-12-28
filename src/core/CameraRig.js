@@ -21,7 +21,7 @@ export class CameraRig {
     this.adsSensMult = 1.0;
     this.baseFov = 70;
     this.invertY = false;
-    this.shakeScale = 1.0;
+    this.shakeScale = 0.4;
     this.adsAmount = 0;
     this.isSniperScoped = false;
     this.shake = 0;
@@ -88,10 +88,10 @@ export class CameraRig {
   }
 
   update(dt, player, terrain, isAiming) {
-    this.shake = Math.max(0, this.shake - dt * 4.0);
-    this.recoilPitch = damp(this.recoilPitch, 0, 13, dt);
+    this.shake = Math.max(0, this.shake - dt * 4.5);
+    this.recoilPitch = damp(this.recoilPitch, 0, 14, dt);
     const targetAds = isAiming ? 1 : 0;
-    this.adsAmount = damp(this.adsAmount, targetAds, 14, dt);
+    this.adsAmount = damp(this.adsAmount, targetAds, 11, dt);
 
     if (!player) {
       this.isSniperScoped = false;
@@ -292,10 +292,10 @@ export class CameraRig {
     // 6. Jeep Rear Gunner OR On-Foot Fortnite-Style Over-The-Right-Shoulder 3rd Person
     // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
     //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
-    const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : Math.max(42, this.baseFov - 20);
-    const sprintFovBoost = player.isSprinting ? 2.4 * (1 - this.adsAmount) : 0;
+    const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : Math.max(38, this.baseFov - 24);
+    const sprintFovBoost = player.isSprinting ? 2.2 * (1 - this.adsAmount) : 0;
     const targetFov = this.baseFov + sprintFovBoost + (zoomFov - this.baseFov) * this.adsAmount;
-    this.camera.fov = damp(this.camera.fov, targetFov, 15, dt);
+    this.camera.fov = damp(this.camera.fov, targetFov, 11, dt);
     this.camera.updateProjectionMatrix();
 
     const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch);

@@ -148,15 +148,16 @@ export class BotAI {
       }
     }
 
-    // Mindlessly aggressive infantry combat (strictly obeys player squad orders when directed!)
+    // Tactical infantry combat — paces advances instead of mindless close-range zerg rushes (strictly obeys squad orders!)
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
     this.cover = null;
 
     const squadTarget = ordered ? squad.getTarget(this) : null;
-    const moveTarget = squadTarget ?? (
-      hasEnemy && enemyDist < 54 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos);
-    const moveInput = this._computeMoveInput(dt, moveTarget, engine, squadTarget ? 1.3 : 1.8);
+    const engagingEnemy = !squadTarget && hasEnemy && enemyDist < 48 && !s.carryingFlag;
+    const moveTarget = squadTarget ?? (engagingEnemy ? this.targetEnemy.position : this.objectivePos);
+    const standOff = squadTarget ? 1.5 : engagingEnemy ? 15.0 : 2.2;
+    const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff);
     s.update(dt, moveInput, engine.terrain, engine);
 
     if (hasEnemy && enemyDist < 130) {
@@ -557,7 +558,7 @@ export class BotAI {
     const s = this.soldier;
     const { navigation } = engine.terrain;
     const remaining = Math.hypot(target.x - s.position.x, target.z - s.position.z);
-    const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 6 || Boolean(s.carryingFlag) };
+    const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 28 || Boolean(s.carryingFlag) };
     if (remaining < standOff && navigation.canWalk(s.position, target)) return input;
 
     let waypoint = this.path[0];
@@ -711,9 +712,9 @@ export class BotAI {
       this.pauseBurstTimer -= dt;
       return;
     }
-    if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.55 + Math.random() * 0.5;
+    if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.48 + Math.random() * 0.42;
     this.fireBurstTimer -= dt;
-    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.14 + Math.random() * 0.22) * engine.botDifficulty.burstPause;
+    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.34 + Math.random() * 0.36) * engine.botDifficulty.burstPause;
     if (!s.canShoot()) return;
 
     const eye = s.getEyeWorldPosition();
@@ -722,11 +723,11 @@ export class BotAI {
     if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) return;
 
     if (againstTank && dist < 16 && s.throwStickyGrenade(direction, engine)) return;
-    if (dist > 11 && dist < 42 && s.grenades > 0 && Math.random() < dt * 0.42) {
+    if (dist > 14 && dist < 40 && s.grenades > 0 && Math.random() < dt * 0.16) {
       s.throwGrenade(direction, engine);
       return;
     }
-    s.fireAt(aimPos, engine, false, 0.045 * engine.botDifficulty.aimError);
+    s.fireAt(aimPos, engine, false, 0.058 * engine.botDifficulty.aimError);
   }
 
   _lerpAngle(a, b, t) {

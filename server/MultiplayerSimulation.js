@@ -192,8 +192,8 @@ export class MultiplayerSimulation extends MatchSimulation {
         this.selectDeploymentSite(msg.site); return true;
       }
       if (msg.action === 'shop' && typeof msg.open === 'boolean') { this.toggleShop(msg.open); return true; }
-      if (msg.action === 'buyWeapon' && this.shopOpen && this.player.alive && Object.hasOwn(WEAPONS, msg.id)) return this.player.buyWeapon(msg.id);
-      if (msg.action === 'buyConsumable' && this.shopOpen && this.player.alive && SHOP_CONSUMABLES.some(i => i.id === msg.id)) return this.player.buyConsumable(msg.id);
+      if (msg.action === 'buyWeapon' && this.shopOpen && this.canUseShop(this.player) && Object.hasOwn(WEAPONS, msg.id)) return this.player.buyWeapon(msg.id);
+      if (msg.action === 'buyConsumable' && this.shopOpen && this.canUseShop(this.player) && SHOP_CONSUMABLES.some(i => i.id === msg.id)) return this.player.buyConsumable(msg.id);
       if (msg.action === 'loadout' && Array.isArray(msg.ids) && msg.ids.length <= 2 && msg.ids.every(i => Object.hasOwn(HELI_STORES, i))) { this.applyHangarLoadout(msg.ids); return true; }
       if (msg.action === 'closeLoadout') { this.closeHangarLoadout(); return true; }
       return false;

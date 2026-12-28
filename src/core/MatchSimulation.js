@@ -57,7 +57,7 @@ export class MatchSimulation {
       effectQuality: 'full',
       foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
       fov: 70,
-      shakeScale: 1.0,
+      shakeScale: 0.4,
       showFps: true,
       lookSensitivity: 1.0,
       adsSensitivity: 1.0,
@@ -342,6 +342,10 @@ export class MatchSimulation {
     this.cameraRig.update(0.05, this.player, this.terrain, false);
     this.deployment = null;
     this.deploymentUI.close();
+    if (this.shopOpen) {
+      this.shopOpen = false;
+      this.callbacks.onShopChange?.(false);
+    }
     this.input.mouseButtons.clear();
     this.input.pointerLockEnabled = true;
     this.input.requestPointerLock();
@@ -387,14 +391,26 @@ export class MatchSimulation {
     if (this.callbacks.onPauseChange) this.callbacks.onPauseChange(paused);
   }
 
+  canUseShop(soldier = this.player) {
+    if (!soldier) return false;
+    if (!soldier.alive || Boolean(this.deployment)) return true;
+    return Boolean(this.terrain?.isAtSpawnBunker(soldier));
+  }
+
   toggleShop(forceState = null) {
-    if (!this.running || this.paused || this.matchEnded || this.deployment || this.loadoutHelicopter || this.battlefieldMapOpen) return;
-    this.shopOpen = forceState !== null ? forceState : !this.shopOpen;
+    if (!this.running || this.paused || this.matchEnded || this.loadoutHelicopter || this.battlefieldMapOpen) return;
+    const nextOpen = forceState !== null ? forceState : !this.shopOpen;
+    if (nextOpen && !this.canUseShop(this.player)) {
+      this.hud.showBanner('ARMORY ONLY AVAILABLE IN SPAWN BUNKER OR AFTER DEATH', 2.4);
+      this.sound.playVehicleToggle(false);
+      return;
+    }
+    this.shopOpen = nextOpen;
     if (this.shopOpen) {
       this.input.pointerLockEnabled = false;
       this.input.exitPointerLock();
       this.hud.renderShop(this);
-    } else {
+    } else if (!this.deployment) {
       this.input.pointerLockEnabled = true;
       this.input.requestPointerLock();
     }
@@ -844,11 +860,17 @@ export class MatchSimulation {
 
   _updateControlledPlayers(dt) {
     if (this.deployment && this.input.wasPressed('Escape')) {
+      if (this.shopOpen) {
+        this.toggleShop(false);
+        return true;
+      }
       this.setPaused(true);
       return false;
     }
     if ((this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) && this.shopOpen) {
       this.toggleShop(false);
+    } else if (this.deployment && this.input.wasPressed('KeyB')) {
+      this.toggleShop(true);
     } else {
       this._updatePlayer(dt);
     }

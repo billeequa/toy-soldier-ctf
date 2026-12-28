@@ -39,15 +39,22 @@ export class TankVehicle extends BaseVehicle {
 
   _buildMesh() {
     const surface = getMilitaryMetalTextures();
+    // Cast-steel military Sherman armor with metallic specular shine & reflections!
     const paint = new THREE.MeshStandardMaterial({
-      color: this.team === 'blue' ? 0x829068 : 0x967152, map: surface.map,
-      bumpMap: surface.bump, bumpScale: 0.07, roughness: 0.85, metalness: 0.13,
+      color: this.team === 'blue' ? 0x566448 : 0x76543c,
+      map: surface.map,
+      bumpMap: surface.bump,
+      bumpScale: 0.12,
+      roughness: 0.42,
+      metalness: 0.44,
+      envMapIntensity: 1.35,
     });
-    const fittings = new THREE.MeshStandardMaterial({ color: 0x3f4437, roughness: 0.82, metalness: 0.3 });
-    const tread = new THREE.MeshStandardMaterial({ color: 0x363831, roughness: 0.91, metalness: 0.16 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0x252922, roughness: 0.65, metalness: 0.43 });
-    const marking = new THREE.MeshBasicMaterial({ color: this.team === 'blue' ? 0x89afce : 0xcd9076 });
-    const starPaint = new THREE.MeshBasicMaterial({ color: 0xe5e0c8 });
+    const fittings = new THREE.MeshStandardMaterial({ color: 0x2e332c, map: surface.map, roughness: 0.48, metalness: 0.58, envMapIntensity: 1.25 });
+    const tread = new THREE.MeshStandardMaterial({ color: 0x262824, roughness: 0.82, metalness: 0.35 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x1d2228, roughness: 0.28, metalness: 0.84, envMapIntensity: 1.5 });
+    const marking = new THREE.MeshStandardMaterial({ color: this.team === 'blue' ? 0x38bdf8 : 0xf97316, roughness: 0.38, metalness: 0.3 });
+    const starPaint = new THREE.MeshStandardMaterial({ color: 0xeae5cf, roughness: 0.65 });
+    const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
     const mesh = (parent, geo, material, x, y, z) => {
       const part = new THREE.Mesh(geo, material);
       part.position.set(x, y, z);
@@ -110,15 +117,39 @@ export class TankVehicle extends BaseVehicle {
     this.treads.frustumCulled = false;
     this.mesh.add(this.treads);
 
+    // Cast rounded Sherman transmission nose cover, tow shackles, armored visors, headlamp guards & engine deck grilles!
+    const transNose = mesh(this.mesh, new THREE.CylinderGeometry(0.46, 0.46, 3.12, 14).rotateZ(Math.PI / 2), fittings, 0, 1.24, 2.86);
+    transNose.scale.set(1, 0.85, 0.9);
+    for (const side of [-1, 1]) {
+      box(this.mesh, steel, 0.14, 0.22, 0.36, side * 1.15, 1.32, 3.18); // heavy front tow shackles
+      mesh(this.mesh, new THREE.CylinderGeometry(0.11, 0.11, 0.14, 10).rotateX(Math.PI / 2), steel, side * 1.18, 1.88, 2.48);
+      mesh(this.mesh, new THREE.CylinderGeometry(0.08, 0.08, 0.04, 10).rotateX(Math.PI / 2), lampGlow, side * 1.18, 1.88, 2.56);
+      // Side armored stowage boxes & spare track links bolted onto hull flanks
+      box(this.mesh, fittings, 0.28, 0.34, 1.15, side * 1.72, 1.92, -1.65);
+      box(this.mesh, tread, 0.1, 0.48, 0.95, side * 1.66, 1.84, 1.05);
+    }
+    // Armored driver & bow-gunner hatches + engine deck cooling louvers + twin rear exhaust pipes
+    for (const sx of [-0.62, 0.62]) {
+      mesh(this.mesh, new THREE.CylinderGeometry(0.32, 0.34, 0.12, 12), fittings, sx, 2.31, 1.32);
+      mesh(this.mesh, new THREE.CylinderGeometry(0.09, 0.09, 0.72, 10).rotateX(Math.PI / 2), steel, sx * 1.1, 1.72, -3.05);
+    }
+    box(this.mesh, steel, 2.2, 0.08, 1.25, 0, 2.28, -1.95);
+
     this.turret = new THREE.Group();
     this.turret.position.set(0, 2.32, -0.33);
     this.mesh.add(this.turret);
     mesh(this.turret, new THREE.CylinderGeometry(1.24, 1.34, 0.25, 24), fittings, 0, -0.03, 0);
-    const crown = mesh(this.turret, new THREE.SphereGeometry(1, 22, 14), paint, 0, 0.56, -0.02);
+    const crown = mesh(this.turret, new THREE.SphereGeometry(1, 24, 16), paint, 0, 0.56, -0.02);
     crown.scale.set(1.39, 0.76, 1.63);
     box(this.turret, paint, 1.58, 0.49, 0.87, 0, 0.51, -1.20);
     mesh(this.turret, new THREE.CylinderGeometry(0.45, 0.49, 0.29, 16), fittings, 0.57, 1.17, -0.50);
     mesh(this.turret, new THREE.CylinderGeometry(0.43, 0.45, 0.08, 14), paint, 0.57, 1.345, -0.50);
+    // Pintle-mounted M2 .50-cal AA Machine Gun + ammo box + whip radio antenna on turret!
+    mesh(this.turret, new THREE.CylinderGeometry(0.032, 0.04, 0.34, 8), steel, 0.22, 1.36, -0.82);
+    box(this.turret, steel, 0.14, 0.16, 0.52, 0.22, 1.54, -0.66);
+    mesh(this.turret, new THREE.CylinderGeometry(0.026, 0.032, 0.82, 8).rotateX(Math.PI / 2), steel, 0.22, 1.56, -0.08);
+    box(this.turret, fittings, 0.14, 0.16, 0.22, 0.36, 1.52, -0.68);
+    mesh(this.turret, new THREE.CylinderGeometry(0.01, 0.02, 2.35, 6), steel, -0.82, 2.15, -1.25);
     box(this.mesh, fittings, 0.62, 0.31, 0.81, -0.76, 2.36, -1.49);
     box(this.mesh, fittings, 0.62, 0.31, 0.81, 0.75, 2.36, -1.49);
 
@@ -155,9 +186,10 @@ export class TankVehicle extends BaseVehicle {
     box(this.gunPivot, fittings, 1.47, 0.66, 0.41, 0, 0, 0.13);
     this.barrel = new THREE.Group();
     this.gunPivot.add(this.barrel);
-    mesh(this.barrel, new THREE.CylinderGeometry(0.105, 0.175, 2.04, 12).rotateX(Math.PI / 2), paint, 0, 0, 1.23);
-    mesh(this.barrel, new THREE.CylinderGeometry(0.124, 0.124, 0.18, 12).rotateX(Math.PI / 2), steel, 0, 0, 2.31);
-    mesh(this.gunPivot, new THREE.CylinderGeometry(0.041, 0.055, 0.69, 9).rotateX(Math.PI / 2), steel, -0.45, 0.04, 0.49);
+    mesh(this.barrel, new THREE.CylinderGeometry(0.11, 0.185, 2.25, 14).rotateX(Math.PI / 2), paint, 0, 0, 1.3);
+    // Heavy baffled steel muzzle brake!
+    box(this.barrel, steel, 0.28, 0.26, 0.36, 0, 0, 2.52);
+    mesh(this.gunPivot, new THREE.CylinderGeometry(0.041, 0.055, 0.72, 10).rotateX(Math.PI / 2), steel, -0.45, 0.04, 0.5);
     this.flagMount = new THREE.Group();
     this.flagMount.position.set(-0.65, 1.08, -0.76);
     this.turret.add(this.flagMount);
@@ -359,6 +391,28 @@ export class TankVehicle extends BaseVehicle {
           engine.sound.playTankTread(0.55 + Math.min(0.3, moveIntensity * 0.2));
         } else {
           engine.sound.playWorldTankTread(this.position, 0.74);
+        }
+      }
+      // Heavy billowing tread dust kicked up behind moving tank tracks!
+      if (Math.abs(this.speed) > 2.4) {
+        this._dustTimer = (this._dustTimer || 0) - dt;
+        if (this._dustTimer <= 0) {
+          this._dustTimer = 0.09;
+          const fx = Math.sin(this.yaw);
+          const fz = Math.cos(this.yaw);
+          const rx = -fz * 1.45;
+          const rz = fx * 1.45;
+          const dustPower = Math.min(1.65, 0.65 + Math.abs(this.speed) / 11);
+          for (const side of [-1, 1]) {
+            engine.effects.spawnVehicleDust(
+              {
+                x: this.position.x - fx * 2.55 + rx * side,
+                y: this.position.y + 0.14,
+                z: this.position.z - fz * 2.55 + rz * side,
+              },
+              dustPower
+            );
+          }
         }
       }
     }

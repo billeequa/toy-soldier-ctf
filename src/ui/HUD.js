@@ -1,3 +1,4 @@
+import * as THREE from '#three';
 import { drawMinimap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { objectiveStatus } from './TacticalDeployment.js';
@@ -36,6 +37,9 @@ export class HUD {
     this.elHeliSpaceLabel = document.getElementById('heli-space-label');
     this.elHeliOrbitPrompt = document.getElementById('heli-orbit-prompt');
     this.elHeliWarning = document.getElementById('heli-warning');
+    this.elFlirThreats = document.getElementById('flir-threat-boxes');
+    this.elShopChip = document.getElementById('btn-open-shop');
+    this._flirProj = new THREE.Vector3();
     this.elAAHud = document.getElementById('aa-hud');
     this.elAATitle = document.getElementById('aa-title');
     this.elAALockFill = document.getElementById('aa-lock-fill');
@@ -199,6 +203,11 @@ export class HUD {
 
     // Points, Shield, Health
     this.elPoints.textContent = String(player.points);
+    if (this.elShopChip && typeof engine.canUseShop === 'function') {
+      const canShop = engine.canUseShop(player);
+      this.elShopChip.classList.toggle('locked-out', !canShop);
+      this.elShopChip.textContent = canShop ? '[B] ARMORY' : '[B] BUNKER ONLY';
+    }
 
     const shPct = Math.max(0, Math.min(100, (player.shield / player.maxShield) * 100));
     this.elShieldFill.style.width = `${shPct}%`;
@@ -336,20 +345,31 @@ export class HUD {
 
       if (heli.incomingMissile) {
         this.elHeliWarning.classList.remove('hidden');
-        this.elHeliWarning.textContent = `⚠ INCOMING SAM MISSILE! PRESS [R] FOR FLARES (${flareTxt}) ⚠`;
-      } else if (heli.isBeingLocked) {
+        this.elHeliWarning.classList.add('sam-launch');
+        this.elHeliWarning.textContent = `⚠ MISSILE LAUNCHED! DEPLOY FLARES [R] NOW! (${flareTxt}) ⚠`;
+      } else if (heli.isBeingLocked && (heli.samLockProgress || 0) > 0.12) {
         this.elHeliWarning.classList.remove('hidden');
-        this.elHeliWarning.textContent = `⚠ SAM LOCKING ON! PREPARE FLARES [R] (${flareTxt}) ⚠`;
+        this.elHeliWarning.classList.remove('sam-launch');
+        const rem = Math.max(0.1, heli.samLockRemaining ?? 0).toFixed(1);
+        this.elHeliWarning.textContent = `▲ SAM RADAR LOCKING — LAUNCH IN ${rem}s — READY FLARES [R] ▲`;
       } else {
         this.elHeliWarning.classList.add('hidden');
+        this.elHeliWarning.classList.remove('sam-launch');
       }
 
       if (heliScoped) {
         const stateText = heli.flightState === 'orbit' ? 'ORBIT LOCKED' : 'HOVER';
         this.elHeliScopeMode.textContent = `FLIR ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ARMOR ${Math.ceil(heli.armor)} • FLARES ${flareTxt}`;
+        this._updateFlirThreatBoxes(engine, heli);
+      } else if (this.elFlirThreats && this.elFlirThreats.childElementCount) {
+        this.elFlirThreats.innerHTML = '';
       }
     } else {
       this.elHeliWarning.classList.add('hidden');
+      this.elHeliWarning.classList.remove('sam-launch');
+      if (this.elFlirThreats && this.elFlirThreats.childElementCount) {
+        this.elFlirThreats.innerHTML = '';
+      }
     }
 
     // Mobile AA Trailer HUD (SAM 4s Lock Bar OR Flak Traverse Status!)
@@ -470,6 +490,56 @@ export class HUD {
       drawMinimap(this.minimapCanvas, engine);
       this._nextRadarRefresh = now + 65;
     }
+  }
+
+  _updateFlirThreatBoxes(engine, heli) {
+    if (!this.elFlirThreats || !engine.camera) return;
+    const targets = [];
+    const camPos = engine.camera.position;
+
+    // 1. Active enemy SAM launchers (highlight in red box so pilot can spot & neutralize them!)
+    for (const v of engine.vehicles) {
+      if (!v.alive || v.type !== 'aa_truck' || v.aaKind !== 'sam') continue;
+      const enemyTeam = (v.occupants[1]?.team ?? v.occupants[0]?.team ?? v.team) !== engine.player.team;
+      if (!enemyTeam) continue;
+      const pos = v.trailerPos ? v.trailerPos.clone().add(new THREE.Vector3(0, 1.8, 0)) : v.getCenter();
+      const lockingUs = v.lockTarget === heli && v.lockTimer > 0.2;
+      targets.push({ pos, label: lockingUs ? 'SAM LOCK!' : 'SAM', isMissile: lockingUs });
+    }
+
+    // 2. Incoming active SAM missiles homing on our helicopter!
+    if (engine.projectiles?.explosives) {
+      for (const e of engine.projectiles.explosives) {
+        if (e.homingTarget === heli) {
+          targets.push({ pos: e.pos.clone(), label: 'MISSILE!', isMissile: true });
+        }
+      }
+    }
+
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const frag = document.createDocumentFragment();
+    for (const t of targets) {
+      const dist = Math.round(t.pos.distanceTo(camPos));
+      this._flirProj.copy(t.pos).project(engine.camera);
+      // Only show targets in front of the FLIR camera (-1..1 NDC depth & inside viewport)
+      if (this._flirProj.z < -1 || this._flirProj.z > 1) continue;
+      const sx = (this._flirProj.x * 0.5 + 0.5) * w;
+      const sy = (-this._flirProj.y * 0.5 + 0.5) * h;
+      if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) continue;
+
+      const box = document.createElement('div');
+      box.className = `flir-threat-box${t.isMissile ? ' missile' : ''}`;
+      box.style.left = `${Math.round(sx)}px`;
+      box.style.top = `${Math.round(sy)}px`;
+
+      const lbl = document.createElement('div');
+      lbl.className = 'flir-threat-label';
+      lbl.textContent = `${t.label} ${dist}m`;
+      box.appendChild(lbl);
+      frag.appendChild(box);
+    }
+    this.elFlirThreats.replaceChildren(frag);
   }
 
   _renderObjectives(points) {

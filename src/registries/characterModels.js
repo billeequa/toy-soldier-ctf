@@ -1,5 +1,5 @@
 import * as THREE from '#three';
-import { getCamoUniformTexture } from '../world/Textures.js';
+import { getCamoUniformTexture, getSoldierFaceTexture } from '../world/Textures.js';
 
 /**
  * REALISTIC FORTNITE-STYLE SOLDIER MODEL & ATHLETIC LOCOMOTION
@@ -59,11 +59,11 @@ function animateRealisticSoldier(rig, state, dt) {
     rig.rightLeg.rotation.x += (0.12 - rig.rightLeg.rotation.x) * Math.min(1, dt * 8);
     if (rig.leftKnee) rig.leftKnee.rotation.x += (0.45 - rig.leftKnee.rotation.x) * Math.min(1, dt * 8);
     if (rig.rightKnee) rig.rightKnee.rotation.x += (0.35 - rig.rightKnee.rotation.x) * Math.min(1, dt * 8);
-    // Hands raised gripping parachute risers!
+    // Hands raised gripping parachute risers! (rightArm = -X, leftArm = +X)
     rig.leftArm.rotation.x += (-2.55 - rig.leftArm.rotation.x) * Math.min(1, dt * 10);
-    rig.leftArm.rotation.z += (-0.28 - rig.leftArm.rotation.z) * Math.min(1, dt * 10);
+    rig.leftArm.rotation.z += (0.28 - rig.leftArm.rotation.z) * Math.min(1, dt * 10);
     rig.rightArm.rotation.x += (-2.55 - rig.rightArm.rotation.x) * Math.min(1, dt * 10);
-    rig.rightArm.rotation.z += (0.28 - rig.rightArm.rotation.z) * Math.min(1, dt * 10);
+    rig.rightArm.rotation.z += (-0.28 - rig.rightArm.rotation.z) * Math.min(1, dt * 10);
     return false;
   }
 
@@ -145,46 +145,48 @@ function _applyArmsAndReload(rig, pitch, reloadProgress, strideS, strideC, dt) {
   }
 
   if (isReloading) {
+    // Right-handed reload: right hand (-X) cants weapon inward (+Z), left hand (+X) strips & inserts mag (-Z)!
     const cant = Math.sin(reloadProgress * Math.PI);
     const rArmX = -Math.PI * 0.36 - cant * 0.24;
-    const rArmZ = -cant * 0.44;
+    const rArmZ = cant * 0.44;
     rig.rightArm.rotation.x += (rArmX - rig.rightArm.rotation.x) * t;
     rig.rightArm.rotation.z += (rArmZ - rig.rightArm.rotation.z) * t;
     if (rig.weaponMount) {
-      rig.weaponMount.rotation.z += (cant * 0.65 - rig.weaponMount.rotation.z) * t;
+      rig.weaponMount.rotation.z += (-cant * 0.65 - rig.weaponMount.rotation.z) * t;
     }
 
     let lArmX = -1.15;
-    let lArmZ = 0.52;
+    let lArmZ = -0.52;
     if (reloadProgress < 0.28) {
       lArmX = -1.25;
-      lArmZ = 0.56;
+      lArmZ = -0.56;
     } else if (reloadProgress < 0.58) {
       lArmX = -0.22;
-      lArmZ = 0.2;
+      lArmZ = -0.2;
     } else if (reloadProgress < 0.84) {
       lArmX = -1.32;
-      lArmZ = 0.6;
+      lArmZ = -0.6;
     } else {
       lArmX = -1.44;
-      lArmZ = 0.46;
+      lArmZ = -0.46;
     }
     rig.leftArm.rotation.x += (lArmX - rig.leftArm.rotation.x) * t;
     rig.leftArm.rotation.z += (lArmZ - rig.leftArm.rotation.z) * t;
     return;
   }
 
-  // Smooth Fortnite-style weapon-ready upper body with subtle run sway
+  // Smooth right-handed CoD/Fortnite weapon-ready stance:
+  // rightArm (-X) grips stock/trigger straight forward, leftArm (+X) reaches across (-Z) to foregrip!
   const rAimX = -Math.PI * 0.44 - pitch * 0.6 + strideC * 0.04;
   rig.rightArm.rotation.x += (rAimX - rig.rightArm.rotation.x) * t;
-  rig.rightArm.rotation.z += (-0.06 - rig.rightArm.rotation.z) * t;
+  rig.rightArm.rotation.z += (0.06 - rig.rightArm.rotation.z) * t;
   if (rig.weaponMount) {
     rig.weaponMount.rotation.z += (0 - rig.weaponMount.rotation.z) * t;
   }
 
   const lAimX = -Math.PI * 0.36 - pitch * 0.5 + strideS * 0.08;
   rig.leftArm.rotation.x += (lAimX - rig.leftArm.rotation.x) * t;
-  rig.leftArm.rotation.z += (0.48 - rig.leftArm.rotation.z) * t;
+  rig.leftArm.rotation.z += (-0.48 - rig.leftArm.rotation.z) * t;
 }
 
 export const MOTION_PROFILES = {
@@ -330,70 +332,61 @@ function buildSoldierRig(teamColors) {
   antenna.position.set(-0.11, 0.66, -0.25);
   upperBody.add(radioPTT, scarf, neck, pack, bedroll, antenna);
 
-  // CoD / Fortnite Operator Head: sculpted face, FAST tactical helmet with side rails, NVG shroud, comms ear-cups & tinted visor goggles!
+  // CoD / Fortnite Operator Head: smooth textured face with tactical half-mask, FAST helmet, flipped-up dual NVGs & comms headset!
   const head = new THREE.Group();
   head.position.set(0, 0.785, 0);
 
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.156, 16, 14), skinMat);
-  cranium.scale.set(0.92, 1.09, 0.96);
+  const faceMat = new THREE.MeshStandardMaterial({ map: getSoldierFaceTexture(), roughness: 0.62, metalness: 0.04 });
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), faceMat);
+  cranium.scale.set(0.91, 1.12, 0.98);
   cranium.castShadow = true;
-  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.095, 0.145), skinMat);
-  jaw.position.set(0, -0.095, 0.025);
-  // Tactical lower-face half-mask / balaclava for gritty CoD operator silhouette
-  const faceMask = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.105, 12, 1, false, -Math.PI * 0.55, Math.PI * 1.1), plateMat);
-  faceMask.position.set(0, -0.075, 0.04);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.048, 6).rotateX(Math.PI / 2), skinMat);
-  nose.position.set(0, -0.012, 0.156);
 
-  // Sharp intense eyes & brows
-  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-  for (const sx of [-0.052, 0.052]) {
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.02, 0.02), eyeWhiteMat);
-    eye.position.set(sx, 0.018, 0.142);
-    const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.024), pupilMat);
-    pupil.position.set(sx, 0.018, 0.145);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.013, 0.025), hairMat);
-    brow.position.set(sx, 0.044, 0.144);
-    brow.rotation.z = sx < 0 ? -0.14 : 0.14;
-    head.add(eye, pupil, brow);
-  }
-
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.158, 12, 10, 0, Math.PI * 2, Math.PI * 0.25, Math.PI * 0.45), hairMat);
-  hairBack.position.set(0, 0.01, -0.02);
-
-  // High-cut FAST ballistic helmet + NVG mount shroud + side rails + tactical ear-pro headset!
+  // High-cut FAST ballistic helmet + NVG mount + dual flipped-up night-vision tubes + side rails + comms ear-pro!
   const helm = new THREE.Mesh(
-    new THREE.SphereGeometry(0.188, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.SphereGeometry(0.184, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
     vestMat
   );
-  helm.position.y = 0.045;
+  helm.scale.set(0.96, 1.02, 1.06);
+  helm.position.set(0, 0.048, -0.01);
   helm.castShadow = true;
 
-  const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.072, 0.04), gunmetalMat);
-  nvgMount.position.set(0, 0.145, 0.165);
-  const helmStripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.015, 0.14), accentMat);
-  helmStripe.position.set(0, 0.23, -0.01);
+  const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.068, 0.042), gunmetalMat);
+  nvgMount.position.set(0, 0.148, 0.175);
+  // Flipped-up dual tactical NVG optics on brow
+  const nvgLensMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.85, emissive: 0x075985, emissiveIntensity: 0.35 });
+  for (const sx of [-0.044, 0.044]) {
+    const nvgTube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.11, 10).rotateX(Math.PI * 0.35), gunmetalMat);
+    nvgTube.position.set(sx, 0.215, 0.17);
+    const nvgLens = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.014, 10).rotateX(Math.PI * 0.35), nvgLensMat);
+    nvgLens.position.set(sx, 0.24, 0.205);
+    head.add(nvgTube, nvgLens);
+  }
+  const helmStripe = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.014, 0.15), accentMat);
+  helmStripe.position.set(0, 0.232, -0.015);
 
   for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.036, 0.16), gunmetalMat);
-    rail.position.set(side * 0.182, 0.08, 0.01);
-    const earCup = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.045, 10).rotateZ(Math.PI / 2), plateMat);
-    earCup.position.set(side * 0.168, -0.005, -0.01);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 0.16), gunmetalMat);
+    rail.position.set(side * 0.176, 0.082, 0.005);
+    const earCup = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.044, 12).rotateZ(Math.PI / 2), plateMat);
+    earCup.position.set(side * 0.162, -0.008, -0.01);
     head.add(rail, earCup);
   }
+  // Curved tactical boom microphone on left cheek
+  const boomMic = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 6).rotateX(Math.PI / 2), gunmetalMat);
+  boomMic.position.set(0.115, -0.058, 0.09);
+  boomMic.rotation.y = -0.45;
 
-  const goggleStrap = new THREE.Mesh(new THREE.TorusGeometry(0.182, 0.016, 6, 16).rotateX(Math.PI / 2), bootMat);
-  goggleStrap.position.y = 0.088;
-  const goggleFrame = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.064, 0.052), gunmetalMat);
-  goggleFrame.position.set(0, 0.095, 0.172);
+  const goggleStrap = new THREE.Mesh(new THREE.TorusGeometry(0.178, 0.015, 6, 18).rotateX(Math.PI / 2), bootMat);
+  goggleStrap.position.y = 0.092;
+  const goggleFrame = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.058, 0.048), gunmetalMat);
+  goggleFrame.position.set(0, 0.098, 0.168);
   const goggleTint = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.044, 0.058),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.12, metalness: 0.72, emissive: 0x451a03, emissiveIntensity: 0.25 })
+    new THREE.BoxGeometry(0.168, 0.04, 0.054),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.1, metalness: 0.85, emissive: 0x451a03, emissiveIntensity: 0.2 })
   );
-  goggleTint.position.set(0, 0.095, 0.176);
+  goggleTint.position.set(0, 0.098, 0.172);
 
-  head.add(cranium, jaw, faceMask, nose, hairBack, helm, nvgMount, helmStripe, goggleStrap, goggleFrame, goggleTint);
+  head.add(cranium, helm, nvgMount, helmStripe, boomMic, goggleStrap, goggleFrame, goggleTint);
   upperBody.add(head);
 
   const teamPatch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.02), accentMat);
@@ -403,41 +396,43 @@ function buildSoldierRig(teamColors) {
   // Muscular articulated arms with tactical shoulder pads, rolled sleeves, watch/wristpad & armored gloves
   const makeArm = (side) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.315, 0.49, 0);
+    shoulder.position.set(side * 0.305, 0.49, 0);
 
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.15, 0.16), vestMat);
-    pad.position.set(side * 0.03, -0.05, 0);
+    const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.08, 6, 10), vestMat);
+    pad.position.set(side * 0.035, -0.055, 0);
+    pad.scale.set(0.65, 1.0, 1.1);
     pad.rotation.z = side * -0.18;
     pad.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), shirtMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), shirtMat);
     cap.castShadow = true;
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.17, 6, 10), shirtMat);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.066, 0.17, 8, 10), shirtMat);
     upper.position.y = -0.14;
     upper.castShadow = true;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.045, 10), shirtMat);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.071, 0.071, 0.045, 10), shirtMat);
     cuff.position.y = -0.23;
-    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.19, 6, 10), skinMat);
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.19, 8, 10), skinMat);
     forearm.position.y = -0.34;
     forearm.castShadow = true;
-    const wristGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.058, 0.065, 10), plateMat);
+    const wristGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.061, 0.057, 0.065, 10), plateMat);
     wristGuard.position.y = -0.41;
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), bootMat);
-    glove.position.y = -0.47;
+    const glove = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.045, 6, 10), bootMat);
+    glove.position.y = -0.475;
 
-    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.078, 0.105), accentMat);
-    patch.position.set(side * 0.082, -0.06, 0);
+    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.072, 0.098), accentMat);
+    patch.position.set(side * 0.078, -0.055, 0);
     shoulder.add(pad, cap, upper, cuff, forearm, wristGuard, glove, patch);
     return shoulder;
   };
 
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
+  // RIGHT-HANDED SOLDIER! Facing +Z means -X is the soldier's RIGHT arm and +X is the soldier's LEFT arm!
+  const rightArm = makeArm(-1);
+  const leftArm = makeArm(1);
   rightArm.rotation.x = -Math.PI * 0.44;
   upperBody.add(leftArm, rightArm);
 
   const reloadMag = new THREE.Mesh(
     new THREE.BoxGeometry(0.05, 0.17, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 })
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 })
   );
   reloadMag.position.set(0, -0.48, 0.06);
   reloadMag.visible = false;

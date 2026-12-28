@@ -7,7 +7,7 @@ export const TEAM_COLORS = {
   red: { primary: 0x7c3a32, dark: 0x3c2e28, accent: 0xf97316 },
 };
 
-const SHOT_RECOIL = { rifle: 0.026, smg: 0.014, shotgun: 0.05, sniper: 0.045, grenade_launcher: 0.048, anti_tank_rifle: 0.069, bazooka: 0.045 };
+const SHOT_RECOIL = { rifle: 0.019, smg: 0.011, shotgun: 0.038, sniper: 0.034, grenade_launcher: 0.036, anti_tank_rifle: 0.052, bazooka: 0.036 };
 
 function dampAngle(current, target, lambda, dt) {
   let diff = target - current;
@@ -422,10 +422,10 @@ export class Soldier {
       }
     }
 
-    // Realistic athletic movement speed
-    const baseSpeed = 8.25 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.parachuting ? 1.15 : this.isCrouching ? 0.56 : this.isSprinting ? 1.44 : 1.0;
-    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.79 : 1);
+    // Grounded tactical movement speed (readable, serious pace!)
+    const baseSpeed = 6.9 * this.modelDef.moveSpeedMultiplier;
+    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.32 : 1.0;
+    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.78 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
     const groundResponse = wishLen < 0.05 ? 21 : reversing ? 18 : 13;
@@ -716,9 +716,23 @@ export class Soldier {
   }
 
   takeDamage(amount, attacker, weaponName, knockback, engine) {
-    if (!this.alive) return;
+    // Crew riding inside an enclosed armored Sherman tank take ZERO personal damage!
+    if (!this.alive || this.vehicle?.type === 'tank') return;
 
-    let remaining = amount;
+    let incoming = amount;
+    // Eliminate unfair 1-shot bot deaths against the player so firefights are readable & tactical!
+    if (this.isPlayer && attacker && !attacker.isPlayer) {
+      const isExplosive = /cannon|grenade|rocket|bazooka|drone|missile|bomb|flak|barrel/i.test(weaponName || '');
+      const singleHitCap = isExplosive ? 58 : 34;
+      incoming = Math.min(incoming, singleHitCap);
+      const now = engine?.elapsed ?? 0;
+      if (this._lastBotHitAt !== undefined && now - this._lastBotHitAt < 0.18) {
+        incoming *= 0.52;
+      }
+      this._lastBotHitAt = now;
+    }
+
+    let remaining = incoming;
     let hitShield = false;
     let shieldBroke = false;
 
@@ -744,6 +758,13 @@ export class Soldier {
     }
 
     const willDie = this.hp <= 0;
+    if (engine?.sound && incoming >= 6) {
+      if (this.isPlayer) {
+        engine.sound.playPainGrunt(willDie, willDie ? 0.84 : 0.66);
+      } else {
+        engine.sound.playWorldPainGrunt(this.position, willDie, willDie ? 0.68 : 0.42);
+      }
+    }
     engine.reportDamageFeedback(this, attacker, { remaining, hitShield, shieldBroke, willDie });
 
     if (willDie) {
@@ -766,11 +787,9 @@ export class Soldier {
       this.rig.root.visible = false;
     }
 
-    engine.effects.spawnExplosion(
-      this.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
-      3.4,
-      this.team === 'blue' ? 0x3b82f6 : 0xef4444
-    );
+    const hitPos = this.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+    engine.effects.spawnImpact(hitPos, 0x8a7d6d, 10);
+    engine.effects.spawnSurfaceEffect(this.position, 'dirt');
 
     // Spawn enemy loot drops when eliminated!
     if (engine.loot && this.team === 'red') {

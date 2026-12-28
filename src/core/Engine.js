@@ -47,6 +47,8 @@ export class GameEngine extends MatchSimulation {
 
     this.hemiLight = null;
     this.sunLight = null;
+    this._pmrem = new THREE.PMREMGenerator(this.renderer);
+    this._envTarget = null;
     this._shadowFrameSkip = 1;
     this._frameCounter = 0;
     this._fpsFrames = 0;
@@ -289,12 +291,50 @@ export class GameEngine extends MatchSimulation {
     this.renderer.shadowMap.needsUpdate = true;
 
     super.loadMap(mapId, modeId);
+    this._updateEnvironmentMap(def);
     this.sound.ambience.select(def.groundStyle);
     this.effects?.setAtmosphere(this.terrain);
     if (this.settings) {
       this.terrain.setFoliageDensity(this.settings.foliageDensity);
       this._applyDrawDistance(this.settings.drawDistance);
     }
+  }
+
+  _updateEnvironmentMap(def) {
+    if (!this._pmrem) return;
+    // Build a fast procedural sky+sun+horizon reflection cubemap so helicopter canopies,
+    // tank cast steel, and gunmetal barrels get crisp metallic shine & reflections!
+    const envScene = new THREE.Scene();
+    const skyGeo = new THREE.SphereGeometry(20, 16, 12);
+    const skyMat = new THREE.MeshBasicMaterial({
+      map: this.terrain?._skyTexture ?? null,
+      color: this.terrain?._skyTexture ? 0xffffff : (def.hemiSky || 0x9ec5fe),
+      side: THREE.BackSide,
+    });
+    envScene.add(new THREE.Mesh(skyGeo, skyMat));
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: def.hemiGround || 0x5c6848 })
+    );
+    groundMesh.position.y = -3;
+    envScene.add(groundMesh);
+    const sunSpot = new THREE.Mesh(
+      new THREE.SphereGeometry(2.6, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff8dc })
+    );
+    sunSpot.position.set(...(def.light?.position ?? [115, 130, 75])).normalize().multiplyScalar(14);
+    envScene.add(sunSpot);
+
+    const nextEnv = this._pmrem.fromScene(envScene, 0.04);
+    if (this._envTarget) this._envTarget.dispose();
+    this._envTarget = nextEnv;
+    this.scene.environment = nextEnv.texture;
+    skyGeo.dispose();
+    skyMat.dispose();
+    groundMesh.geometry.dispose();
+    groundMesh.material.dispose();
+    sunSpot.geometry.dispose();
+    sunSpot.material.dispose();
   }
 
   _onResize() {
