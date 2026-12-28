@@ -24,9 +24,11 @@ const gameModePills = document.getElementById('game-mode-pills');
 const sliderLook = document.getElementById('slider-look-sens');
 const sliderAds = document.getElementById('slider-ads-sens');
 const sliderVol = document.getElementById('slider-volume');
+const sliderMusic = document.getElementById('slider-music');
 const valLook = document.getElementById('val-look-sens');
 const valAds = document.getElementById('val-ads-sens');
 const valVol = document.getElementById('val-volume');
+const valMusic = document.getElementById('val-music');
 
 let selectedMapId = 'rolling_hills';
 let selectedTeamSize = 5;
@@ -60,6 +62,7 @@ function loadSettings() {
     if (saved.lookSensitivity) sliderLook.value = String(saved.lookSensitivity);
     if (saved.adsSensitivity) sliderAds.value = String(saved.adsSensitivity);
     if (typeof saved.volume === 'number') sliderVol.value = String(Math.round(saved.volume * 100));
+    if (typeof saved.musicVolume === 'number') sliderMusic.value = String(Math.round(saved.musicVolume * 100));
   } catch (_) {}
   syncSettings();
 }
@@ -68,18 +71,21 @@ function syncSettings() {
   const lookSensitivity = Number(sliderLook.value);
   const adsSensitivity = Number(sliderAds.value);
   const volume = Number(sliderVol.value) / 100;
+  const musicVolume = Number(sliderMusic.value) / 100;
   valLook.textContent = `${lookSensitivity.toFixed(2)}x`;
   valAds.textContent = `${adsSensitivity.toFixed(2)}x`;
   valVol.textContent = `${Math.round(volume * 100)}%`;
-  engine.applySettings({ lookSensitivity, adsSensitivity, volume });
+  valMusic.textContent = `${Math.round(musicVolume * 100)}%`;
+  engine.applySettings({ lookSensitivity, adsSensitivity, volume, musicVolume });
   try {
-    localStorage.setItem('toy_soldier_settings', JSON.stringify({ lookSensitivity, adsSensitivity, volume }));
+    localStorage.setItem('toy_soldier_settings', JSON.stringify({ lookSensitivity, adsSensitivity, volume, musicVolume }));
   } catch (_) {}
 }
 
 sliderLook.addEventListener('input', syncSettings);
 sliderAds.addEventListener('input', syncSettings);
 sliderVol.addEventListener('input', syncSettings);
+sliderMusic.addEventListener('input', syncSettings);
 loadSettings();
 
 function updateMapDesc() {

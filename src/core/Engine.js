@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { InputManager } from './InputManager.js';
 import { CameraRig } from './CameraRig.js';
 import { SoundFX } from '../audio/SoundFX.js';
+import { MusicPlayer } from '../audio/MusicPlayer.js';
 import { Terrain } from '../world/Terrain.js';
 import { EffectsManager } from '../world/Effects.js';
 import { Soldier } from '../entities/Soldier.js';
@@ -48,12 +49,14 @@ export class GameEngine {
     this.cameraRig = new CameraRig(this.camera);
     this.input = new InputManager(canvas);
     this.sound = new SoundFX();
+    this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
 
     this.settings = {
       lookSensitivity: 1.0,
       adsSensitivity: 1.0,
       volume: 0.85,
+      musicVolume: 0.35,
     };
 
     this.hemiLight = null;
@@ -97,7 +100,7 @@ export class GameEngine {
     requestAnimationFrame(this._loop);
   }
 
-  applySettings({ lookSensitivity, adsSensitivity, volume }) {
+  applySettings({ lookSensitivity, adsSensitivity, volume, musicVolume }) {
     if (typeof lookSensitivity === 'number') {
       this.settings.lookSensitivity = lookSensitivity;
       this.cameraRig.lookSensMult = lookSensitivity;
@@ -109,6 +112,10 @@ export class GameEngine {
     if (typeof volume === 'number') {
       this.settings.volume = volume;
       this.sound.setVolume(volume);
+    }
+    if (typeof musicVolume === 'number') {
+      this.settings.musicVolume = musicVolume;
+      this.music.setVolume(musicVolume);
     }
   }
 
@@ -290,6 +297,7 @@ export class GameEngine {
     this.input.pointerLockEnabled = true;
     this.input.requestPointerLock();
     this.sound.ensureContext();
+    this.music.start();
   }
 
   _clearMatch() {

@@ -385,9 +385,10 @@ export class ProjectileManager {
       }
 
       if (shouldExplode) {
-        this._detonate(e, engine);
+        // Remove BEFORE detonating so a projectile can NEVER detonate more than once!
         this.scene.remove(e.mesh);
         this.explosives.splice(i, 1);
+        this._detonate(e, engine);
       }
     }
   }
@@ -424,13 +425,23 @@ export class ProjectileManager {
       }
     }
 
-    for (const v of vehicles) {
+    for (const v of engine.vehicles) {
       if (!v.alive) continue;
       if (e.owner && e.owner.vehicle === v) continue;
       const dist = v.getCenter().distanceTo(e.pos);
       if (dist <= e.blastRadius + v.hitRadius) {
         const falloff = Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
         v.takeDamage(e.damage * 1.25 * falloff, e.owner, e.weaponName, engine, true);
+      }
+    }
+
+    // Also damage shootable FPV drones caught in blast!
+    if (engine.drones) {
+      for (const dr of engine.drones.drones) {
+        if (!dr.alive) continue;
+        if (dr.position.distanceTo(e.pos) <= e.blastRadius + dr.hitRadius) {
+          engine.drones.damageDrone(dr, e.damage, e.owner, e.weaponName, engine);
+        }
       }
     }
   }

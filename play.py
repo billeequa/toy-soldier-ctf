@@ -32,8 +32,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 def main():
     os.chdir(DIRECTORY)
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    with socketserver.ThreadingTCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
         url = f"http://127.0.0.1:{PORT}/"
         print(f"Toy Soldier CTF running at {url}")
         print("Press Ctrl+C to stop.")

@@ -145,18 +145,6 @@ export class HUD {
     const player = engine.player;
     if (!player) return;
 
-    // Active FPV Drones on radar
-    if (engine.drones) {
-      for (const dr of engine.drones.drones) {
-        if (!dr.alive) continue;
-        const p = toMap(dr.position.x, dr.position.z);
-        ctx.fillStyle = dr.team === 'blue' ? '#38bdf8' : '#f43f5e';
-        ctx.beginPath();
-        ctx.arc(p.mx, p.my, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
     if (engine.mode) {
       const st = engine.mode.getHUDStatus();
       this.elModeName.textContent = st.modeTitle;
