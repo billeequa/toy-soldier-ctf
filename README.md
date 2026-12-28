@@ -67,9 +67,19 @@ The game targets up to 144 FPS by default. Under **Settings → Graphics & FPS**
 
 The corner minimap remains available while playing and can be disabled in **Controls & HUD**. **Tab** opens the landscape, grid, north arrow, and scale in every mode. Conquest deployment continues to handle spawn selection.
 
+## Presentation and audio
+
+- **Mekong Valley** has wet red earth and green slopes under late-morning light. **Alpine Fjord** has bright snow, cool slate, and light flurries. **Redrock Oasis** has terracotta rock, amber afternoon light, and drifting dust. **Coral Lagoon** has clear tropical midday light, turquoise shallows, and sun-bleached timber.
+- Graded routes show worn shoulders and wheel tracks. Field buildings have weathered walls, roofs, interior finishes, and signs for their role on the map. Hangars have marked service bays and worn apron paving. Vehicles use riveted paintwork, scratches, and lower-panel grime.
+- The **Smoke & Weather** setting controls the pooled smoke, dust, splash puffs, and local weather. Reduced limits puffs and omits ambient flurries and dust. Off hides the soft effects. Tracers, muzzle flashes, and solid impact particles stay visible.
+- **Settings → Audio** saves music and effects/ambience volumes independently. Default levels are 30% music and 75% effects. Mute silences the whole mix and retains both sliders. The first click, tap, or key press enables sound. Nearby shots, impacts, explosions, and drones pan with the camera and fade with distance. Regional wind, water and calls sit under the action, with a quieter bed under roofs.
+- **“First Light”** plays in menus and on pause. **“Across the Line”** plays during a match. Both are original scores composed for this project, with locally synthesized strings, horns, mallets, and percussion. The game builds the waveforms from its own notes and envelopes in `src/audio/MusicPlayer.js`. Sample-accurate stereo loops crossfade between states.
+
+The presentation milestone's textures, signs, sky, effects, ambience, and score are generated locally by the repository's JavaScript. It uses no external image, sound, sample, score, or recording assets. The vendored Three.js library retains its own license.
+
 ## Gameplay regression checks
 
-Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` and `python tests/milestone_two.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages.
+Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` `python tests/milestone_two.py`, and `python tests/presentation_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages.
 
 ---
 

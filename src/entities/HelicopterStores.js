@@ -144,8 +144,8 @@ export class HelicopterStores {
     if (pilot.isPlayer) {
       engine.sound.playShot('rocket', 0.32);
       engine.cameraRig.addShake(0.11);
-    } else if (engine.player && heli.position.distanceTo(engine.player.position) < 120) {
-      engine.sound.playShot('rocket', 0.14);
+    } else {
+      engine.sound.playWorldShot('rocket', 0.24, heli.position, 144);
     }
     return true;
   }

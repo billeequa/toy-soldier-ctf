@@ -144,8 +144,8 @@ export class BaseVehicle {
       engine.sound.playMetalClank(this.type === 'helicopter' ? 0.55 : 0.36);
       engine.hud.flashDamage(this.armor > 0 ? 'armor' : 'red');
       engine.cameraRig.addShake(this.type === 'helicopter' ? 0.16 : 0.22);
-    } else if (this.type === 'helicopter' && engine.player && this.position.distanceTo(engine.player.position) < 85) {
-      engine.sound.playMetalClank(0.26 * (1 - this.position.distanceTo(engine.player.position) / 85));
+    } else if (this.type === 'helicopter') {
+      engine.sound.playWorldImpact('metal', this.position, 0.26, 85);
     }
 
     if (attacker && attacker.isPlayer) {
@@ -165,9 +165,7 @@ export class BaseVehicle {
     this.mesh.visible = false;
 
     engine.effects.spawnExplosion(this.getCenter(), 9.2, 0xf97316);
-    if (engine.player && this.position.distanceTo(engine.player.position) < 140) {
-      engine.sound.playExplosion(0.55);
-    }
+    engine.sound.playWorldExplosion(this.position, 0.58, 166);
 
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i];
@@ -236,7 +234,7 @@ export class JeepVehicle extends BaseVehicle {
 
   _buildMesh() {
     const metalTex = getMilitaryMetalTextures();
-    const paintHex = this.team === 'blue' ? 0x3b5878 : 0x6e3a36;
+    const paintHex = this.team === 'blue' ? 0x537b97 : 0x91504a;
     const stripeHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
     const paintMat = new THREE.MeshStandardMaterial({
       color: paintHex,
@@ -610,7 +608,7 @@ export class HelicopterVehicle extends BaseVehicle {
   _buildAlouetteIIIMesh() {
     const metalTex = getMilitaryMetalTextures();
     const teamHex = this.team === 'blue' ? 0x2563eb : 0xb91c1c;
-    const bodyHex = this.team === 'blue' ? 0x3b546e : 0x6b3a36;
+    const bodyHex = this.team === 'blue' ? 0x567b91 : 0x945949;
     const bodyMat = new THREE.MeshStandardMaterial({
       color: bodyHex,
       map: metalTex.map,
@@ -1113,12 +1111,11 @@ export class HelicopterVehicle extends BaseVehicle {
 
     if (this.minigunSoundCooldown <= 0) {
       this.minigunSoundCooldown = 0.06;
-      const dist = engine.player ? this.position.distanceTo(engine.player.position) : 0;
       if (pilot.isPlayer) {
         engine.sound.playShot('minigun', 0.24);
         engine.cameraRig.addShake(inFlir ? 0.01 : 0.022);
-      } else if (dist < 130) {
-        engine.sound.playShot('minigun', 0.12 * (1 - dist / 130));
+      } else {
+        engine.sound.playWorldShot('minigun', 0.19, this.position, 132);
       }
     }
   }

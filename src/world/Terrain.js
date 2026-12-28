@@ -3,15 +3,18 @@ import { getMap } from '../registries/maps.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
+import { finishCanvas, finishRandom, surfaceFinish } from './SurfaceFinish.js';
 import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
-  getTerrainTextures,
   getWoodCrateTexture,
   getConcreteTexture,
   getSandbagTexture,
   getRockTexture,
   getBarkTexture,
+  getMilitaryMetalTextures,
 } from './Textures.js';
+
+const TERRAIN_SEGMENTS = 168;
 
 /**
  * Large textured rolling terrain with:
@@ -61,12 +64,13 @@ export class Terrain {
 
     this._waterMesh = null;
     this._buildSkyDome();
-    this._buildTerrainMesh();
-    this._buildWaterPlane();
+    const groundPositions = this._buildTerrainMesh();
+    this._buildWaterPlane(groundPositions);
     this._buildBases();
     for (const airfield of this.airfieldList) airfield.build(this);
     addFieldStructures(this);
     this._buildCoverAndProps();
+    this._batchTrees();
     this._buildInstancedFoliage();
     this._rebuildObstacleGrid();
     this.navigation = new InfantryNavigation(this);
@@ -109,8 +113,8 @@ export class Terrain {
 
   update(dt) {
     if (this._waterMesh && this._waterMesh.material.map) {
-      this._waterMesh.material.map.offset.x += dt * 0.035;
-      this._waterMesh.material.map.offset.y += dt * 0.02;
+      this._waterMesh.material.map.offset.x = (this._waterMesh.material.map.offset.x + dt * 0.035) % 1;
+      this._waterMesh.material.map.offset.y = (this._waterMesh.material.map.offset.y + dt * 0.02) % 1;
     }
   }
 
@@ -183,6 +187,12 @@ export class Terrain {
     });
     if (x !== position.x) velocity.x = 0;
     if (z !== position.z) velocity.z = 0;
+  }
+
+  isSheltered({ x, y, z }) {
+    const site = this._structureAt(x, z);
+    if (site && y >= site.y && y < site.y + 3.65) return true;
+    return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
   }
 
   getSurfaceAt({ x, z }) {
@@ -364,11 +374,13 @@ export class Terrain {
     if (ob.mesh && ob.hp > 0) {
       const dmgFrac = 1 - Math.max(0, ob.hp / ob.maxHp);
       ob.mesh.rotation.z = Math.sin(ob.hp * 0.7) * dmgFrac * 0.14;
+      if (ob.treeParts) this._updateTreeInstances(ob);
     }
 
     if (ob.hp <= 0) {
       ob.alive = false;
       this.navigation?.clearCache();
+      if (ob.treeParts) this._updateTreeInstances(ob);
       const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
       if (ob.mesh && ob.mesh.parent) {
         ob.mesh.parent.remove(ob.mesh);
@@ -378,9 +390,7 @@ export class Terrain {
         if (ob.kind === 'barrel') {
           // Explosive fuel barrel chain blast!
           engine.effects.spawnExplosion(center, 7.5, 0xf97316);
-          if (engine.player && center.distanceTo(engine.player.position) < 95) {
-            engine.sound.playExplosion(0.42 * (1 - center.distanceTo(engine.player.position) / 95));
-          }
+          engine.sound.playWorldExplosion(center, 0.42, 115);
           // Hurt nearby soldiers & props
           for (const s of engine.soldiers) {
             if (!s.alive) continue;
@@ -394,12 +404,7 @@ export class Terrain {
           }
         } else {
           engine.effects.spawnImpact(center, chipColor, ob.kind === 'rock' ? 16 : 12);
-          if (engine.player && center.distanceTo(engine.player.position) < 85) {
-            engine.sound.playPropBreak(
-              ob.kind,
-              0.38 * (1 - center.distanceTo(engine.player.position) / 85)
-            );
-          }
+          engine.sound.playWorldBreak(ob.kind, center, 0.38);
         }
       }
     }
@@ -423,71 +428,89 @@ export class Terrain {
     }
   }
 
-  _createGroundDetailTexture() {
-    const size = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#e8e8e8';
-    ctx.fillRect(0, 0, size, size);
+  _buildSkyDome() {
+    const def = this.mapDef;
+    this._skyTexture = finishCanvas(1024, 512, (ctx, width, height) => {
+      const gradient = ctx.createLinearGradient(0, 0, 0, height);
+      gradient.addColorStop(0, def.skyTop || '#3889bd');
+      gradient.addColorStop(0.35, def.skyTop || '#3889bd');
+      gradient.addColorStop(0.53, def.skyHorizon || '#c6e1e9');
+      gradient.addColorStop(1, def.skyHorizon || '#c6e1e9');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
 
-    // Subtle multi-scale organic grass/soil grain
-    for (let i = 0; i < 4200; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const shade = 212 + Math.floor((Math.random() - 0.5) * 44);
-      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-      ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(42, 42);
-    return tex;
+      const random = finishRandom(109 + (def.groundStyle || 'loam').charCodeAt(1));
+      const sun = new THREE.Vector3(...(def.light?.position ?? [115, 130, 75])).normalize();
+      const sunX = (Math.atan2(sun.z, -sun.x) / (Math.PI * 2) + 1) % 1 * width;
+      const sunY = Math.acos(sun.y) / Math.PI * height;
+      const glow = (x, y, rx, ry, center, mid) => {
+        for (const shift of [-width, 0, width]) {
+          ctx.save();
+          ctx.translate(x + shift, y);
+          ctx.scale(rx, ry);
+          const cloud = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+          cloud.addColorStop(0, center);
+          cloud.addColorStop(0.52, mid);
+          cloud.addColorStop(1, '#ffffff00');
+          ctx.fillStyle = cloud;
+          ctx.fillRect(-1, -1, 2, 2);
+          ctx.restore();
+        }
+      };
+      glow(sunX, sunY, 165, 95, '#fff3cbbc', '#fff3cb4a');
+      const density = def.light?.cloud ?? 0.6;
+      for (let i = 0; i < 23; i++) {
+        const x = random() * width, y = 98 + random() * 151;
+        const spread = 15 + random() * 56;
+        for (let puff = 0; puff < 7; puff++) {
+          const peak = (0.2 + random() * 0.45) * density;
+          const px = x + (random() - 0.5) * spread * 3;
+          const py = y + (random() - 0.5) * 15;
+          glow(px, py, spread * (0.35 + random()), 3 + random() * 9,
+            `rgba(246,250,255,${peak})`, `rgba(246,250,255,${peak * 0.61})`);
+        }
+      }
+      glow(sunX, sunY, 13, 13, '#fffcee', '#fffbe5df');
+    });
+    this._skyTexture.wrapT = THREE.ClampToEdgeWrapping;
+    const material = new THREE.MeshBasicMaterial({
+      map: this._skyTexture, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false,
+    });
+    // Keep the sky behind the landscape even when the performance preset lowers the clip distance.
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n gl_Position.z = gl_Position.w;');
+    };
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 36, 24), material);
+    this.group.add(sky);
   }
 
-  _buildSkyDome() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 384;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, this.mapDef.skyTop || '#67828d');
-    grad.addColorStop(0.57, this.mapDef.skyHorizon || '#c6c5b6');
-    grad.addColorStop(1, this.mapDef.skyHorizon || '#c6c5b6');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const cloud = this.mapDef.light?.cloud ?? 0.6;
-    for (let i = 0; i < 14; i++) {
-      const x = i * 83 % canvas.width;
-      const y = 35 + i * 29 % 84;
-      for (const shift of [-canvas.width, 0, canvas.width]) {
-        ctx.save();
-        ctx.translate(x + shift, y);
-        ctx.scale(4.9, 0.49);
-        const bank = ctx.createRadialGradient(0, 0, 0, 0, 0, 22);
-        bank.addColorStop(0, `rgba(223,226,218,${cloud * (0.22 + i % 4 * 0.095)})`);
-        bank.addColorStop(1, 'rgba(223,226,218,0)');
-        ctx.fillStyle = bank;
-        ctx.fillRect(-22, -22, 44, 44);
-        ctx.restore();
+  _travelWear(x, z) {
+    if (!this.travelRoutes.length) {
+      const lane = this.groundLaneX(z);
+      return lane === null ? 0 : 0.65 * (1 - THREE.MathUtils.smoothstep(Math.abs(x - lane), 1, 6));
+    }
+    let wear = 0;
+    for (const [route, width] of this.travelRoutes) {
+      for (let i = 1; i < route.length; i++) {
+        const [ax, az] = route[i - 1], [bx, bz] = route[i];
+        if (z < az - width - 2 || z > bz + width + 2 ||
+            x < Math.min(ax, bx) - width - 2 || x > Math.max(ax, bx) + width + 2) continue;
+        const dx = bx - ax, dz = bz - az;
+        const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+        const offset = Math.hypot(x - ax - t * dx, z - az - t * dz);
+        const shoulder = 1 - THREE.MathUtils.smoothstep(offset, width * 0.68, width + 1.7);
+        // Two broad bands of compacted ground fade into the graded shoulder.
+        const track = 1 - THREE.MathUtils.smoothstep(Math.abs(offset - width * 0.52), 0.25, 1.5);
+        wear = Math.max(wear, shoulder * (0.66 + track * 0.32));
       }
     }
-    const skyTex = new THREE.CanvasTexture(canvas);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    this._skyTexture = skyTex;
-    const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(420, 28, 18),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false })
-    );
-    this.group.add(sky);
+    return wear;
   }
 
   _buildTerrainMesh() {
     const size = this.halfSize * 2;
-    const segs = 168;
-    const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+    const geo = new THREE.PlaneGeometry(size, size, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -497,7 +520,7 @@ export class Terrain {
     const cMid = new THREE.Color(pal.mid);
     const cHigh = new THREE.Color(pal.high);
     const cSlope = new THREE.Color(pal.slope || '#6e7068');
-    const cWetMud = new THREE.Color('#5a4e3c');
+    const cWetMud = new THREE.Color(pal.wet ?? pal.slope);
     const cPath = new THREE.Color(pal.path);
     const cWear = new THREE.Color(pal.slope);
     const tmp = new THREE.Color();
@@ -521,7 +544,7 @@ export class Terrain {
       // Natural organic hillside mottling so terrain never looks flat/uniform
       const mottle = Math.sin(x * 0.085 + 0.5) * Math.cos(z * 0.078 - 0.4);
       const patch = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.18);
-      tmp.multiplyScalar(1 + mottle * 0.12 + patch * 0.063);
+      tmp.multiplyScalar(1 + mottle * 0.16 + patch * 0.095);
       if (patch < -0.58) tmp.lerp(cWear, (0.58 + patch) * -0.36);
 
       // Wet dark shoreline mud right along river & lagoon edges!
@@ -537,13 +560,9 @@ export class Terrain {
         tmp.lerp(cSlope, Math.min(0.84, (steepness - 0.045) * 5.2));
       }
 
-      // Winding dirt supply road between bases
-      const lane = this.groundLaneX(z);
-      const roadDist = lane === null ? Infinity : Math.abs(x - lane + Math.sin(z * 0.13) * 0.76);
-      if (roadDist < 6.0 && Math.abs(z) < bz + 4) {
-        const edge = 1 - THREE.MathUtils.smoothstep(roadDist, 1.0, 6.0);
-        tmp.lerp(cPath, edge * (0.59 + patch * 0.17));
-      }
+      const wear = this._travelWear(x, z);
+      tmp.lerp(cPath, wear * (0.93 + patch * 0.05));
+      tmp.multiplyScalar(1 - wear * 0.12);
 
       const baseDistance = Math.min(Math.hypot(x, z + bz), Math.hypot(x, z - bz));
       if (baseDistance < 19) tmp.lerp(cPath, (1 - baseDistance / 19) * 0.35);
@@ -556,12 +575,11 @@ export class Terrain {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const tTex = getTerrainTextures(44);
+    const groundMap = surfaceFinish(this.mapDef.groundStyle ?? 'loam');
+    groundMap.repeat.set(48, 48);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: tTex.map,
-      bumpMap: tTex.bump,
-      bumpScale: 0.36,
+      map: groundMap,
       roughness: 0.94,
       metalness: 0.02,
     });
@@ -569,39 +587,53 @@ export class Terrain {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.group.add(mesh);
+    return pos;
   }
 
-  _buildWaterPlane() {
+  _buildWaterPlane(groundPositions) {
     if (this.mapDef.waterLevel === null || this.mapDef.waterLevel === undefined) return;
-    // Procedural shimmering water normal/albedo canvas texture
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 420; i++) {
-      const a = 0.06 + Math.random() * 0.14;
-      ctx.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${a})` : `rgba(180,235,255,${a})`;
-      ctx.fillRect(Math.random() * 128, Math.random() * 128, 10 + Math.random() * 18, 2);
-    }
-    const wTex = new THREE.CanvasTexture(c);
-    wTex.wrapS = THREE.RepeatWrapping;
-    wTex.wrapT = THREE.RepeatWrapping;
-    wTex.repeat.set(28, 28);
+    const wTex = finishCanvas(128, 128, (ctx, size) => {
+      ctx.fillStyle = '#e7f2f2';
+      ctx.fillRect(0, 0, size, size);
+      const random = finishRandom(2309);
+      for (let row = 0; row < 24; row++) {
+        const y = row * size / 24;
+        const phase = random() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.strokeStyle = row % 3 ? '#ffffffb0' : '#96b1be83';
+        ctx.lineWidth = 0.45 + random() * 0.9;
+        for (let x = 0; x <= size; x += 2) {
+          const wave = Math.sin(x / size * Math.PI * 4 + phase) * 1.7;
+          ctx.lineTo(x, y + wave);
+        }
+        ctx.stroke();
+      }
+    });
+    wTex.repeat.set(16, 35);
+    wTex.anisotropy = 4;
 
-    const size = this.halfSize * 2.05;
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(size, size),
-      new THREE.MeshStandardMaterial({
-        color: this.mapDef.waterColor || 0x18b4d6,
-        map: wTex,
-        transparent: true,
-        opacity: 0.88,
-        roughness: 0.33,
-        metalness: 0.13,
-      })
-    );
+    // Reuse every third ground vertex for shallows without resampling the terrain.
+    const size = this.halfSize * 2;
+    const stride = 3;
+    const segments = TERRAIN_SEGMENTS / stride;
+    const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
+    const positions = geometry.attributes.position;
+    const colors = new Float32Array(positions.count * 3);
+    const deep = new THREE.Color(this.mapDef.waterColor);
+    const shallow = new THREE.Color(this.mapDef.waterShallow ?? this.mapDef.waterColor);
+    const swatch = new THREE.Color();
+    for (let i = 0; i < positions.count; i++) {
+      const row = Math.floor(i / (segments + 1));
+      const column = i % (segments + 1);
+      const groundIndex = stride * (row * (TERRAIN_SEGMENTS + 1) + column);
+      const depth = this.mapDef.waterLevel - groundPositions.getY(groundIndex);
+      swatch.lerpColors(shallow, deep, THREE.MathUtils.smoothstep(depth, 0.02, 1.9));
+      swatch.toArray(colors, i * 3);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const water = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+      vertexColors: true, map: wTex, transparent: true, opacity: 0.91, roughness: 0.36, metalness: 0.04,
+    }));
     water.rotation.x = -Math.PI / 2;
     water.position.y = this.mapDef.waterLevel;
     water.receiveShadow = true;
@@ -739,17 +771,24 @@ export class Terrain {
     };
 
     const pal = this.mapDef.colors;
-    const rockMat = new THREE.MeshStandardMaterial({ color: pal.rock, map: getRockTexture(), roughness: 0.92, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: pal.rock, map: surfaceFinish('stone'), roughness: 0.92, flatShading: true,
+    });
     const crateMat = new THREE.MeshStandardMaterial({ color: 0xd6b896, map: getWoodCrateTexture(), roughness: 0.84 });
     const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x5c3c1e, roughness: 0.86 });
     const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xb92626, roughness: 0.48, metalness: 0.35 });
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc55732, map: getMilitaryMetalTextures().map, roughness: 0.66, metalness: 0.20 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.86 });
-    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, roughness: 0.86 });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xc5ceca, roughness: 0.88 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
+    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe4f2ff, roughness: 0.88 });
     const pineVariants = [pineBranches(1), pineBranches(5), pineBranches(10)];
     const palmGeo = palmFrond();
+    const shapes = new Map();
+    const treeShape = (key, create) => {
+      if (!shapes.has(key)) shapes.set(key, create());
+      return shapes.get(key);
+    };
     if (this.mapDef.propStyle === 'palm') {
       leafMat.side = THREE.DoubleSide;
       leafAltMat.side = THREE.DoubleSide;
@@ -890,7 +929,8 @@ export class Terrain {
       }
 
       if (this.mapDef.propStyle === 'palm') {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.36 * scale, 6.0 * scale, 8), trunkMat);
+        const trunk = new THREE.Mesh(treeShape('palm', () => new THREE.CylinderGeometry(0.2, 0.36, 6, 8)), trunkMat);
+        trunk.scale.setScalar(scale);
         trunk.position.y = 2.9 * scale;
         trunk.rotation.z = (rand() - 0.5) * 0.28;
         trunk.castShadow = true;
@@ -914,13 +954,16 @@ export class Terrain {
           prop.add(mesa);
           this.obstacles.push({ x, z, radius: 2.1 * scale, height: 4.0 * scale, baseY: y, kind: 'rock', hp: 460, maxHp: 460, mesh: prop, alive: true });
         } else {
-          const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.34 * scale, 2.8 * scale, 5, 8), leafMat);
+          const stem = new THREE.Mesh(treeShape('cactus stem', () => new THREE.CapsuleGeometry(0.34, 2.8, 5, 8)), leafMat);
+          stem.scale.setScalar(scale);
           stem.position.y = 1.7 * scale;
           stem.castShadow = true;
-          const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 1.1 * scale, 4, 6), leafMat);
+          const armL = new THREE.Mesh(treeShape('cactus left', () => new THREE.CapsuleGeometry(0.22, 1.1, 4, 6)), leafMat);
+          armL.scale.setScalar(scale);
           armL.position.set(-0.66 * scale, 2.0 * scale, 0);
           armL.rotation.z = 0.45;
-          const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 0.95 * scale, 4, 6), leafMat);
+          const armR = new THREE.Mesh(treeShape('cactus right', () => new THREE.CapsuleGeometry(0.22, 0.95, 4, 6)), leafMat);
+          armR.scale.setScalar(scale);
           armR.position.set(0.62 * scale, 1.6 * scale, 0);
           armR.rotation.z = -0.45;
           prop.add(stem, armL, armR);
@@ -928,28 +971,29 @@ export class Terrain {
           this.obstacles.push({ x, z, radius: 0.7 * scale, height: 3.4 * scale, baseY: y, kind: 'tree', hp: 90, maxHp: 90, mesh: prop, alive: true });
         }
       } else if (this.mapDef.propStyle === 'forest' && i % 3 === 0) {
-        // Stylized Fortnite-like rounded broadleaf oak tree!
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.5 * scale, 3.2 * scale, 8), trunkMat);
+        const trunk = new THREE.Mesh(treeShape('broadleaf trunk', () => new THREE.CylinderGeometry(0.32, 0.5, 3.2, 8)), trunkMat);
+        trunk.scale.setScalar(scale);
         trunk.position.y = 1.5 * scale;
         trunk.castShadow = true;
         prop.add(trunk);
         const foliageMat = i % 2 === 0 ? leafMat : leafAltMat;
-        const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1 * scale, 1), foliageMat);
+        const crown = treeShape('crown', () => new THREE.DodecahedronGeometry(1, 1));
+        const c1 = new THREE.Mesh(crown, foliageMat);
         c1.position.set(0, 4.3 * scale, 0);
         c1.castShadow = true;
-        c1.scale.set(1.24, 0.82, 1.06);
+        c1.scale.set(1.24, 0.82, 1.06).multiplyScalar(2.1 * scale);
         c1.rotation.y = i * 0.44;
-        const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45 * scale, 1), foliageMat);
+        const c2 = new THREE.Mesh(crown, foliageMat);
         c2.position.set(1.1 * scale, 3.8 * scale, 0.7 * scale);
-        const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4 * scale, 1), foliageMat);
+        const c3 = new THREE.Mesh(crown, foliageMat);
         c3.position.set(-1.0 * scale, 3.9 * scale, -0.6 * scale);
-        c2.scale.set(1.16, 0.66, 1.13);
-        c3.scale.set(0.98, 0.79, 1.22);
+        c2.scale.set(1.16, 0.66, 1.13).multiplyScalar(1.45 * scale);
+        c3.scale.set(0.98, 0.79, 1.22).multiplyScalar(1.4 * scale);
         c2.castShadow = c3.castShadow = true;
         prop.add(c1, c2, c3);
         this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 140, maxHp: 140, mesh: prop, alive: true });
       } else {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.41, 4.8, 7), trunkMat);
+        const trunk = new THREE.Mesh(treeShape('pine', () => new THREE.CylinderGeometry(0.21, 0.41, 4.8, 7)), trunkMat);
         trunk.scale.setScalar(scale);
         trunk.position.y = 2.32 * scale;
         trunk.castShadow = true;
@@ -975,6 +1019,50 @@ export class Terrain {
       }
 
       this.group.add(prop);
+    }
+  }
+
+  _batchTrees() {
+    const batches = new Map();
+    this._treeMatrix = new THREE.Matrix4();
+    this._hiddenTreeMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const obstacle of this.obstacles) {
+      if (obstacle.kind !== 'tree') continue;
+      const tree = obstacle.mesh;
+      obstacle.treeParts = [];
+      tree.updateMatrix();
+      for (const part of tree.children) {
+        part.updateMatrix();
+        const key = [part.geometry.id, part.material.id, part.castShadow].join('/');
+        if (!batches.has(key)) batches.set(key, []);
+        batches.get(key).push({ obstacle, part });
+      }
+      this.group.remove(tree);
+    }
+    for (const batch of batches.values()) {
+      const { part: first } = batch[0];
+      const mesh = new THREE.InstancedMesh(first.geometry, first.material, batch.length);
+      mesh.castShadow = first.castShadow;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      batch.forEach(({ obstacle, part }, index) => {
+        mesh.setMatrixAt(index, this._treeMatrix.multiplyMatrices(obstacle.mesh.matrix, part.matrix));
+        obstacle.treeParts.push({ mesh, index, local: part.matrix });
+      });
+      mesh.computeBoundingSphere();
+      // Damage can tilt a tree slightly beyond its original bounds.
+      mesh.boundingSphere.radius += 2;
+      this.group.add(mesh);
+    }
+  }
+
+  _updateTreeInstances(obstacle) {
+    obstacle.mesh.updateMatrix();
+    for (const { mesh, index, local } of obstacle.treeParts) {
+      const matrix = obstacle.alive
+        ? this._treeMatrix.multiplyMatrices(obstacle.mesh.matrix, local)
+        : this._hiddenTreeMatrix;
+      mesh.setMatrixAt(index, matrix);
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -1046,6 +1134,7 @@ export class Terrain {
     });
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
     let placed = 0;
+    const tuftShade = new THREE.Color();
     for (let attempt = 0; attempt < bushCount * 2 && placed < bushCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 18);
       const z = (rand() * 2 - 1) * (this.halfSize - 18);
@@ -1059,10 +1148,13 @@ export class Terrain {
       const s = 0.65 + rand() * 1.15;
       dummy.scale.set(s * 1.25, s * (0.7 + rand() * 0.6), s * 1.25);
       dummy.updateMatrix();
+      const shade = .84 + (Math.sin(x * .6 + z * .38) + 1) * .13;
+      bushes.setColorAt(placed, tuftShade.setRGB(shade, shade * 1.03, shade * .89));
       bushes.setMatrixAt(placed++, dummy.matrix);
     }
     bushes.count = placed;
     bushes.instanceMatrix.needsUpdate = true;
+    if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
     this._bushMesh = bushes;
     this._maxBushes = placed;
     this.group.add(bushes);
@@ -1122,7 +1214,10 @@ export class Terrain {
       if (object.isInstancedMesh) object.dispose();
     });
     for (const geometry of geometries) geometry.dispose();
-    for (const material of materials) material.dispose();
+    for (const material of materials) {
+      if (material.userData.ownedMap) material.map.dispose();
+      material.dispose();
+    }
     this._waterMesh?.material.map.dispose();
     this._skyTexture?.dispose();
   }

@@ -53,13 +53,14 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.16;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.18, 580);
     this.cameraRig = new CameraRig(this.camera);
     this.input = new InputManager(canvas);
     this.sound = new SoundFX();
+    this.sound.listener = this.camera;
     this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
     this.battlefieldMap = new BattlefieldMap(this);
@@ -72,6 +73,7 @@ export class GameEngine {
       renderScale: 0.9,
       shadowQuality: 'medium', // 'off' | 'low' | 'medium' | 'high'
       drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
+      effectQuality: 'full',
       foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
       fov: 70,
       shakeScale: 1.0,
@@ -84,8 +86,8 @@ export class GameEngine {
       crosshairScale: 1.0,
       showMinimap: true,
       showKillFeed: true,
-      volume: 0.85,
-      musicVolume: 0.35,
+      volume: 0.75,
+      musicVolume: 0.30,
       muted: false,
     };
 
@@ -105,6 +107,7 @@ export class GameEngine {
     this.loadMap(this.selectedMapId);
 
     this.effects = new EffectsManager(this.scene);
+    this.effects.setAtmosphere(this.terrain);
     this.projectiles = new ProjectileManager(this.scene);
     this.loot = new LootManager(this.scene);
     this.drones = new DroneManager(this.scene);
@@ -152,8 +155,9 @@ export class GameEngine {
     this.cameraRig.shakeScale = s.shakeScale;
 
     // Audio
-    this.sound.setVolume(s.muted ? 0 : s.volume);
-    this.music.setVolume(s.muted ? 0 : s.musicVolume);
+    this.sound.setMuted(s.muted);
+    this.sound.setVolume(s.volume);
+    this.music.setVolume(s.musicVolume);
 
     // Resolution / Render Scale
     this._updateRenderScale();
@@ -164,6 +168,7 @@ export class GameEngine {
     // Draw Distance / Fog & Foliage
     this._applyDrawDistance(s.drawDistance);
     if (this.terrain) this.terrain.setFoliageDensity(s.foliageDensity);
+    this.effects.setQuality(s.effectQuality);
 
     // HUD & Crosshair
     this.hud.applySettings(s);
@@ -255,6 +260,8 @@ export class GameEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     this.terrain = new Terrain(this.scene, mapId, { conquest: modeId === 'conquest' });
+    this.sound.ambience.select(def.groundStyle);
+    this.effects?.setAtmosphere(this.terrain);
     if (this.settings) {
       this.terrain.setFoliageDensity(this.settings.foliageDensity);
       this._applyDrawDistance(this.settings.drawDistance);
@@ -367,8 +374,20 @@ export class GameEngine {
       this.input.pointerLockEnabled = true;
       this.input.requestPointerLock();
     }
-    this.sound.ensureContext();
-    this.music.start();
+    this.music.setState('combat');
+  }
+
+  async unlockAudio() {
+    if (await this.sound.unlock()) this.music.start();
+  }
+
+  returnToMenu() {
+    this.running = false;
+    this.paused = true;
+    this.matchEnded = false;
+    this._clearMatch();
+    this.hud.setVisible(false);
+    this.music.setState('menu');
   }
 
   _clearMatch() {
@@ -380,6 +399,7 @@ export class GameEngine {
     for (const v of this.vehicles) v.dispose();
     if (this.mode) this.mode.dispose();
     this.projectiles.clear();
+    this.effects.clear();
     this.loot.clear();
     this.drones.clear();
     this.soldiers = [];
@@ -518,6 +538,7 @@ export class GameEngine {
   setPaused(paused) {
     if (!this.running || this.matchEnded) return;
     this.paused = paused;
+    this.music.setState(paused ? 'menu' : 'combat');
     if (paused) {
       this.setBattlefieldMapOpen(false, false);
       this.closeHangarLoadout(false);
@@ -550,6 +571,7 @@ export class GameEngine {
 
   endMatch(winnerTeam) {
     this.matchEnded = true;
+    this.music.setState('menu');
     this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
     this.deployment = null;
@@ -1043,6 +1065,8 @@ export class GameEngine {
 
     if (this.terrain) this.terrain.update(dt);
 
+    this.sound.ambience.update(this.terrain, this.camera.position, this.running && !this.paused && !this.matchEnded);
+
     if (!this.running) {
       this._previewAngle += dt * 0.1;
       this.camera.position.set(
@@ -1092,6 +1116,7 @@ export class GameEngine {
       this.drones.update(dt, this);
       if (!this.matchEnded) this.fleet.update(dt);
       this.loot.update(dt, this);
+      this.effects.updateWeather(dt, this.terrain, this.camera);
       this.effects.update(dt);
       this.effects.updateContactShadows(this.soldiers, this.terrain);
       if (this.mode) this.mode.onUpdate(dt);

@@ -175,10 +175,8 @@ export class ProjectileManager {
     const color = { metal: 0xffce79, concrete: 0xb6b2a9, wood: 0xb28c61, snow: 0xe3e9ea,
       dirt: 0x9d885e, sand: 0xcdb38a, water: 0x99c5cd };
     engine.effects.spawnImpact(point, color[surface] ?? color.dirt, surface === 'metal' ? 4 : 2);
-    if (engine.player) {
-      const distance = point.distanceTo(engine.player.position);
-      if (distance < 45) engine.sound.playSurfaceImpact(surface, 0.24 * (1 - distance / 45));
-    }
+    engine.effects.spawnSurfaceEffect(point, surface);
+    engine.sound.playWorldImpact(surface, point, 0.25);
   }
 
   _buildMissileMesh() {
@@ -496,9 +494,7 @@ export class ProjectileManager {
     };
     explosive.mesh.rotation.set(0, 0, 0);
     explosive.mesh.position.copy(explosive.pos);
-    if (hitVehicle && engine.player && explosive.pos.distanceTo(engine.player.position) < 40) {
-      engine.sound.playMetalClank(0.22);
-    }
+    if (hitVehicle) engine.sound.playWorldImpact('metal', explosive.pos, 0.22, 48);
     return 'attached';
   }
 
@@ -546,12 +542,10 @@ export class ProjectileManager {
       }
     }
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
+    engine.sound.playWorldExplosion(e.pos, 0.58, 164);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
-      if (dist < 140) {
-        engine.sound.playExplosion(0.55 * (1 - dist / 140));
-      }
       if (dist < 26) {
         engine.cameraRig.addShake(0.6 * (1 - dist / 26));
       }

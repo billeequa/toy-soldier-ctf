@@ -470,9 +470,9 @@ export class Soldier {
       this.position.y = groundY;
       if (this.parachuting) {
         this.parachuting = false;
-        engine.effects.spawnHopDust(this.position);
+        engine.effects.spawnHopDust(this.position, terrain.getSurfaceAt(this.position));
       } else if (this.velocity.y < -6.5) {
-        engine.effects.spawnHopDust(this.position);
+        engine.effects.spawnHopDust(this.position, terrain.getSurfaceAt(this.position));
         if (this.isPlayer) {
           engine.sound.playFootstep(terrain.getSurfaceAt(this.position), 1);
           engine.cameraRig.addShake(0.06);
@@ -511,7 +511,7 @@ export class Soldier {
       if (this.isPlayer) {
         engine.sound.playFootstep(terrain.getSurfaceAt(this.position), this.isCrouching ? 0.32 : this.isSprinting ? 0.8 : 0.52);
       } else if (Math.random() < 0.12) {
-        engine.effects.spawnHopDust(this.position);
+        engine.effects.spawnHopDust(this.position, terrain.getSurfaceAt(this.position));
       }
     }
 
@@ -622,11 +622,8 @@ export class Soldier {
       engine.sound.playShot(w.id, 0.36);
       engine.cameraRig.addShotRecoil((SHOT_RECOIL[w.id] ?? 0.025) * (isAiming ? 0.72 : 1));
       engine.effects.spawnMuzzleFlash(muzzle, baseDir);
-    } else if (engine.player) {
-      const dist = this.position.distanceTo(engine.player.position);
-      if (dist < 85) {
-        engine.sound.playShot(w.id, 0.14 * (1 - dist / 85));
-      }
+    } else {
+      engine.sound.playWorldShot(w.id, 0.20, muzzle, 112);
     }
 
     return true;

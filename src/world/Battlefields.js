@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getConcreteTexture, getMilitaryMetalTextures, getWoodCrateTexture } from './Textures.js';
+import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
 export const BATTLEFIELDS = {
@@ -13,7 +13,7 @@ export const BATTLEFIELDS = {
     ],
     cover: [[-24,-70,'crate'],[-39,-58,'sandbag'],[-25,-26,'rock'],[10,-26,'sandbag'],[12,17,'crate'],
       [-31,19,'sandbag'],[-27,53,'rock'],[-25,73,'crate'],[-51,99,'sandbag'],[-56,-38,'rock'],[-56,51,'crate']],
-    wall: 0x8b785f, roof: 0x525f4d,
+    wall: 0xb69a71, roof: 0x677a5c, finish: 'boards', accent: '#e1aa48', interior: 0xd1bf98,
   },
   alpine_peaks: {
     objectives: [['A', 'Avalanche Gate', 27, -87, 12], ['B', 'Weather Station', 47, 0, 20], ['C', 'Glacier Depot', 24, 80, 13]],
@@ -25,7 +25,7 @@ export const BATTLEFIELDS = {
     ],
     cover: [[16,-69,'rock'],[44,-69,'crate'],[24,-33,'rock'],[55,-24,'sandbag'],[63,21,'rock'],
       [30,29,'sandbag'],[11,61,'rock'],[37,65,'crate'],[28,103,'sandbag'],[73,-21,'rock'],[70,54,'rock']],
-    wall: 0x879290, roof: 0x414f56,
+    wall: 0xa0b5bf, roof: 0x627e99, finish: 'masonry', accent: '#91c9f1', interior: 0xd4e2e7,
   },
   desert_dunes: {
     objectives: [['A', 'Wash Crossing', -38, -82, 8], ['B', 'Mesa Yard', -12, 0, 15], ['C', 'Oasis Market', -47, 73, 9]],
@@ -37,7 +37,7 @@ export const BATTLEFIELDS = {
     ],
     cover: [[-46,-65,'rock'],[-20,-56,'sandbag'],[-34,-29,'rock'],[6,-22,'rock'],[10,14,'rock'],
       [-37,21,'crate'],[-46,46,'rock'],[-28,76,'sandbag'],[-50,91,'crate'],[-67,-34,'rock'],[-66,26,'rock']],
-    wall: 0xb58862, roof: 0x785540,
+    wall: 0xd5946d, roof: 0x9d624a, finish: 'masonry', accent: '#ec9662', interior: 0xead1a8,
   },
   lagoon_islands: {
     objectives: [['A', 'Reed Landing', -25, -86, 6], ['B', 'Radio Island', 7, 0, 10], ['C', 'Palm Landing', -30, 80, 6]],
@@ -49,7 +49,7 @@ export const BATTLEFIELDS = {
     ],
     cover: [[-30,-68,'crate'],[0,-64,'sandbag'],[-23,-34,'sandbag'],[12,-22,'crate'],[9,18,'sandbag'],
       [-27,22,'rock'],[-27,61,'crate'],[-18,95,'sandbag'],[-47,-42,'rock'],[-53,35,'rock'],[-46,64,'crate']],
-    wall: 0x9a8668, roof: 0x55716d,
+    wall: 0xd9bd88, roof: 0x408a84, finish: 'boards', accent: '#61d3c1', interior: 0xf3dfaf,
   },
 };
 
@@ -108,15 +108,15 @@ export function initializeBattlefield(terrain, bz) {
 
 export function addFieldStructures(terrain) {
   if (!terrain.battlefield) return;
-  const metal = getMilitaryMetalTextures();
-  const material = (color, map) => new THREE.MeshStandardMaterial({ color, map, roughness: 0.83 });
-  const wall = material(terrain.battlefield.wall, getConcreteTexture());
-  const roof = material(terrain.battlefield.roof, metal.map);
-  const floor = material(0x8e8173, getConcreteTexture());
-  const trim = material(0x695848, getWoodCrateTexture());
+  const design = terrain.battlefield;
+  const wall = worldFinish(design.wall, design.finish, 3.1, .87, .08);
+  const roof = worldFinish(design.roof, 'corrugated', 4.2, .87, .13);
+  const partition = worldFinish(design.interior, 'boards', 3.9, .87, .12);
+  const floor = worldFinish(design.interior, 'apron', 4.5, .87, .09);
+  const trim = worldFinish(design.roof, 'boards', 3.2);
   const boxGeometry = new THREE.BoxGeometry();
 
-  for (const site of terrain.structureSites) {
+  for (const [siteIndex, site] of terrain.structureSites.entries()) {
     const group = new THREE.Group();
     group.name = site.name;
     group.position.set(site.x, site.y, site.z);
@@ -144,7 +144,7 @@ export function addFieldStructures(terrain) {
       return obstacle;
     };
 
-    const wallLine = (axis, across, start, end, openings, top = 3.65, thickness = 0.48) => {
+    const wallLine = (axis, across, start, end, openings, finish = partition, top = 3.65, thickness = 0.48) => {
       const part = (lo, hi, bottom, cap, mat) => {
         if (hi <= lo || cap <= bottom) return;
         const along = (lo + hi) / 2;
@@ -155,12 +155,12 @@ export function addFieldStructures(terrain) {
       for (const [center, width, sill, clear] of openings.sort((a, b) => a[0] - b[0])) {
         const low = center - width / 2;
         const high = center + width / 2;
-        part(edge, low, 0, top, wall);
+        part(edge, low, 0, top, finish);
         part(low, high, 0, sill, trim);
-        part(low, high, clear, top, wall);
+        part(low, high, clear, top, finish);
         edge = high;
       }
-      part(edge, end, 0, top, wall);
+      part(edge, end, 0, top, finish);
     };
 
     const hx = site.w / 2;
@@ -171,7 +171,7 @@ export function addFieldStructures(terrain) {
       const openings = door === null
         ? [[-span * 0.53, 2.5, 1.12, 2.45], [span * 0.53, 2.5, 1.12, 2.45]]
         : [[door, 3.8, 0, 2.85], [door <= 0 ? span - 2 : 2 - span, 2.35, 1.12, 2.45]];
-      wallLine(axis, across, -span, span, openings);
+      wallLine(axis, across, -span, span, openings, wall);
       if (door === null) return;
       const px = axis === 'x' ? door : across;
       const pz = axis === 'x' ? across : door;
@@ -180,6 +180,24 @@ export function addFieldStructures(terrain) {
         outside: new THREE.Vector3(site.x + px + offset[0] * 2.25, site.y, site.z + pz + offset[1] * 2.25),
         inside: new THREE.Vector3(site.x + px - offset[0] * 2.25, site.y, site.z + pz - offset[1] * 2.25),
       });
+      if (axis === 'x' && side === -1) {
+        const sign = fieldSign(site.name, `Sector 0${siteIndex + 1} · Entrance`, design.accent, 2.9);
+        sign.position.set(px, 3.25, pz - 0.247);
+        sign.rotation.y = Math.PI;
+        group.add(sign);
+
+        const duties = {
+          warehouse: ['Quartermaster', 'Keep center aisle clear'],
+          lodge: ['Field office', 'Report at the next bell'],
+          relay: ['Radio watch', 'Log check-in at each shift'],
+          post: ['Observation post', 'Relief at first light'],
+        };
+        const [title, detail] = duties[site.plan];
+        const panel = fieldSign(title, detail, design.accent, 2.65);
+        const solidBay = door > 0 ? -span * 0.66 : span * 0.66;
+        panel.position.set(solidBay, 2.91, pz + 0.247);
+        group.add(panel);
+      }
     };
     outside('x', -1, site.north);
     outside('x', 1, site.south);

@@ -145,9 +145,9 @@ export class DroneManager {
       const blastRadius = 10.5;
       const blastDamage = 122;
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
+      engine.sound.playWorldExplosion(drone.position, 0.55, 145);
       if (engine.player) {
         const dist = drone.position.distanceTo(engine.player.position);
-        if (dist < 145) engine.sound.playExplosion(0.55 * (1 - dist / 145));
         if (dist < 26) engine.cameraRig.addShake(0.65 * (1 - dist / 26));
       }
 
@@ -181,9 +181,7 @@ export class DroneManager {
     } else {
       // Shot down mid-air!
       engine.effects.spawnExplosion(drone.position, 3.6, 0xfacc15);
-      if (engine.player && drone.position.distanceTo(engine.player.position) < 90) {
-        engine.sound.playExplosion(0.28);
-      }
+      engine.sound.playWorldExplosion(drone.position, 0.28, 94);
       if (killer && killer.team !== drone.team) {
         killer.points += 75;
         if (killer.isPlayer) {
@@ -262,13 +260,8 @@ export class DroneManager {
 
       // Audible FPV drone buzz when flying near the player (so you can hear enemy drones diving at you!)
       if (engine.player) {
-        const listenerPos = engine.player.activeDrone ? engine.player.activeDrone.position : engine.player.position;
-        const dist = d.position.distanceTo(listenerPos);
-        if (isPlayerView) {
-          engine.sound.playDroneBuzz(0.08);
-        } else if (dist < 48) {
-          engine.sound.playDroneBuzz(0.18 * (1 - dist / 48));
-        }
+        if (isPlayerView) engine.sound.playDroneBuzz(0.08);
+        else engine.sound.playWorldDrone(d.position, 0.18);
       }
 
       // Impact detection (terrain, obstacles, enemy soldiers, enemy vehicles!)

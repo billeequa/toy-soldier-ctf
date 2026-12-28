@@ -1,14 +1,7 @@
 import * as THREE from 'three';
+import { finishRandom } from './SurfaceFinish.js';
 
-/**
- * GRITTY PROCEDURAL PBR TEXTURE LIBRARY (CoD: World at War Aesthetic)
- * ===================================================================
- * Cached high-detail CanvasTextures (albedo + bump) for terrain, weathered
- * military steel, woodland camo fabric, stenciled wood crates, woven burlap
- * sandbags, weathered concrete, granite rock, and tree bark.
- * Generated once on load and reused everywhere for zero runtime overhead.
- */
-
+// Original albedo and bump tiles shared by vehicles, uniforms and props.
 const _cache = {};
 
 function makeCanvas(size, drawFn) {
@@ -34,60 +27,18 @@ function makeBumpCanvas(size, drawFn) {
   return tex;
 }
 
-export function getTerrainTextures(repeat = 56) {
-  if (!_cache.terrain) {
-    const map = makeCanvas(512, (ctx, s) => {
-      ctx.fillStyle = '#cfcdc4';
-      ctx.fillRect(0, 0, s, s);
-      // CoD:WaW style gritty organic soil/moss blotches
-      for (let i = 0; i < 1200; i++) {
-        const shade = 152 + Math.floor(Math.random() * 82);
-        ctx.fillStyle = `rgba(${shade}, ${shade - 4}, ${shade - 10}, 0.24)`;
-        ctx.beginPath();
-        ctx.arc(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Fine grass blades & earthy grain strokes
-      for (let i = 0; i < 11000; i++) {
-        const v = 128 + Math.floor(Math.random() * 105);
-        ctx.fillStyle = `rgba(${v},${v},${v - 4},0.42)`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 1.2 + Math.random() * 2.5, 1.5 + Math.random() * 5);
-      }
-      // Small scattered pebbles
-      for (let i = 0; i < 420; i++) {
-        const v = 90 + Math.floor(Math.random() * 90);
-        ctx.fillStyle = `rgba(${v},${v},${v},0.45)`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 3 + Math.random() * 4, 2 + Math.random() * 3);
-      }
-    });
-    map.repeat.set(repeat, repeat);
-
-    const bump = makeBumpCanvas(512, (ctx, s) => {
-      ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 9000; i++) {
-        const v = 55 + Math.floor(Math.random() * 145);
-        ctx.fillStyle = `rgb(${v},${v},${v})`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 4, 2 + Math.random() * 4);
-      }
-    });
-    bump.repeat.set(repeat, repeat);
-    _cache.terrain = { map, bump };
-  }
-  return _cache.terrain;
-}
-
 export function getMilitaryMetalTextures() {
   if (!_cache.metal) {
     const map = makeCanvas(256, (ctx, s) => {
-      ctx.fillStyle = '#cfcfc8';
+      const random = finishRandom(15986);
+      ctx.fillStyle = '#e2e0d7';
       ctx.fillRect(0, 0, s, s);
       // Grime, mud mottling, oil streaks
       for (let i = 0; i < 240; i++) {
-        const v = 150 + Math.floor(Math.random() * 70);
+        const v = 150 + Math.floor(random() * 70);
         ctx.fillStyle = `rgba(${v},${v - 4},${v - 8},0.22)`;
         ctx.beginPath();
-        ctx.arc(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 0, Math.PI * 2);
+        ctx.arc(random() * s, random() * s, 4 + random() * 18, 0, Math.PI * 2);
         ctx.fill();
       }
       // Riveted armor panel seams
@@ -106,12 +57,23 @@ export function getMilitaryMetalTextures() {
       ctx.strokeStyle = 'rgba(245,245,240,0.38)';
       ctx.lineWidth = 1;
       for (let i = 0; i < 45; i++) {
-        const x = Math.random() * s;
-        const y = Math.random() * s;
+        const x = random() * s;
+        const y = random() * s;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + (Math.random() - 0.5) * 26, y + (Math.random() - 0.5) * 10);
+        ctx.lineTo(x + (random() - 0.5) * 26, y + (random() - 0.5) * 10);
         ctx.stroke();
+      }
+      // Broad dust and oil run-off near panel edges, with individual chips above it.
+      const wash = ctx.createLinearGradient(0, s * 0.56, 0, s);
+      wash.addColorStop(0, '#67533e00');
+      wash.addColorStop(1, '#826a4f99');
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, s * 0.56, s, s * 0.44);
+      for (let i = 0; i < 370; i++) {
+        const x = random() * s, y = random() * s;
+        ctx.fillStyle = i % 3 ? '#4c493f40' : '#fffbef99';
+        ctx.fillRect(x, y, 1 + random() * 5, 1 + random() * 2);
       }
     });
 
@@ -178,7 +140,7 @@ export function getConcreteTexture() {
         ctx.fillStyle = `rgba(${v},${v},${v - 3},0.28)`;
         ctx.fillRect(Math.random() * s, Math.random() * s, 4 + Math.random() * 14, 4 + Math.random() * 14);
       }
-      // Weather stains & cracks (CoD:WaW bunker look)
+      // Weather stains and cracks
       ctx.strokeStyle = 'rgba(42,46,44,0.45)';
       ctx.lineWidth = 1.5;
       for (let i = 0; i < 14; i++) {

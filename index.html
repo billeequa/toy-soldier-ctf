@@ -184,12 +184,21 @@
             </div>
 
             <div class="setting-group">
-              <label>FOLIAGE &amp; CLOUDS</label>
+              <label>GROUND FOLIAGE</label>
               <div class="pill-row" id="foliage-pills">
                 <button class="pill" data-foliage="off">Off</button>
                 <button class="pill" data-foliage="low">Low</button>
                 <button class="pill" data-foliage="medium">Medium</button>
                 <button class="pill active" data-foliage="high">High</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <label>SMOKE &amp; WEATHER</label>
+              <div class="pill-row" id="effect-pills">
+                <button class="pill" data-effects="off">Off</button>
+                <button class="pill" data-effects="reduced">Reduced</button>
+                <button class="pill active" data-effects="full">Full</button>
               </div>
             </div>
 
@@ -262,12 +271,12 @@
           </div>
           <div class="slider-grid">
             <div class="slider-item">
-              <span>SFX Volume (Guns, Explosions, Engines): <strong id="val-volume">85%</strong></span>
-              <input type="range" id="slider-volume" min="0" max="100" step="5" value="85" />
+              <label for="slider-volume">Effects &amp; ambience <strong id="val-volume">75%</strong></label>
+              <input type="range" id="slider-volume" min="0" max="100" step="5" value="75" />
             </div>
             <div class="slider-item">
-              <span>March Music Volume (Dr. Strangelove Style): <strong id="val-music">35%</strong></span>
-              <input type="range" id="slider-music" min="0" max="100" step="5" value="35" />
+              <label for="slider-music">Music <strong id="val-music">30%</strong></label>
+              <input type="range" id="slider-music" min="0" max="100" step="5" value="30" />
             </div>
           </div>
         </div>

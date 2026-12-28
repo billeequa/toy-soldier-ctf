@@ -4,6 +4,16 @@ const MAX_TRACERS = 160;
 const MAX_PARTICLES = 420;
 const MAX_FLASHES = 14;
 const MAX_CONTACT_SHADOWS = 48;
+const MAX_PUFFS = 56;
+const SURFACE_DUST = {
+  concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
+};
+const AIR = {
+  loam: { dust: 0xb98660, wind: .68, drift: 0 },
+  snow: { dust: 0xdaecf6, wind: .95, drift: 1 },
+  sand: { dust: 0xd5a378, wind: 1.65, drift: 2 },
+  coral: { dust: 0xc6b38f, wind: .86, drift: 0 },
+};
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
@@ -11,7 +21,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * ========================================
  * Fixes GPU/WebGL lag & crashes during 6000 RPM minigun fire and 20v20 battles:
  * - ALL tracers render in 1 single pre-allocated LineSegments draw call!
- * - ALL debris/sparks/smoke render in 1 single InstancedMesh draw call!
+ * - Debris and sparks share one instanced batch; soft puffs share a second batch.
  * - Explosion flashes reuse a fixed pool of 14 spheres (zero new materials/geometries per shot!).
  */
 export class EffectsManager {
@@ -95,6 +105,161 @@ export class EffectsManager {
     this._contactShadows.count = 0;
     this._contactNormal = new THREE.Vector3();
     scene.add(this._contactShadows);
+
+    const puffGeometry = new THREE.PlaneGeometry(1, 1);
+    this._puffAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS), 1);
+    this._puffColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
+    puffGeometry.setAttribute('puffAlpha', this._puffAlpha.setUsage(THREE.DynamicDrawUsage));
+    puffGeometry.setAttribute('puffColor', this._puffColor.setUsage(THREE.DynamicDrawUsage));
+    const puffMaterial = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      vertexShader: `
+        #include <fog_pars_vertex>
+        attribute float puffAlpha;
+        attribute vec3 puffColor;
+        varying vec2 vPuff;
+        varying vec4 vColor;
+        void main() {
+          vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
+          float size = length(instanceMatrix[0].xyz);
+          mvPosition.xy += position.xy * size;
+          gl_Position = projectionMatrix * mvPosition;
+          vPuff = uv * 2. - 1.;
+          vColor = vec4(puffColor, puffAlpha);
+          #include <fog_vertex>
+        }`,
+      fragmentShader: `
+        #include <fog_pars_fragment>
+        varying vec2 vPuff;
+        varying vec4 vColor;
+        void main() {
+          float silhouette = 1. - smoothstep(.17, 1., length(vPuff));
+          float wisps = .78 + .22 * sin(12. * vPuff.x + 8. * vPuff.y) * cos(9. * vPuff.y);
+          gl_FragColor = vec4(vColor.rgb, vColor.a * silhouette * wisps);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <fog_fragment>
+        }`,
+    });
+    this._puffMesh = new THREE.InstancedMesh(puffGeometry, puffMaterial, MAX_PUFFS);
+    this._puffMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._puffMesh.frustumCulled = false;
+    this._puffMesh.count = 0;
+    this._puffs = Array.from({ length: MAX_PUFFS }, () => ({ life: 0 }));
+    this._puffCursor = 0;
+    this._quality = 'full';
+    this._air = AIR.loam;
+    this._weatherClock = 0;
+    this._weatherPosition = new THREE.Vector3();
+    scene.add(this._puffMesh);
+  }
+
+  clear() {
+    this._tracerLife.fill(0);
+    this._tracerPositions.fill(0);
+    this._tracerLines.geometry.attributes.position.needsUpdate = true;
+    this._dummy.scale.setScalar(0);
+    this._dummy.updateMatrix();
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      if (this._pLife[i] > 0) this._particleMesh.setMatrixAt(i, this._dummy.matrix);
+    }
+    this._pLife.fill(0);
+    this._particleMesh.instanceMatrix.needsUpdate = true;
+    for (const flash of this._flashes) {
+      flash.life = 0;
+      flash.mesh.visible = false;
+    }
+    for (const puff of this._puffs) puff.life = 0;
+    this._puffMesh.count = 0;
+    this._contactShadows.count = 0;
+  }
+
+  setQuality(quality) {
+    if (this._quality === quality) return;
+    this._quality = quality;
+    this._puffCursor = 0;
+    if (quality === 'off') {
+      for (const puff of this._puffs) puff.life = 0;
+      this._puffMesh.count = 0;
+    }
+  }
+
+  setAtmosphere(terrain) {
+    this._air = AIR[terrain.mapDef.groundStyle] ?? AIR.loam;
+    this._weatherClock = 0;
+    for (const puff of this._puffs) puff.life = 0;
+    this._puffMesh.count = 0;
+  }
+
+  _spawnPuff(pos, color, size, time, opacity, lift, drift = 1) {
+    if (this._quality === 'off') return;
+    const puff = this._puffs[this._puffCursor];
+    this._puffCursor = (this._puffCursor + 1) % (this._quality === 'reduced' ? 20 : MAX_PUFFS);
+    puff.x = pos.x;
+    puff.y = pos.y + .16;
+    puff.z = pos.z;
+    puff.color = color;
+    puff.size = size;
+    puff.life = puff.duration = time;
+    puff.opacity = opacity;
+    puff.lift = lift;
+    puff.drift = drift;
+  }
+
+  updateWeather(dt, terrain, camera) {
+    if (this._quality !== 'full' || !this._air.drift) return;
+    this._weatherClock += dt;
+    if (this._weatherClock < .18) return;
+    this._weatherClock = 0;
+    const near = camera.position;
+    if (terrain.isSheltered(near) || near.y - terrain.getHeight(near.x, near.z) > 15) return;
+    const snow = this._air.drift === 1;
+    const count = snow ? 3 : 1;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2, distance = 3 + Math.random() * 15;
+      const x = near.x + Math.sin(angle) * distance, z = near.z + Math.cos(angle) * distance;
+      const floor = terrain.getHeight(x, z);
+      if (floor < (terrain.getWaterLevel() ?? -Infinity) || terrain.isSheltered(this._weatherPosition.set(x, floor + 1, z))) continue;
+      this._weatherPosition.y = snow ? Math.max(near.y + 1, floor + 2) + Math.random() * 7 : floor + .35;
+      this._spawnPuff(this._weatherPosition, this._air.dust, snow ? .085 : 1.1, snow ? 1.9 : 1.5,
+        snow ? .67 : .13, snow ? -1.25 : .12, snow ? .56 : 1.45);
+    }
+  }
+
+  spawnSurfaceEffect(pos, surface) {
+    if (surface === 'metal') return;
+    this._spawnPuff(pos, SURFACE_DUST[surface] ?? this._air.dust,
+      surface === 'water' ? .32 : .43, .45, .32, surface === 'water' ? .95 : .56);
+  }
+
+  _updatePuffs(dt) {
+    if (this._quality === 'off') {
+      this._puffMesh.count = 0;
+      return;
+    }
+    let count = 0;
+    for (const puff of this._puffs) {
+      if (puff.life <= 0) continue;
+      puff.life -= dt;
+      if (puff.life <= 0) continue;
+      const age = 1 - puff.life / puff.duration;
+      const t = puff.duration - puff.life;
+      this._dummy.position.set(puff.x + t * this._air.wind * puff.drift, puff.y + t * puff.lift, puff.z + t * .30);
+      this._dummy.rotation.set(0, 0, 0);
+      this._dummy.scale.setScalar(puff.size * (.52 + age * 1.35));
+      this._dummy.updateMatrix();
+      this._puffMesh.setMatrixAt(count, this._dummy.matrix);
+      const color = this._tmpColor.setHex(puff.color);
+      this._puffColor.setXYZ(count, color.r, color.g, color.b);
+      this._puffAlpha.setX(count, puff.opacity * (1 - age) * Math.min(1, age * 10 + .1));
+      count++;
+    }
+    this._puffMesh.count = count;
+    if (count) {
+      this._puffMesh.instanceMatrix.needsUpdate = true;
+      this._puffColor.needsUpdate = true;
+      this._puffAlpha.needsUpdate = true;
+    }
   }
 
   updateContactShadows(soldiers, terrain) {
@@ -176,18 +341,20 @@ export class EffectsManager {
     f.mesh.position.copy(pos);
     f.mesh.scale.setScalar(0.8);
     f.mesh.material.color.setHex(color === 0x334155 ? 0x475569 : 0xffc857);
-    f.mesh.material.opacity = 0.85;
+    f.mesh.material.opacity = 0.65;
     f.mesh.visible = true;
-    f.life = 0.32;
-    f.maxLife = 0.32;
-    f.targetScale = radius * 0.72;
+    f.life = f.maxLife = 0.19;
+    f.targetScale = radius * 0.53;
+    this._spawnPuff(pos, this._air.dust, radius * .64, 1.15, .37, .68);
+    this._spawnPuff(pos, 0x69727b, radius * .49, 1.55, .39, 1.46);
+    if (this._quality === 'full') this._spawnPuff(pos, 0x8e8881, radius * .38, 1.85, .30, 2.25);
 
     const count = 14;
     for (let k = 0; k < count; k++) {
       const speed = 5 + Math.random() * 13;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.65;
-      const col = k % 3 === 0 ? 0xfef08a : k % 3 === 1 ? color : 0x3f4752;
+      const col = k % 3 === 0 ? 0xfef08a : k % 3 === 1 ? color : this._air.dust;
       this._spawnParticle(
         pos.x,
         pos.y,
@@ -226,7 +393,8 @@ export class EffectsManager {
     }
   }
 
-  spawnHopDust(pos) {
+  spawnHopDust(pos, surface) {
+    this.spawnSurfaceEffect(pos, surface);
     this._spawnParticle(
       pos.x + (Math.random() - 0.5) * 0.4,
       pos.y + 0.15,
@@ -237,11 +405,12 @@ export class EffectsManager {
       0.55,
       0.26,
       3.5,
-      0xc7c2b4
+      SURFACE_DUST[surface] ?? this._air.dust
     );
   }
 
   update(dt) {
+    this._updatePuffs(dt);
     // 1. Update pooled tracer lines
     let tracersDirty = false;
     for (let i = 0; i < MAX_TRACERS; i++) {

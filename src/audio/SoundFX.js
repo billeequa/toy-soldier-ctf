@@ -1,3 +1,5 @@
+import { Ambience } from './Ambience.js';
+
 /**
  * Crash-proof realistic procedural WebAudio synthesizer:
  * - Reuses a SINGLE shared WaveShaperNode (prevents WebAudio node leaks/freezes!)
@@ -15,8 +17,13 @@ export class SoundFX {
     this.whiteBuf = null;
     this.pinkBuf = null;
     this.brownBuf = null;
-    this.volume = 0.85;
+    this.volume = 0.75;
+    this.output = null;
+    this._resume = null;
     this.muted = false;
+    this.ambience = new Ambience(this);
+    this.listener = null;
+    this._lastExplosionTime = -Infinity;
     this._lastShotTime = -Infinity;
     this._lastRemoteShotTime = -Infinity;
     this._lastImpactTime = -Infinity;
@@ -27,12 +34,20 @@ export class SoundFX {
   setVolume(v) {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
     }
   }
 
-  ensureContext() {
-    if (this.muted) return null;
+  setMuted(muted) {
+    this.muted = Boolean(muted);
+    if (this.output) this.output.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.025);
+  }
+
+  get activeContext() {
+    return this.ctx?.state === 'running' && !this.muted && this.volume > 0 ? this.ctx : null;
+  }
+
+  async unlock() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -42,16 +57,19 @@ export class SoundFX {
       this.masterGain.gain.value = this.volume;
 
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -10;
+      comp.threshold.value = -13;
       comp.knee.value = 12;
       comp.ratio.value = 6;
       comp.attack.value = 0.004;
       comp.release.value = 0.14;
-      this.masterGain.connect(comp).connect(this.ctx.destination);
+      this.output = this.ctx.createGain();
+      this.output.gain.value = this.muted ? 0 : 1;
+      this.masterGain.connect(this.output);
+      this.output.connect(comp).connect(this.ctx.destination);
 
       // Single shared WaveShaper saturation bus (zero per-shot WaveShaper allocation!)
       const shaper = this.ctx.createWaveShaper();
-      shaper.curve = this._makeSaturationCurve(16);
+      shaper.curve = this._makeSaturationCurve(9);
       shaper.connect(this.masterGain);
       this.driveBus = shaper;
 
@@ -59,14 +77,17 @@ export class SoundFX {
       this.reverbNode = this.ctx.createConvolver();
       this.reverbNode.buffer = this._makeOutdoorImpulse(this.ctx, 0.85);
       this.reverbSend = this.ctx.createGain();
-      this.reverbSend.gain.value = 0.22;
+      this.reverbSend.gain.value = 0.14;
       this.reverbSend.connect(this.reverbNode).connect(this.masterGain);
 
       this._buildNoiseBuffers(this.ctx);
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.ctx.state !== 'running') {
+      this._resume ??= this.ctx.resume().catch(() => {}).finally(() => { this._resume = null; });
+      await this._resume;
     }
+    if (this.ctx.state !== 'running') return null;
+    this.ambience.select(this.ambience.style);
     return this.ctx;
   }
 
@@ -174,7 +195,7 @@ export class SoundFX {
     src.start(start, offset, dur + 0.02);
   }
 
-  _punch(ctx, { start = ctx.currentTime, dur = 0.12, f0 = 180, f1 = 42, gain = 0.35, type = 'sine', distort = false }) {
+  _punch(ctx, { start = ctx.currentTime, dur = 0.12, f0 = 180, f1 = 42, gain = 0.35, type = 'sine', distort = false, pan = null }) {
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(f0, start);
@@ -185,20 +206,68 @@ export class SoundFX {
     g.gain.exponentialRampToValueAtTime(0.0006, start + dur);
 
     osc.connect(g);
-    g.connect(distort && this.driveBus ? this.driveBus : this.masterGain);
+    const output = distort && this.driveBus ? this.driveBus : this.masterGain;
+    if (pan !== null && ctx.createStereoPanner) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = pan;
+      g.connect(panner).connect(output);
+    } else {
+      g.connect(output);
+    }
     osc.start(start);
     osc.stop(start + dur + 0.01);
   }
 
-  playShot(weaponId = 'rifle', volume = 0.35, pan = null) {
-    const ctx = this.ensureContext();
+  _spatial(point, range, emit) {
+    if (!this.activeContext || !this.listener) return;
+    const { position, matrixWorld } = this.listener;
+    const x = point.x - position.x, y = point.y - position.y, z = point.z - position.z;
+    const distance = Math.hypot(x, y, z);
+    if (distance >= range) return;
+    const basis = matrixWorld.elements;
+    const side = (basis[0] * x + basis[1] * y + basis[2] * z) / Math.max(2, distance);
+    const falloff = (1 - (distance / range) ** 2) / (1 + (distance / (range * .33)) ** 2);
+    emit(falloff, Math.max(-.88, Math.min(.88, side)), distance);
+  }
+
+  playWorldShot(weapon, volume, point, range) {
+    this._spatial(point, range, (falloff, pan, distance) => this.playShot(weapon, volume * falloff, pan, distance));
+  }
+
+  playWorldExplosion(point, volume, range) {
+    this._spatial(point, range, (falloff, pan, distance) => this.playExplosion(volume * falloff, pan, distance));
+  }
+
+  playWorldImpact(surface, point, volume, range = 52) {
+    this._spatial(point, range, (falloff, pan) => this.playSurfaceImpact(surface, volume * falloff, pan));
+  }
+
+  playWorldDrone(point, volume) {
+    this._spatial(point, 48, (falloff, pan) => this.playDroneBuzz(volume * falloff, pan));
+  }
+
+  playWorldBreak(kind, point, volume) {
+    this._spatial(point, 85, (falloff, pan) => this.playPropBreak(kind, volume * falloff, pan));
+  }
+
+  playAmbientCall(frequency, start, pan) {
+    const ctx = this.activeContext;
+    if (ctx) this._punch(ctx, { start, dur: .12, f0: frequency, f1: frequency * .81, gain: .018, pan });
+  }
+
+  playShot(weaponId = 'rifle', volume = 0.35, pan = null, distance = 0) {
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     const clock = pan === null ? '_lastShotTime' : '_lastRemoteShotTime';
     if (now - this[clock] < 0.042) return;
     this[clock] = now;
     if (pan !== null) {
-      this._burst(ctx, this.pinkBuf, { dur: 0.13, gain: volume * 1.4, f0: 1850, f1: 430, pan, reverb: 0.26 });
+      const heavy = weaponId === 'tank_cannon' || weaponId === 'rocket' || weaponId === 'grenade_launcher';
+      const clarity = 1 / (1 + distance * .018);
+      this._burst(ctx, this.pinkBuf, { dur: heavy ? .20 : .115, gain: volume * 1.25,
+        f0: (heavy ? 1150 : 2800) * clarity, f1: heavy ? 205 : 460, pan, reverb: .29 });
+      if (heavy) this._punch(ctx, { dur: .23, f0: 92, f1: 33, gain: volume * .61, pan });
       return;
     }
     const v = Math.min(0.85, volume);
@@ -259,7 +328,7 @@ export class SoundFX {
   }
 
   playFootstep(surface, volume) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const profiles = {
       concrete: [1250, 500, 0.075], snow: [1850, 820, 0.13], sand: [880, 330, 0.11],
@@ -269,12 +338,12 @@ export class SoundFX {
     this._burst(ctx, this.pinkBuf, { dur, gain: volume * 0.31, f0: high, f1: low, q: 0.82 });
   }
 
-  playSurfaceImpact(surface, volume) {
+  playSurfaceImpact(surface, volume, pan = null) {
     if (surface === 'metal') {
-      this.playMetalClank(volume);
+      this.playMetalClank(volume, pan);
       return;
     }
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx || ctx.currentTime - this._lastImpactTime < 0.085) return;
     this._lastImpactTime = ctx.currentTime;
     const profiles = {
@@ -282,21 +351,23 @@ export class SoundFX {
       snow: [1600, 680, 0.09], sand: [940, 300, 0.08], dirt: [680, 225, 0.065],
     };
     const [high, low, dur] = profiles[surface] ?? profiles.dirt;
-    this._burst(ctx, this.pinkBuf, { dur, gain: volume * 0.72, f0: high, f1: low });
+    this._burst(ctx, this.pinkBuf, { dur, gain: volume * 0.72, f0: high, f1: low, pan });
   }
 
-  playExplosion(volume = 0.52) {
-    const ctx = this.ensureContext();
+  playExplosion(volume = 0.52, pan = null, distance = 0) {
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this._lastExplosionTime < .055) return;
+    this._lastExplosionTime = now;
     const v = Math.min(0.88, volume);
-    this._punch(ctx, { start: now, dur: 0.58, f0: 105, f1: 22, gain: v * 1.25, distort: true });
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.14, gain: v * 0.98, filterType: 'bandpass', f0: 1850, f1: 280, distort: true, reverb: 0.85 });
-    this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: 0.88, gain: v * 1.08, filterType: 'lowpass', f0: 620, f1: 65, reverb: 0.85 });
+    this._punch(ctx, { start: now, dur: 0.58, f0: 105, f1: 22, gain: v * 1.05, distort: true, pan });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.14, gain: v * 0.98, filterType: 'bandpass', f0: 1850 / (1 + .018 * distance), f1: 280, reverb: 0.57, pan });
+    this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: 0.88, gain: v * 1.08, filterType: 'lowpass', f0: 620, f1: 65, reverb: 0.62, pan });
   }
 
-  playMetalClank(volume = 0.42) {
-    const ctx = this.ensureContext();
+  playMetalClank(volume = 0.42, pan = null) {
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     if (now - this._lastClankTime < 0.07) return;
@@ -304,43 +375,43 @@ export class SoundFX {
 
     const v = Math.min(0.75, volume);
     const pitchJitter = 0.9 + Math.random() * 0.22;
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: v * 0.85, filterType: 'bandpass', f0: 3200 * pitchJitter, f1: 1100, q: 2.0, distort: true });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: v * 0.85, filterType: 'bandpass', f0: 3200 * pitchJitter, f1: 1100, q: 2.0, distort: true, pan });
     const partials = [
       { f: 465 * pitchJitter, d: 0.24, g: 0.34 },
       { f: 1120 * pitchJitter, d: 0.19, g: 0.26 },
       { f: 1840 * pitchJitter, d: 0.14, g: 0.2 },
     ];
     for (const p of partials) {
-      this._punch(ctx, { start: now, dur: p.d, f0: p.f, f1: p.f * 0.96, gain: v * p.g, type: 'triangle' });
+      this._punch(ctx, { start: now, dur: p.d, f0: p.f, f1: p.f * 0.96, gain: v * p.g, type: 'triangle', pan });
     }
   }
 
-  playDroneBuzz(volume = 0.12) {
-    const ctx = this.ensureContext();
+  playDroneBuzz(volume = 0.12, pan = null) {
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     if (now - this._lastDroneBuzzTime < 0.11) return;
     this._lastDroneBuzzTime = now;
     const v = Math.min(0.22, volume);
-    this._punch(ctx, { start: now, dur: 0.12, f0: 420 + Math.random() * 60, f1: 450 + Math.random() * 60, gain: v * 0.65, type: 'sawtooth' });
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.5, filterType: 'bandpass', f0: 1900, q: 3.5 });
+    this._punch(ctx, { start: now, dur: 0.12, f0: 420 + Math.random() * 60, f1: 450 + Math.random() * 60, gain: v * 0.65, type: 'sawtooth', pan });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.5, filterType: 'bandpass', f0: 1900, q: 3.5, pan });
   }
 
-  playPropBreak(kind = 'wood', volume = 0.35) {
-    const ctx = this.ensureContext();
+  playPropBreak(kind = 'wood', volume = 0.35, pan = null) {
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     if (kind === 'rock' || kind === 'wall') {
-      this._punch(ctx, { start: now, dur: 0.22, f0: 95, f1: 28, gain: volume * 1.05 });
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.42, gain: volume * 0.95, filterType: 'lowpass', f0: 700, f1: 120, reverb: 0.45 });
+      this._punch(ctx, { start: now, dur: 0.22, f0: 95, f1: 28, gain: volume * 1.05, pan });
+      this._burst(ctx, this.brownBuf, { start: now, dur: 0.42, gain: volume * 0.95, filterType: 'lowpass', f0: 700, f1: 120, reverb: 0.45, pan });
     } else {
-      this._punch(ctx, { start: now, dur: 0.12, f0: 160, f1: 52, gain: volume * 0.72 });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.22, gain: volume * 0.85, filterType: 'bandpass', f0: 1350, f1: 360, q: 1.1, distort: true });
+      this._punch(ctx, { start: now, dur: 0.12, f0: 160, f1: 52, gain: volume * 0.72, pan });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.22, gain: volume * 0.85, filterType: 'bandpass', f0: 1350, f1: 360, q: 1.1, distort: true, pan });
     }
   }
 
   playShieldHit(broken = false) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     if (broken) {
@@ -352,7 +423,7 @@ export class SoundFX {
   }
 
   playLootPickup() {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     this._punch(ctx, { start: now, dur: 0.09, f0: 540, f1: 810, gain: 0.14, type: 'triangle' });
@@ -360,13 +431,13 @@ export class SoundFX {
   }
 
   playGrenadeThrow() {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     this._burst(ctx, this.pinkBuf, { dur: 0.14, gain: 0.2, filterType: 'bandpass', f0: 550, f1: 1700, q: 1.5 });
   }
 
   playGrenadeBounce(volume = 0.16) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     this._burst(ctx, this.whiteBuf, { start: now, dur: 0.045, gain: volume, filterType: 'bandpass', f0: 1900, f1: 750, q: 2.5 });
@@ -374,7 +445,7 @@ export class SoundFX {
   }
 
   playReload() {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: 0.18, filterType: 'bandpass', f0: 2600, q: 3.0 });
@@ -383,7 +454,7 @@ export class SoundFX {
   }
 
   playHit(isKill = false, isShield = false) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     this._burst(ctx, this.whiteBuf, { start: now, dur: 0.028, gain: 0.22, filterType: 'bandpass', f0: isShield ? 4200 : 2800, q: 2.2 });
@@ -394,14 +465,14 @@ export class SoundFX {
   }
 
   playVehicleToggle(high = true) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     this._punch(ctx, { start: now, dur: 0.075, f0: high ? 520 : 620, f1: high ? 820 : 380, gain: 0.12, type: 'triangle' });
   }
 
   playChime(high = true) {
-    const ctx = this.ensureContext();
+    const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     const notes = high ? [523, 659, 784] : [392, 311];

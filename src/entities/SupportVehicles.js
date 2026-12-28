@@ -304,8 +304,8 @@ export class AATruckVehicle extends BaseVehicle {
         engine.sound.playShot('rocket', 0.42);
         engine.cameraRig.addShake(0.28);
         engine.hud.showBanner('SAM LAUNCHED! TRACKING TARGET', 1.8);
-      } else if (engine.player && this.trailerPos.distanceTo(engine.player.position) < 160) {
-        engine.sound.playShot('rocket', 0.22);
+      } else {
+        engine.sound.playWorldShot('rocket', 0.29, this.trailerPos, 160);
       }
       return true;
     } else {
@@ -339,8 +339,8 @@ export class AATruckVehicle extends BaseVehicle {
       if (gunner.isPlayer) {
         engine.sound.playShot('grenade_launcher', 0.36);
         engine.cameraRig.addShake(0.14);
-      } else if (engine.player && this.trailerPos.distanceTo(engine.player.position) < 150) {
-        engine.sound.playShot('grenade_launcher', 0.16);
+      } else {
+        engine.sound.playWorldShot('grenade_launcher', 0.25, this.trailerPos, 150);
       }
       return true;
     }
@@ -689,8 +689,8 @@ export class GunboatVehicle extends BaseVehicle {
       if (gunner.isPlayer) {
         engine.sound.playShot('rifle', 0.34);
         engine.cameraRig.addShake(0.05);
-      } else if (engine.player && this.position.distanceTo(engine.player.position) < 110) {
-        engine.sound.playShot('rifle', 0.14);
+      } else {
+        engine.sound.playWorldShot('rifle', 0.19, this.position, 120);
       }
       return true;
     } else {
@@ -723,8 +723,8 @@ export class GunboatVehicle extends BaseVehicle {
       if (gunner.isPlayer) {
         engine.sound.playShot('rifle', 0.34);
         engine.cameraRig.addShake(0.045);
-      } else if (engine.player && this.position.distanceTo(engine.player.position) < 110) {
-        engine.sound.playShot('rifle', 0.14);
+      } else {
+        engine.sound.playWorldShot('rifle', 0.19, this.position, 120);
       }
       return true;
     }

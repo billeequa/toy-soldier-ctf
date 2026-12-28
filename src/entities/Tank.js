@@ -39,7 +39,7 @@ export class TankVehicle extends BaseVehicle {
   _buildMesh() {
     const surface = getMilitaryMetalTextures();
     const paint = new THREE.MeshStandardMaterial({
-      color: this.team === 'blue' ? 0x747b57 : 0x786953, map: surface.map,
+      color: this.team === 'blue' ? 0x829068 : 0x967152, map: surface.map,
       bumpMap: surface.bump, bumpScale: 0.07, roughness: 0.85, metalness: 0.13,
     });
     const fittings = new THREE.MeshStandardMaterial({ color: 0x3f4437, roughness: 0.82, metalness: 0.3 });
@@ -269,8 +269,8 @@ export class TankVehicle extends BaseVehicle {
     if (driver.isPlayer) {
       engine.sound.playShot('tank_cannon', 0.58);
       engine.cameraRig.addShake(0.38);
-    } else if (engine.player && this.position.distanceTo(engine.player.position) < 110) {
-      engine.sound.playShot('tank_cannon', 0.22);
+    } else {
+      engine.sound.playWorldShot('tank_cannon', 0.34, origin, 158);
     }
     return true;
   }
@@ -288,9 +288,8 @@ export class TankVehicle extends BaseVehicle {
       damage: 16, falloffStart: 60, falloffEnd: 140, lightImpact: true, infantryShot: true,
     });
     engine.effects.spawnMuzzleFlash(origin, direction);
-    if (driver.isPlayer || (engine.player && this.position.distanceTo(engine.player.position) < 75)) {
-      engine.sound.playShot('minigun', driver.isPlayer ? 0.27 : 0.13);
-    }
+    if (driver.isPlayer) engine.sound.playShot('minigun', 0.27);
+    else engine.sound.playWorldShot('minigun', 0.19, origin, 105);
     return true;
   }
 

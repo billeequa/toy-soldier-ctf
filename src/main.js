@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   shadowQuality: 'medium',
   drawDistance: 'far',
   foliageDensity: 'high',
+  effectQuality: 'full',
   fov: 70,
   shakeScale: 1.0,
   showFps: true,
@@ -24,16 +25,16 @@ const DEFAULT_SETTINGS = {
   crosshairScale: 1.0,
   showMinimap: true,
   showKillFeed: true,
-  volume: 0.85,
-  musicVolume: 0.35,
+  volume: 0.75,
+  musicVolume: 0.30,
   muted: false,
 };
 
 const GRAPHICS_PRESETS = {
-  performance: { targetFps: 144, renderScale: 0.65, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low' },
-  balanced: { renderScale: 0.9, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high' },
-  high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high' },
-  ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high' },
+  performance: { targetFps: 144, renderScale: 0.65, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced' },
+  balanced: { renderScale: 0.9, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
+  high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
+  ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full' },
 };
 
 const canvas = document.getElementById('game-canvas');
@@ -75,6 +76,7 @@ const fpsPills = document.getElementById('fps-pills');
 const shadowPills = document.getElementById('shadow-pills');
 const drawPills = document.getElementById('draw-pills');
 const foliagePills = document.getElementById('foliage-pills');
+const effectPills = document.getElementById('effect-pills');
 const crosshairColorPills = document.getElementById('crosshair-color-pills');
 const crosshairSizePills = document.getElementById('crosshair-size-pills');
 
@@ -127,6 +129,10 @@ const engine = new GameEngine(canvas, {
 });
 
 window.__TOY_SOLDIER_ENGINE__ = engine;
+
+const unlockAudio = () => { void engine.unlockAudio(); };
+document.addEventListener('pointerup', unlockAudio, { capture: true, passive: true });
+document.addEventListener('keydown', unlockAudio, { capture: true });
 
 function openSettings() {
   menuOverlay.classList.add('hidden');
@@ -212,7 +218,7 @@ function detectMatchingPreset(s) {
       Math.abs(s.renderScale - cfg.renderScale) < 0.01 &&
       s.shadowQuality === cfg.shadowQuality &&
       s.drawDistance === cfg.drawDistance &&
-      s.foliageDensity === cfg.foliageDensity
+      s.foliageDensity === cfg.foliageDensity && s.effectQuality === cfg.effectQuality
     ) {
       return name;
     }
@@ -229,6 +235,7 @@ function renderSettingsUI() {
   setActivePill(shadowPills, 'shadow', s.shadowQuality);
   setActivePill(drawPills, 'draw', s.drawDistance);
   setActivePill(foliagePills, 'foliage', s.foliageDensity);
+  setActivePill(effectPills, 'effects', s.effectQuality);
 
   sliderRenderScale.value = String(Math.round(s.renderScale * 100));
   valRenderScale.textContent = `${Math.round(s.renderScale * 100)}%`;
@@ -266,6 +273,7 @@ function renderSettingsUI() {
 
   // Audio
   toggleMute.classList.toggle('active', s.muted);
+  toggleMute.setAttribute('aria-pressed', String(s.muted));
   toggleMute.textContent = `MUTE ALL AUDIO: ${s.muted ? 'ON' : 'OFF'}`;
 
   sliderVol.value = String(Math.round(s.volume * 100));
@@ -319,6 +327,10 @@ drawPills.querySelectorAll('.pill').forEach((btn) => {
 
 foliagePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => commitSettings({ foliageDensity: btn.dataset.foliage }));
+});
+
+effectPills.querySelectorAll('.pill').forEach((btn) => {
+  btn.addEventListener('click', () => commitSettings({ effectQuality: btn.dataset.effects }));
 });
 
 crosshairColorPills.querySelectorAll('.pill').forEach((btn) => {
@@ -457,6 +469,7 @@ btnRematch.addEventListener('click', () => {
 });
 
 btnBackMenu.addEventListener('click', () => {
+  engine.returnToMenu();
   victoryOverlay.classList.add('hidden');
   settingsOverlay.classList.add('hidden');
   menuOverlay.classList.remove('hidden');
