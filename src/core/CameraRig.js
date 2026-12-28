@@ -76,6 +76,27 @@ export class CameraRig {
       return;
     }
 
+    // 0. 1st-Person FPV Strike Drone Goggle View!
+    if (player.activeDrone && player.activeDrone.alive) {
+      this.isSniperScoped = false;
+      const dr = player.activeDrone;
+      this.camera.fov = damp(this.camera.fov, 82, 12, dt);
+      this.camera.updateProjectionMatrix();
+
+      this.camera.position.copy(dr.position);
+      const lookDir = new THREE.Vector3(
+        Math.sin(dr.yaw) * Math.cos(dr.pitch),
+        Math.sin(dr.pitch),
+        Math.cos(dr.yaw) * Math.cos(dr.pitch)
+      ).normalize();
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(dr.position.clone().add(lookDir));
+      this.camera.rotateZ(-dr.roll * 0.45);
+      this._smoothPos.copy(this.camera.position);
+      this._initialized = true;
+      return;
+    }
+
     // 1. Alouette III Helicopter: 1st-Person Cockpit OR Clean Pure-Euler Stabilized FLIR Camera!
     if (player.vehicle && player.vehicle.type === 'helicopter') {
       this.isSniperScoped = false;

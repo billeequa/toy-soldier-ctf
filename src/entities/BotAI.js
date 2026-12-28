@@ -20,6 +20,7 @@ export class BotAI {
     this.jumpCooldown = 2.0 + Math.random() * 3.0;
     this.aimNoise = new THREE.Vector3();
     this.shopTimer = 5 + Math.random() * 6;
+    this.droneLaunchCooldown = 14 + Math.random() * 22;
     this.heliOrbitPhase = Math.random() * Math.PI * 2;
     this.boatDir = soldier.team === 'blue' ? 1 : -1;
     this.vehicleRole = this._pickRole(soldier.id);
@@ -42,6 +43,32 @@ export class BotAI {
     this.thinkTimer -= dt;
     this.jumpCooldown -= dt;
     this.shopTimer -= dt;
+    this.droneLaunchCooldown -= dt;
+
+    // While piloting an FPV Strike Drone, the bot's character stays stationary in place!
+    if (s.activeDrone && s.activeDrone.alive) {
+      s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: true }, engine.terrain, engine);
+      return;
+    }
+
+    // Bots occasionally launch single-use enemy/ally FPV Strike Drones from cover!
+    if (
+      this.droneLaunchCooldown <= 0 &&
+      !s.vehicle &&
+      !s.parachuting &&
+      !s.carryingFlag &&
+      engine.drones &&
+      engine.drones.drones.length < 3
+    ) {
+      this.droneLaunchCooldown = 26 + Math.random() * 24;
+      if (s.team === 'red' || Math.random() < 0.35) {
+        engine.drones.launchDrone(s, s.yaw, 0.25, true);
+        if (s.team === 'red' && engine.player) {
+          engine.hud.showBanner('⚠ ENEMY FPV DRONE INBOUND! LISTEN & SHOOT IT DOWN!', 2.6);
+        }
+        return;
+      }
+    }
 
     if (this.shopTimer <= 0) {
       this.shopTimer = 6 + Math.random() * 6;

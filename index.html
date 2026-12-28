@@ -75,9 +75,10 @@
           <div><kbd>WASD</kbd> Move / Drive / Steer</div>
           <div><kbd>Ctrl / C</kbd> Crouch / Heli Down</div>
           <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
-          <div><kbd>V</kbd> Heli FLIR 6000 RPM Cam</div>
+          <div><kbd>V</kbd> Heli FLIR 1000 RPM Cam</div>
           <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
-          <div><kbd>X</kbd> Helicopter Flares</div>
+          <div><kbd>R</kbd> Reload / Helicopter Flares</div>
+          <div><kbd>Q</kbd> Launch FPV Strike Drone</div>
           <div><kbd>LMB</kbd> Fire / Launch SAM</div>
           <div><kbd>RMB</kbd> Aim / Sniper 4x / Rockets</div>
           <div><kbd>G</kbd> Grenade &bull; <kbd>R</kbd> Reload</div>
@@ -124,7 +125,18 @@
       <div id="banner-toast" class="hidden"></div>
 
       <!-- Helicopter SAM Lock / Incoming Warning Alarm -->
-      <div id="heli-warning" class="hidden">⚠ MISSILE LOCK WARNING! PRESS [X] FOR FLARES ⚠</div>
+      <div id="heli-warning" class="hidden">⚠ MISSILE LOCK WARNING! PRESS [R] FOR FLARES ⚠</div>
+
+      <!-- 1st-Person FPV Strike Drone Goggle OSD -->
+      <div id="fpv-hud" class="hidden">
+        <div class="fpv-scanlines"></div>
+        <div class="fpv-frame">
+          <div class="fpv-top">● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE</div>
+          <div class="fpv-stats" id="fpv-stats">BAT 26.0s • SPD 0 • DIST 0m</div>
+          <div class="fpv-reticle">+</div>
+          <div class="fpv-bottom">WASD / SPACE / CTRL FLY &bull; LMB OR IMPACT: DETONATE WARHEAD &bull; [E / Q] ABORT</div>
+        </div>
+      </div>
 
       <!-- Mobile AA (SAM 4s Lock / Flak Traverse) HUD -->
       <div id="aa-hud" class="hidden">
@@ -162,9 +174,9 @@
           <div class="hs-line h"></div>
           <div class="hs-line v"></div>
           <div class="hs-dot"></div>
-          <div class="hs-rec">&bull; FLIR CAM [M134 6000 RPM]</div>
+          <div class="hs-rec">&bull; FLIR CAM [M134 1000 RPM]</div>
           <div class="hs-header" id="heli-scope-mode">FLIR HOVER</div>
-          <div class="hs-footer">LMB: 6000 RPM MINIGUN &bull; RMB: ROCKETS &bull; [X] FLARES &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
+          <div class="hs-footer">LMB: 1000 RPM MINIGUN &bull; RMB: ROCKETS &bull; [R] FLARES &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
         </div>
       </div>
 
@@ -188,14 +200,14 @@
             <div>ALT <span id="heli-alt">0</span>m</div>
             <div>SPD <span id="heli-spd">0</span></div>
             <div>ARMOR <span id="heli-armor">240</span></div>
-            <div>FLARES <span id="heli-flares">READY [X]</span></div>
+            <div>FLARES <span id="heli-flares">READY [R]</span></div>
             <div>FLIR: <span id="heli-mode-pref">HOVER</span> [H]</div>
           </div>
           <div class="heli-horizon-wrap">
             <div id="heli-horizon"></div>
           </div>
           <div class="heli-readout right">
-            <div>LMB: 6000 RPM MINIGUN</div>
+            <div>LMB: 1000 RPM MINIGUN</div>
             <div>RMB: ROCKETS <span id="heli-rockets">READY</span></div>
             <div>[V] FLIR <span id="heli-space-label">HOVER</span> CAM</div>
             <div>[SPACE / CTRL] UP / DOWN</div>
@@ -248,6 +260,7 @@
           <span id="weapon-name">ASSAULT RIFLE</span>
           <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
           <span class="grenade-pill">GRENADES [G]: <strong id="grenade-count">2</strong></span>
+          <span class="grenade-pill fpv-pill">FPV [Q]: <strong id="fpv-count">0</strong></span>
         </div>
         <div class="weapon-slots" id="weapon-slots"></div>
       </div>

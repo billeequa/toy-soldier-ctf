@@ -1,24 +1,25 @@
 /**
- * Realistic procedural WebAudio engine using:
- * - Soft-clipping WaveShaper saturation (punchy acoustic snap, zero harsh beepiness)
- * - Outdoor slapback Convolver reverb (makes shots & explosions breathe in open hills)
- * - Layered white + pink + brown noise buffers
- * - Metallic modal clanks for helicopter hull impacts, wood/stone prop shatters,
- *   shield crackles, dry footsteps, mechanical reloads, and rocket propellant roar.
+ * Crash-proof realistic procedural WebAudio synthesizer:
+ * - Reuses a SINGLE shared WaveShaperNode (prevents WebAudio node leaks/freezes!)
+ * - Strict voice rate limiting so 20v20 + SAM + Minigun never overloads audio thread
+ * - Outdoor slapback Convolver reverb + white/pink/brown noise buffers
+ * - Metallic hull clanks, FPV drone buzz, gun cracks, missile roar, explosions, shield & loot SFX
  */
 export class SoundFX {
   constructor() {
     this.ctx = null;
     this.masterGain = null;
+    this.driveBus = null;
     this.reverbNode = null;
     this.reverbSend = null;
-    this.driveCurve = null;
     this.whiteBuf = null;
     this.pinkBuf = null;
     this.brownBuf = null;
     this.volume = 0.85;
     this.muted = false;
     this._lastShotTime = 0;
+    this._lastClankTime = 0;
+    this._lastDroneBuzzTime = 0;
   }
 
   setVolume(v) {
@@ -38,24 +39,27 @@ export class SoundFX {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.volume;
 
-      // Subtle master compressor so 20v20 firefights stay punchy without clipping
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -10;
       comp.knee.value = 12;
       comp.ratio.value = 6;
       comp.attack.value = 0.004;
       comp.release.value = 0.14;
-
       this.masterGain.connect(comp).connect(this.ctx.destination);
+
+      // Single shared WaveShaper saturation bus (zero per-shot WaveShaper allocation!)
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = this._makeSaturationCurve(16);
+      shaper.connect(this.masterGain);
+      this.driveBus = shaper;
 
       // Outdoor open-valley convolution tail
       this.reverbNode = this.ctx.createConvolver();
-      this.reverbNode.buffer = this._makeOutdoorImpulse(this.ctx, 0.95);
+      this.reverbNode.buffer = this._makeOutdoorImpulse(this.ctx, 0.85);
       this.reverbSend = this.ctx.createGain();
-      this.reverbSend.gain.value = 0.24;
+      this.reverbSend.gain.value = 0.22;
       this.reverbSend.connect(this.reverbNode).connect(this.masterGain);
 
-      this.driveCurve = this._makeSaturationCurve(18);
       this._buildNoiseBuffers(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
@@ -82,7 +86,7 @@ export class SoundFX {
       let lp = 0;
       for (let i = 0; i < len; i++) {
         const t = i / len;
-        const env = Math.pow(1 - t, 3.2) * (i < 900 ? 0.35 : 1.0);
+        const env = Math.pow(1 - t, 3.2) * (i < 800 ? 0.35 : 1.0);
         const w = (Math.random() * 2 - 1) * env;
         lp = lp * 0.72 + w * 0.28;
         data[i] = lp;
@@ -92,7 +96,7 @@ export class SoundFX {
   }
 
   _buildNoiseBuffers(ctx) {
-    const len = ctx.sampleRate * 1.5;
+    const len = ctx.sampleRate * 1.2;
     this.whiteBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     this.pinkBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     this.brownBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -134,7 +138,7 @@ export class SoundFX {
   }) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    const offset = Math.random() * 0.4;
+    const offset = Math.random() * 0.3;
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
@@ -149,14 +153,8 @@ export class SoundFX {
     g.gain.linearRampToValueAtTime(gain, start + Math.min(0.004, dur * 0.1));
     g.gain.exponentialRampToValueAtTime(0.0005, start + dur);
 
-    let chain = src.connect(filter);
-    if (distort) {
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = this.driveCurve;
-      chain = chain.connect(shaper);
-    }
-    chain.connect(g);
-    g.connect(this.masterGain);
+    src.connect(filter).connect(g);
+    g.connect(distort && this.driveBus ? this.driveBus : this.masterGain);
     if (reverb > 0 && this.reverbSend) {
       const r = ctx.createGain();
       r.gain.value = reverb;
@@ -176,13 +174,8 @@ export class SoundFX {
     g.gain.setValueAtTime(gain, start);
     g.gain.exponentialRampToValueAtTime(0.0006, start + dur);
 
-    let chain = osc;
-    if (distort) {
-      const shaper = ctx.createWaveShaper();
-      shaper.curve = this.driveCurve;
-      chain = osc.connect(shaper);
-    }
-    chain.connect(g).connect(this.masterGain);
+    osc.connect(g);
+    g.connect(distort && this.driveBus ? this.driveBus : this.masterGain);
     osc.start(start);
     osc.stop(start + dur + 0.01);
   }
@@ -191,117 +184,93 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Prevent audio node overload during intense 20v20 + 6000 RPM minigun battles!
-    if (now - this._lastShotTime < 0.032) return;
+    if (now - this._lastShotTime < 0.042) return;
     this._lastShotTime = now;
     const v = Math.min(0.85, volume);
 
     if (weaponId === 'sniper') {
-      // Heavy .50-cal style supersonic crack + massive low punch + canyon tail + bolt cycle
       this._punch(ctx, { start: now, dur: 0.24, f0: 155, f1: 30, gain: v * 1.1, distort: true });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.07, gain: v * 1.2, filterType: 'highpass', f0: 1600, f1: 600, distort: true, reverb: 0.85 });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.42, gain: v * 0.95, filterType: 'lowpass', f0: 2600, f1: 220, reverb: 0.9 });
-      // Crisp bolt action clack after shot
-      this._burst(ctx, this.whiteBuf, { start: now + 0.36, dur: 0.035, gain: v * 0.28, filterType: 'bandpass', f0: 3600, q: 3.0 });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.48, dur: 0.04, gain: v * 0.32, filterType: 'bandpass', f0: 2900, q: 2.5 });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.07, gain: v * 1.15, filterType: 'highpass', f0: 1600, f1: 600, distort: true, reverb: 0.8 });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.4, gain: v * 0.9, filterType: 'lowpass', f0: 2500, f1: 220, reverb: 0.85 });
+      this._burst(ctx, this.whiteBuf, { start: now + 0.36, dur: 0.035, gain: v * 0.26, filterType: 'bandpass', f0: 3600, q: 3.0 });
       return;
     }
 
     if (weaponId === 'shotgun') {
-      // Deep concussive boom + gritty wide crack + two-stroke pump rack
-      this._punch(ctx, { start: now, dur: 0.22, f0: 135, f1: 28, gain: v * 1.25, distort: true });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.28, gain: v * 1.15, filterType: 'lowpass', f0: 2200, f1: 260, distort: true, reverb: 0.7 });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.85, filterType: 'bandpass', f0: 2800, f1: 900, q: 0.9 });
-      // Pump chk-chk
-      this._burst(ctx, this.whiteBuf, { start: now + 0.24, dur: 0.045, gain: v * 0.26, filterType: 'bandpass', f0: 2400, f1: 1600, q: 2.2 });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.34, dur: 0.045, gain: v * 0.3, filterType: 'bandpass', f0: 3100, f1: 1900, q: 2.2 });
+      this._punch(ctx, { start: now, dur: 0.22, f0: 135, f1: 28, gain: v * 1.2, distort: true });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.26, gain: v * 1.1, filterType: 'lowpass', f0: 2100, f1: 260, distort: true, reverb: 0.65 });
+      this._burst(ctx, this.whiteBuf, { start: now + 0.24, dur: 0.045, gain: v * 0.24, filterType: 'bandpass', f0: 2500, f1: 1600, q: 2.2 });
       return;
     }
 
     if (weaponId === 'smg') {
-      // Tight crisp submachine crack + mechanical bolt tick
-      this._punch(ctx, { start: now, dur: 0.055, f0: 220, f1: 68, gain: v * 0.65, distort: true });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.075, gain: v * 0.78, filterType: 'bandpass', f0: 2200, f1: 720, q: 0.9, distort: true, reverb: 0.3 });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.015, dur: 0.025, gain: v * 0.24, filterType: 'highpass', f0: 4200 });
+      this._punch(ctx, { start: now, dur: 0.055, f0: 220, f1: 68, gain: v * 0.62, distort: true });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.07, gain: v * 0.74, filterType: 'bandpass', f0: 2200, f1: 720, q: 0.9, distort: true, reverb: 0.25 });
       return;
     }
 
     if (weaponId === 'minigun') {
-      // Heavy rotary autocannon BRRRT thump + crisp gunship bark
-      this._punch(ctx, { start: now, dur: 0.06, f0: 150, f1: 48, gain: v * 0.85, type: 'sawtooth', distort: true });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.08, gain: v * 0.82, filterType: 'bandpass', f0: 1500, f1: 420, q: 0.9, distort: true, reverb: 0.4 });
+      // Crisp 1000 RPM rotary autocannon pulse
+      this._punch(ctx, { start: now, dur: 0.055, f0: 155, f1: 48, gain: v * 0.78, type: 'sawtooth', distort: true });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.068, gain: v * 0.76, filterType: 'bandpass', f0: 1500, f1: 420, q: 0.9, distort: true, reverb: 0.3 });
       return;
     }
 
     if (weaponId === 'grenade_launcher') {
-      // Authentic M79 hollow metallic "THOOMP"
-      this._punch(ctx, { start: now, dur: 0.19, f0: 165, f1: 46, gain: v * 1.15 });
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.18, gain: v * 0.95, filterType: 'bandpass', f0: 440, f1: 180, q: 2.4, reverb: 0.45 });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.035, gain: v * 0.32, filterType: 'bandpass', f0: 2600, q: 3.5 });
+      this._punch(ctx, { start: now, dur: 0.19, f0: 165, f1: 46, gain: v * 1.1 });
+      this._burst(ctx, this.brownBuf, { start: now, dur: 0.18, gain: v * 0.9, filterType: 'bandpass', f0: 440, f1: 180, q: 2.4, reverb: 0.4 });
       return;
     }
 
     if (weaponId === 'rocket') {
-      // Pressurized missile motor ignition + trailing whoosh
       this._punch(ctx, { start: now, dur: 0.18, f0: 120, f1: 40, gain: v * 0.85 });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.55, gain: v * 1.05, filterType: 'bandpass', f0: 1800, f1: 380, q: 0.75, distort: true, reverb: 0.6 });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.42, gain: v * 0.6, filterType: 'highpass', f0: 1600, f1: 700 });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.5, gain: v * 1.0, filterType: 'bandpass', f0: 1800, f1: 380, q: 0.75, distort: true, reverb: 0.55 });
       return;
     }
 
-    // Default Rifle: crisp assault carbine snap + chest punch + metallic cycle
-    this._punch(ctx, { start: now, dur: 0.095, f0: 185, f1: 48, gain: v * 0.9, distort: true });
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.92, filterType: 'bandpass', f0: 2100, f1: 520, q: 0.85, distort: true, reverb: 0.48 });
-    this._burst(ctx, this.pinkBuf, { start: now, dur: 0.18, gain: v * 0.55, filterType: 'lowpass', f0: 1200, f1: 240, reverb: 0.55 });
+    this._punch(ctx, { start: now, dur: 0.095, f0: 185, f1: 48, gain: v * 0.88, distort: true });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.88, filterType: 'bandpass', f0: 2100, f1: 520, q: 0.85, distort: true, reverb: 0.42 });
   }
 
   playExplosion(volume = 0.52) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const v = Math.min(0.9, volume);
-
-    // 1. Sub-bass pressure shockwave
-    this._punch(ctx, { start: now, dur: 0.62, f0: 105, f1: 20, gain: v * 1.35, distort: true });
-    // 2. Initial sharp blast transient
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.14, gain: v * 1.05, filterType: 'bandpass', f0: 1900, f1: 280, distort: true, reverb: 0.9 });
-    // 3. Rolling brown-noise thunder & debris
-    this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: 0.95, gain: v * 1.15, filterType: 'lowpass', f0: 640, f1: 65, reverb: 0.95 });
-    this._burst(ctx, this.pinkBuf, { start: now + 0.06, dur: 0.55, gain: v * 0.5, filterType: 'bandpass', f0: 1100, f1: 240, q: 0.7 });
+    const v = Math.min(0.88, volume);
+    this._punch(ctx, { start: now, dur: 0.58, f0: 105, f1: 22, gain: v * 1.25, distort: true });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.14, gain: v * 0.98, filterType: 'bandpass', f0: 1850, f1: 280, distort: true, reverb: 0.85 });
+    this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: 0.88, gain: v * 1.08, filterType: 'lowpass', f0: 620, f1: 65, reverb: 0.85 });
   }
 
-  /**
-   * Unmistakable metallic hull clang / armor ricochet when the helicopter (or armored vehicle) takes damage!
-   */
   playMetalClank(volume = 0.42) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (now - this._lastClankTime < 0.07) return;
+    this._lastClankTime = now;
+
     const v = Math.min(0.75, volume);
     const pitchJitter = 0.9 + Math.random() * 0.22;
-
-    // Sharp steel impact transient
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.045, gain: v * 0.9, filterType: 'bandpass', f0: 3200 * pitchJitter, f1: 1100, q: 2.0, distort: true });
-
-    // Inharmonic metallic modal partials (authentic hollow aircraft aluminum/steel CLANG!)
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: v * 0.85, filterType: 'bandpass', f0: 3200 * pitchJitter, f1: 1100, q: 2.0, distort: true });
     const partials = [
-      { f: 465 * pitchJitter, d: 0.28, g: 0.34 },
-      { f: 1120 * pitchJitter, d: 0.22, g: 0.28 },
-      { f: 1840 * pitchJitter, d: 0.16, g: 0.22 },
-      { f: 2890 * pitchJitter, d: 0.11, g: 0.16 },
+      { f: 465 * pitchJitter, d: 0.24, g: 0.34 },
+      { f: 1120 * pitchJitter, d: 0.19, g: 0.26 },
+      { f: 1840 * pitchJitter, d: 0.14, g: 0.2 },
     ];
     for (const p of partials) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(p.f, now);
-      osc.frequency.exponentialRampToValueAtTime(p.f * 0.96, now + p.d);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(v * p.g, now);
-      g.gain.exponentialRampToValueAtTime(0.0005, now + p.d);
-      osc.connect(g).connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + p.d + 0.01);
+      this._punch(ctx, { start: now, dur: p.d, f0: p.f, f1: p.f * 0.96, gain: v * p.g, type: 'triangle' });
     }
+  }
+
+  playDroneBuzz(volume = 0.12) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this._lastDroneBuzzTime < 0.11) return;
+    this._lastDroneBuzzTime = now;
+    const v = Math.min(0.22, volume);
+    this._punch(ctx, { start: now, dur: 0.12, f0: 420 + Math.random() * 60, f1: 450 + Math.random() * 60, gain: v * 0.65, type: 'sawtooth' });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.5, filterType: 'bandpass', f0: 1900, q: 3.5 });
   }
 
   playPropBreak(kind = 'wood', volume = 0.35) {
@@ -309,14 +278,11 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (kind === 'rock' || kind === 'wall') {
-      this._punch(ctx, { start: now, dur: 0.22, f0: 95, f1: 28, gain: volume * 1.1 });
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.45, gain: volume * 1.0, filterType: 'lowpass', f0: 720, f1: 120, reverb: 0.5 });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.05, dur: 0.22, gain: volume * 0.45, filterType: 'bandpass', f0: 1400, f1: 420 });
+      this._punch(ctx, { start: now, dur: 0.22, f0: 95, f1: 28, gain: volume * 1.05 });
+      this._burst(ctx, this.brownBuf, { start: now, dur: 0.42, gain: volume * 0.95, filterType: 'lowpass', f0: 700, f1: 120, reverb: 0.45 });
     } else {
-      // Wood crate / tree splinter crunch
-      this._punch(ctx, { start: now, dur: 0.12, f0: 160, f1: 52, gain: volume * 0.75 });
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.24, gain: volume * 0.9, filterType: 'bandpass', f0: 1350, f1: 360, q: 1.1, distort: true });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.04, dur: 0.14, gain: volume * 0.5, filterType: 'bandpass', f0: 2600, f1: 800 });
+      this._punch(ctx, { start: now, dur: 0.12, f0: 160, f1: 52, gain: volume * 0.72 });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.22, gain: volume * 0.85, filterType: 'bandpass', f0: 1350, f1: 360, q: 1.1, distort: true });
     }
   }
 
@@ -325,12 +291,10 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (broken) {
-      // Crisp energy/glass shield shatter!
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.26, gain: 0.36, filterType: 'highpass', f0: 2600, f1: 900, reverb: 0.4 });
-      this._punch(ctx, { start: now, dur: 0.2, f0: 980, f1: 190, gain: 0.22, type: 'sawtooth' });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.24, gain: 0.34, filterType: 'highpass', f0: 2600, f1: 900, reverb: 0.35 });
+      this._punch(ctx, { start: now, dur: 0.18, f0: 960, f1: 190, gain: 0.2, type: 'sawtooth' });
     } else {
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: 0.2, filterType: 'bandpass', f0: 3600, q: 3.0 });
-      this._punch(ctx, { start: now, dur: 0.08, f0: 1100, f1: 620, gain: 0.12, type: 'sine' });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: 0.18, filterType: 'bandpass', f0: 3600, q: 3.0 });
     }
   }
 
@@ -338,46 +302,41 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: 0.14, filterType: 'bandpass', f0: 2800, q: 2.5 });
-    this._punch(ctx, { start: now, dur: 0.1, f0: 540, f1: 810, gain: 0.15, type: 'triangle' });
-    this._punch(ctx, { start: now + 0.07, dur: 0.14, f0: 810, f1: 1080, gain: 0.14, type: 'triangle' });
+    this._punch(ctx, { start: now, dur: 0.09, f0: 540, f1: 810, gain: 0.14, type: 'triangle' });
+    this._punch(ctx, { start: now + 0.07, dur: 0.12, f0: 810, f1: 1080, gain: 0.13, type: 'triangle' });
   }
 
   playGrenadeThrow() {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    this._burst(ctx, this.pinkBuf, { start: now, dur: 0.14, gain: 0.22, filterType: 'bandpass', f0: 550, f1: 1700, q: 1.5 });
+    this._burst(ctx, this.pinkBuf, { dur: 0.14, gain: 0.2, filterType: 'bandpass', f0: 550, f1: 1700, q: 1.5 });
   }
 
-  playGrenadeBounce(volume = 0.18) {
+  playGrenadeBounce(volume = 0.16) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
     this._burst(ctx, this.whiteBuf, { start: now, dur: 0.045, gain: volume, filterType: 'bandpass', f0: 1900, f1: 750, q: 2.5 });
-    this._punch(ctx, { start: now, dur: 0.05, f0: 420, f1: 180, gain: volume * 0.55, type: 'triangle' });
+    this._punch(ctx, { start: now, dur: 0.05, f0: 420, f1: 180, gain: volume * 0.5, type: 'triangle' });
   }
 
   playReload() {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Mag release click -> mag seat thud -> slide rack!
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: 0.2, filterType: 'bandpass', f0: 2600, q: 3.0 });
-    this._burst(ctx, this.pinkBuf, { start: now + 0.35, dur: 0.06, gain: 0.24, filterType: 'bandpass', f0: 950, q: 1.8 });
-    this._burst(ctx, this.whiteBuf, { start: now + 0.65, dur: 0.055, gain: 0.24, filterType: 'bandpass', f0: 3400, f1: 1900, q: 2.6 });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.04, gain: 0.18, filterType: 'bandpass', f0: 2600, q: 3.0 });
+    this._burst(ctx, this.pinkBuf, { start: now + 0.35, dur: 0.06, gain: 0.22, filterType: 'bandpass', f0: 950, q: 1.8 });
+    this._burst(ctx, this.whiteBuf, { start: now + 0.65, dur: 0.055, gain: 0.22, filterType: 'bandpass', f0: 3400, f1: 1900, q: 2.6 });
   }
 
   playHit(isKill = false, isShield = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Dry tactical hit tick (no cheap arcade beep)
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.03, gain: 0.24, filterType: 'bandpass', f0: isShield ? 4200 : 2800, q: 2.2 });
-    this._punch(ctx, { start: now, dur: 0.04, f0: isShield ? 1600 : 900, f1: isShield ? 1200 : 520, gain: 0.14, type: 'triangle' });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.028, gain: 0.22, filterType: 'bandpass', f0: isShield ? 4200 : 2800, q: 2.2 });
+    this._punch(ctx, { start: now, dur: 0.038, f0: isShield ? 1600 : 900, f1: isShield ? 1200 : 520, gain: 0.12, type: 'triangle' });
     if (isKill) {
-      this._punch(ctx, { start: now + 0.045, dur: 0.11, f0: 740, f1: 1110, gain: 0.18, type: 'triangle' });
-      this._burst(ctx, this.whiteBuf, { start: now + 0.045, dur: 0.04, gain: 0.16, filterType: 'highpass', f0: 3200 });
+      this._punch(ctx, { start: now + 0.045, dur: 0.11, f0: 740, f1: 1110, gain: 0.16, type: 'triangle' });
     }
   }
 
@@ -386,13 +345,9 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (isBigJump) {
-      // Natural boot push-off + cloth whoosh (zero synth beep!)
-      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.11, gain: 0.15, filterType: 'bandpass', f0: 420 * pitchMul, f1: 980 * pitchMul, q: 1.0 });
-      this._punch(ctx, { start: now, dur: 0.065, f0: 115 * pitchMul, f1: 58 * pitchMul, gain: 0.11 });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.1, gain: 0.14, filterType: 'bandpass', f0: 420 * pitchMul, f1: 980 * pitchMul, q: 1.0 });
     } else {
-      // Soft natural grass/earth footstep crunch
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.055, gain: 0.13, filterType: 'lowpass', f0: 620 * pitchMul, f1: 220 });
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: 0.045, filterType: 'bandpass', f0: 1500, q: 1.2 });
+      this._burst(ctx, this.brownBuf, { start: now, dur: 0.05, gain: 0.11, filterType: 'lowpass', f0: 620 * pitchMul, f1: 220 });
     }
   }
 
@@ -400,8 +355,7 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.035, gain: 0.18, filterType: 'bandpass', f0: 2400, q: 3.0 });
-    this._punch(ctx, { start: now, dur: 0.08, f0: high ? 480 : 620, f1: high ? 760 : 380, gain: 0.13, type: 'triangle' });
+    this._punch(ctx, { start: now, dur: 0.075, f0: high ? 520 : 620, f1: high ? 820 : 380, gain: 0.12, type: 'triangle' });
   }
 
   playChime(high = true) {
@@ -410,7 +364,7 @@ export class SoundFX {
     const now = ctx.currentTime;
     const notes = high ? [523, 659, 784] : [392, 311];
     notes.forEach((freq, idx) => {
-      this._punch(ctx, { start: now + idx * 0.08, dur: 0.22, f0: freq, f1: freq, gain: 0.14, type: 'triangle' });
+      this._punch(ctx, { start: now + idx * 0.08, dur: 0.2, f0: freq, f1: freq, gain: 0.13, type: 'triangle' });
     });
   }
 }

@@ -942,7 +942,7 @@ export class HelicopterVehicle extends BaseVehicle {
       if (this.gunnerModePref === 'hover') {
         this.enterHover();
         if (engine) engine.sound.playVehicleToggle(true);
-        return 'FLIR 6000 RPM MINIGUN (HOVER) — [V] EXIT | [H] ORBIT';
+        return 'FLIR 1000 RPM MINIGUN (HOVER) — [V] EXIT | [H] ORBIT | [R] FLARES';
       } else {
         this.flightState = 'select_orbit';
         this.hoverAltitude = Math.max(18, this.altitudeAGL);
@@ -955,7 +955,7 @@ export class HelicopterVehicle extends BaseVehicle {
       return this.confirmOrbitTarget(terrain, engine);
     }
     this.exitGunnerMode(engine);
-    return 'FREE FLIGHT — [SPACE/CTRL] ALT | [V] FLIR ' + this.gunnerModePref.toUpperCase() + ' | [X] FLARES';
+    return 'FREE FLIGHT — [SPACE/CTRL] ALT | [V] FLIR ' + this.gunnerModePref.toUpperCase() + ' | [R] FLARES';
   }
 
   enterHover() {
@@ -981,7 +981,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.turretYaw = Math.atan2(toTarget.x, toTarget.z);
     this.turretPitch = Math.max(-1.1, Math.min(-0.1, Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z))));
     if (engine) engine.sound.playVehicleToggle(true);
-    return 'ORBIT AUTOPILOT LOCKED — 6000 RPM FLIR MINIGUN ONLINE!';
+    return 'ORBIT AUTOPILOT LOCKED — 1000 RPM FLIR MINIGUN ONLINE!';
   }
 
   cancelOrbitSelect(engine) {
@@ -1057,13 +1057,12 @@ export class HelicopterVehicle extends BaseVehicle {
   }
 
   /**
-   * 6000 RPM (100 rounds/sec) M134 Minigun simulated via lag-free high-rate bursts
-   * (~28 bursts/sec × ~3.6 bundled rounds per burst = 480 DPS, silky 60+ FPS with zero stutter!).
+   * 1000 RPM (~16.7 rounds/sec) M134 Minigun — punchy, crisp, zero lag!
    */
   fireMinigun(dt, engine, aimPoint = null) {
     if (!this.occupants[0]) return;
     const pilot = this.occupants[0];
-    this.minigunAccum = Math.min(2, this.minigunAccum + dt * 28);
+    this.minigunAccum = Math.min(1.5, this.minigunAccum + dt * 16.67); // 1000 RPM!
     if (this.minigunAccum < 1) return;
     this.minigunAccum -= 1;
 
@@ -1091,7 +1090,7 @@ export class HelicopterVehicle extends BaseVehicle {
       origin: muzzle,
       direction: dir,
       maxRange: 300,
-      damage: 17.2, // 28 bursts/s * 17.2 = ~480 DPS true M134 6000 RPM lethality, zero lag!
+      damage: 19, // 16.67 rps * 19 = ~317 DPS crisp & smooth!
       falloffStart: 100,
       falloffEnd: 260,
       minDamageMult: 0.45,
@@ -1102,14 +1101,14 @@ export class HelicopterVehicle extends BaseVehicle {
       engine,
     });
 
-    if (this.minigunBarrel) this.minigunBarrel.rotation.z += 1.25;
+    if (this.minigunBarrel) this.minigunBarrel.rotation.z += 0.9;
 
     if (this.minigunSoundCooldown <= 0) {
-      this.minigunSoundCooldown = 0.055;
+      this.minigunSoundCooldown = 0.06;
       const dist = engine.player ? this.position.distanceTo(engine.player.position) : 0;
       if (pilot.isPlayer) {
         engine.sound.playShot('minigun', 0.24);
-        engine.cameraRig.addShake(inFlir ? 0.01 : 0.025);
+        engine.cameraRig.addShake(inFlir ? 0.01 : 0.022);
       } else if (dist < 130) {
         engine.sound.playShot('minigun', 0.12 * (1 - dist / 130));
       }

@@ -8,6 +8,7 @@ import { Soldier } from '../entities/Soldier.js';
 import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
+import { DroneManager } from '../entities/Drones.js';
 import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
 import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
 import { getGameMode } from '../registries/gameModes.js';
@@ -66,6 +67,7 @@ export class GameEngine {
     this.effects = new EffectsManager(this.scene);
     this.projectiles = new ProjectileManager(this.scene);
     this.loot = new LootManager(this.scene);
+    this.drones = new DroneManager(this.scene);
 
     this.running = false;
     this.paused = true;
@@ -296,7 +298,7 @@ export class GameEngine {
     if (this.mode) this.mode.dispose();
     this.projectiles.clear();
     this.loot.clear();
-    this._setPixelRatioIfNeeded(this._nativePixelRatio);
+    this.drones.clear();
     this.soldiers = [];
     this.bots = [];
     this.vehicles = [];
@@ -392,6 +394,40 @@ export class GameEngine {
     const { dx, dy } = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
 
+    // Branch 0: Piloting 1st-Person FPV Strike Drone (character stays right in place!)
+    if (p.activeDrone && p.activeDrone.alive) {
+      const dr = p.activeDrone;
+      this.drones.applyPlayerLook(dr, dx, dy, this.settings.lookSensitivity);
+
+      dr.inputForward = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
+      dr.inputStrafe = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
+      dr.inputLift =
+        (this.input.isDown('Space') ? 1 : 0) -
+        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
+
+      // Character stands stationary while operating the FPV goggles!
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: p.isCrouching }, this.terrain, this);
+      this.cameraRig.update(dt, p, this.terrain, false);
+
+      if (
+        (this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
+        this.input.wasPressed('KeyE') ||
+        this.input.wasPressed('KeyQ')
+      ) {
+        this.drones.detonateDrone(dr, this);
+      }
+      return;
+    }
+
+    // Launch Single-Use FPV Strike Drone on foot with [Q]!
+    if (!p.vehicle && !p.parachuting && p.fpvDrones > 0 && this.input.wasPressed('KeyQ')) {
+      p.fpvDrones--;
+      this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false);
+      this.sound.playVehicleToggle(true);
+      this.hud.showBanner('FPV DRONE LAUNCHED! WASD/SPACE/CTRL FLY | LMB DETONATE | YOUR BODY STAYS IN PLACE', 3.0);
+      return;
+    }
+
     // Vehicle Enter / Exit (`E`) and Seat Switch (`F`)
     if (this.input.wasPressed('KeyE')) {
       if (p.vehicle) {
@@ -413,7 +449,7 @@ export class GameEngine {
             if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('ALOUETTE III: [SPC/CTRL] ALT | [V] FLIR 6000RPM | [H] HOVER/ORBIT | [X] FLARES', 3.4);
+              this.hud.showBanner('ALOUETTE III: [SPC/CTRL] ALT | [V] FLIR 1000RPM | [H] HOVER/ORBIT | [R] FLARES', 3.4);
             } else if (v.type === 'aa_truck') {
               if (p.seatIndex === 1) {
                 this.cameraRig.yaw = v.turretYaw;
@@ -473,7 +509,9 @@ export class GameEngine {
       if (this.input.wasPressed(`Digit${slot}`)) p.selectWeaponBySlot(slot);
     }
     if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
-    if (this.input.wasPressed('KeyR')) p.startReload(this);
+    if (!p.vehicle || p.vehicle.type !== 'helicopter') {
+      if (this.input.wasPressed('KeyR')) p.startReload(this);
+    }
 
     // Branch 1: Alouette III Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
@@ -488,7 +526,8 @@ export class GameEngine {
         const msg = heli.handleGunnerCamToggle(this.terrain, this);
         if (msg) this.hud.showBanner(msg, 2.4);
       }
-      if (this.input.wasPressed('KeyX')) {
+      // Flares bound to [R] as requested!
+      if (this.input.wasPressed('KeyR')) {
         heli.deployFlares(this);
       }
 
@@ -690,16 +729,8 @@ export class GameEngine {
         this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
       }
 
-      const inFlirCam = Boolean(
-        this.player &&
-        this.player.alive &&
-        this.player.vehicle &&
-        this.player.vehicle.type === 'helicopter' &&
-        this.player.vehicle.isScopedGunnerActive()
-      );
-      this._setPixelRatioIfNeeded(inFlirCam ? 0.42 : this._nativePixelRatio);
-
       this.projectiles.update(dt, this);
+      this.drones.update(dt, this);
       this.loot.update(dt, this);
       this.effects.update(dt);
       if (this.mode) this.mode.onUpdate(dt);

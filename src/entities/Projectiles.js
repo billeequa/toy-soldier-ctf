@@ -41,13 +41,26 @@ export class ProjectileManager {
     lightImpact = false,
     engine,
   }) {
-    const { terrain, soldiers, vehicles, effects } = engine;
+    const { terrain, soldiers, vehicles, effects, drones } = engine;
     const dir = direction.clone().normalize();
     let bestDist = maxRange;
     let hitSoldier = null;
     let hitVehicle = null;
+    let hitDrone = null;
     let hitObstacle = null;
     let hitGround = false;
+
+    // 0. Check shootable FPV Drones in the sky!
+    if (drones) {
+      for (const dr of drones.drones) {
+        if (!dr.alive || (owner && dr.team === owner.team)) continue;
+        const dd = this._raySphereDist(origin, dir, dr.position, dr.hitRadius);
+        if (dd !== null && dd < bestDist) {
+          bestDist = dd;
+          hitDrone = dr;
+        }
+      }
+    }
 
     // 1. Check ALL enemy soldiers (INCLUDING occupants inside Jeeps, Boats, AA Trailers, and Helicopters!)
     for (const s of soldiers) {
@@ -67,6 +80,7 @@ export class ProjectileManager {
         bestDist = d;
         hitSoldier = s;
         hitVehicle = null;
+        hitDrone = null;
       }
     }
 
@@ -76,11 +90,11 @@ export class ProjectileManager {
       if (owner && owner.vehicle === v) continue;
       const d = this._raySphereDist(origin, dir, v.getCenter(), v.hitRadius);
       if (d !== null && d < bestDist) {
-        // If we already hit a soldier sitting inside THIS vehicle, keep the direct hit on the soldier!
         if (hitSoldier && hitSoldier.vehicle === v) continue;
         bestDist = d;
         hitVehicle = v;
         hitSoldier = null;
+        hitDrone = null;
       }
     }
 
@@ -94,6 +108,7 @@ export class ProjectileManager {
         bestDist = Math.max(0.5, dist - step * 0.35);
         hitSoldier = null;
         hitVehicle = null;
+        hitDrone = null;
         hitObstacle = ob;
         break;
       }
@@ -101,6 +116,7 @@ export class ProjectileManager {
         bestDist = Math.max(0.5, dist - step * 0.35);
         hitSoldier = null;
         hitVehicle = null;
+        hitDrone = null;
         hitGround = true;
         break;
       }
@@ -117,7 +133,10 @@ export class ProjectileManager {
     effects.spawnTracer(origin, hitPoint, color, 0.08);
 
     const impactCount = lightImpact ? 1 : 3;
-    if (hitSoldier) {
+    if (hitDrone) {
+      drones.damageDrone(hitDrone, finalDamage, owner, weaponName, engine);
+      effects.spawnImpact(hitPoint, 0xfacc15, 3);
+    } else if (hitSoldier) {
       // Helicopter directional shielding: strong belly plate underneath, light front/side protection!
       if (hitSoldier.vehicle && hitSoldier.vehicle.type === 'helicopter') {
         const heli = hitSoldier.vehicle;
@@ -240,27 +259,35 @@ export class ProjectileManager {
       const e = this.explosives[i];
       e.fuse -= dt;
 
-      // Active Heat-Seeking SAM Guidance (or Flare decoy deflection!)
+      // Safe Active Heat-Seeking SAM Guidance (guarded against zero-length / NaN vectors!)
       if (e.homingTarget && e.homingTarget.alive) {
         e.homingTarget.incomingMissile = true;
-        // If target helicopter currently has burning flares out, get decoyed immediately!
         if (e.homingTarget.flaresActiveTimer > 0) {
           e.decoyPos = e.homingTarget.activeFlarePos.clone();
           e.homingTarget = null;
           e.fuse = Math.min(e.fuse, 1.2);
         } else {
-          const speed = Math.max(20, e.vel.length());
-          const desiredDir = new THREE.Vector3().subVectors(e.homingTarget.getCenter(), e.pos).normalize();
-          const curDir = e.vel.clone().normalize();
-          curDir.lerp(desiredDir, Math.min(1, dt * e.turnRate)).normalize();
-          e.vel.copy(curDir).multiplyScalar(speed);
+          const speed = Math.max(22, e.vel.length());
+          const toTarget = new THREE.Vector3().subVectors(e.homingTarget.getCenter(), e.pos);
+          if (toTarget.lengthSq() > 0.25 && e.vel.lengthSq() > 0.25) {
+            const desiredDir = toTarget.normalize();
+            const curDir = e.vel.clone().normalize();
+            curDir.lerp(desiredDir, Math.min(0.65, dt * e.turnRate));
+            if (curDir.lengthSq() > 1e-4) {
+              curDir.normalize();
+              e.vel.copy(curDir).multiplyScalar(speed);
+            }
+          }
         }
       } else if (e.decoyPos) {
-        const speed = Math.max(20, e.vel.length());
-        const desiredDir = new THREE.Vector3().subVectors(e.decoyPos, e.pos).normalize();
-        const curDir = e.vel.clone().normalize();
-        curDir.lerp(desiredDir, Math.min(1, dt * 4.5)).normalize();
-        e.vel.copy(curDir).multiplyScalar(speed);
+        const speed = Math.max(22, e.vel.length());
+        const toDecoy = new THREE.Vector3().subVectors(e.decoyPos, e.pos);
+        if (toDecoy.lengthSq() > 0.25 && e.vel.lengthSq() > 0.25) {
+          const curDir = e.vel.clone().normalize().lerp(toDecoy.normalize(), Math.min(0.65, dt * 4.5));
+          if (curDir.lengthSq() > 1e-4) {
+            e.vel.copy(curDir.normalize()).multiplyScalar(speed);
+          }
+        }
       }
 
       // Rocket motor acceleration!

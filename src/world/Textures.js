@@ -34,34 +34,41 @@ function makeBumpCanvas(size, drawFn) {
   return tex;
 }
 
-export function getTerrainTextures(repeat = 48) {
+export function getTerrainTextures(repeat = 56) {
   if (!_cache.terrain) {
-    const map = makeCanvas(256, (ctx, s) => {
-      ctx.fillStyle = '#d8d6cf';
+    const map = makeCanvas(512, (ctx, s) => {
+      ctx.fillStyle = '#cfcdc4';
       ctx.fillRect(0, 0, s, s);
-      // Gritty earthy patches + grass blades + pebble noise
-      for (let i = 0; i < 650; i++) {
-        const shade = 175 + Math.floor(Math.random() * 68);
-        ctx.fillStyle = `rgba(${shade}, ${shade - 3}, ${shade - 8}, 0.25)`;
+      // CoD:WaW style gritty organic soil/moss blotches
+      for (let i = 0; i < 1200; i++) {
+        const shade = 152 + Math.floor(Math.random() * 82);
+        ctx.fillStyle = `rgba(${shade}, ${shade - 4}, ${shade - 10}, 0.24)`;
         ctx.beginPath();
-        ctx.arc(Math.random() * s, Math.random() * s, 3 + Math.random() * 11, 0, Math.PI * 2);
+        ctx.arc(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 0, Math.PI * 2);
         ctx.fill();
       }
-      for (let i = 0; i < 5500; i++) {
-        const v = 145 + Math.floor(Math.random() * 95);
+      // Fine grass blades & earthy grain strokes
+      for (let i = 0; i < 11000; i++) {
+        const v = 128 + Math.floor(Math.random() * 105);
+        ctx.fillStyle = `rgba(${v},${v},${v - 4},0.42)`;
+        ctx.fillRect(Math.random() * s, Math.random() * s, 1.2 + Math.random() * 2.5, 1.5 + Math.random() * 5);
+      }
+      // Small scattered pebbles
+      for (let i = 0; i < 420; i++) {
+        const v = 90 + Math.floor(Math.random() * 90);
         ctx.fillStyle = `rgba(${v},${v},${v},0.45)`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 1 + Math.random() * 2.5, 1 + Math.random() * 4);
+        ctx.fillRect(Math.random() * s, Math.random() * s, 3 + Math.random() * 4, 2 + Math.random() * 3);
       }
     });
     map.repeat.set(repeat, repeat);
 
-    const bump = makeBumpCanvas(256, (ctx, s) => {
+    const bump = makeBumpCanvas(512, (ctx, s) => {
       ctx.fillStyle = '#808080';
       ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 4500; i++) {
-        const v = 70 + Math.floor(Math.random() * 120);
+      for (let i = 0; i < 9000; i++) {
+        const v = 55 + Math.floor(Math.random() * 145);
         ctx.fillStyle = `rgb(${v},${v},${v})`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 3, 2 + Math.random() * 3);
+        ctx.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 4, 2 + Math.random() * 4);
       }
     });
     bump.repeat.set(repeat, repeat);

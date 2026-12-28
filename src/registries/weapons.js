@@ -132,6 +132,15 @@ export const WEAPON_LIST = Object.values(WEAPONS).sort((a, b) => a.slot - b.slot
 
 export const SHOP_CONSUMABLES = [
   {
+    id: 'fpv_drone',
+    name: 'FPV Strike Drone (1x)',
+    description: 'Single-use 1st-person kamikaze drone [Q]. Massive blast; can be shot down.',
+    cost: 275,
+    apply(soldier) {
+      soldier.fpvDrones = Math.min(2, (soldier.fpvDrones || 0) + 1);
+    },
+  },
+  {
     id: 'shield_potion',
     name: 'Shield Potion (+50)',
     description: 'Adds +50 Blue Shield (up to 100) to absorb enemy fire.',

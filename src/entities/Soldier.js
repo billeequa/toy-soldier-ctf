@@ -51,6 +51,8 @@ export class Soldier {
       this.ammo[w.id] = w.magSize;
     }
     this.grenades = 2;
+    this.fpvDrones = 0;
+    this.activeDrone = null;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.reloadDuration = 1.4;
@@ -200,6 +202,7 @@ export class Soldier {
     if (item.id === 'medkit' && this.hp >= this.maxHp) return false;
     if (item.id === 'shield_potion' && this.shield >= this.maxShield) return false;
     if (item.id === 'grenade_pack' && this.grenades >= 9) return false;
+    if (item.id === 'fpv_drone' && this.fpvDrones >= 2) return false;
     this.points -= item.cost;
     item.apply(this);
     return true;
