@@ -291,3 +291,42 @@ export function getCamoUniformTexture() {
   }
   return _cache.camo;
 }
+
+export function getWornApronTexture() {
+  if (!_cache.apron) {
+    _cache.apron = makeCanvas(256, (ctx, size) => {
+      let seed = 7861;
+      const next = () => {
+        seed = seed * 16807 % 2147483647;
+        return seed / 2147483647;
+      };
+      ctx.fillStyle = '#8b8b82';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 1500; i++) {
+        const shade = 73 + Math.floor(next() * 102);
+        ctx.fillStyle = `rgba(${shade},${shade},${shade - 5},0.23)`;
+        ctx.fillRect(next() * size, next() * size, 1 + next() * 9, 1 + next() * 7);
+      }
+      ctx.strokeStyle = '#5e5c5066';
+      ctx.lineWidth = 1;
+      for (const row of [54, 124, 204]) {
+        ctx.beginPath();
+        ctx.moveTo(0, row);
+        ctx.lineTo(size, row + 1);
+        ctx.stroke();
+      }
+      for (const track of [104, 151]) {
+        for (let i = 0; i < 25; i++) {
+          ctx.fillStyle = '#403c3150';
+          ctx.fillRect(track + next() * 3, 62 + i * 5, 4.5, 3 + next());
+        }
+      }
+      const stain = ctx.createRadialGradient(128, 90, 3, 128, 90, 22);
+      stain.addColorStop(0, '#413d3157');
+      stain.addColorStop(1, '#413d3100');
+      ctx.fillStyle = stain;
+      ctx.fillRect(100, 60, 56, 60);
+    });
+  }
+  return _cache.apron;
+}

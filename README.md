@@ -14,11 +14,11 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 
 ## Features
 
-- **Fortnite-Style 3rd-Person Camera**: Over-the-right-shoulder camera with accurate crosshair-to-world aiming and right-click ADS zoom.
-- **Rolling Hill Terrain**: Smooth analytical heightfield with team bases, low-poly cover, helipads, and jeep pads.
-- **Bouncy Toy Soldiers**: Exaggerated rhythmic hop locomotion with squash-and-stretch and playful sway.
+- **Shoulder camera**: Smooth right-click aim and a camera that pulls in around walls and close cover. The reticle warns when a muzzle cannot clear cover.
+- **Four battlefields**: Mekong Valley, Alpine Fjord, Redrock Oasis, and Coral Lagoon each use distinct lighting and foliage. Weathered airfields and additional cover give infantry more options on objective approaches in every mode.
+- **Grounded infantry**: Shorter jumps, quicker braking, lighter stride motion, and distinct footsteps and impacts on terrain and hard surfaces. The starter rifle has its own shot report, muzzle flash, and recoil recovery.
 - **Weapons & Point Shop (`B`)**: Earn points from kills and flag plays to buy **Zipper SMG**, **Popper Shotgun**, **Longshot Sniper**, **Frag Grenades (`G`)**, **Thumper Grenade Launcher**, and **Field Medkits**.
-- **Charmingly Dumb Bots**: Supports **1v1**, **3v3**, **5v5**, and **10v10** matches. Bots hop around hills, aim imperfectly, toss occasional grenades, and jump into jeeps with you.
+- **Combined-arms bots**: Supports **1v1** through **20v20**. Infantry can take nearby cover, crouch, peek, and fire short bursts. Bots still pursue objectives and operate vehicles.
 - **Jeep (3rd Person + 360° Rear Bed Gunners)**: Drive over rolling hills in 3rd person, or hop into the rear bed (`E` near the back or `F` inside) to spin around 360° and shoot with any weapon. Friendly bots will hop into your rear seats to gun for you — or jump into the driver seat to chauffeur you if you hop in the back!
 - **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. One helicopter is assigned to each airbase. A destroyed or abandoned off-site airframe returns after 40 seconds of active match time, once the pad is clear. Occupied aircraft and aircraft parked at their own airbase stay in place.
 - **Hangar loadouts**: Stand near a parked friendly helicopter at its airbase and press `F`. Apply a loadout to refill the minigun and fit up to two stores. New helicopters start with the minigun and a rocket pod. Bombs (3), rocket salvos (6), napalm canisters (3), and air-to-surface missiles (2) have separate ammo counts. Napalm leaves a short-lived damage zone. Enemy pilots use different loadouts across sorties.
@@ -29,9 +29,9 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 
 | Key | Action |
 | --- | --- |
-| `W A S D` | Move (smooth vertical hopping) / Drive Jeep / Fly Heli |
+| `W A S D` | Move / Drive Jeep / Fly Heli |
 | `Mouse` | Aim / Look / Steer Helicopter / Aim Scoped Minigun |
-| `Space` | Jump / Jeep brake / Ascend in a helicopter / Cut a parachute |
+| `Space` | Tap to jump / Jeep brake / Hold to ascend in a helicopter / Cut a parachute |
 | `H` / `V` | Select helicopter Hover or Orbit / Open or close FLIR. In Orbit selection, click the ground to set the center. |
 | `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Sprint on foot |
 | `Q` | Launch an equipped FPV drone |

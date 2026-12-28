@@ -3,9 +3,11 @@ import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
-  blue: { primary: 0x2563eb, dark: 0x1e3a5f, accent: 0x60a5fa },
-  red: { primary: 0xc92a2a, dark: 0x5c2020, accent: 0xf87171 },
+  blue: { primary: 0x687274, dark: 0x575e56, accent: 0x78a4cd },
+  red: { primary: 0x847662, dark: 0x665945, accent: 0xba6656 },
 };
+
+const SHOT_RECOIL = { rifle: 0.026, smg: 0.014, shotgun: 0.05, sniper: 0.045, grenade_launcher: 0.048 };
 
 function dampAngle(current, target, lambda, dt) {
   let diff = target - current;
@@ -371,7 +373,7 @@ export class Soldier {
       this.sprintCooldown = Math.max(0, this.sprintCooldown - dt);
     }
     const wantsSprint = Boolean(
-      moveInput.sprint &&
+      moveInput.sprint && !moveInput.aiming &&
       wishLen > 0.1 &&
       !this.isCrouching &&
       !this.parachuting &&
@@ -400,11 +402,13 @@ export class Soldier {
     }
 
     // Realistic athletic movement speed
-    const baseSpeed = 8.8 * this.modelDef.moveSpeedMultiplier;
+    const baseSpeed = 8.25 * this.modelDef.moveSpeedMultiplier;
     const speedMul = this.parachuting ? 1.15 : this.isCrouching ? 0.56 : this.isSprinting ? 1.44 : 1.0;
-    const maxSpeed = baseSpeed * speedMul;
+    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.79 : 1);
 
-    const damping = this.parachuting ? 2.6 : this.onGround ? (wishLen > 0.05 ? 10.5 : 13.0) : 3.8;
+    const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
+    const groundResponse = wishLen < 0.05 ? 21 : reversing ? 18 : 13;
+    const damping = this.parachuting ? 2.6 : this.onGround ? groundResponse : 3.8;
     const blend = 1 - Math.exp(-damping * dt);
     this.velocity.x += (nx * maxSpeed - this.velocity.x) * blend;
     this.velocity.z += (nz * maxSpeed - this.velocity.z) * blend;
@@ -413,19 +417,18 @@ export class Soldier {
     let jumpedThisFrame = false;
 
     if (moveInput.jump && this.onGround) {
-      this.velocity.y = 11.4 * this.modelDef.jumpMultiplier;
+      this.velocity.y = 7.7 * this.modelDef.jumpMultiplier;
       this.onGround = false;
       this.isCrouching = false;
       jumpedThisFrame = true;
-      if (this.isPlayer) engine.sound.playHop(this.modelDef.hopSoundPitch, true);
-      engine.effects.spawnHopDust(this.position);
+      if (this.isPlayer) engine.sound.playFootstep(terrain.getSurfaceAt(this.position), 0.65);
     }
 
     // Parachute controlled descent vs normal gravity
     if (this.parachuting) {
       this.velocity.y = Math.max(-4.6, this.velocity.y - 9.0 * dt);
     } else {
-      this.velocity.y -= 28.0 * dt;
+      this.velocity.y -= 29 * dt;
     }
 
     this.position.x += this.velocity.x * dt;
@@ -443,7 +446,10 @@ export class Soldier {
         engine.effects.spawnHopDust(this.position);
       } else if (this.velocity.y < -6.5) {
         engine.effects.spawnHopDust(this.position);
-        if (this.isPlayer) engine.sound.playHop(this.modelDef.hopSoundPitch * 0.85, false);
+        if (this.isPlayer) {
+          engine.sound.playFootstep(terrain.getSurfaceAt(this.position), 1);
+          engine.cameraRig.addShake(0.06);
+        }
       }
       this.velocity.y = 0;
       this.onGround = true;
@@ -470,13 +476,13 @@ export class Soldier {
       pitch: this.pitch,
       parachuting: this.parachuting,
     };
-    const landedHop = this.modelDef.motionProfile.animate(this.rig, animState, dt);
+    const tookStep = this.modelDef.motionProfile.animate(this.rig, animState, dt);
     this.animPhase = animState.animPhase;
     this.smoothMove = animState.smoothMove;
 
-    if (landedHop && this.smoothMove > 0.35 && !this.isCrouching) {
+    if (tookStep && this.smoothMove > 0.25) {
       if (this.isPlayer) {
-        engine.sound.playHop(this.modelDef.hopSoundPitch, false);
+        engine.sound.playFootstep(terrain.getSurfaceAt(this.position), this.isCrouching ? 0.32 : this.isSprinting ? 0.8 : 0.52);
       } else if (Math.random() < 0.12) {
         engine.effects.spawnHopDust(this.position);
       }
@@ -528,8 +534,7 @@ export class Soldier {
     }
 
     const muzzle = this.getMuzzleWorldPosition(new THREE.Vector3());
-    const isScoped = this.isPlayer && w.scoped && isAiming;
-    const origin = isScoped ? engine.camera.position.clone() : muzzle;
+    const origin = muzzle;
     const baseDir = new THREE.Vector3().subVectors(aimPoint, origin).normalize();
     const crouchMul = 1 - this.crouchBlend * 0.35;
     const spread = ((isAiming ? w.adsSpread : w.spread) + extraSpread) * crouchMul;
@@ -569,7 +574,8 @@ export class Soldier {
           minDamageMult: w.minDamageMult,
           owner: this,
           weaponName: w.name,
-          color: w.id === 'sniper' ? 0xfef08a : this.team === 'blue' ? 0x93c5fd : 0xfca5a5,
+          color: w.id === 'sniper' ? 0xffecb1 : 0xffd5a0,
+          infantryShot: true,
           engine,
         });
       }
@@ -577,9 +583,8 @@ export class Soldier {
 
     if (this.isPlayer) {
       engine.sound.playShot(w.id, 0.36);
-      engine.cameraRig.addShake(
-        w.id === 'sniper' ? 0.24 : w.id === 'grenade_launcher' ? 0.24 : w.id === 'shotgun' ? 0.2 : 0.045
-      );
+      engine.cameraRig.addShotRecoil((SHOT_RECOIL[w.id] ?? 0.025) * (isAiming ? 0.72 : 1));
+      engine.effects.spawnMuzzleFlash(muzzle, baseDir);
     } else if (engine.player) {
       const dist = this.position.distanceTo(engine.player.position);
       if (dist < 85) {

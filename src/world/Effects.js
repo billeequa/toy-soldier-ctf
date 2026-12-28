@@ -3,6 +3,8 @@ import * as THREE from 'three';
 const MAX_TRACERS = 160;
 const MAX_PARTICLES = 420;
 const MAX_FLASHES = 14;
+const MAX_CONTACT_SHADOWS = 48;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /**
  * ZERO-ALLOCATION POOLED VISUAL FX MANAGER
@@ -73,6 +75,47 @@ export class EffectsManager {
       this._flashes.push({ mesh, life: 0, maxLife: 0.3, targetScale: 4 });
     }
     this._flashCursor = 0;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    const shade = ctx.createRadialGradient(24, 24, 2, 24, 24, 23);
+    shade.addColorStop(0, 'rgba(18,21,19,0.45)');
+    shade.addColorStop(0.55, 'rgba(18,21,19,0.22)');
+    shade.addColorStop(1, 'rgba(18,21,19,0)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 48, 48);
+    const contactMaterial = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false,
+    });
+    const contactGeometry = new THREE.PlaneGeometry(1.65, 1.46).rotateX(-Math.PI / 2);
+    this._contactShadows = new THREE.InstancedMesh(contactGeometry, contactMaterial, MAX_CONTACT_SHADOWS);
+    this._contactShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._contactShadows.frustumCulled = false;
+    this._contactShadows.count = 0;
+    this._contactNormal = new THREE.Vector3();
+    scene.add(this._contactShadows);
+  }
+
+  updateContactShadows(soldiers, terrain) {
+    let count = 0;
+    const water = terrain.getWaterLevel() ?? -Infinity;
+    for (const soldier of soldiers) {
+      if (!soldier.alive || soldier.vehicle || soldier.parachuting || (soldier.isPlayer && !soldier.rig.root.visible)) continue;
+      const { x, y, z } = soldier.position;
+      const floor = terrain.getHeight(x, z);
+      const lift = Math.max(0, y - floor);
+      if (floor < water || lift > 0.65) continue;
+      const stamp = this._dummy;
+      stamp.position.set(x, floor + 0.065, z);
+      stamp.quaternion.setFromUnitVectors(UP, terrain.getNormal(x, z, this._contactNormal));
+      stamp.scale.setScalar(1 - lift);
+      stamp.updateMatrix();
+      this._contactShadows.setMatrixAt(count++, stamp.matrix);
+      if (count === MAX_CONTACT_SHADOWS) break;
+    }
+    this._contactShadows.count = count;
+    this._contactShadows.instanceMatrix.needsUpdate = true;
   }
 
   spawnTracer(from, to, color = 0xfff3a8, duration = 0.065) {
@@ -158,6 +201,11 @@ export class EffectsManager {
         col
       );
     }
+  }
+
+  spawnMuzzleFlash(position, direction) {
+    const { x, y, z } = position;
+    this._spawnParticle(x, y, z, direction.x * 5, direction.y * 5, direction.z * 5, 0.31, 0.048, 0, 0xffcd75);
   }
 
   spawnImpact(pos, color = 0xfef08a, count = 3) {

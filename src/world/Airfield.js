@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getConcreteTexture, getMilitaryMetalTextures, getWornApronTexture } from './Textures.js';
 
 const PAD_RADIUS = 8;
 const HANGAR_OFFSET = 19;
@@ -30,6 +31,12 @@ export class Airfield {
     const along = (z - this.z) * this.facing;
     return (Math.abs(x - this.x) < 17 && along > -32 && along < 15) ||
       (x * this.x > 0 && Math.abs(x) < Math.abs(this.x) && Math.abs(along - 2) < 7);
+  }
+
+  isPaved(x, z) {
+    const along = (z - this.z) * this.facing;
+    return (Math.abs(x - this.x) <= 11 && along >= -28 && along <= 9) ||
+      (x * this.x > 0 && Math.abs(x) >= 7 && Math.abs(x) <= Math.abs(this.x) && Math.abs(along - 2) <= 2.8);
   }
 
   isServiceArea(position) {
@@ -78,11 +85,14 @@ export class Airfield {
     group.position.set(this.x, this.y, this.z);
     terrain.group.add(group);
 
-    const asphalt = new THREE.MeshStandardMaterial({ color: 0x414953, roughness: 0.94 });
-    const concrete = new THREE.MeshStandardMaterial({ color: 0x646d70, roughness: 0.82 });
-    const siding = new THREE.MeshStandardMaterial({ color: 0x555f62, roughness: 0.72, metalness: 0.24 });
-    const trim = new THREE.MeshStandardMaterial({ color: this.team === 'blue' ? 0x2563eb : 0xc53333, roughness: 0.65 });
-    const paint = new THREE.MeshBasicMaterial({ color: 0xffd469 });
+    const asphalt = new THREE.MeshStandardMaterial({ color: 0x65645c, map: getWornApronTexture(), roughness: 0.96 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x959285, map: getConcreteTexture(), roughness: 0.94 });
+    const metal = getMilitaryMetalTextures();
+    const siding = new THREE.MeshStandardMaterial({ color: 0x747d75, map: metal.map, bumpMap: metal.bump, bumpScale: 0.12,
+      roughness: 0.87, metalness: 0.10 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x4b5149, map: metal.map, roughness: 0.84 });
+    const insignia = new THREE.MeshBasicMaterial({ color: this.team === 'blue' ? 0x7297b7 : 0xb6715f });
+    const paint = new THREE.MeshBasicMaterial({ color: 0xd8caa0 });
     const box = (w, h, d, x, y, z, mat, solid = false) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, this.facing * z);
@@ -94,7 +104,7 @@ export class Airfield {
           x: this.x + x, z: this.z + this.facing * z,
           baseY: this.y + y - h / 2, height: h,
           radius: Math.hypot(w, d) / 2, halfWidth: w / 2, halfDepth: d / 2,
-          kind: 'wall', fixed: true, alive: true,
+          kind: 'wall', surface: 'metal', fixed: true, alive: true,
         };
         terrain.obstacles.push(obstacle);
         if (y < 7.5) this.walls.push(obstacle);
@@ -123,6 +133,10 @@ export class Airfield {
     box(19.8, 0.45, 16.7, 0, 7.55, -HANGAR_OFFSET, siding, true);
     box(19.8, 1.10, 0.4, 0, 7.16, -10.6, trim);
     box(4.8, 0.12, 0.42, 0, 6.78, -10.35, paint);
+    box(2.0, 0.44, 0.43, 0, 7.10, -10.33, insignia);
+    for (const x of [-8.1, 8.1]) {
+      box(0.43, 1.2, 0.21, x, 1.8, -10.68, insignia);
+    }
     box(4.8, 0.13, 0.42, 0, 7.42, -10.35, paint);
     this._buildAccess(terrain, asphalt, paint);
   }

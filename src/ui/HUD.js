@@ -13,6 +13,7 @@ export class HUD {
     this.elRedFlag = document.getElementById('red-flag-status');
     this.elBanner = document.getElementById('banner-toast');
     this.elCrosshair = document.getElementById('crosshair');
+    this.elMuzzleWarning = document.getElementById('muzzle-warning');
     this.elHitmarker = document.getElementById('hitmarker');
     this.elSniperScope = document.getElementById('sniper-scope');
     this.elHeliScope = document.getElementById('heli-scope');
@@ -271,6 +272,9 @@ export class HUD {
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
     this.elCrosshair.classList.toggle('hidden', sniperScoped || heliScoped || inFpv);
+    const blocked = player.alive && !player.vehicle && !inFpv && engine.muzzleBlocked;
+    this.elCrosshair.classList.toggle('muzzle-blocked', blocked);
+    this.elMuzzleWarning.classList.toggle('hidden', !blocked);
 
     if (heli) {
       const prefUpper = heli.gunnerModePref.toUpperCase();

@@ -48,7 +48,7 @@ export class ConquestMode extends BaseMode {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 64;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#112136';
+      ctx.fillStyle = '#26302d';
       ctx.fillRect(4, 4, 56, 56);
       ctx.font = 'bold 42px system-ui';
       ctx.fillStyle = '#ffffff';
@@ -59,7 +59,7 @@ export class ConquestMode extends BaseMode {
       texture.colorSpace = THREE.SRGBColorSpace;
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, fog: false }));
       label.position.y = 7.0;
-      label.scale.set(2.8, 2.8, 1);
+      label.scale.set(2.0, 2.0, 1);
       marker.add(label);
       scene.add(marker);
 
@@ -188,8 +188,9 @@ export class ConquestMode extends BaseMode {
     const count = (team) => this.points.filter((point) => point.owner === team).length;
     return {
       ...super.getHUDStatus(),
-      blueSub: `BLUE TICKETS • ${count('blue')}/${this.points.length} POINTS`,
-      redSub: `RED TICKETS • ${count('red')}/${this.points.length} POINTS`,
+      modeTitle: 'CONQUEST · TICKETS',
+      blueSub: `${count('blue')}/${this.points.length} HELD`,
+      redSub: `${count('red')}/${this.points.length} HELD`,
       objectives: this.points,
     };
   }

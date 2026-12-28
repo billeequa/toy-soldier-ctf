@@ -300,6 +300,130 @@ def regression_scenarios(page):
     print("PASS Conquest capture, contest, tickets, win, spawn revalidation, respawn timing/occupancy, NPC stores, ammo, and reset")
 
 
+def infantry_polish_scenarios(page):
+    summary = page.evaluate("""(maps) => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const check = (value, description) => { if (!value) throw new Error(description); };
+      const still = { x: 0, z: 0, jump: false, sprint: false, crouch: false };
+      const update = (player, input = still) => player.update(1 / 120, input, e.terrain, e);
+      const results = [];
+      e.input.requestPointerLock = () => {};
+      for (const mapId of maps) {
+        e.startMatch({ mapId, modeId: 'tdm', teamSize: 1 });
+        const p = e.player;
+        const terrain = e.terrain;
+        const field = terrain.airfields.blue;
+        const at = (x, z) => p.position.clone().set(x, terrain.getHeight(x, z), z);
+        check(terrain.fightCover.length >= 2, mapId + ': objective approaches have multiple cover positions');
+        check(terrain.fightCover.every((obstacle) => obstacle.baseY > terrain.getWaterLevel()),
+          mapId + ': new cover is on dry ground');
+        check(terrain.getSurfaceAt(field.spawn) === 'concrete', mapId + ': apron footstep surface');
+
+        const clear = at(field.x + 4, field.z);
+        p.spawnAt(clear, 0);
+        const step = { ...still, x: 1 };
+        for (let i = 0; i < 38; i++) update(p, step);
+        check(p.velocity.x > 7, mapId + ': infantry accelerates promptly');
+        for (let i = 0; i < 24; i++) update(p);
+        check(Math.abs(p.velocity.x) < 0.22, mapId + ': infantry brakes promptly');
+
+        p.spawnAt(clear, 0);
+        update(p, { ...still, jump: true });
+        let peak = 0;
+        for (let i = 0; i < 82; i++) {
+          peak = Math.max(peak, p.position.y - clear.y);
+          update(p);
+        }
+        check(peak > 0.85 && peak < 1.28 && p.onGround, mapId + ': short jump returns to ground');
+        update(p, { ...step, aiming: true, sprint: true });
+        check(!p.isSprinting, mapId + ': ADS takes precedence over sprint');
+
+        const inside = at(field.x, field.z - 26 * field.facing);
+        p.spawnAt(inside, 0);
+        e.cameraRig.resetView(0);
+        e.cameraRig.update(1 / 60, p, terrain, false);
+        const tucked = e.cameraRig._shoulderFraction;
+        check(tucked < 0.55 && !terrain.findHitObstacle(e.camera.position), mapId + ': rear wall stops camera boom');
+        p.spawnAt(clear, 0);
+        e.cameraRig.update(1 / 60, p, terrain, true);
+        check(e.cameraRig._shoulderFraction > tucked && e.cameraRig._shoulderFraction < 1,
+          mapId + ': camera smoothly recovers while ADS blends');
+        for (let i = 0; i < 70; i++) e.cameraRig.update(1 / 60, p, terrain, true);
+        check(e.cameraRig._shoulderFraction > 0.95, mapId + ': camera restores after clearing wall');
+
+        p.spawnAt(inside, Math.PI);
+        e.cameraRig.resetView(Math.PI);
+        e._updatePlayer(0.016);
+        check(e.muzzleBlocked, mapId + ': the muzzle detects a wall directly in front of it');
+        e.hud.update(0.016, e);
+        check(!e.hud.elMuzzleWarning.classList.contains('hidden'), mapId + ': muzzle warning reaches the HUD');
+        p.spawnAt(clear, Math.PI);
+        e._updatePlayer(0.016);
+        check(!e.muzzleBlocked, mapId + ': warning clears when the muzzle moves away');
+
+        const wall = terrain.fightCover[0];
+        const origin = at(wall.x, wall.z - 1.6);
+        origin.y = wall.baseY + 0.85;
+        const forward = origin.clone().set(0, 0, 1);
+        const hp = wall.hp;
+        const impact = e.projectiles.fireHitscan({ origin, direction: forward, damage: 14, infantryShot: true,
+          maxRange: 8, owner: p, weaponName: 'Test shot', engine: e });
+        check(wall.hp < hp && impact.z < wall.z + 0.55, mapId + ': near cover intercepts infantry shots');
+
+        p.spawnAt(clear, 0);
+        e.cameraRig.resetView(0);
+        const ammo = p.ammo[p.getActiveWeapon().id];
+        const aim = clear.clone().addScaledVector(forward, 30);
+        aim.y += p.modelDef.eyeHeight;
+        check(p.fireAt(aim, e) && p.ammo[p.getActiveWeapon().id] === ammo - 1 && e.cameraRig.recoilPitch > 0,
+          mapId + ': rifle fires and visibly kicks');
+        for (let i = 0; i < 40; i++) e.cameraRig.update(1 / 60, p, terrain, false);
+        check(e.cameraRig.recoilPitch < 0.001, mapId + ': recoil recovers');
+        e.cameraRig.addShotRecoil(0.09);
+        p.die(e.bots[0].soldier, 'Test elimination', e);
+        p.update(3.1, still, terrain, e);
+        check(p.alive && e.cameraRig.recoilPitch === 0 && !e.cameraRig._initialized,
+          mapId + ': automatic TDM respawn resets infantry camera');
+        results.push(mapId + ' (' + terrain.fightCover.length + ' added cover positions)');
+      }
+
+      let verifiedCover = false;
+      for (const id of maps) {
+        e.startMatch({ mapId: id, modeId: 'tdm', teamSize: 1 });
+        const bot = e.bots[0];
+        const terrain = e.terrain;
+        const locate = (soldier, x, z) => soldier.position.set(x, terrain.getHeight(x, z), z);
+        for (const wall of terrain.fightCover) {
+          for (const side of [-1, 1]) {
+            locate(e.player, wall.x, wall.z + side * 20);
+            locate(bot.soldier, wall.x, wall.z - side * 4);
+            bot.targetEnemy = e.player;
+            bot.cover = bot._findCover(e);
+            if (!bot.cover) continue;
+            bot.soldier.position.copy(bot.cover.hold);
+            bot._updateCover(0.016, e, 22);
+            check(bot.cover.phase === 'hold' && bot.soldier.isCrouching, 'NPC takes cover and crouches');
+            bot.cover.timer = 0;
+            bot.soldier.position.copy(bot.cover.peek);
+            bot.aimNoise.set(0, 0, 0);
+            const ammo = bot.soldier.ammo[bot.soldier.getActiveWeapon().id];
+            for (let i = 0; i < 7; i++) bot._updateCover(0.022, e, 22);
+            check(bot.cover.phase === 'peek' && bot.soldier.ammo[bot.soldier.getActiveWeapon().id] < ammo,
+              'NPC peeks from actual cover and fires');
+            verifiedCover = true;
+            break;
+          }
+          if (verifiedCover) break;
+        }
+        if (verifiedCover) break;
+      }
+      check(verifiedCover, 'real approach cover supports NPC cover fire');
+      return results;
+    }""", MAPS)
+    print("PASS infantry movement, ADS, recoil, camera occlusion, surfaces, and cover on all maps:", ", ".join(summary))
+    print("PASS NPC crouch, peek and fire from placed cover")
+
+
 def main():
     failures = []
     launch_options = {"args": ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
@@ -324,6 +448,7 @@ def main():
         interactive_controls(page)
         interactive_original_modes(page)
         regression_scenarios(page)
+        infantry_polish_scenarios(page)
         assert not failures, "\n".join(failures)
         print("PASS browser console and offline-only requests")
         browser.close()

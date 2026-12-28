@@ -84,7 +84,6 @@ export class GameEngine {
 
     this.hemiLight = null;
     this.sunLight = null;
-    this._cloudGroup = null;
     this._shadowFrameSkip = 1;
     this._frameCounter = 0;
     this._fpsFrames = 0;
@@ -155,7 +154,6 @@ export class GameEngine {
     // Draw Distance / Fog & Foliage
     this._applyDrawDistance(s.drawDistance);
     if (this.terrain) this.terrain.setFoliageDensity(s.foliageDensity);
-    if (this._cloudGroup) this._cloudGroup.visible = s.foliageDensity !== 'off';
 
     // HUD & Crosshair
     this.hud.applySettings(s);
@@ -219,29 +217,9 @@ export class GameEngine {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
 
-    // Subtle cool sky rim-bounce directional fill for richer 3D shading
-    const fillLight = new THREE.DirectionalLight(0x9ec5fe, 0.42);
-    fillLight.position.set(-90, 80, -110);
-    this.scene.add(fillLight);
-
-    // Soft stylized multi-puff volumetric clouds
-    this._cloudGroup = new THREE.Group();
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.82 });
-    const cloudPositions = [
-      [-105, 96, -75], [85, 102, -40], [-45, 98, 95], [120, 92, 110], [-130, 100, 35], [40, 106, -135],
-    ];
-    for (const [cx, cy, cz] of cloudPositions) {
-      const cloud = new THREE.Group();
-      for (const [ox, oy, oz, r] of [[0, 0, 0, 9], [8, 1.5, 2, 7.5], [-8, -0.5, -1, 7], [3, 3.2, -2, 6]]) {
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMat);
-        puff.scale.set(1.3, 0.65, 1.0);
-        puff.position.set(ox, oy, oz);
-        cloud.add(puff);
-      }
-      cloud.position.set(cx, cy, cz);
-      this._cloudGroup.add(cloud);
-    }
-    this.scene.add(this._cloudGroup);
+    // Soft opposing light keeps uniforms readable on the shaded side of a ridge.
+    this.fillLight = new THREE.DirectionalLight(0xc1cdd1, 0.38);
+    this.scene.add(this.fillLight);
   }
 
   loadMap(mapId, modeId) {
@@ -255,6 +233,16 @@ export class GameEngine {
     this.hemiLight.groundColor.setHex(def.hemiGround);
     this.sunLight.color.setHex(def.sunColor);
     this.sunLight.intensity = def.sunIntensity;
+    this.hemiLight.intensity = def.light?.fill ?? 0.82;
+    this.sunLight.position.fromArray(def.light?.position ?? [115, 130, 75]);
+    this.fillLight.position.copy(this.sunLight.position).multiplyScalar(-0.85);
+    this.fillLight.position.y = 94;
+    this.fillLight.color.setHex(def.hemiSky);
+    this.fillLight.intensity = def.light?.rim ?? 0.36;
+    this.sunLight.shadow.camera.far = 560;
+    this.sunLight.shadow.normalBias = 0.22;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.terrain = new Terrain(this.scene, mapId, { conquest: modeId === 'conquest' });
     if (this.settings) {
@@ -386,8 +374,6 @@ export class GameEngine {
       this.openDeployment(0);
     } else {
       this.respawnSoldier(this.player);
-      this.cameraRig.yaw = 0;
-      this.cameraRig.pitch = -0.1;
       this.input.pointerLockEnabled = true;
       this.input.requestPointerLock();
     }
@@ -421,6 +407,7 @@ export class GameEngine {
     const y = this.terrain.getHeight(x, z);
     const yaw = soldier.team === 'blue' ? 0 : Math.PI;
     soldier.spawnAt(new THREE.Vector3(x, y, z), yaw);
+    if (soldier.isPlayer) this.cameraRig.resetView(yaw);
   }
 
   openDeployment(delay) {
@@ -601,6 +588,7 @@ export class GameEngine {
 
   _updatePlayer(dt) {
     const p = this.player;
+    this.muzzleBlocked = false;
     if (!p || this.deployment) return;
 
     if (this.loadoutHelicopter) {
@@ -913,7 +901,8 @@ export class GameEngine {
       const moveInput = {
         x: fwd.x * moveF + right.x * moveR,
         z: fwd.z * moveF + right.z * moveR,
-        jump: !p.parachuting && this.input.isDown('Space'),
+        jump: !p.parachuting && this.input.wasPressed('Space'),
+        aiming: isAiming,
         sprint: this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'),
         crouch: this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC'),
       };
@@ -922,9 +911,15 @@ export class GameEngine {
 
     this.cameraRig.update(dt, p, this.terrain, isAiming);
 
-    if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-      const aimPoint = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
-      p.fireAt(aimPoint, this, isAiming);
+    if (!p.vehicle && !p.parachuting) {
+      const eye = p.getEyeWorldPosition();
+      const muzzle = p.getMuzzleWorldPosition();
+      const direction = muzzle.clone().sub(eye);
+      const distance = direction.length();
+      this.muzzleBlocked = distance > 0 && Boolean(this.terrain.traceCover(eye, direction.divideScalar(distance), distance));
+    }
+    if (this.input.isMouseDown(0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
+      p.fireAt(this.cameraRig.getInfantryAimPoint(this.terrain), this, isAiming);
     }
     if (this.input.wasPressed('KeyG')) {
       const aimDir = this.cameraRig.getForwardVector();
@@ -1026,6 +1021,7 @@ export class GameEngine {
       this.drones.update(dt, this);
       this.loot.update(dt, this);
       this.effects.update(dt);
+      this.effects.updateContactShadows(this.soldiers, this.terrain);
       if (this.mode) this.mode.onUpdate(dt);
       if (this.deployment) {
         this.deployment.remaining = Math.max(0, this.deployment.remaining - dt);

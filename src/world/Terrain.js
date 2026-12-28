@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getMap } from '../registries/maps.js';
 import { Airfield } from './Airfield.js';
+import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
   getTerrainTextures,
   getWoodCrateTexture,
@@ -29,6 +30,7 @@ export class Terrain {
     this.obstacles = [];
     this._cellSize = 18;
     this._obstacleGrid = new Map();
+    this._tracePoint = new THREE.Vector3();
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
@@ -120,6 +122,14 @@ export class Terrain {
     return height;
   }
 
+  getSurfaceAt({ x, z }) {
+    if (this.getHeight(x, z) < (this.getWaterLevel() ?? -Infinity)) return 'water';
+    if (this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
+    if (this.mapDef.propStyle === 'snow_pine') return 'snow';
+    if (this.mapDef.propStyle === 'desert') return 'sand';
+    return 'dirt';
+  }
+
   getNormal(x, z, out = new THREE.Vector3()) {
     const eps = 0.7;
     const hL = this.getHeight(x - eps, z);
@@ -172,7 +182,7 @@ export class Terrain {
     else pos.z += (Math.sign(dz) || 1) * overlapZ;
   }
 
-  findHitObstacle(point) {
+  findHitObstacle(point, clearance = 0) {
     const cx = Math.floor(point.x / this._cellSize);
     const cz = Math.floor(point.z / this._cellSize);
     const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
@@ -180,16 +190,26 @@ export class Terrain {
     for (let i = 0; i < bucket.length; i++) {
       const ob = bucket[i];
       if (!ob.alive) continue;
-      if (point.y < ob.baseY || point.y > ob.baseY + ob.height) continue;
+      if (point.y < ob.baseY - clearance || point.y > ob.baseY + ob.height + clearance) continue;
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
       if (ob.halfWidth !== undefined) {
-        if (Math.abs(dx) <= ob.halfWidth && Math.abs(dz) <= ob.halfDepth) return ob;
-      } else if (dx * dx + dz * dz <= ob.radius * ob.radius) {
+        if (Math.abs(dx) <= ob.halfWidth + clearance && Math.abs(dz) <= ob.halfDepth + clearance) return ob;
+      } else if (dx * dx + dz * dz <= (ob.radius + clearance) ** 2) {
         return ob;
       }
     }
     return null;
+  }
+
+  traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
+    // Finer samples near the camera or muzzle catch close edges and thin cover.
+    for (let along = 0; ; along = Math.min(distance, along + (along < 8 ? nearStep : step))) {
+      const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
+      const obstacle = this.findHitObstacle(p, clearance);
+      if (obstacle || p.y <= this.getHeight(p.x, p.z) + clearance) return { distance: along, obstacle };
+      if (along >= distance) return null;
+    }
   }
 
   hitsObstacle(point) {
@@ -305,21 +325,37 @@ export class Terrain {
 
   _buildSkyDome() {
     const canvas = document.createElement('canvas');
-    canvas.width = 4;
+    canvas.width = 384;
     canvas.height = 256;
     const ctx = canvas.getContext('2d');
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, this.mapDef.skyTop || '#2b7de9');
-    grad.addColorStop(0.52, this.mapDef.skyHorizon || '#bfe2ff');
-    grad.addColorStop(1.0, this.mapDef.skyHorizon || '#bfe2ff');
+    grad.addColorStop(0, this.mapDef.skyTop || '#67828d');
+    grad.addColorStop(0.57, this.mapDef.skyHorizon || '#c6c5b6');
+    grad.addColorStop(1, this.mapDef.skyHorizon || '#c6c5b6');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
-
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const cloud = this.mapDef.light?.cloud ?? 0.6;
+    for (let i = 0; i < 14; i++) {
+      const x = i * 83 % canvas.width;
+      const y = 35 + i * 29 % 84;
+      for (const shift of [-canvas.width, 0, canvas.width]) {
+        ctx.save();
+        ctx.translate(x + shift, y);
+        ctx.scale(4.9, 0.49);
+        const bank = ctx.createRadialGradient(0, 0, 0, 0, 0, 22);
+        bank.addColorStop(0, `rgba(223,226,218,${cloud * (0.22 + i % 4 * 0.095)})`);
+        bank.addColorStop(1, 'rgba(223,226,218,0)');
+        ctx.fillStyle = bank;
+        ctx.fillRect(-22, -22, 44, 44);
+        ctx.restore();
+      }
+    }
     const skyTex = new THREE.CanvasTexture(canvas);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
     this._skyTexture = skyTex;
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(420, 20, 14),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+      new THREE.SphereGeometry(420, 28, 18),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false })
     );
     this.group.add(sky);
   }
@@ -339,8 +375,7 @@ export class Terrain {
     const cSlope = new THREE.Color(pal.slope || '#6e7068');
     const cWetMud = new THREE.Color('#5a4e3c');
     const cPath = new THREE.Color(pal.path);
-    const cBlue = new THREE.Color('#3b6db3');
-    const cRed = new THREE.Color('#b3423b');
+    const cWear = new THREE.Color(pal.slope);
     const tmp = new THREE.Color();
     const norm = new THREE.Vector3();
     const bz = this.mapDef.baseZ || 146;
@@ -360,8 +395,10 @@ export class Terrain {
       }
 
       // Natural organic hillside mottling so terrain never looks flat/uniform
-      const mottle = Math.sin(x * 0.085 + 0.5) * Math.cos(z * 0.078 - 0.4) * 0.5 + 0.5;
-      tmp.lerp(cMid, (mottle - 0.5) * 0.22);
+      const mottle = Math.sin(x * 0.085 + 0.5) * Math.cos(z * 0.078 - 0.4);
+      const patch = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.18);
+      tmp.multiplyScalar(1 + mottle * 0.12 + patch * 0.063);
+      if (patch < -0.58) tmp.lerp(cWear, (0.58 + patch) * -0.36);
 
       // Wet dark shoreline mud right along river & lagoon edges!
       if (waterY !== null && y < waterY + 1.05) {
@@ -377,16 +414,14 @@ export class Terrain {
       }
 
       // Winding dirt supply road between bases
-      const roadDist = Math.abs(x - Math.sin(z * 0.022) * 14);
+      const roadDist = Math.abs(x - Math.sin(z * 0.022) * 14 + Math.sin(z * 0.13) * 0.76);
       if (roadDist < 6.0 && Math.abs(z) < bz + 4) {
-        tmp.lerp(cPath, (1 - roadDist / 6.0) * 0.52);
+        const edge = 1 - THREE.MathUtils.smoothstep(roadDist, 1.0, 6.0);
+        tmp.lerp(cPath, edge * (0.59 + patch * 0.17));
       }
 
-      // Team base pad tinting
-      const bd = Math.hypot(x, z + bz);
-      if (bd < 22) tmp.lerp(cBlue, (1 - bd / 22) * 0.36);
-      const rd = Math.hypot(x, z - bz);
-      if (rd < 22) tmp.lerp(cRed, (1 - rd / 22) * 0.36);
+      const baseDistance = Math.min(Math.hypot(x, z + bz), Math.hypot(x, z - bz));
+      if (baseDistance < 19) tmp.lerp(cPath, (1 - baseDistance / 19) * 0.35);
 
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
@@ -396,12 +431,12 @@ export class Terrain {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const tTex = getTerrainTextures(58);
+    const tTex = getTerrainTextures(44);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: tTex.map,
       bumpMap: tTex.bump,
-      bumpScale: 0.65,
+      bumpScale: 0.36,
       roughness: 0.94,
       metalness: 0.02,
     });
@@ -437,9 +472,9 @@ export class Terrain {
         color: this.mapDef.waterColor || 0x18b4d6,
         map: wTex,
         transparent: true,
-        opacity: 0.78,
-        roughness: 0.12,
-        metalness: 0.28,
+        opacity: 0.88,
+        roughness: 0.33,
+        metalness: 0.13,
       })
     );
     water.rotation.x = -Math.PI / 2;
@@ -574,7 +609,13 @@ export class Terrain {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
     const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.86 });
     const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, roughness: 0.86 });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xc5ceca, roughness: 0.88 });
+    const pineVariants = [pineBranches(1), pineBranches(5), pineBranches(10)];
+    const palmGeo = palmFrond();
+    if (this.mapDef.propStyle === 'palm') {
+      leafMat.side = THREE.DoubleSide;
+      leafAltMat.side = THREE.DoubleSide;
+    }
 
     const bz = this.mapDef.baseZ || 146;
 
@@ -665,10 +706,12 @@ export class Terrain {
 
     // 2. Rich scatter of 105+ destructible Trees, Cacti, Rocks & Crates across the 400x400 map!
     const propCount = this.mapDef.propStyle === 'desert' ? 78 : 112;
+    this._buildFightCover(sandbagMat, crateTrimMat);
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 24);
       const z = (rand() * 2 - 1) * (this.halfSize - 26);
       if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
+      if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5)) continue;
       if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
       if (Math.abs(x - Math.sin(z * 0.022) * 14) < 11 && Math.abs(z) < bz) continue;
 
@@ -713,11 +756,12 @@ export class Terrain {
         trunk.castShadow = true;
         prop.add(trunk);
         for (let f = 0; f < 6; f++) {
-          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.68 * scale, 3.4 * scale, 5), f % 2 === 0 ? leafMat : leafAltMat);
-          const ang = (f / 6) * Math.PI * 2;
-          frond.position.set(Math.cos(ang) * 1.2 * scale, 5.7 * scale, Math.sin(ang) * 1.2 * scale);
-          frond.rotation.z = -Math.PI * 0.4;
-          frond.rotation.y = -ang;
+          const frond = new THREE.Mesh(palmGeo, f % 2 === 0 ? leafMat : leafAltMat);
+          const ang = (f / 6) * Math.PI * 2 + i;
+          frond.position.set(0, (5.5 + 0.1 * (f % 3)) * scale, 0);
+          frond.scale.set(scale * (0.83 + f % 3 * 0.11), scale, scale);
+          frond.rotation.y = ang;
+          frond.rotation.z = (f % 3 - 1) * 0.23;
           frond.castShadow = true;
           prop.add(frond);
         }
@@ -753,39 +797,87 @@ export class Terrain {
         const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1 * scale, 1), foliageMat);
         c1.position.set(0, 4.3 * scale, 0);
         c1.castShadow = true;
+        c1.scale.set(1.24, 0.82, 1.06);
+        c1.rotation.y = i * 0.44;
         const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45 * scale, 1), foliageMat);
         c2.position.set(1.1 * scale, 3.8 * scale, 0.7 * scale);
         const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4 * scale, 1), foliageMat);
         c3.position.set(-1.0 * scale, 3.9 * scale, -0.6 * scale);
+        c2.scale.set(1.16, 0.66, 1.13);
+        c3.scale.set(0.98, 0.79, 1.22);
+        c2.castShadow = c3.castShadow = true;
         prop.add(c1, c2, c3);
         this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 140, maxHp: 140, mesh: prop, alive: true });
       } else {
-        // Lush 3-tier conifer pine (with snow cap on Alpine Peaks)
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.46 * scale, 2.5 * scale, 7), trunkMat);
-        trunk.position.y = 1.2 * scale;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.41, 4.8, 7), trunkMat);
+        trunk.scale.setScalar(scale);
+        trunk.position.y = 2.32 * scale;
         trunk.castShadow = true;
         prop.add(trunk);
 
-        const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.4 * scale, 4.0 * scale, 8), leafMat);
-        c1.position.y = 3.5 * scale;
-        c1.castShadow = true;
-        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.85 * scale, 3.5 * scale, 8), leafAltMat);
-        c2.position.y = 5.4 * scale;
-        c2.castShadow = true;
-        const c3 = new THREE.Mesh(new THREE.ConeGeometry(1.25 * scale, 2.7 * scale, 8), leafMat);
-        c3.position.y = 7.0 * scale;
-        c3.castShadow = true;
-        prop.add(c1, c2, c3);
-
-        if (this.mapDef.propStyle === 'snow_pine') {
-          const cap = new THREE.Mesh(new THREE.ConeGeometry(1.12 * scale, 1.9 * scale, 8), snowMat);
-          cap.position.y = 7.45 * scale;
-          prop.add(cap);
+        for (const [tier, [y, width, rise]] of [[1.65, 2.18, 1.30], [3.65, 1.63, 1.17], [5.6, 1.02, 0.97]].entries()) {
+          const layer = new THREE.Mesh(pineVariants[(i + tier) % 3], tier % 2 === 0 ? leafMat : leafAltMat);
+          layer.position.set((tier - 1) * 0.11 * scale, y * scale, 0);
+          layer.scale.set(width * scale, rise * scale, width * scale * 0.93);
+          layer.rotation.y = i * 0.42 + tier * 0.97;
+          layer.castShadow = true;
+          prop.add(layer);
+          if (this.mapDef.propStyle === 'snow_pine' && (i + tier) % 3 !== 0) {
+            const snow = new THREE.Mesh(layer.geometry, snowMat);
+            snow.position.copy(layer.position);
+            snow.position.y += (0.71 + tier * 0.06) * scale;
+            snow.scale.copy(layer.scale).multiplyScalar(0.72);
+            snow.rotation.copy(layer.rotation);
+            prop.add(snow);
+          }
         }
         this.obstacles.push({ x, z, radius: 0.8 * scale, height: 8.2 * scale, baseY: y, kind: 'tree', hp: 135, maxHp: 135, mesh: prop, alive: true });
       }
 
       this.group.add(prop);
+    }
+  }
+
+  _buildFightCover(sandbagMat, trimMat) {
+    this.fightCover = [];
+    const shell = new THREE.BoxGeometry(4.8, 1.25, 0.95);
+    const cap = new THREE.CapsuleGeometry(0.27, 4.17, 4, 8).rotateZ(Math.PI / 2);
+    const toe = new THREE.BoxGeometry(5.0, 0.24, 1.25);
+    for (const point of this.conquestPoints) {
+      for (const approach of [-1, 1]) {
+        for (const flank of [-approach, approach]) {
+          const x = point.x + flank * 11;
+          const z = point.z + approach * 13;
+          const y = this.getHeight(x, z);
+          if (this._inAirfield(x, z) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
+              this.getNormal(x, z).y < 0.94 ||
+              this.obstacles.some((obstacle) => Math.hypot(obstacle.x - x, obstacle.z - z) < obstacle.radius + 3.9)) continue;
+          const group = new THREE.Group();
+          group.name = 'infantry cover';
+          group.position.set(x, y, z);
+          const face = new THREE.Mesh(shell, sandbagMat);
+          face.position.y = 0.56;
+          const top = new THREE.Mesh(cap, sandbagMat);
+          top.position.y = 1.12;
+          const base = new THREE.Mesh(toe, trimMat);
+          base.position.y = 0.06;
+          for (const mesh of [face, top, base]) {
+            mesh.castShadow = mesh.receiveShadow = true;
+            group.add(mesh);
+          }
+          this.group.add(group);
+          const obstacle = { x, z, baseY: y - 0.1, height: 1.48, radius: 2.5, halfWidth: 2.45, halfDepth: 0.55,
+            kind: 'wall', surface: 'dirt', hp: 210, maxHp: 210, mesh: group, alive: true };
+          this.obstacles.push(obstacle);
+          this.fightCover.push(obstacle);
+          break;
+        }
+      }
+    }
+    if (!this.fightCover.length) {
+      shell.dispose();
+      cap.dispose();
+      toe.dispose();
     }
   }
 
@@ -806,11 +898,11 @@ export class Terrain {
 
     // 1. Grass tufts / desert shrubs / shoreline reeds (1 draw call!)
     const bushCount = 520;
-    const bushGeo = new THREE.ConeGeometry(0.55, 1.05, 5);
-    bushGeo.translate(0, 0.45, 0);
+    const bushGeo = groundTuft();
     const bushMat = new THREE.MeshStandardMaterial({
       color: this.mapDef.colors.leafAlt || this.mapDef.colors.leaf,
       roughness: 0.92,
+      side: THREE.DoubleSide,
     });
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
     let placed = 0;
@@ -822,7 +914,7 @@ export class Terrain {
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY + 0.15) continue;
 
-      dummy.position.set(x, y - 0.05, z);
+      dummy.position.set(x, y - 0.025, z);
       dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
       const s = 0.65 + rand() * 1.15;
       dummy.scale.set(s * 1.25, s * (0.7 + rand() * 0.6), s * 1.25);

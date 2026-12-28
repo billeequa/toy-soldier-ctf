@@ -17,7 +17,7 @@ export class BotAI {
     this.objectivePos = new THREE.Vector3();
     this.fireBurstTimer = 0;
     this.pauseBurstTimer = 0;
-    this.jumpCooldown = 2.0 + Math.random() * 3.0;
+    this.cover = null;
     this.aimNoise = new THREE.Vector3();
     this.shopTimer = 5 + Math.random() * 6;
     this.droneLaunchCooldown = 14 + Math.random() * 22;
@@ -41,7 +41,6 @@ export class BotAI {
     if (!s.alive) return;
 
     this.thinkTimer -= dt;
-    this.jumpCooldown -= dt;
     this.shopTimer -= dt;
     this.droneLaunchCooldown -= dt;
 
@@ -81,7 +80,8 @@ export class BotAI {
       }
     }
 
-    if (this.thinkTimer <= 0) {
+    const rethinking = this.thinkTimer <= 0;
+    if (rethinking) {
       this.thinkTimer = 0.45 + Math.random() * 0.4;
       this.wanderAngle = (Math.random() - 0.5) * 0.65;
       this.aimNoise.set(
@@ -129,7 +129,12 @@ export class BotAI {
 
     // Standard infantry movement & combat
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
-    const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : 999;
+    const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
+    const canUseCover = !s.carryingFlag && enemyDist >= 14 && enemyDist <= 65 &&
+      this.targetEnemy.vehicle?.type !== 'helicopter';
+    if (!canUseCover || this.cover?.enemy !== this.targetEnemy || !this.cover?.obstacle.alive) this.cover = null;
+    if (canUseCover && !this.cover && rethinking) this.cover = this._findCover(engine);
+    if (this.cover && this._updateCover(dt, engine, enemyDist)) return;
 
     const moveTarget =
       hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos;
@@ -142,11 +147,7 @@ export class BotAI {
       aimPos.y += this.targetEnemy.getCurrentHeight() * 0.55;
       aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 28));
 
-      const toEnemy = new THREE.Vector3().subVectors(aimPos, s.position);
-      s.yaw = this._lerpAngle(s.yaw, Math.atan2(toEnemy.x, toEnemy.z), Math.min(1, dt * 5.5));
-      s.pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(toEnemy.y, Math.hypot(toEnemy.x, toEnemy.z))));
-
-      this._tryDumbFire(dt, aimPos, enemyDist, engine);
+      this._lookAndFire(dt, aimPos, enemyDist, engine);
     } else {
       if (Math.hypot(moveInput.x, moveInput.z) > 0.1) {
         s.yaw = this._lerpAngle(s.yaw, Math.atan2(moveInput.x, moveInput.z), Math.min(1, dt * 6));
@@ -460,16 +461,10 @@ export class BotAI {
       angle += Math.sin(s.animPhase * 0.35) * 0.95;
     }
 
-    let jump = false;
-    if (this.jumpCooldown <= 0 && Math.random() < 0.05) {
-      jump = true;
-      this.jumpCooldown = 2.5 + Math.random() * 3.5;
-    }
-
     return {
       x: Math.sin(angle),
       z: Math.cos(angle),
-      jump,
+      jump: false,
       sprint: dist > 20 || Boolean(s.carryingFlag),
       crouch: false,
     };
@@ -484,25 +479,121 @@ export class BotAI {
     s.yaw = this._lerpAngle(s.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
   }
 
-  _tryDumbFire(dt, aimPos, dist, engine) {
+  _findCover(engine) {
+    const soldier = this.soldier;
+    const terrain = engine.terrain;
+    const eye = this.targetEnemy.getEyeWorldPosition();
+    const candidates = terrain.obstacles
+      .filter((obstacle) => obstacle.alive && !obstacle.fixed && obstacle.height >= 1.18 &&
+        ['wall', 'rock', 'crate'].includes(obstacle.kind) &&
+        Math.hypot(obstacle.x - soldier.position.x, obstacle.z - soldier.position.z) < 13)
+      .sort((a, b) =>
+        Math.hypot(a.x - soldier.position.x, a.z - soldier.position.z) -
+        Math.hypot(b.x - soldier.position.x, b.z - soldier.position.z));
+    const fits = (point) => point.y > (terrain.getWaterLevel() ?? -Infinity) + 0.2 &&
+      !terrain.findHitObstacle(new THREE.Vector3(point.x, point.y + 0.65, point.z), 0.35);
+    for (const obstacle of candidates.slice(0, 5)) {
+      const away = new THREE.Vector3(obstacle.x - eye.x, 0, obstacle.z - eye.z).normalize();
+      const center = new THREE.Vector3(obstacle.x, 0, obstacle.z);
+      const extent = obstacle.halfWidth !== undefined
+        ? Math.min(obstacle.halfWidth / Math.max(0.001, Math.abs(away.x)),
+          obstacle.halfDepth / Math.max(0.001, Math.abs(away.z)))
+        : obstacle.radius;
+      const hold = center.clone().addScaledVector(away, extent + 0.95);
+      hold.y = terrain.getHeight(hold.x, hold.z);
+      if (!fits(hold)) continue;
+      const target = hold.clone();
+      target.y += 1.0;
+      const toHold = target.sub(eye);
+      const distance = toHold.length();
+      if (terrain.traceCover(eye, toHold.divideScalar(distance), distance)?.obstacle !== obstacle) continue;
+      const side = new THREE.Vector3(-away.z, 0, away.x).multiplyScalar(soldier.id % 2 === 0 ? 1 : -1);
+      for (const sign of [1, -1]) {
+        const peek = hold.clone().addScaledVector(side, sign * (obstacle.radius + 0.7));
+        peek.y = terrain.getHeight(peek.x, peek.z);
+        if (!fits(peek)) continue;
+        const peekEye = peek.clone();
+        peekEye.y += soldier.modelDef.eyeHeight;
+        const sight = eye.clone().sub(peekEye);
+        const range = sight.length();
+        if (!terrain.traceCover(peekEye, sight.divideScalar(range), range, { step: 2.2, nearStep: 0.5 })) {
+          return { hold, peek, obstacle, enemy: this.targetEnemy, phase: 'approach', timer: 2.3, life: 6.5 };
+        }
+      }
+    }
+    return null;
+  }
+
+  _updateCover(dt, engine, enemyDist) {
+    const cover = this.cover;
+    const soldier = this.soldier;
+    cover.life -= dt;
+    cover.timer -= dt;
+    if (cover.life <= 0) {
+      this.cover = null;
+      return false;
+    }
+    const at = (point) => Math.hypot(soldier.position.x - point.x, soldier.position.z - point.z) < 0.65;
+    if (cover.phase === 'approach') {
+      if (at(cover.hold)) {
+        cover.phase = 'hold';
+        cover.timer = 0.45 + Math.random() * 0.25;
+      } else if (cover.timer <= 0) {
+        this.cover = null;
+        return false;
+      }
+    } else if (cover.phase === 'hold' && cover.timer <= 0) {
+      cover.phase = 'peek';
+      cover.timer = 1.3;
+      this.pauseBurstTimer = 0;
+      this.fireBurstTimer = 0;
+    } else if (cover.phase === 'peek' && cover.timer <= 0) {
+      cover.phase = 'approach';
+      cover.timer = 1.8;
+    }
+    const peeking = cover.phase === 'peek';
+    const goal = peeking ? cover.peek : cover.hold;
+    const travel = goal.clone().sub(soldier.position).setY(0);
+    if (!at(goal)) travel.normalize();
+    else travel.set(0, 0, 0);
+    soldier.update(dt, { x: travel.x, z: travel.z, crouch: cover.phase === 'hold', jump: false, sprint: false },
+      engine.terrain, engine);
+    const aim = this.targetEnemy.getEyeWorldPosition().addScaledVector(this.aimNoise, 0.65);
+    aim.y -= 0.35;
+    if (peeking && at(goal)) this._lookAndFire(dt, aim, enemyDist, engine);
+    else this._facePoint(dt, aim);
+    return true;
+  }
+
+  _facePoint(dt, point) {
     const s = this.soldier;
+    const direction = point.clone().sub(s.position);
+    s.yaw = this._lerpAngle(s.yaw, Math.atan2(direction.x, direction.z), Math.min(1, dt * 8));
+    s.pitch = Math.max(-0.55, Math.min(0.55, Math.atan2(direction.y - s.modelDef.eyeHeight, Math.hypot(direction.x, direction.z))));
+  }
+
+  _lookAndFire(dt, aimPos, dist, engine) {
+    const s = this.soldier;
+    this._facePoint(dt, aimPos);
     if (this.pauseBurstTimer > 0) {
       this.pauseBurstTimer -= dt;
       return;
     }
+    if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.26 + Math.random() * 0.34;
+    this.fireBurstTimer -= dt;
+    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = 0.42 + Math.random() * 0.62;
+    if (!s.canShoot()) return;
+
+    const eye = s.getEyeWorldPosition();
+    const direction = aimPos.clone().sub(eye);
+    const range = direction.length();
+    if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) return;
 
     if (dist > 14 && dist < 36 && s.grenades > 0 && Math.random() < dt * 0.1) {
-      const dir = new THREE.Vector3().subVectors(aimPos, s.position).normalize();
-      s.throwGrenade(dir, engine);
+      s.throwGrenade(direction, engine);
       return;
     }
-
-    if (this.fireBurstTimer <= 0) {
-      this.fireBurstTimer = 0.45 + Math.random() * 0.65;
-      this.pauseBurstTimer = 0.55 + Math.random() * 0.85;
-    }
-    this.fireBurstTimer -= dt;
-    s.fireAt(aimPos, engine, false, 0.065);
+    s.fireAt(aimPos, engine, false, 0.052);
   }
 
   _lerpAngle(a, b, t) {

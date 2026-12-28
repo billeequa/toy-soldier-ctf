@@ -25,11 +25,14 @@ export class CameraRig {
     this.adsAmount = 0;
     this.isSniperScoped = false;
     this.shake = 0;
+    this.recoilPitch = 0;
+    this._shoulderFraction = 1;
 
     this._desiredPos = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
+    this._boom = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
     this._smoothPos = new THREE.Vector3(0, 10, -150);
     this._smoothPivotY = 5;
@@ -40,12 +43,19 @@ export class CameraRig {
     this.yaw = yaw;
     this.pitch = -0.1;
     this.adsAmount = 0;
+    this.isSniperScoped = false;
     this.shake = 0;
+    this.recoilPitch = 0;
+    this._shoulderFraction = 1;
     this._initialized = false;
   }
 
   addShake(amount) {
     this.shake = Math.min(0.9, this.shake + amount * this.shakeScale);
+  }
+
+  addShotRecoil(amount) {
+    this.recoilPitch = Math.min(0.12, this.recoilPitch + amount * this.shakeScale);
   }
 
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
@@ -58,11 +68,11 @@ export class CameraRig {
     this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch));
   }
 
-  getForwardVector(out = new THREE.Vector3()) {
+  getForwardVector(out = new THREE.Vector3(), pitch = this.pitch) {
     out.set(
-      Math.sin(this.yaw) * Math.cos(this.pitch),
-      Math.sin(this.pitch),
-      Math.cos(this.yaw) * Math.cos(this.pitch)
+      Math.sin(this.yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(this.yaw) * Math.cos(pitch)
     ).normalize();
     return out;
   }
@@ -79,6 +89,7 @@ export class CameraRig {
 
   update(dt, player, terrain, isAiming) {
     this.shake = Math.max(0, this.shake - dt * 4.0);
+    this.recoilPitch = damp(this.recoilPitch, 0, 13, dt);
     const targetAds = isAiming ? 1 : 0;
     this.adsAmount = damp(this.adsAmount, targetAds, 14, dt);
 
@@ -159,11 +170,12 @@ export class CameraRig {
       this.camera.updateProjectionMatrix();
 
       const eye = player.getEyeWorldPosition(new THREE.Vector3());
-      const forward = this.getForwardVector(this._forward);
+      const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch);
       this.camera.position.copy(eye).addScaledVector(forward, 0.28);
       this._lookTarget.copy(this.camera.position).addScaledVector(forward, 100);
       this.camera.lookAt(this._lookTarget);
       this._smoothPos.copy(this.camera.position);
+      this._smoothPivotY = eye.y;
       this._applyShakeOffset(0.06);
       return;
     }
@@ -255,12 +267,12 @@ export class CameraRig {
     // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
     //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
     const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : Math.max(42, this.baseFov - 20);
-    const sprintFovBoost = player.isSprinting && this.adsAmount < 0.2 ? 5.5 : 0;
+    const sprintFovBoost = player.isSprinting ? 2.4 * (1 - this.adsAmount) : 0;
     const targetFov = this.baseFov + sprintFovBoost + (zoomFov - this.baseFov) * this.adsAmount;
     this.camera.fov = damp(this.camera.fov, targetFov, 15, dt);
     this.camera.updateProjectionMatrix();
 
-    const forward = this.getForwardVector(this._forward);
+    const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch);
     const right = this.getFlatRight(this._right);
 
     const rawPivot = player.getCameraPivot(new THREE.Vector3());
@@ -274,7 +286,7 @@ export class CameraRig {
 
     // Keep consistent generous right-shoulder offset during ADS so soldier sits cleanly on left side
     const shoulder = 1.02 + this.adsAmount * 0.08;
-    const backDist = player.parachuting ? 7.2 : 4.75 - this.adsAmount * 2.15;
+    const backDist = player.parachuting ? 7.2 : 3.95 - this.adsAmount * 1.55;
     const upOffset = player.parachuting ? 1.4 : 0.42 - this.adsAmount * 0.14;
 
     this._desiredPos
@@ -283,21 +295,20 @@ export class CameraRig {
       .addScaledVector(forward, -backDist)
       .addScaledVector(this._up, upOffset);
 
-    this._clampToTerrain(this._desiredPos, terrain, 0.65);
-
-    // Direct crisp follow when ADS so rapid strafing never drags the character across the crosshair
-    if (this.adsAmount > 0.35) {
-      this.camera.position.copy(this._desiredPos);
-      this._smoothPos.copy(this._desiredPos);
-      this._initialized = true;
-    } else {
-      this._moveCameraSmooth(dt, 24);
-    }
+    // Pull the camera in immediately at cover, then ease back out. The aim blend
+    // drives the same camera path across both hip fire and sights.
+    const boom = this._boom.subVectors(this._desiredPos, pivot);
+    const length = boom.length();
+    const obstruction = terrain.traceCover(pivot, boom.divideScalar(length), length, { clearance: 0.27 });
+    const available = obstruction ? Math.max(0, obstruction.distance - 0.24) / length : 1;
+    this._shoulderFraction = Math.min(available, damp(this._shoulderFraction, available, 10, dt));
+    this.camera.position.copy(pivot).addScaledVector(boom, length * this._shoulderFraction);
+    this._smoothPos.copy(this.camera.position);
+    this._initialized = true;
 
     // Look straight parallel down the right-shoulder ray so character stays strictly left of center!
     this._lookTarget
-      .copy(pivot)
-      .addScaledVector(right, shoulder * 0.92)
+      .copy(this.camera.position)
       .addScaledVector(forward, 80);
     this.camera.lookAt(this._lookTarget);
 
@@ -307,7 +318,7 @@ export class CameraRig {
       player.rig.head.visible = headDist > 1.25;
     }
 
-    this._applyShakeOffset(0.18);
+    this._applyShakeOffset(0.12 * this._shoulderFraction);
   }
 
   _clampToTerrain(pos, terrain, clearance) {
@@ -334,6 +345,13 @@ export class CameraRig {
       this.camera.position.x += (Math.random() - 0.5) * this.shake * scale;
       this.camera.position.y += (Math.random() - 0.5) * this.shake * scale;
     }
+  }
+
+  getInfantryAimPoint(terrain, range = 320) {
+    const origin = this.camera.position.clone();
+    const direction = this.camera.getWorldDirection(new THREE.Vector3());
+    const hit = terrain.traceCover(origin, direction, range);
+    return origin.addScaledVector(direction, hit?.distance ?? range);
   }
 
   getCrosshairAimPoint(terrain, maxDist = 280, groundOnly = false) {

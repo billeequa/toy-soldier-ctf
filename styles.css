@@ -1553,3 +1553,20 @@ tr.is-player {
   box-shadow: 0 0 12px #66fdf1;
 }
 #heli-scope[data-marker="locked"] #heli-marker-status { color: #66fdf1; }
+
+#muzzle-warning {
+  position: absolute;
+  top: calc(50% + 23px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  z-index: 17;
+  background: #20201be6;
+  border-radius: 3px;
+  color: #ffda8a;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+#crosshair.muzzle-blocked { --ch-color: #ffbd59 !important; }

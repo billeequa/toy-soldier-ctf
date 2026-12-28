@@ -89,8 +89,8 @@ function animateRealisticSoldier(rig, state, dt) {
     const s = Math.sin(state.animPhase);
     const c = Math.cos(state.animPhase);
 
-    // Subtle realistic vertical stride bob (~0.075m)
-    const bob = Math.abs(c) * 0.075 * m * (1 - crouchBlend * 0.6) - crouchDrop;
+    // Keep stride lift small so the boots read as planted.
+    const bob = Math.abs(c) * 0.032 * m * (1 - crouchBlend * 0.6) - crouchDrop;
     rig.visual.position.y += (bob - rig.visual.position.y) * Math.min(1, dt * 22);
 
     // Clean athletic forward sprint lean, virtually zero side tilt
@@ -201,9 +201,9 @@ function buildSoldierRig(teamColors) {
   root.add(visual);
 
   const camoTex = getCamoUniformTexture();
-  const shirtMat = new THREE.MeshStandardMaterial({ color: teamColors.primary, map: camoTex, roughness: 0.72, metalness: 0.04 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0x383e36, map: camoTex, roughness: 0.78, metalness: 0.08 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: teamColors.accent, roughness: 0.45, metalness: 0.12 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: teamColors.primary, map: camoTex, roughness: 0.93 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: 0x5d5d47, map: camoTex, roughness: 0.94 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: teamColors.accent, roughness: 0.9 });
   const pantsMat = new THREE.MeshStandardMaterial({ color: teamColors.dark, map: camoTex, roughness: 0.78 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b18a, roughness: 0.56 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x2c221b, roughness: 0.85 });
@@ -358,6 +358,10 @@ function buildSoldierRig(teamColors) {
   head.add(cranium, jaw, nose, hairBack, helm, goggleStrap, goggleFrame, goggleTint);
   upperBody.add(head);
 
+  const teamPatch = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.018), accentMat);
+  teamPatch.position.set(0, 0.34, -0.235);
+  upperBody.add(teamPatch);
+
   // Articulated Arms with rolled-up sleeves, bare forearms & fingerless tactical gloves!
   const makeArm = (side) => {
     const shoulder = new THREE.Group();
@@ -368,7 +372,7 @@ function buildSoldierRig(teamColors) {
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.17, 6, 10), shirtMat);
     upper.position.y = -0.14;
     upper.castShadow = true;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.04, 10), accentMat);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.04, 10), shirtMat);
     cuff.position.y = -0.23;
     const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.19, 6, 10), skinMat);
     forearm.position.y = -0.34;
@@ -376,7 +380,9 @@ function buildSoldierRig(teamColors) {
     const glove = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), bootMat);
     glove.position.y = -0.47;
 
-    shoulder.add(cap, upper, cuff, forearm, glove);
+    const patch = new THREE.Mesh(new THREE.BoxGeometry(0.023, 0.074, 0.098), accentMat);
+    patch.position.set(side * 0.068, -0.095, -0.013);
+    shoulder.add(cap, upper, cuff, forearm, glove, patch);
     return shoulder;
   };
 
@@ -473,7 +479,7 @@ export const CHARACTER_MODELS = {
   soldier: {
     id: 'soldier',
     name: 'Tactical Soldier',
-    description: 'Standard athletic soldier with Fortnite-style movement & parachute.',
+    description: 'Field uniform with team patches, grounded locomotion, and a parachute.',
     scale: 1.0,
     radius: 0.56,
     height: 1.9,

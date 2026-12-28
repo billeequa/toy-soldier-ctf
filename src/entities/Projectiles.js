@@ -44,6 +44,7 @@ export class ProjectileManager {
     weaponName,
     color = 0xfff3a8,
     lightImpact = false,
+    infantryShot = false,
     engine,
   }) {
     const { terrain, soldiers, vehicles, effects, drones } = engine;
@@ -104,26 +105,36 @@ export class ProjectileManager {
     }
 
     // 3. Terrain & destructible props (O(1) spatial grid lookup, coarser 3.2m step for rapid fire!)
-    const step = lightImpact ? 3.5 : 2.2;
-    const p = new THREE.Vector3();
-    for (let dist = 1.5; dist < bestDist; dist += step) {
-      p.copy(origin).addScaledVector(dir, dist);
-      const ob = terrain.findHitObstacle(p);
-      if (ob) {
-        bestDist = Math.max(0.5, dist - step * 0.35);
-        hitSoldier = null;
-        hitVehicle = null;
-        hitDrone = null;
-        hitObstacle = ob;
-        break;
+    if (infantryShot) {
+      const cover = terrain.traceCover(origin, dir, bestDist);
+      if (cover) {
+        bestDist = cover.distance;
+        hitSoldier = hitVehicle = hitDrone = null;
+        hitObstacle = cover.obstacle;
+        hitGround = !hitObstacle;
       }
-      if (p.y <= terrain.getHeight(p.x, p.z)) {
-        bestDist = Math.max(0.5, dist - step * 0.35);
-        hitSoldier = null;
-        hitVehicle = null;
-        hitDrone = null;
-        hitGround = true;
-        break;
+    } else {
+      const step = lightImpact ? 3.5 : 2.2;
+      const p = new THREE.Vector3();
+      for (let dist = 1.5; dist < bestDist; dist += step) {
+        p.copy(origin).addScaledVector(dir, dist);
+        const ob = terrain.findHitObstacle(p);
+        if (ob) {
+          bestDist = Math.max(0.5, dist - step * 0.35);
+          hitSoldier = null;
+          hitVehicle = null;
+          hitDrone = null;
+          hitObstacle = ob;
+          break;
+        }
+        if (p.y <= terrain.getHeight(p.x, p.z)) {
+          bestDist = Math.max(0.5, dist - step * 0.35);
+          hitSoldier = null;
+          hitVehicle = null;
+          hitDrone = null;
+          hitGround = true;
+          break;
+        }
       }
     }
 
@@ -135,7 +146,7 @@ export class ProjectileManager {
       finalDamage = damage * (1 - t * (1 - minDamageMult));
     }
 
-    effects.spawnTracer(origin, hitPoint, color, 0.08);
+    if (bestDist > 0.05) effects.spawnTracer(origin, hitPoint, color, infantryShot ? 0.045 : 0.08);
 
     const impactCount = lightImpact ? 1 : 3;
     if (hitDrone) {
@@ -164,11 +175,27 @@ export class ProjectileManager {
       effects.spawnImpact(hitPoint, 0xf97316, impactCount);
     } else if (hitObstacle) {
       terrain.damageObstacle(hitObstacle, finalDamage, hitPoint, engine, owner);
+      if (infantryShot) {
+        const surface = hitObstacle.surface ?? (hitObstacle.kind === 'barrel' ? 'metal' :
+          hitObstacle.kind === 'rock' || hitObstacle.kind === 'wall' ? 'concrete' : 'wood');
+        this._infantryImpact(hitPoint, surface, engine);
+      }
     } else if (hitGround) {
-      effects.spawnImpact(hitPoint, 0xd6d3c4, lightImpact ? 1 : 2);
+      if (infantryShot) this._infantryImpact(hitPoint, terrain.getSurfaceAt(hitPoint), engine);
+      else effects.spawnImpact(hitPoint, 0xd6d3c4, lightImpact ? 1 : 2);
     }
 
     return hitPoint;
+  }
+
+  _infantryImpact(point, surface, engine) {
+    const color = { metal: 0xffce79, concrete: 0xb6b2a9, wood: 0xb28c61, snow: 0xe3e9ea,
+      dirt: 0x9d885e, sand: 0xcdb38a, water: 0x99c5cd };
+    engine.effects.spawnImpact(point, color[surface] ?? color.dirt, surface === 'metal' ? 4 : 2);
+    if (engine.player) {
+      const distance = point.distanceTo(engine.player.position);
+      if (distance < 45) engine.sound.playSurfaceImpact(surface, 0.24 * (1 - distance / 45));
+    }
   }
 
   _buildMissileMesh() {
