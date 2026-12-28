@@ -93,11 +93,6 @@ export class VehicleFleet {
           this._spawn(group, available);
           group.nextTeam = available === 'blue' ? 'red' : 'blue';
           didSpawn = true;
-          // For tank battles: reinforce BOTH teams on the wave whenever under tankCap and both pads are clear!
-          const other = available === 'blue' ? 'red' : 'blue';
-          if (group.kind === 'tank' && active.length + 1 < classCap && this._padClear(group, other)) {
-            this._spawn(group, other);
-          }
         }
       }
       if (!didSpawn && group.kind === 'heli') {
