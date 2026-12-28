@@ -360,6 +360,25 @@ toggleMinimap.addEventListener('click', () => commitSettings({ showMinimap: !cur
 toggleKillfeed.addEventListener('click', () => commitSettings({ showKillFeed: !currentSettings.showKillFeed }));
 toggleMute.addEventListener('click', () => commitSettings({ muted: !currentSettings.muted }));
 
+const musicNowPlaying = document.getElementById('music-now-playing');
+const btnNextTrack = document.getElementById('btn-next-track');
+if (engine.music) {
+  engine.music.onTrackChange = (label) => {
+    if (musicNowPlaying) musicNowPlaying.textContent = label;
+  };
+}
+if (btnNextTrack) {
+  btnNextTrack.addEventListener('click', () => engine.music?.nextTrack());
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'BracketRight' && !e.repeat && document.activeElement?.tagName !== 'INPUT') {
+    engine.music?.nextTrack();
+    if (engine.running && !engine.paused && engine.music) {
+      engine.hud.showBanner(`NOW PLAYING: ${engine.music.getCurrentTrackLabel()}`, 2.2);
+    }
+  }
+});
+
 btnSettingsReset.addEventListener('click', () => {
   currentSettings = { ...DEFAULT_SETTINGS };
   commitSettings();

@@ -1,6 +1,16 @@
-All music tracks in this folder are licensed under CC0 1.0 Universal (Public Domain):
+All 7 rock & heavy metal music tracks in this folder are licensed under CC0 1.0 Universal (Public Domain) from OpenGameArt.org:
 
-- menu_rock.mp3: "Heavy Dungeon" (160 BPM loopable heavy rock/metal) from OpenGameArt.org
-  https://opengameart.org/content/heavy-dungeon (CC0 1.0)
-- combat_rock.mp3: "Metal Song - Energetic" (heavy metal combat track) from OpenGameArt.org
-  https://opengameart.org/content/metal-song-energetic (CC0 1.0)
+1. menu_rock.mp3      - "Heavy Dungeon" (160 BPM heavy rock/metal)
+   https://opengameart.org/content/heavy-dungeon
+2. combat_rock.mp3    - "Metal Song - Energetic" (thrash/heavy metal)
+   https://opengameart.org/content/metal-song-energetic
+3. megasong.mp3       - "Megasong" (drop-tuned groove/djent metal)
+   https://opengameart.org/content/megasong
+4. heavy_battle_2.mp3 - "Heavy Battle 2" (185 BPM speed metal)
+   https://opengameart.org/content/heavy-battle-2
+5. jrpg_rock.mp3      - "JRPG Epic Rock Battle Theme #1" (hard rock/power metal)
+   https://opengameart.org/content/jrpg-epic-rock-battle-theme-1
+6. punk_metal.mp3     - "Punk Rock Metal Background Music" (raw punk/hard rock)
+   https://opengameart.org/content/punk-rock-metal-background-music
+7. shadows.mp3        - "Shadows Awaken Within" (melodic heavy metal)
+   https://opengameart.org/content/shadows-awaken-within
