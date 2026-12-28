@@ -791,6 +791,8 @@ export class Terrain {
     }
     bushes.count = placed;
     bushes.instanceMatrix.needsUpdate = true;
+    this._bushMesh = bushes;
+    this._maxBushes = placed;
     this.group.add(bushes);
 
     // 2. Small ground stones & riverbank rocks (1 draw call!)
@@ -820,7 +822,21 @@ export class Terrain {
     }
     stones.count = sPlaced;
     stones.instanceMatrix.needsUpdate = true;
+    this._stoneMesh = stones;
+    this._maxStones = sPlaced;
     this.group.add(stones);
+  }
+
+  setFoliageDensity(level = 'high') {
+    const mult = level === 'off' ? 0 : level === 'low' ? 0.25 : level === 'medium' ? 0.6 : 1.0;
+    if (this._bushMesh) {
+      this._bushMesh.count = Math.round(this._maxBushes * mult);
+      this._bushMesh.visible = this._bushMesh.count > 0;
+    }
+    if (this._stoneMesh) {
+      this._stoneMesh.count = Math.round(this._maxStones * mult);
+      this._stoneMesh.visible = this._stoneMesh.count > 0;
+    }
   }
 
   dispose() {

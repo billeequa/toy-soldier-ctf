@@ -34,7 +34,11 @@ export class GameEngine {
     this.canvas = canvas;
     this.callbacks = callbacks;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
     this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this._currentPixelRatio = this._nativePixelRatio;
     this.renderer.setPixelRatio(this._nativePixelRatio);
@@ -45,7 +49,7 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.18, 580);
+    this.camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.18, 580);
     this.cameraRig = new CameraRig(this.camera);
     this.input = new InputManager(canvas);
     this.sound = new SoundFX();
@@ -53,14 +57,36 @@ export class GameEngine {
     this.hud = new HUD();
 
     this.settings = {
+      targetFps: 0, // 0 = Unlimited (native monitor refresh rate, 60/120/144/240+ Hz)
+      renderScale: 0.9,
+      shadowQuality: 'medium', // 'off' | 'low' | 'medium' | 'high'
+      drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
+      foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
+      fov: 70,
+      shakeScale: 1.0,
+      showFps: true,
       lookSensitivity: 1.0,
       adsSensitivity: 1.0,
+      invertY: false,
+      invertHeliY: false,
+      crosshairColor: '#ffffff',
+      crosshairScale: 1.0,
+      showMinimap: true,
+      showKillFeed: true,
       volume: 0.85,
       musicVolume: 0.35,
+      muted: false,
     };
 
     this.hemiLight = null;
     this.sunLight = null;
+    this._cloudGroup = null;
+    this._shadowFrameSkip = 1;
+    this._frameCounter = 0;
+    this._fpsFrames = 0;
+    this._fpsAccumMs = 0;
+    this._fpsLastReport = performance.now();
+    this._lastRenderTime = performance.now();
     this._setupLighting();
 
     this.selectedMapId = 'rolling_hills';
@@ -100,22 +126,74 @@ export class GameEngine {
     requestAnimationFrame(this._loop);
   }
 
-  applySettings({ lookSensitivity, adsSensitivity, volume, musicVolume }) {
-    if (typeof lookSensitivity === 'number') {
-      this.settings.lookSensitivity = lookSensitivity;
-      this.cameraRig.lookSensMult = lookSensitivity;
+  applySettings(partial = {}) {
+    Object.assign(this.settings, partial);
+    const s = this.settings;
+
+    // Controls & Camera
+    this.cameraRig.lookSensMult = s.lookSensitivity;
+    this.cameraRig.adsSensMult = s.adsSensitivity;
+    this.cameraRig.baseFov = s.fov;
+    this.cameraRig.invertY = Boolean(s.invertY);
+    this.cameraRig.shakeScale = s.shakeScale;
+
+    // Audio
+    this.sound.setVolume(s.muted ? 0 : s.volume);
+    this.music.setVolume(s.muted ? 0 : s.musicVolume);
+
+    // Resolution / Render Scale
+    const targetRatio = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (s.renderScale || 1.0)));
+    this._setPixelRatioIfNeeded(targetRatio);
+
+    // Shadow Quality (Huge GPU FPS lever!)
+    this._applyShadowQuality(s.shadowQuality);
+
+    // Draw Distance / Fog & Foliage
+    this._applyDrawDistance(s.drawDistance);
+    if (this.terrain) this.terrain.setFoliageDensity(s.foliageDensity);
+    if (this._cloudGroup) this._cloudGroup.visible = s.foliageDensity !== 'off';
+
+    // HUD & Crosshair
+    this.hud.applySettings(s);
+  }
+
+  _applyShadowQuality(quality) {
+    if (!this.sunLight) return;
+    if (quality === 'off') {
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+      this.renderer.shadowMap.autoUpdate = false;
+      this._shadowFrameSkip = 1;
+      return;
     }
-    if (typeof adsSensitivity === 'number') {
-      this.settings.adsSensitivity = adsSensitivity;
-      this.cameraRig.adsSensMult = adsSensitivity;
+
+    const size = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
+    this._shadowFrameSkip = quality === 'low' ? 3 : quality === 'medium' ? 2 : 1;
+    this.renderer.shadowMap.enabled = true;
+    this.sunLight.castShadow = true;
+    this.renderer.shadowMap.autoUpdate = this._shadowFrameSkip === 1;
+
+    if (this.sunLight.shadow.mapSize.width !== size) {
+      this.sunLight.shadow.mapSize.set(size, size);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
     }
-    if (typeof volume === 'number') {
-      this.settings.volume = volume;
-      this.sound.setVolume(volume);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  _applyDrawDistance(level) {
+    const def = getMap(this.selectedMapId);
+    const mult = level === 'short' ? 0.58 : level === 'medium' ? 0.78 : level === 'ultra' ? 1.32 : 1.0;
+    const newFar = Math.round(580 * mult);
+    if (Math.abs(this.camera.far - newFar) > 1) {
+      this.camera.far = newFar;
+      this.camera.updateProjectionMatrix();
     }
-    if (typeof musicVolume === 'number') {
-      this.settings.musicVolume = musicVolume;
-      this.music.setVolume(musicVolume);
+    if (this.scene.fog && def) {
+      this.scene.fog.near = Math.round(def.fogNear * mult);
+      this.scene.fog.far = Math.round(def.fogFar * mult);
     }
   }
 
@@ -143,6 +221,7 @@ export class GameEngine {
     this.scene.add(fillLight);
 
     // Soft stylized multi-puff volumetric clouds
+    this._cloudGroup = new THREE.Group();
     const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.82 });
     const cloudPositions = [
       [-105, 96, -75], [85, 102, -40], [-45, 98, 95], [120, 92, 110], [-130, 100, 35], [40, 106, -135],
@@ -156,8 +235,9 @@ export class GameEngine {
         cloud.add(puff);
       }
       cloud.position.set(cx, cy, cz);
-      this.scene.add(cloud);
+      this._cloudGroup.add(cloud);
     }
+    this.scene.add(this._cloudGroup);
   }
 
   loadMap(mapId) {
@@ -173,12 +253,19 @@ export class GameEngine {
     this.sunLight.intensity = def.sunIntensity;
 
     this.terrain = new Terrain(this.scene, mapId);
+    if (this.settings) {
+      this.terrain.setFoliageDensity(this.settings.foliageDensity);
+      this._applyDrawDistance(this.settings.drawDistance);
+    }
   }
 
   _onResize() {
     this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    const scale = this.settings ? this.settings.renderScale || 1.0 : 1.0;
+    this._currentPixelRatio = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * scale));
+    this.renderer.setPixelRatio(this._currentPixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
@@ -524,7 +611,13 @@ export class GameEngine {
     // Branch 1: Alouette III Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
-      heli.applyLook(dx, dy, this.settings.lookSensitivity, this.settings.adsSensitivity);
+      heli.applyLook(
+        dx,
+        dy,
+        this.settings.lookSensitivity,
+        this.settings.adsSensitivity,
+        this.settings.invertHeliY
+      );
 
       if (this.input.wasPressed('KeyH')) {
         const nextMode = heli.toggleGunnerModePref(this);
@@ -685,8 +778,40 @@ export class GameEngine {
 
   _loop(now) {
     requestAnimationFrame(this._loop);
+
+    // Optional configurable FPS cap (0 = Unlimited / Native Monitor Refresh Rate)
+    const cap = this.settings.targetFps || 0;
+    if (cap > 0) {
+      const minInterval = 1000 / cap;
+      if (now - this._lastRenderTime < minInterval - 1.2) {
+        return;
+      }
+    }
+    const frameDeltaMs = Math.max(0.5, now - this._lastRenderTime);
+    this._lastRenderTime = now;
+
+    // Live FPS counter report every 250ms
+    this._fpsFrames++;
+    this._fpsAccumMs += frameDeltaMs;
+    if (now - this._fpsLastReport >= 250) {
+      const avgMs = this._fpsAccumMs / Math.max(1, this._fpsFrames);
+      const fps = 1000 / Math.max(0.5, avgMs);
+      this.hud.updateFps(fps, avgMs, cap);
+      this._fpsFrames = 0;
+      this._fpsAccumMs = 0;
+      this._fpsLastReport = now;
+    }
+
     const dt = Math.min(0.05, Math.max(0.001, (now - this._lastTime) / 1000));
     this._lastTime = now;
+
+    // Half-rate / third-rate shadow map updates on Medium/Low for much higher FPS!
+    this._frameCounter++;
+    if (this.renderer.shadowMap.enabled && this._shadowFrameSkip > 1) {
+      if (this._frameCounter % this._shadowFrameSkip === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
 
     if (this.terrain) this.terrain.update(dt);
 
@@ -698,7 +823,6 @@ export class GameEngine {
         Math.cos(this._previewAngle) * 125
       );
       this.camera.lookAt(0, 8, 0);
-      this._setPixelRatioIfNeeded(this._nativePixelRatio);
       this.renderer.render(this.scene, this.camera);
       this.input.endFrame();
       return;

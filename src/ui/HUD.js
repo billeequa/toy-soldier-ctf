@@ -35,6 +35,8 @@ export class HUD {
     this.elInteract = document.getElementById('interact-prompt');
     this.elVehicleBanner = document.getElementById('vehicle-banner');
     this.elKillFeed = document.getElementById('kill-feed');
+    this.elMinimapWrap = document.getElementById('minimap-wrap');
+    this.elFpsCounter = document.getElementById('fps-counter');
     this.elDamageFlash = document.getElementById('damage-flash');
     this.elRespawn = document.getElementById('respawn-banner');
     this.elRespawnTimer = document.getElementById('respawn-timer');
@@ -69,6 +71,32 @@ export class HUD {
 
   setVisible(visible) {
     this.elHud.classList.toggle('hidden', !visible);
+  }
+
+  applySettings(settings) {
+    if (!settings) return;
+    if (this.elFpsCounter) {
+      this.elFpsCounter.classList.toggle('hidden', !settings.showFps);
+    }
+    if (this.elMinimapWrap) {
+      this.elMinimapWrap.classList.toggle('hidden', settings.showMinimap === false);
+    }
+    if (this.elKillFeed) {
+      this.elKillFeed.classList.toggle('hidden', settings.showKillFeed === false);
+    }
+    if (this.elCrosshair && settings.crosshairColor) {
+      this.elCrosshair.style.setProperty('--ch-color', settings.crosshairColor);
+      const sc = typeof settings.crosshairScale === 'number' ? settings.crosshairScale : 1.0;
+      this.elCrosshair.style.transform = `translate(-50%, -50%) scale(${sc})`;
+    }
+  }
+
+  updateFps(fps, frameMs, targetFps = 0) {
+    if (!this.elFpsCounter || this.elFpsCounter.classList.contains('hidden')) return;
+    const capLabel = targetFps > 0 ? ` / ${targetFps}` : '';
+    this.elFpsCounter.textContent = `${Math.round(fps)} FPS${capLabel} (${frameMs.toFixed(1)} ms)`;
+    this.elFpsCounter.style.color =
+      fps >= 90 ? '#4ade80' : fps >= 55 ? '#38bdf8' : fps >= 30 ? '#fbbf24' : '#f87171';
   }
 
   showBanner(text, duration = 2.2) {

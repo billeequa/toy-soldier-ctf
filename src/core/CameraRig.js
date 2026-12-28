@@ -19,6 +19,9 @@ export class CameraRig {
     this.sensitivity = 0.0022;
     this.lookSensMult = 1.0;
     this.adsSensMult = 1.0;
+    this.baseFov = 70;
+    this.invertY = false;
+    this.shakeScale = 1.0;
     this.adsAmount = 0;
     this.isSniperScoped = false;
     this.shake = 0;
@@ -34,7 +37,7 @@ export class CameraRig {
   }
 
   addShake(amount) {
-    this.shake = Math.min(0.9, this.shake + amount);
+    this.shake = Math.min(0.9, this.shake + amount * this.shakeScale);
   }
 
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
@@ -43,7 +46,7 @@ export class CameraRig {
       : (1.0 - this.adsAmount * 0.22) * (this.adsAmount > 0.2 ? this.adsSensMult : 1.0);
     const sens = this.sensitivity * this.lookSensMult * adsFactor;
     this.yaw -= dx * sens;
-    this.pitch -= dy * sens;
+    this.pitch -= (this.invertY ? -dy : dy) * sens;
     this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch));
   }
 
@@ -80,7 +83,7 @@ export class CameraRig {
     if (player.activeDrone && player.activeDrone.alive) {
       this.isSniperScoped = false;
       const dr = player.activeDrone;
-      this.camera.fov = damp(this.camera.fov, 82, 12, dt);
+      this.camera.fov = damp(this.camera.fov, Math.min(112, this.baseFov + 12), 12, dt);
       this.camera.updateProjectionMatrix();
 
       this.camera.position.copy(dr.position);
@@ -115,7 +118,7 @@ export class CameraRig {
         this.camera.up.set(0, 1, 0);
         this.camera.lookAt(flirPos.clone().add(lookDir));
       } else {
-        this.camera.fov = damp(this.camera.fov, 74, 12, dt);
+        this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 4), 12, dt);
         this.camera.updateProjectionMatrix();
 
         const cockpitPos = heli.getCockpitWorldPos(new THREE.Vector3());
@@ -187,7 +190,7 @@ export class CameraRig {
     // 4. Vietnam River Gunboat (Helmsman + Bow Gun OR 360° Turret Gunner!)
     if (player.vehicle && player.vehicle.type === 'gunboat') {
       const boat = player.vehicle;
-      const targetFov = isAiming ? 48 : 70;
+      const targetFov = isAiming ? Math.max(42, this.baseFov - 22) : this.baseFov;
       this.camera.fov = damp(this.camera.fov, targetFov, 12, dt);
       this.camera.updateProjectionMatrix();
 
@@ -220,7 +223,7 @@ export class CameraRig {
     if (player.vehicle && player.seatIndex === 0) {
       const veh = player.vehicle;
       const isTruck = veh.type === 'aa_truck';
-      this.camera.fov = damp(this.camera.fov, 72, 12, dt);
+      this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 2), 12, dt);
       this.camera.updateProjectionMatrix();
 
       const forward = this.getForwardVector(this._forward);
@@ -243,9 +246,9 @@ export class CameraRig {
     // 6. Jeep Rear Gunner OR On-Foot Fortnite-Style Over-The-Right-Shoulder 3rd Person
     // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
     //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
-    const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : 48;
+    const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : Math.max(42, this.baseFov - 20);
     const sprintFovBoost = player.isSprinting && this.adsAmount < 0.2 ? 5.5 : 0;
-    const targetFov = 68 + sprintFovBoost + (zoomFov - 68) * this.adsAmount;
+    const targetFov = this.baseFov + sprintFovBoost + (zoomFov - this.baseFov) * this.adsAmount;
     this.camera.fov = damp(this.camera.fov, targetFov, 15, dt);
     this.camera.updateProjectionMatrix();
 

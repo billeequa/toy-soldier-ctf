@@ -1034,16 +1034,17 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputLift = lift;
   }
 
-  applyLook(dx, dy, lookMult = 1.0, adsMult = 1.0) {
+  applyLook(dx, dy, lookMult = 1.0, adsMult = 1.0, invertHeliY = false) {
+    const yDelta = invertHeliY ? -dy : dy;
     if (this.isScopedGunnerActive()) {
       const sens = 0.0011 * lookMult * adsMult;
       this.turretYaw -= dx * sens;
-      this.turretPitch -= dy * sens;
+      this.turretPitch -= yDelta * sens;
       this.turretPitch = Math.max(-1.35, Math.min(0.2, this.turretPitch));
     } else {
       const sens = 0.0018 * lookMult;
       this.targetYaw -= dx * sens;
-      this.targetPitch = Math.max(-0.5, Math.min(0.45, this.targetPitch + dy * sens * 0.85));
+      this.targetPitch = Math.max(-0.5, Math.min(0.45, this.targetPitch + yDelta * sens * 0.85));
     }
   }
 
