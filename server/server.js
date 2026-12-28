@@ -113,7 +113,7 @@ export function createGameServer(config = {}) {
     // Only public browser assets. No filesystem browsing, config, git, logs or server source.
     if (!(pathname === '/index.html' || pathname === '/styles.css' ||
       /^\/(?:src|vendor)\/[A-Za-z0-9_./-]+\.js$/.test(pathname) ||
-      /^\/assets\/sfx\/[A-Za-z0-9_.-]+\.(?:wav|ogg|mp3)$/.test(pathname)) || pathname.split('/').some(p => p === '..' || p.startsWith('.')) || pathname.includes('\\')) {
+      /^\/assets\/(?:sfx|music)\/[A-Za-z0-9_.-]+\.(?:wav|ogg|mp3)$/.test(pathname)) || pathname.split('/').some(p => p === '..' || p.startsWith('.')) || pathname.includes('\\')) {
       res.writeHead(404); res.end('Not found'); return;
     }
     const path = resolve(root, '.' + pathname);

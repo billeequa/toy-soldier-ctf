@@ -1,0 +1,6 @@
+All music tracks in this folder are licensed under CC0 1.0 Universal (Public Domain):
+
+- menu_rock.mp3: "Heavy Dungeon" (160 BPM loopable heavy rock/metal) from OpenGameArt.org
+  https://opengameart.org/content/heavy-dungeon (CC0 1.0)
+- combat_rock.mp3: "Metal Song - Energetic" (heavy metal combat track) from OpenGameArt.org
+  https://opengameart.org/content/metal-song-energetic (CC0 1.0)

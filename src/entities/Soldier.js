@@ -422,9 +422,9 @@ export class Soldier {
       }
     }
 
-    // Grounded tactical movement speed (readable, serious pace!)
-    const baseSpeed = 6.9 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.32 : 1.0;
+    // Grounded tactical movement speed (slower & weightier than arcade sprint while responsive)
+    const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
+    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.28 : 1.0;
     const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.78 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
@@ -721,7 +721,7 @@ export class Soldier {
 
     let incoming = amount;
     // Eliminate unfair 1-shot bot deaths against the player so firefights are readable & tactical!
-    if (this.isPlayer && attacker && !attacker.isPlayer) {
+    if (this.isPlayer && attacker && !attacker.isPlayer && incoming < 500) {
       const isExplosive = /cannon|grenade|rocket|bazooka|drone|missile|bomb|flak|barrel/i.test(weaponName || '');
       const singleHitCap = isExplosive ? 58 : 34;
       incoming = Math.min(incoming, singleHitCap);
