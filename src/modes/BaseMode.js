@@ -43,6 +43,11 @@ export class BaseMode {
     return [];
   }
 
+  /** Optional live deployment sites and team tickets for the player. */
+  getDeploymentState(_team) {
+    return null;
+  }
+
   /** Clean up mode-specific 3D objects when ending/restarting match. */
   dispose() {}
 }

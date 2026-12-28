@@ -709,6 +709,7 @@ export class Soldier {
     if (engine.mode && typeof engine.mode.onSoldierKilled === 'function') {
       engine.mode.onSoldierKilled(this, attacker);
     }
+    if (this.isPlayer) engine.openDeployment(this.respawnTimer);
   }
 
   dispose() {

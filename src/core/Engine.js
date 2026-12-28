@@ -15,6 +15,8 @@ import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
 import { HUD } from '../ui/HUD.js';
+import { TacticalDeployment } from '../ui/TacticalDeployment.js';
+import { HangarLoadout } from '../ui/HangarLoadout.js';
 
 const BOT_NAMES_BLUE = [
   'Alpha-1', 'Bravo-2', 'Charlie-3', 'Delta-4', 'Echo-5',
@@ -55,6 +57,8 @@ export class GameEngine {
     this.sound = new SoundFX();
     this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
+    this.deploymentUI = new TacticalDeployment(this);
+    this.hangarUI = new HangarLoadout(this);
 
     this.settings = {
       targetFps: 0, // 0 = Unlimited (native monitor refresh rate, 60/120/144/240+ Hz)
@@ -117,7 +121,7 @@ export class GameEngine {
 
     window.addEventListener('resize', () => this._onResize());
     document.addEventListener('pointerlockchange', () => {
-      if (!this.input.isPointerLocked && this.running && !this.shopOpen && !this.matchEnded) {
+      if (!this.input.isPointerLocked && this.running && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.matchEnded) {
         this.setPaused(true);
       }
     });
@@ -240,7 +244,7 @@ export class GameEngine {
     this.scene.add(this._cloudGroup);
   }
 
-  loadMap(mapId) {
+  loadMap(mapId, modeId) {
     this.selectedMapId = mapId;
     const def = getMap(mapId);
     if (this.terrain) this.terrain.dispose();
@@ -252,7 +256,7 @@ export class GameEngine {
     this.sunLight.color.setHex(def.sunColor);
     this.sunLight.intensity = def.sunIntensity;
 
-    this.terrain = new Terrain(this.scene, mapId);
+    this.terrain = new Terrain(this.scene, mapId, { conquest: modeId === 'conquest' });
     if (this.settings) {
       this.terrain.setFoliageDensity(this.settings.foliageDensity);
       this._applyDrawDistance(this.settings.drawDistance);
@@ -279,7 +283,7 @@ export class GameEngine {
 
   startMatch({ teamSize = 5, modeId = 'ctf', mapId = 'rolling_hills' }) {
     this._clearMatch();
-    this.loadMap(mapId);
+    this.loadMap(mapId, modeId);
 
     this.teamSize = teamSize;
     this.selectedModeId = modeId;
@@ -298,9 +302,6 @@ export class GameEngine {
       scene: this.scene,
     });
     this.soldiers.push(this.player);
-    this.respawnSoldier(this.player);
-    this.cameraRig.yaw = 0;
-    this.cameraRig.pitch = -0.1;
 
     for (let i = 0; i < teamSize - 1; i++) {
       const bot = new Soldier({
@@ -381,13 +382,23 @@ export class GameEngine {
 
     this.hud.setVisible(true);
     this.hud.showBanner(`${modeDef.name.toUpperCase()} ON ${mapDef.name.toUpperCase()} — ${teamSize}v${teamSize}!`, 2.6);
-    this.input.pointerLockEnabled = true;
-    this.input.requestPointerLock();
+    if (this.mode.getDeploymentState(this.player.team)) {
+      this.openDeployment(0);
+    } else {
+      this.respawnSoldier(this.player);
+      this.cameraRig.yaw = 0;
+      this.cameraRig.pitch = -0.1;
+      this.input.pointerLockEnabled = true;
+      this.input.requestPointerLock();
+    }
     this.sound.ensureContext();
     this.music.start();
   }
 
   _clearMatch() {
+    this.closeHangarLoadout(false);
+    this.deployment = null;
+    this.deploymentUI.close();
     for (const s of this.soldiers) s.dispose();
     for (const v of this.vehicles) v.dispose();
     if (this.mode) this.mode.dispose();
@@ -412,13 +423,95 @@ export class GameEngine {
     soldier.spawnAt(new THREE.Vector3(x, y, z), yaw);
   }
 
+  openDeployment(delay) {
+    const state = this.mode.getDeploymentState(this.player.team);
+    if (!state || this.matchEnded) return;
+    this.closeHangarLoadout(false);
+    this.player.alive = false;
+    this.player.rig.root.visible = false;
+    if (this.shopOpen) {
+      this.shopOpen = false;
+      this.callbacks.onShopChange?.(false);
+    }
+    this.deployment = { choice: state.defaultId, remaining: delay, notice: '' };
+    this.input.pointerLockEnabled = false;
+    this.input.exitPointerLock();
+    this.deploymentUI.open(state);
+  }
+
+  selectDeploymentSite(id) {
+    if (!this.deployment) return;
+    const state = this.mode.getDeploymentState(this.player.team);
+    const site = [...state.bases, ...state.points].find((entry) => entry.id === id && entry.eligible);
+    if (!site) return;
+    this.deployment.choice = id;
+    this.deployment.notice = '';
+    this.deploymentUI.update(state);
+  }
+
+  _revalidateDeployment(state = this.mode.getDeploymentState(this.player.team)) {
+    const site = [...state.bases, ...state.points].find((entry) => entry.id === this.deployment.choice);
+    if (site?.eligible) return site;
+    this.deployment.choice = state.defaultId;
+    this.deployment.notice = 'That objective is unavailable. Your airbase is selected.';
+    return state.bases.find((entry) => entry.id === state.defaultId && entry.eligible);
+  }
+
+  deployPlayer() {
+    if (!this.deployment || this.paused || this.matchEnded || this.deployment.remaining > 0) return;
+    const site = this._revalidateDeployment();
+    if (!site) return;
+    const isBase = site.id.endsWith('-base');
+    const center = site.position.clone();
+    if (isBase) {
+      center.x -= Math.sign(center.x) * 9.5;
+      center.z += this.terrain.airfields[this.player.team].facing * 6.5;
+    }
+    const offsets = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5, -5]];
+    let spawn;
+    for (const [dx, dz] of offsets) {
+      const x = center.x + dx;
+      const z = center.z + dz;
+      const y = this.terrain.getHeight(x, z);
+      const pos = new THREE.Vector3(x, y + 0.8, z);
+      if (this.terrain.hitsObstacle(pos) || (this.terrain.getWaterLevel() ?? -Infinity) >= y) continue;
+      if (this.soldiers.some((s) => s.alive && pos.distanceToSquared(s.position) < 9)) continue;
+      if (this.vehicles.some((v) => v.alive && pos.distanceTo(v.position) < v.hitRadius + 1.2)) continue;
+      spawn = pos;
+      spawn.y = y;
+      break;
+    }
+    if (!spawn) {
+      if (!isBase) {
+        this.deployment.choice = `${this.player.team}-base`;
+        this.deployment.notice = 'That spawn is blocked. Choose a clear objective or deploy from your airbase.';
+      } else {
+        this.deployment.notice = 'The airbase spawn is blocked. Choose another site or wait for it to clear.';
+      }
+      return;
+    }
+    const yaw = this.player.team === 'blue' ? 0 : Math.PI;
+    this.player.spawnAt(spawn, yaw);
+    this.cameraRig.resetView(yaw);
+    this.cameraRig.update(0.05, this.player, this.terrain, false);
+    this.deployment = null;
+    this.deploymentUI.close();
+    this.input.mouseButtons.clear();
+    this.input.pointerLockEnabled = true;
+    this.input.requestPointerLock();
+  }
+
   setPaused(paused) {
     if (!this.running || this.matchEnded) return;
     this.paused = paused;
     if (paused) {
+      this.closeHangarLoadout(false);
+      this.deploymentUI.close();
       this.shopOpen = false;
       this.input.pointerLockEnabled = false;
       this.input.exitPointerLock();
+    } else if (this.deployment) {
+      this.deploymentUI.open(this.mode.getDeploymentState(this.player.team));
     } else {
       this.input.pointerLockEnabled = true;
       this.input.requestPointerLock();
@@ -427,7 +520,7 @@ export class GameEngine {
   }
 
   toggleShop(forceState = null) {
-    if (!this.running || this.paused || this.matchEnded) return;
+    if (!this.running || this.paused || this.matchEnded || this.deployment || this.loadoutHelicopter) return;
     this.shopOpen = forceState !== null ? forceState : !this.shopOpen;
     if (this.shopOpen) {
       this.input.pointerLockEnabled = false;
@@ -442,6 +535,10 @@ export class GameEngine {
 
   endMatch(winnerTeam) {
     this.matchEnded = true;
+    this.closeHangarLoadout(false);
+    this.deployment = null;
+    this.deploymentUI.close();
+    if (this.shopOpen) this.callbacks.onShopChange?.(false);
     this.shopOpen = false;
     this.input.pointerLockEnabled = false;
     this.input.exitPointerLock();
@@ -470,9 +567,53 @@ export class GameEngine {
     return best;
   }
 
+  findServiceableHelicopter(soldier) {
+    return this.vehicles.find((vehicle) =>
+      vehicle.type === 'helicopter' && vehicle.canService(soldier, this.terrain)
+    );
+  }
+
+  openHangarLoadout(helicopter) {
+    if (this.shopOpen || this.deployment || !helicopter.canService(this.player, this.terrain)) return;
+    this.loadoutHelicopter = helicopter;
+    this.input.pointerLockEnabled = false;
+    this.input.exitPointerLock();
+    this.hangarUI.open(helicopter);
+  }
+
+  applyHangarLoadout(ids) {
+    if (this.loadoutHelicopter?.canService(this.player, this.terrain) && this.loadoutHelicopter.applyLoadout(ids)) {
+      this.hud.showBanner('HELICOPTER REARMED · [E] BOARD', 1.8);
+      this.closeHangarLoadout();
+    }
+  }
+
+  closeHangarLoadout(restoreInput = true) {
+    if (!this.loadoutHelicopter) return;
+    this.loadoutHelicopter = null;
+    this.hangarUI.close();
+    if (restoreInput) {
+      this.input.mouseButtons.clear();
+      this.input.pointerLockEnabled = true;
+      this.input.requestPointerLock();
+    }
+  }
+
   _updatePlayer(dt) {
     const p = this.player;
-    if (!p) return;
+    if (!p || this.deployment) return;
+
+    if (this.loadoutHelicopter) {
+      if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyF')) {
+        this.closeHangarLoadout();
+      } else if (!this.loadoutHelicopter.canService(p, this.terrain)) {
+        this.closeHangarLoadout();
+        this.hud.showBanner('HANGAR SERVICE UNAVAILABLE', 1.6);
+      } else {
+        p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      }
+      return;
+    }
 
     if (this.input.wasPressed('KeyB')) {
       this.toggleShop();
@@ -523,6 +664,14 @@ export class GameEngine {
       return;
     }
 
+    if (!p.vehicle && this.input.wasPressed('KeyF')) {
+      const helicopter = this.findServiceableHelicopter(p);
+      if (helicopter) {
+        this.openHangarLoadout(helicopter);
+        return;
+      }
+    }
+
     // Vehicle Enter / Exit (`E`) and Seat Switch (`F`)
     if (this.input.wasPressed('KeyE')) {
       if (p.vehicle) {
@@ -544,7 +693,7 @@ export class GameEngine {
             if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('ALOUETTE III: [SPC/CTRL] ALT | [V] FLIR 1000RPM | [H] HOVER/ORBIT | [R] FLARES', 3.4);
+              this.hud.showBanner('ALOUETTE III: [SPACE/CTRL] ALT | [1/2] STORES | [V] FLIR | [R] FLARES', 3.4);
             } else if (v.type === 'aa_truck') {
               if (p.seatIndex === 1) {
                 this.cameraRig.yaw = v.turretYaw;
@@ -600,10 +749,12 @@ export class GameEngine {
       }
     }
 
-    for (let slot = 1; slot <= 5; slot++) {
-      if (this.input.wasPressed(`Digit${slot}`)) p.selectWeaponBySlot(slot);
+    if (p.vehicle?.type !== 'helicopter') {
+      for (let slot = 1; slot <= 5; slot++) {
+        if (this.input.wasPressed(`Digit${slot}`)) p.selectWeaponBySlot(slot);
+      }
+      if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     }
-    if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     if (!p.vehicle || p.vehicle.type !== 'helicopter') {
       if (this.input.wasPressed('KeyR')) p.startReload(this);
     }
@@ -611,6 +762,8 @@ export class GameEngine {
     // Branch 1: Alouette III Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
+      if (this.input.wasPressed('Digit1')) heli.stores.select(0);
+      if (this.input.wasPressed('Digit2')) heli.stores.select(1);
       heli.applyLook(
         dx,
         dy,
@@ -654,11 +807,15 @@ export class GameEngine {
         }
       } else {
         const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 340);
+        const marker = heli.stores.selected === 'missiles' && heli.isScopedGunnerActive()
+          ? this.cameraRig.getCrosshairAimPoint(this.terrain, 190, true)
+          : null;
+        heli.stores.updateMarker(marker, this.terrain, this.input.wasPressed('KeyT'));
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this, aimPt);
         }
-        if (this.input.isMouseDown(2) && this.input.isPointerLocked) {
-          heli.fireRockets(this, aimPt);
+        if (this.input.wasMousePressed(2) && this.input.isPointerLocked) {
+          heli.stores.fire(this, aimPt);
         }
       }
       return;
@@ -829,6 +986,11 @@ export class GameEngine {
     }
 
     if (!this.paused && !this.matchEnded) {
+      if (this.deployment && this.input.wasPressed('Escape')) {
+        this.setPaused(true);
+        this.input.endFrame();
+        return;
+      }
       if ((this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) && this.shopOpen) {
         this.toggleShop(false);
       } else {
@@ -866,6 +1028,12 @@ export class GameEngine {
       this.loot.update(dt, this);
       this.effects.update(dt);
       if (this.mode) this.mode.onUpdate(dt);
+      if (this.deployment) {
+        this.deployment.remaining = Math.max(0, this.deployment.remaining - dt);
+        const state = this.mode.getDeploymentState(this.player.team);
+        this._revalidateDeployment(state);
+        this.deploymentUI.update(state);
+      }
       this.hud.update(dt, this);
     }
 

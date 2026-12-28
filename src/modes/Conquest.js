@@ -1,0 +1,214 @@
+import * as THREE from 'three';
+import { BaseMode } from './BaseMode.js';
+
+const CAPTURE_RADIUS = 13;
+const CAPTURE_TIME = 4;
+const BLEED_INTERVAL = 4;
+export const OBJECTIVE_COLORS = {
+  blue: '#60a5fa', red: '#f87171', neutral: '#d8e3ef', contested: '#fbbf24',
+};
+
+export class ConquestMode extends BaseMode {
+  constructor(engine) {
+    super(engine, { name: 'CONQUEST' });
+    const tickets = Math.max(100, engine.teamSize * 8);
+    this.scores = { blue: tickets, red: tickets };
+    this.points = [];
+    this.bleedTimer = 0;
+  }
+
+  onStart() {
+    const { terrain, scene } = this.engine;
+    this.points = terrain.conquestPoints.map((site) => {
+      const position = new THREE.Vector3(site.x, terrain.getHeight(site.x, site.z), site.z);
+      const marker = new THREE.Group();
+      marker.position.copy(position);
+
+      const material = new THREE.MeshBasicMaterial({ color: OBJECTIVE_COLORS.neutral });
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.23, 5, 8), material);
+      mast.position.y = 2.5;
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.65), material);
+      cap.position.y = 5.3;
+      marker.add(mast, cap);
+
+      // Follow the terrain so the boundary stays visible even on slopes.
+      const boundary = [];
+      for (let i = 0; i < 72; i++) {
+        const angle = i * Math.PI * 2 / 72;
+        const x = Math.cos(angle) * CAPTURE_RADIUS;
+        const z = Math.sin(angle) * CAPTURE_RADIUS;
+        boundary.push(new THREE.Vector3(x, terrain.getHeight(site.x + x, site.z + z) - position.y + 0.20, z));
+      }
+      const ring = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(boundary),
+        new THREE.LineBasicMaterial({ color: OBJECTIVE_COLORS.neutral })
+      );
+      marker.add(ring);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#112136';
+      ctx.fillRect(4, 4, 56, 56);
+      ctx.font = 'bold 42px system-ui';
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(site.id, 32, 34);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, fog: false }));
+      label.position.y = 7.0;
+      label.scale.set(2.8, 2.8, 1);
+      marker.add(label);
+      scene.add(marker);
+
+      return {
+        ...site, position, marker, material, ring, texture, label,
+        owner: null, progress: 0, capturingTeam: null, contested: false, underAttack: false,
+      };
+    });
+  }
+
+  _presence(point) {
+    const present = { blue: 0, red: 0 };
+    for (const soldier of this.engine.soldiers) {
+      if (!soldier.alive || soldier.parachuting || soldier.vehicle?.type === 'helicopter') continue;
+      const { x, y, z } = soldier.position;
+      if (Math.hypot(x - point.x, z - point.z) > CAPTURE_RADIUS) continue;
+      if (y - this.engine.terrain.getHeight(x, z) > 3) continue;
+      present[soldier.team]++;
+    }
+    return present;
+  }
+
+  onUpdate(dt) {
+    if (this.winner) return;
+    const held = { blue: 0, red: 0 };
+    for (const point of this.points) {
+      const { blue, red } = this._presence(point);
+      point.contested = blue > 0 && red > 0;
+      point.underAttack = point.owner === 'blue' ? red > 0 : point.owner === 'red' && blue > 0;
+      if (!point.contested) {
+        const team = blue > 0 ? 'blue' : red > 0 ? 'red' : null;
+        if (team && team !== point.owner) {
+          if (point.capturingTeam !== team) {
+            point.capturingTeam = team;
+            point.progress = 0;
+          }
+          const count = team === 'blue' ? blue : red;
+          point.progress += dt / CAPTURE_TIME * (1 + Math.min(count - 1, 2) * 0.25);
+          if (point.progress >= 1) {
+            point.owner = point.owner ? null : team;
+            point.progress = 0;
+            this.engine.hud.showBanner(
+              point.owner ? `${team.toUpperCase()} CAPTURED ${point.id} • ${point.name}` : `${point.id} • ${point.name} NEUTRALIZED`,
+              1.8
+            );
+          }
+        } else {
+          point.progress = Math.max(0, point.progress - dt / CAPTURE_TIME);
+          if (point.progress === 0) point.capturingTeam = null;
+        }
+      }
+      if (point.owner) held[point.owner]++;
+      const color = OBJECTIVE_COLORS[point.contested || point.underAttack ? 'contested' : point.owner || 'neutral'];
+      point.material.color.set(color);
+      point.ring.material.color.set(color);
+      point.label.material.color.set(color);
+    }
+
+    this.bleedTimer += dt;
+    while (this.bleedTimer >= BLEED_INTERVAL && !this.winner) {
+      this.bleedTimer -= BLEED_INTERVAL;
+      const difference = held.blue - held.red;
+      if (difference) this._loseTickets(difference > 0 ? 'red' : 'blue', Math.abs(difference));
+    }
+  }
+
+  _loseTickets(team, amount) {
+    if (this.winner) return;
+    this.scores[team] = Math.max(0, this.scores[team] - amount);
+    if (this.scores[team] === 0) {
+      this.winner = team === 'blue' ? 'red' : 'blue';
+      this.engine.endMatch(this.winner);
+    }
+  }
+
+  onSoldierKilled(victim) {
+    this._loseTickets(victim.team, 1);
+  }
+
+  getBotObjective(soldier) {
+    const assignment = soldier.id % this.points.length;
+    let target = this.points[assignment];
+    let best = Infinity;
+    for (const [i, point] of this.points.entries()) {
+      const distance = Math.hypot(soldier.position.x - point.x, soldier.position.z - point.z);
+      const ally = point.owner === soldier.team;
+      const holding = ally && distance < 10 && this.engine.teamSize > 3 && assignment === i;
+      const priority = point.underAttack && ally ? -50 : holding ? -25 : ally ? 85 : 0;
+      const score = distance * 0.48 + priority + (i === assignment ? -21 : 0);
+      if (score < best) {
+        target = point;
+        best = score;
+      }
+    }
+    // Approach through the nearest intervening point on the graded route.
+    const here = soldier.position.z;
+    const direction = Math.sign(target.z - here);
+    const route = direction > 0 ? this.points : [...this.points].reverse();
+    const through = route.find((point) =>
+      (point.z - here) * direction > 12 && (target.z - point.z) * direction > 0
+    );
+    return (through || target).position;
+  }
+
+  getDeploymentState(team) {
+    const { terrain } = this.engine;
+    const bases = ['blue', 'red'].map((owner) => ({
+      id: `${owner}-base`, name: `${owner === 'blue' ? 'Blue' : 'Red'} Airbase`,
+      owner, eligible: team === owner, position: terrain.getHelipadPos(owner),
+    }));
+    const points = this.points.map((point) => {
+      const presence = this._presence(point);
+      const enemy = team === 'blue' ? 'red' : 'blue';
+      return {
+        id: point.id, name: point.name, position: point.position, owner: point.owner,
+        progress: point.progress, capturingTeam: point.capturingTeam,
+        contested: presence.blue > 0 && presence.red > 0,
+        underAttack: Boolean(point.owner && presence[point.owner === 'blue' ? 'red' : 'blue']),
+        eligible: point.owner === team && !presence[enemy],
+      };
+    });
+    return { bases, points, tickets: this.scores, defaultId: `${team}-base` };
+  }
+
+  getHUDStatus() {
+    const count = (team) => this.points.filter((point) => point.owner === team).length;
+    return {
+      ...super.getHUDStatus(),
+      blueSub: `BLUE TICKETS • ${count('blue')}/${this.points.length} POINTS`,
+      redSub: `RED TICKETS • ${count('red')}/${this.points.length} POINTS`,
+      objectives: this.points,
+    };
+  }
+
+  getMinimapMarkers() {
+    return this.points.map((point) => ({
+      x: point.x, z: point.z, label: point.id,
+      color: OBJECTIVE_COLORS[point.underAttack || point.contested ? 'contested' : point.owner || 'neutral'],
+    }));
+  }
+
+  dispose() {
+    for (const { marker, texture } of this.points) {
+      this.engine.scene.remove(marker);
+      marker.traverse((object) => {
+        object.geometry?.dispose();
+        object.material?.dispose();
+      });
+      texture.dispose();
+    }
+  }
+}

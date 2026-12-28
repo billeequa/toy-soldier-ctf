@@ -63,10 +63,10 @@
           <div><kbd>R</kbd> Reload / Helicopter Flares</div>
           <div><kbd>Q</kbd> Launch FPV Strike Drone</div>
           <div><kbd>LMB</kbd> Fire / Launch SAM</div>
-          <div><kbd>RMB</kbd> Aim / Sniper 4x / Rockets</div>
+          <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
           <div><kbd>G</kbd> Grenade &bull; <kbd>R</kbd> Reload</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
-          <div><kbd>F</kbd> Switch Vehicle Seat</div>
+          <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
           <div><kbd>B</kbd> Shop &bull; <kbd>Tab</kbd> Scores</div>
         </div>
       </div>
@@ -262,6 +262,40 @@
       </div>
     </div>
 
+    <div id="hangar-overlay" class="overlay hidden">
+      <section class="menu-card hangar-card" aria-labelledby="hangar-title">
+        <header>
+          <h2 id="hangar-title">Hangar loadout</h2>
+          <p>Minigun included. Fit up to two stores and rearm at the airbase.</p>
+        </header>
+        <div id="hangar-options"></div>
+        <p id="hangar-count" role="status"></p>
+        <footer class="menu-actions">
+          <button id="btn-apply-loadout" type="button" class="btn-primary">Apply and rearm</button>
+          <button id="btn-close-loadout" type="button" class="btn-secondary">Cancel</button>
+        </footer>
+      </section>
+    </div>
+
+    <div id="deployment-overlay" class="overlay hidden">
+      <section class="menu-card deployment-card" aria-labelledby="deployment-title">
+        <header class="deployment-header">
+          <div>
+            <h2 id="deployment-title"></h2>
+            <p>Conquest deployment · Select a friendly spawn</p>
+          </div>
+          <strong id="deployment-tickets"></strong>
+        </header>
+        <div id="deployment-map">
+          <canvas id="deployment-terrain" width="160" height="160" aria-label="Battlefield terrain"></canvas>
+        </div>
+        <footer class="deployment-footer">
+          <p id="deployment-status" role="status"></p>
+          <button id="btn-deploy" type="button" class="btn-primary">Deploy</button>
+        </footer>
+      </section>
+    </div>
+
     <!-- In-Game HUD -->
     <div id="hud" class="hidden">
       <div class="hud-top">
@@ -282,6 +316,7 @@
         </div>
       </div>
 
+      <div id="conquest-status" class="hidden" aria-label="Conquest objectives"></div>
       <div id="banner-toast" class="hidden"></div>
 
       <!-- Helicopter SAM Lock / Incoming Warning Alarm -->
@@ -336,7 +371,8 @@
           <div class="hs-dot"></div>
           <div class="hs-rec">&bull; FLIR CAM [M134 1000 RPM]</div>
           <div class="hs-header" id="heli-scope-mode">FLIR HOVER</div>
-          <div class="hs-footer">LMB: 1000 RPM MINIGUN &bull; RMB: ROCKETS &bull; [R] FLARES &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
+          <div class="hs-footer" id="heli-marker-status"></div>
+          <div class="hs-footer" id="heli-scope-stores"></div>
         </div>
       </div>
 
@@ -367,8 +403,8 @@
             <div id="heli-horizon"></div>
           </div>
           <div class="heli-readout right">
-            <div>LMB: 1000 RPM MINIGUN</div>
-            <div>RMB: ROCKETS <span id="heli-rockets">READY</span></div>
+            <div>LMB: MINIGUN <span id="heli-minigun-ammo">1000</span></div>
+            <div id="heli-store-status"></div>
             <div>[V] FLIR <span id="heli-space-label">HOVER</span> CAM</div>
             <div>[SPACE / CTRL] UP / DOWN</div>
           </div>

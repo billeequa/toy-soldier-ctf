@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
+import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
+
+export const HELICOPTER_RESPAWN_SECONDS = 40;
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -162,7 +165,7 @@ export class BaseVehicle {
     this.alive = false;
     this.hp = 0;
     this.armor = 0;
-    this.respawnTimer = this.type === 'helicopter' ? 12 : 9;
+    this.respawnTimer = this.type === 'helicopter' ? HELICOPTER_RESPAWN_SECONDS : 9;
     this.mesh.visible = false;
 
     engine.effects.spawnExplosion(this.getCenter(), 9.2, 0xf97316);
@@ -562,7 +565,10 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this.minigunAccum = 0;
     this.minigunSoundCooldown = 0;
-    this.rocketCooldown = 0;
+    this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
+    this.minigunAmmo = MINIGUN_AMMO;
+    this.botOutfitted = false;
+    this.sorties = 0;
     this.altitudeAGL = 0;
 
     // Countermeasure Flares & SAM Warning state
@@ -601,6 +607,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this._buildAlouetteIIIMesh();
     this._buildOrbitMarker();
+    this.stores = new HelicopterStores(this, scene);
   }
 
   _buildAlouetteIIIMesh() {
@@ -994,6 +1001,7 @@ export class HelicopterVehicle extends BaseVehicle {
   exitGunnerMode(engine) {
     this.flightState = 'free';
     this.orbitMarker.visible = false;
+    this.stores.clearMarker();
     this.targetYaw = this.yaw;
     this.targetPitch = 0;
     this.mesh.visible = this.alive;
@@ -1013,6 +1021,7 @@ export class HelicopterVehicle extends BaseVehicle {
     super.removeOccupant(soldier, engine);
     this.flightState = 'free';
     this.orbitMarker.visible = false;
+    this.stores.clearMarker();
     this.scopeBlend = 0;
     this.mesh.visible = this.alive;
 
@@ -1061,11 +1070,12 @@ export class HelicopterVehicle extends BaseVehicle {
    * 1000 RPM (~16.7 rounds/sec) M134 Minigun — punchy, crisp, zero lag!
    */
   fireMinigun(dt, engine, aimPoint = null) {
-    if (!this.occupants[0]) return;
+    if (!this.occupants[0] || this.minigunAmmo <= 0) return;
     const pilot = this.occupants[0];
     this.minigunAccum = Math.min(1.5, this.minigunAccum + dt * 16.67); // 1000 RPM!
     if (this.minigunAccum < 1) return;
     this.minigunAccum -= 1;
+    this.minigunAmmo--;
 
     this.mesh.updateMatrixWorld(true);
     const inFlir = pilot.isPlayer && this.isScopedGunnerActive();
@@ -1116,63 +1126,77 @@ export class HelicopterVehicle extends BaseVehicle {
     }
   }
 
-  /**
-   * Launches twin accelerating 3D finned rockets!
-   */
-  fireRockets(engine, aimPoint = null) {
-    if (this.rocketCooldown > 0 || !this.occupants[0]) return;
-    this.rocketCooldown = 2.2;
+  canService(soldier, terrain) {
+    const airfield = terrain.airfields[this.team];
+    return this.alive && this.hasOpenSeat() && soldier.alive && !soldier.vehicle &&
+      !soldier.parachuting && !soldier.activeDrone && this.team === soldier.team &&
+      airfield.isServiceArea(this.position) && this.altitudeAGL < 1.3 &&
+      this.velocity.lengthSq() < 2.25 && this.position.distanceToSquared(soldier.position) < 7 ** 2;
+  }
 
-    const pilot = this.occupants[0];
-    this.mesh.updateMatrixWorld(true);
+  applyLoadout(ids) {
+    if (!this.stores.configure(ids)) return false;
+    this.minigunAmmo = MINIGUN_AMMO;
+    return true;
+  }
 
-    for (const side of [-1.42, 1.42]) {
-      const origin = new THREE.Vector3(side, 1.08, 1.15)
-        .applyQuaternion(this.mesh.quaternion)
-        .add(this.position);
-      let dir;
-      if (aimPoint) {
-        dir = new THREE.Vector3().subVectors(aimPoint, origin).normalize();
-      } else if (this.isScopedGunnerActive()) {
-        dir = this.getTurretForward();
-      } else {
-        dir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.mesh.quaternion).normalize();
-      }
-
-      // Launches slow (~20 m/s) then ACCELERATES rapidly (98 m/s² up to 150 m/s)!
-      engine.projectiles.spawnExplosive({
-        origin,
-        velocity: dir.clone().multiplyScalar(20),
-        acceleration: 98,
-        maxSpeed: 150,
-        owner: pilot,
-        weaponName: 'Alouette Rocket',
-        damage: 94,
-        blastRadius: 9.5,
-        fuse: 4.8,
-        explodeOnImpact: true,
-        gravity: 1.4,
-        shape: 'missile',
-      });
+  addOccupant(soldier, preferDriver = true) {
+    if (!super.addOccupant(soldier, preferDriver)) return false;
+    if (!soldier.isPlayer && soldier.team === 'red' && this.team === 'red' && !this.botOutfitted &&
+        this.spawnPos.distanceToSquared(this.position) < 9 ** 2) {
+      this.botOutfitted = true;
+      this.stores.outfitBot(soldier.id + soldier.deaths + this.sorties);
     }
-    if (pilot.isPlayer) {
-      engine.sound.playShot('rocket', 0.34);
-      engine.cameraRig.addShake(this.isScopedGunnerActive() ? 0.09 : 0.2);
-    } else if (engine.player && this.position.distanceTo(engine.player.position) < 120) {
-      engine.sound.playShot('rocket', 0.16);
+    return true;
+  }
+
+  respawn(terrain) {
+    super.respawn(terrain);
+    this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
+    this.flightState = 'free';
+    this.gunnerModePref = 'hover';
+    this.targetYaw = this.spawnYaw;
+    this.turretYaw = this.spawnYaw;
+    this.targetPitch = 0;
+    this.turretPitch = -0.35;
+    this.visualPitch = this.visualRoll = this.scopeBlend = 0;
+    this.minigunAccum = this.minigunSoundCooldown = 0;
+    this.inputForward = this.inputStrafe = this.inputLift = 0;
+    this.flareCooldown = this.flaresActiveTimer = this.warningBeepTimer = 0;
+    this.isBeingLocked = this.incomingMissile = false;
+    this.altitudeAGL = 0;
+    this.orbitMarker.visible = false;
+    this.botOutfitted = false;
+    this.sorties++;
+    this.applyLoadout(['rockets']);
+  }
+
+  _updateAirfieldRespawn(dt, terrain, engine) {
+    const airfield = terrain.airfields[this.team];
+    const parkedAtHome = airfield.isServiceArea(this.position) &&
+      this.position.y - terrain.getHeight(this.position.x, this.position.z) < 1.3;
+    if (this.alive && (!this.hasOpenSeat() || airfield.isPadOccupied(this.position) || parkedAtHome)) {
+      this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
+      return;
     }
+    this.respawnTimer = Math.max(0, this.respawnTimer - dt);
+    if (this.respawnTimer > 0) return;
+    const blocked = engine.vehicles.some((vehicle) =>
+      vehicle !== this && vehicle.alive &&
+      (airfield.isPadOccupied(vehicle.position, vehicle.hitRadius) ||
+        (vehicle.trailerPos && airfield.isPadOccupied(vehicle.trailerPos, 2)))
+    ) || engine.soldiers.some((soldier) =>
+      soldier.alive && !soldier.vehicle && airfield.isPadOccupied(soldier.position, 0, 3.5)
+    );
+    if (!blocked) this.respawn(terrain);
   }
 
   update(dt, terrain, engine) {
-    if (!this.alive) {
-      this.orbitMarker.visible = false;
-      this.respawnTimer -= dt;
-      if (this.respawnTimer <= 0) this.respawn(terrain);
-      return;
-    }
+    this._updateAirfieldRespawn(dt, terrain, engine);
+    if (!this.alive) return;
 
     this.minigunSoundCooldown = Math.max(0, this.minigunSoundCooldown - dt);
-    this.rocketCooldown = Math.max(0, this.rocketCooldown - dt);
+    this.stores.update(dt);
     this.flareCooldown = Math.max(0, this.flareCooldown - dt);
     this.flaresActiveTimer = Math.max(0, this.flaresActiveTimer - dt);
     this.warningBeepTimer = Math.max(0, this.warningBeepTimer - dt);
@@ -1289,8 +1313,10 @@ export class HelicopterVehicle extends BaseVehicle {
       this.visualRoll = damp(this.visualRoll, 0, 4.0, dt);
     }
 
+    const previousAltitude = this.position.y;
     this.position.addScaledVector(this.velocity, dt);
     terrain.clampToWorld(this.position, 10);
+    for (const airfield of terrain.airfieldList) airfield.resolveAircraftCollision(this, previousAltitude);
 
     const newGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
     if (this.position.y < newGround) {
@@ -1320,6 +1346,11 @@ export class HelicopterVehicle extends BaseVehicle {
 
   dispose() {
     super.dispose();
-    if (this.orbitMarker) this.scene.remove(this.orbitMarker);
+    this.orbitMarker.traverse((object) => {
+      object.geometry?.dispose();
+      object.material?.dispose();
+    });
+    this.scene.remove(this.orbitMarker);
+    this.stores.dispose();
   }
 }

@@ -1,3 +1,4 @@
+import { ConquestMode } from '../modes/Conquest.js';
 import { CaptureTheFlagMode } from '../modes/CaptureTheFlag.js';
 import { TeamDeathmatchMode } from '../modes/TeamDeathmatch.js';
 
@@ -13,6 +14,12 @@ export const GAME_MODES = {
     name: 'Capture the Flag',
     description: 'Steal the enemy flag across the rolling hills and return it home.',
     create: (engine) => new CaptureTheFlagMode(engine, { capturesToWin: 3 }),
+  },
+  conquest: {
+    id: 'conquest',
+    name: 'Conquest',
+    description: 'Capture and hold three objectives, deploy from friendly positions, and deplete enemy tickets.',
+    create: (engine) => new ConquestMode(engine),
   },
   tdm: {
     id: 'tdm',

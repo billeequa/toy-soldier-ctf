@@ -12,6 +12,11 @@ export class ProjectileManager {
   constructor(scene) {
     this.scene = scene;
     this.explosives = [];
+    this.napalmZones = [];
+    this._napalmGeo = new THREE.RingGeometry(0.80, 1, 32).rotateX(-Math.PI / 2);
+    this._napalmMat = new THREE.MeshBasicMaterial({
+      color: 0xff893e, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false,
+    });
     this._sphereGeo = new THREE.SphereGeometry(1, 8, 8);
     // Shared missile geometries & materials (zero GPU leaks when firing salvos!)
     this._mBodyGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.45, 8).rotateX(Math.PI / 2);
@@ -198,13 +203,15 @@ export class ProjectileManager {
     gravity = 26,
     color = 0x22c55e,
     radius = 0.22,
+    napalm = false,
+    markerTarget = null,
     shape = 'grenade', // 'grenade' | 'missile' | 'flak'
   }) {
     let mesh;
     if (shape === 'missile') {
       mesh = this._buildMissileMesh();
       mesh.position.copy(origin);
-      mesh.lookAt(origin.clone().add(velocity));
+      mesh.lookAt(markerTarget || origin.clone().add(velocity));
     } else {
       mesh = new THREE.Mesh(this._sphereGeo, shape === 'flak' ? this._flakMat : this._grenadeMat);
       mesh.scale.setScalar(radius);
@@ -229,6 +236,9 @@ export class ProjectileManager {
       blastRadius,
       fuse,
       maxFuse: fuse,
+      napalm,
+      markerTarget,
+      markerStart: markerTarget ? origin.clone() : null,
       explodeOnImpact,
       gravity,
       baseColor: color,
@@ -254,10 +264,21 @@ export class ProjectileManager {
   update(dt, engine) {
     const { terrain, soldiers, vehicles } = engine;
     const normal = new THREE.Vector3();
+    this._updateNapalm(dt, engine);
 
     for (let i = this.explosives.length - 1; i >= 0; i--) {
       const e = this.explosives[i];
       e.fuse -= dt;
+      if (e.markerTarget) {
+        // This arcade strike animates to a fixed map marker over a fixed duration.
+        const progress = 1 - Math.max(0, e.fuse) / e.maxFuse;
+        e.pos.lerpVectors(e.markerStart, e.markerTarget, progress);
+        e.pos.y += Math.sin(progress * Math.PI) * 5;
+        e.mesh.position.copy(e.pos);
+        e.mesh.lookAt(e.markerTarget);
+        if (e.fuse <= 0) this._finishExplosive(i, e, engine);
+        continue;
+      }
 
       // Safe Active Heat-Seeking SAM Guidance (guarded against zero-length / NaN vectors!)
       if (e.homingTarget && e.homingTarget.alive) {
@@ -384,17 +405,53 @@ export class ProjectileManager {
         }
       }
 
-      if (shouldExplode) {
-        // Remove BEFORE detonating so a projectile can NEVER detonate more than once!
-        this.scene.remove(e.mesh);
-        this.explosives.splice(i, 1);
-        this._detonate(e, engine);
+      if (shouldExplode) this._finishExplosive(i, e, engine);
+    }
+  }
+
+  _finishExplosive(i, explosive, engine) {
+    this.scene.remove(explosive.mesh);
+    this.explosives.splice(i, 1);
+    this._detonate(explosive, engine);
+  }
+
+  _updateNapalm(dt, engine) {
+    for (let i = this.napalmZones.length - 1; i >= 0; i--) {
+      const zone = this.napalmZones[i];
+      zone.life -= dt;
+      if (zone.life <= 0) {
+        this.scene.remove(zone.mesh);
+        this.napalmZones.splice(i, 1);
+        continue;
+      }
+      zone.pulse -= dt;
+      if (zone.pulse > 0) continue;
+      zone.pulse += 0.8;
+      engine.effects.spawnImpact(zone.pos, 0xff9e42, 7);
+      for (const soldier of engine.soldiers) {
+        if (!soldier.alive || soldier.team === zone.owner?.team || soldier.vehicle || soldier.parachuting) continue;
+        const dx = soldier.position.x - zone.pos.x;
+        const dz = soldier.position.z - zone.pos.z;
+        if (dx * dx + dz * dz < zone.radius ** 2 && Math.abs(soldier.position.y - zone.pos.y) < 4) {
+          soldier.takeDamage(14, zone.owner, 'Napalm', null, engine);
+        }
       }
     }
   }
 
   _detonate(e, engine) {
-    const burstColor = e.shape === 'flak' ? 0x334155 : 0xff7b29;
+    const burstColor = e.shape === 'flak' ? 0x334155 : e.markerTarget ? e.baseColor : 0xff7b29;
+    if (e.napalm) {
+      const ground = engine.terrain.getHeight(e.pos.x, e.pos.z);
+      if (ground >= (engine.terrain.getWaterLevel() ?? -Infinity)) {
+        const pos = new THREE.Vector3(e.pos.x, ground + 0.25, e.pos.z);
+        const mesh = new THREE.Mesh(this._napalmGeo, this._napalmMat);
+        mesh.position.copy(pos);
+        mesh.scale.setScalar(e.blastRadius);
+        this.scene.add(mesh);
+        this.napalmZones.push({ pos, mesh, radius: e.blastRadius, life: 4.1, pulse: 0.8, owner: e.owner });
+      }
+    }
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
 
     if (engine.player) {
@@ -465,5 +522,7 @@ export class ProjectileManager {
       this.scene.remove(e.mesh);
     }
     this.explosives.length = 0;
+    for (const zone of this.napalmZones) this.scene.remove(zone.mesh);
+    this.napalmZones.length = 0;
   }
 }

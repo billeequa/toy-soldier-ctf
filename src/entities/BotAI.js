@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Full-Spectrum Vehicle-Capable Dumb Bot AI:
- * - Pilots Alouette III Helicopters (strafe, minigun, rockets, auto-flares vs SAM!)
+ * - Pilots Alouette III Helicopters (strafe, minigun, varied stores, auto-flares vs SAM!)
  * - Operates Mobile AA Trucks & Towed SAM / Flak Trailers against enemy helicopters!
  * - Steers & guns Vietnam PBR River Gunboats along waterways!
  * - Drives & rear-guns Jeeps (and chauffeurs the player!)
@@ -167,12 +167,10 @@ export class BotAI {
 
     // Cruise smoothly around midfield / enemy positions at ~32m altitude
     this.heliOrbitPhase += dt * 0.34;
-    const patrolCenter =
-      this.targetEnemy && this.targetEnemy.alive
-        ? this.targetEnemy.position
-        : s.team === 'blue'
-          ? engine.terrain.redBase
-          : engine.terrain.blueBase;
+    const enemyBase = s.team === 'blue' ? engine.terrain.redBase : engine.terrain.blueBase;
+    const patrolCenter = this.targetEnemy?.alive
+      ? this.targetEnemy.position
+      : engine.selectedModeId === 'conquest' ? this.objectivePos : enemyBase;
 
     const goalX = patrolCenter.x + Math.sin(this.heliOrbitPhase) * 52;
     const goalZ = patrolCenter.z + Math.cos(this.heliOrbitPhase) * 52;
@@ -187,7 +185,7 @@ export class BotAI {
     const lift = heli.altitudeAGL < desiredAlt - 3 ? 1 : heli.altitudeAGL > desiredAlt + 6 ? -0.6 : 0;
     heli.setFlightInput(0.75, 0, lift);
 
-    // Shoot minigun & occasional accelerating rockets at nearby enemies below!
+    // Use the minigun and available stores against nearby opponents.
     if (this.targetEnemy && this.targetEnemy.alive) {
       const dist = heli.position.distanceTo(this.targetEnemy.position);
       if (dist < 145 && heli.altitudeAGL > 10) {
@@ -196,8 +194,13 @@ export class BotAI {
         if (Math.random() < 0.72) {
           heli.fireMinigun(dt, engine, aimPos);
         }
-        if (dist > 35 && Math.random() < dt * 0.35) {
-          heli.fireRockets(engine, aimPos);
+        if (Math.random() < dt * 0.48) {
+          const horizontal = Math.hypot(aimPos.x - heli.position.x, aimPos.z - heli.position.z);
+          const drop = horizontal < 24 && this.targetEnemy.vehicle?.type !== 'helicopter';
+          const candidates = heli.stores.loadout.filter((id) =>
+            heli.stores.ammo[id] > 0 && (drop ? id === 'bombs' || id === 'napalm' : id === 'rockets' || id === 'missiles')
+          );
+          if (candidates.length) heli.stores.fire(engine, aimPos, candidates[Math.floor(Math.random() * candidates.length)]);
         }
       }
     }
@@ -349,6 +352,14 @@ export class BotAI {
 
   _considerVehicles(engine) {
     const s = this.soldier;
+    const conquest = engine.selectedModeId === 'conquest';
+    if (conquest && engine.teamSize >= 3 && s.team === 'red' && s.id === engine.teamSize + 1) {
+      const helicopter = engine.vehicles.find((vehicle) =>
+        vehicle.type === 'helicopter' && vehicle.team === s.team && vehicle.alive &&
+        vehicle.hasOpenSeat() && s.position.distanceTo(vehicle.position) < 55
+      );
+      if (helicopter) return { veh: helicopter, preferDriver: true };
+    }
     for (const v of engine.vehicles) {
       if (!v.alive || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
 
@@ -381,10 +392,13 @@ export class BotAI {
 
       if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red')) {
         if (s.team === 'blue' && engine.teamSize < 10) continue;
+        if (conquest && s.team === 'red') continue;
         if (s.position.distanceTo(v.position) < 55) {
           return { veh: v, preferDriver: true };
         }
       }
+
+      if (conquest && engine.teamSize < 5 && (v.type === 'aa_truck' || v.type === 'gunboat')) continue;
 
       if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65) {
         if (!v.occupants[1]) return { veh: v, preferDriver: false };

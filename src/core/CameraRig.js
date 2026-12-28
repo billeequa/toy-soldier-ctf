@@ -36,6 +36,14 @@ export class CameraRig {
     this._initialized = false;
   }
 
+  resetView(yaw) {
+    this.yaw = yaw;
+    this.pitch = -0.1;
+    this.adsAmount = 0;
+    this.shake = 0;
+    this._initialized = false;
+  }
+
   addShake(amount) {
     this.shake = Math.min(0.9, this.shake + amount * this.shakeScale);
   }
@@ -328,7 +336,7 @@ export class CameraRig {
     }
   }
 
-  getCrosshairAimPoint(terrain, maxDist = 280) {
+  getCrosshairAimPoint(terrain, maxDist = 280, groundOnly = false) {
     const origin = this.camera.position.clone();
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 
@@ -337,9 +345,13 @@ export class CameraRig {
     for (let d = 3; d <= maxDist; d += step) {
       p.copy(origin).addScaledVector(dir, d);
       if (terrain && p.y <= terrain.getHeight(p.x, p.z)) {
+        if (groundOnly) {
+          if (Math.max(Math.abs(p.x), Math.abs(p.z)) > terrain.halfSize) return null;
+          p.y = terrain.getHeight(p.x, p.z);
+        }
         return p;
       }
     }
-    return origin.addScaledVector(dir, maxDist);
+    return groundOnly ? null : origin.addScaledVector(dir, maxDist);
   }
 }

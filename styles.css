@@ -1414,3 +1414,142 @@ tr.is-player {
   padding: 4px 10px;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
+
+/* Conquest deployment and in-match objective status */
+.deployment-card {
+  width: min(600px, 95vw);
+  padding: 18px;
+}
+
+.deployment-header, .deployment-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.deployment-header p, #deployment-status {
+  color: #c3d1df;
+  font-size: 0.87rem;
+}
+
+#deployment-tickets {
+  white-space: nowrap;
+  color: #f1dd92;
+  font-size: 0.92rem;
+}
+
+#deployment-map {
+  position: relative;
+  width: min(100%, 58vh);
+  aspect-ratio: 1;
+  background: #1f3a44;
+  border: 1px solid #617882;
+  border-radius: 8px;
+  margin: 14px auto;
+}
+
+#deployment-terrain {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+}
+
+.deployment-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 80px;
+  max-width: 148px;
+  border: 1px solid var(--site-color, #d8e3ef);
+  background: #131e2c;
+  color: var(--site-color, #d8e3ef);
+  border-radius: 5px;
+  padding: 4px 6px;
+  line-height: 1.12;
+  text-align: center;
+  cursor: pointer;
+}
+
+.deployment-marker strong, .deployment-marker small {
+  display: block;
+  font-size: clamp(9px, 2vw, 13px);
+}
+
+.deployment-marker small {
+  color: #e2e8f0;
+  font-size: clamp(8px, 1.65vw, 10px);
+  margin-top: 3px;
+}
+
+.deployment-marker:disabled, #btn-deploy:disabled { cursor: default; }
+#btn-deploy:disabled { opacity: 0.58; }
+.deployment-marker[aria-pressed="true"] {
+  background: #1b4670;
+  outline: 2px solid #fff;
+  z-index: 1;
+}
+
+[data-team="blue"] { --site-color: #60a5fa; }
+[data-team="red"] { --site-color: #f87171; }
+[data-contested="true"] { --site-color: #fbbf24; }
+
+#conquest-status {
+  position: absolute;
+  left: 50%;
+  top: 94px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  max-width: 96vw;
+  width: max-content;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#conquest-status span {
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(13, 23, 35, 0.88);
+  color: var(--site-color, #d8e3ef);
+  font-size: clamp(0.60rem, 1.6vw, 0.75rem);
+  font-weight: 700;
+}
+
+/* Hangar fit-out and FLIR stores */
+.hangar-card { width: min(600px, 94vw); }
+.hangar-card header p, .hangar-option small, #hangar-count {
+  color: #c3d1df;
+  font-size: 0.88rem;
+}
+#hangar-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 9px;
+  margin: 16px 0 10px;
+}
+.hangar-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #65748a;
+  border-radius: 6px;
+  background: #172537;
+  text-align: left;
+  cursor: pointer;
+}
+.hangar-option:has(input:checked) {
+  border-color: #7dd3fc;
+  background: #224261;
+}
+.hangar-option:has(input:disabled) { opacity: 0.55; cursor: default; }
+.hangar-option input { margin-top: 3px; accent-color: #7dd3fc; }
+.hangar-option strong, .hangar-option small { display: block; }
+.hangar-option small { margin-top: 4px; }
+#heli-marker-status { bottom: 39px; color: #fce48e; }
+#heli-scope[data-marker="locked"] .hs-reticle-circle {
+  border-color: #66fdf1;
+  box-shadow: 0 0 12px #66fdf1;
+}
+#heli-scope[data-marker="locked"] #heli-marker-status { color: #66fdf1; }
