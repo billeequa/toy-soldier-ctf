@@ -58,6 +58,8 @@ export class HUD {
     this.elWeaponName = document.getElementById('weapon-name');
     this.elAmmoCur = document.getElementById('ammo-cur');
     this.elAmmoMax = document.getElementById('ammo-max');
+    this.elInfantryLoadout = document.querySelector('.hud-bottom-right');
+    this.elStickyGrenades = document.getElementById('sticky-grenade-count');
     this.elGrenades = document.getElementById('grenade-count');
     this.elSlots = document.getElementById('weapon-slots');
     this.elShopOverlay = document.getElementById('shop-overlay');
@@ -238,7 +240,11 @@ export class HUD {
         ? `${w.name.toUpperCase()} (RELOADING...)`
         : `${w.name.toUpperCase()}${stateTag}`;
     this.elAmmoCur.textContent = String(player.ammo[w.id] ?? 0);
-    this.elAmmoMax.textContent = String(w.magSize);
+    const finiteReserve = w.reserveAmmo !== undefined;
+    this.elAmmoMax.textContent = String(finiteReserve ? player.reserveAmmo[w.id] : w.magSize);
+    this.elAmmoMax.title = finiteReserve ? 'Spare rounds' : 'Magazine capacity';
+    this.elStickyGrenades.textContent = String(player.stickyGrenades);
+    this.elInfantryLoadout.classList.toggle('hidden', player.vehicle?.type === 'tank');
     this.elGrenades.textContent = String(player.grenades);
     this.elFpvCount.textContent = String(player.fpvDrones || 0);
 
@@ -368,7 +374,11 @@ export class HUD {
       this.elInteract.classList.add('hidden');
       this.elVehicleBanner.classList.remove('hidden');
       const v = player.vehicle;
-      if (v.type === 'helicopter') {
+      if (v.type === 'tank') {
+        const shell = v.cannonCooldown > 0 ? `RELOADING ${v.cannonCooldown.toFixed(1)}s` : 'READY';
+        this.elVehicleBanner.textContent =
+          `SHERMAN • ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} · HULL ${Math.ceil(v.hp)}/${v.maxHp} · [LMB] CANNON ${shell} · [RMB] MG · [SPACE] BRAKE · [E] EXIT`;
+      } else if (v.type === 'helicopter') {
         const st =
           v.flightState === 'orbit'
             ? 'ORBITING'
@@ -402,7 +412,9 @@ export class HUD {
         this.elInteract.textContent = '[F] HANGAR LOADOUT · [E] BOARD HELICOPTER';
       } else if (nearby && player.alive) {
         this.elInteract.classList.remove('hidden');
-        if (nearby.type === 'helicopter') {
+        if (nearby.type === 'tank') {
+          this.elInteract.textContent = 'Press [E] to drive Sherman tank';
+        } else if (nearby.type === 'helicopter') {
           this.elInteract.textContent = 'Press [E] to pilot Alouette III Helicopter (1000 RPM Minigun & [R] Flares)';
         } else if (nearby.type === 'aa_truck') {
           const onTrailer = nearby.isNearTrailer(player.position);
@@ -506,7 +518,9 @@ export class HUD {
       const btn = document.createElement('button');
       btn.className = 'shop-buy-btn';
       btn.textContent = `BUY (${item.cost} PTS)`;
-      btn.disabled = !canAfford;
+      const stocked = item.canBuy && !item.canBuy(player);
+      if (stocked) btn.textContent = 'FULL';
+      btn.disabled = !canAfford || stocked;
       btn.onclick = () => {
         if (player.buyConsumable(item.id)) {
           engine.sound.playChime(true);

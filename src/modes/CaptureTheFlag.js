@@ -85,7 +85,7 @@ export class CaptureTheFlagMode extends BaseMode {
     // Check soldier interactions with flags
     for (const s of this.engine.soldiers) {
       if (!s.alive) continue;
-      // Helicopter pilots must land/exit to capture flags; Jeeps & on-foot soldiers can grab/cap!
+      // Helicopter pilots must land and exit. Infantry and ground vehicle crews can capture flags.
       if (s.vehicle && s.vehicle.type === 'helicopter') continue;
 
       const enemyTeam = s.team === 'blue' ? 'red' : 'blue';

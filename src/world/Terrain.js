@@ -43,7 +43,8 @@ export class Terrain {
       { id: 'B', name: 'Midfield', x: 0, z: -12 },
       { id: 'C', name: 'Red Approach', x: 0, z: bz / 2 },
     ];
-    this.conquestRoute = conquest ? [this.blueBase, ...this.conquestPoints, this.redBase] : null;
+    this.groundRoute = [this.blueBase, ...this.conquestPoints, this.redBase];
+    this.conquestRoute = conquest ? this.groundRoute : null;
 
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
@@ -100,26 +101,36 @@ export class Terrain {
 
   getHeight(x, z) {
     let height = this.mapDef.getHeight(x, z);
-    if (this.conquestRoute && this.getWaterLevel() !== null) {
-      // Keep a dry route between the three objectives without filling the river.
-      const route = this.conquestRoute;
-      for (let i = 1; i < route.length; i++) {
-        const from = route[i - 1];
-        const to = route[i];
-        if (z < from.z || z > to.z) continue;
-        const t = (z - from.z) / (to.z - from.z);
-        const distance = Math.abs(x - THREE.MathUtils.lerp(from.x, to.x, t));
-        const blend = 1 - THREE.MathUtils.smoothstep(distance, 9, 20);
-        height += Math.max(0, this.getWaterLevel() + 1.9 - height) * blend;
-        break;
+    const water = this.getWaterLevel();
+    if (water !== null) {
+      const lane = this.groundLaneX(z);
+      if (lane !== null) {
+        // Grade a narrow land route for tracked vehicles while leaving the river channel open.
+        const distance = Math.abs(x - lane);
+        const blend = this.conquestRoute
+          ? 1 - THREE.MathUtils.smoothstep(distance, 9, 20)
+          : 1 - THREE.MathUtils.smoothstep(distance, 6.5, 12);
+        const clearance = this.conquestRoute ? 1.9 : 1.22;
+        height += Math.max(0, water + clearance - height) * blend;
       }
-      for (const point of this.conquestPoints) {
-        const blend = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - point.x, z - point.z), 16, 23);
-        height += Math.max(0, this.getWaterLevel() + 1.9 - height) * blend;
+      if (this.conquestRoute) {
+        for (const point of this.conquestPoints) {
+          const blend = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - point.x, z - point.z), 16, 23);
+          height += Math.max(0, water + 1.9 - height) * blend;
+        }
       }
     }
     for (const airfield of this.airfieldList) height = airfield.grade(x, z, height);
     return height;
+  }
+
+  groundLaneX(z) {
+    for (let i = 1; i < this.groundRoute.length; i++) {
+      const from = this.groundRoute[i - 1];
+      const to = this.groundRoute[i];
+      if (z >= from.z && z <= to.z) return THREE.MathUtils.lerp(from.x, to.x, (z - from.z) / (to.z - from.z));
+    }
+    return null;
   }
 
   getSurfaceAt({ x, z }) {
@@ -414,7 +425,8 @@ export class Terrain {
       }
 
       // Winding dirt supply road between bases
-      const roadDist = Math.abs(x - Math.sin(z * 0.022) * 14 + Math.sin(z * 0.13) * 0.76);
+      const lane = this.groundLaneX(z);
+      const roadDist = lane === null ? Infinity : Math.abs(x - lane + Math.sin(z * 0.13) * 0.76);
       if (roadDist < 6.0 && Math.abs(z) < bz + 4) {
         const edge = 1 - THREE.MathUtils.smoothstep(roadDist, 1.0, 6.0);
         tmp.lerp(cPath, edge * (0.59 + patch * 0.17));
@@ -543,6 +555,12 @@ export class Terrain {
     jPad.receiveShadow = true;
     this.group.add(jPad);
 
+    const tankSpot = this.getTankPadPos(facingDir === 1 ? 'blue' : 'red');
+    const tankPad = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.12, 8.4), concreteMat);
+    tankPad.position.set(tankSpot.x, tankSpot.y - 0.08, tankSpot.z);
+    tankPad.receiveShadow = true;
+    this.group.add(tankPad);
+
     // Tall team beacon tower
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.62, 18, 10), teamMat);
     spire.position.set(center.x, center.y + 9.0, center.z - facingDir * 14);
@@ -573,6 +591,13 @@ export class Terrain {
     const x = center.x + dir * 20;
     const z = center.z + dir * 4;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
+  }
+
+  getTankPadPos(team) {
+    const dir = team === 'blue' ? 1 : -1;
+    const center = team === 'blue' ? this.blueBase : this.redBase;
+    const z = center.z + dir * 12;
+    return new THREE.Vector3(center.x, this.getHeight(center.x, z) + 0.09, z);
   }
 
   getAASpawnPos(team, kind = 'sam') {
@@ -713,7 +738,8 @@ export class Terrain {
       if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
       if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5)) continue;
       if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
-      if (Math.abs(x - Math.sin(z * 0.022) * 14) < 11 && Math.abs(z) < bz) continue;
+      const lane = this.groundLaneX(z);
+      if (lane !== null && Math.abs(x - lane) < 6.5) continue;
 
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.65) continue;

@@ -126,11 +126,74 @@ export const WEAPONS = {
     color: 0xd97706,
     barrelLen: 0.82,
   },
+  anti_tank_rifle: {
+    id: 'anti_tank_rifle',
+    slot: 6,
+    name: 'Anti-Tank Rifle',
+    shortName: 'AT Rifle',
+    description: 'Slow-firing armor breaker with a four-round magazine and 12 spare rounds.',
+    cost: 200,
+    kind: 'hitscan',
+    antiArmor: true,
+    damage: 42,
+    vehicleDamage: 138,
+    falloffStart: 95,
+    falloffEnd: 190,
+    minDamageMult: 0.6,
+    fireRate: 1.3,
+    magSize: 4,
+    reserveAmmo: 12,
+    reloadTime: 2.4,
+    spread: 0.029,
+    adsSpread: 0.003,
+    adsFov: 38,
+    scoped: false,
+    pellets: 1,
+    color: 0x655b44,
+    barrelLen: 1.35,
+  },
+  bazooka: {
+    id: 'bazooka',
+    slot: 7,
+    name: 'Bazooka',
+    shortName: 'Bazooka',
+    description: 'Single-shot rocket launcher for armored targets. Carries three spare rockets.',
+    cost: 300,
+    kind: 'rocket',
+    antiArmor: true,
+    damage: 83,
+    vehicleDamage: 257,
+    blastRadius: 5.6,
+    fireRate: 0.5,
+    magSize: 1,
+    reserveAmmo: 3,
+    reloadTime: 3.1,
+    spread: 0.027,
+    adsSpread: 0.008,
+    adsFov: 53,
+    scoped: false,
+    projectileSpeed: 53,
+    pellets: 1,
+    color: 0x6f754a,
+    barrelLen: 1.25,
+  },
 };
 
 export const WEAPON_LIST = Object.values(WEAPONS).sort((a, b) => a.slot - b.slot);
 
+export const MAX_STICKY_GRENADES = 4;
+
 export const SHOP_CONSUMABLES = [
+  {
+    id: 'sticky_grenades',
+    name: 'Anti-Tank Sticky Grenades (+2)',
+    description: 'Sticks to enemy ground vehicles and bursts after a short delay. Throw with [X].',
+    cost: 90,
+    canBuy: (soldier) => soldier.stickyGrenades < MAX_STICKY_GRENADES,
+    apply(soldier) {
+      soldier.stickyGrenades = Math.min(MAX_STICKY_GRENADES, soldier.stickyGrenades + 2);
+    },
+  },
   {
     id: 'fpv_drone',
     name: 'FPV Strike Drone (1x)',
@@ -175,7 +238,21 @@ export function buildWeaponMesh(weaponId) {
   const bodyMat = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.42, metalness: 0.35 });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x1e252e, roughness: 0.35, metalness: 0.65 });
 
-  if (weaponId === 'grenade_launcher') {
+  if (weaponId === 'bazooka') {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.086, 1.52, 14).rotateX(Math.PI / 2), bodyMat);
+    tube.position.set(0, 0.095, 0.40);
+    g.add(tube);
+    for (const z of [-0.34, 1.14]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 8, 16), metalMat);
+      ring.position.set(0, 0.095, z);
+      g.add(ring);
+    }
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.10), metalMat);
+    grip.position.set(0, -0.049, 0.29);
+    const sling = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.58), bodyMat);
+    sling.position.set(0, -0.09, -0.05);
+    g.add(grip, sling);
+  } else if (weaponId === 'grenade_launcher') {
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.24, 10).rotateX(Math.PI / 2), bodyMat);
     drum.position.set(0, 0.04, 0.22);
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.68, 10).rotateX(Math.PI / 2), metalMat);
@@ -195,6 +272,13 @@ export function buildWeaponMesh(weaponId) {
     barrel.position.set(0, 0.06, 0.2 + def.barrelLen * 0.45);
     g.add(receiver, stock, mag, barrel);
 
+    if (weaponId === 'anti_tank_rifle') {
+      const brake = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.105, 0.21), metalMat);
+      brake.position.set(0, 0.06, 1.46);
+      const foregrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.12, 0.42), bodyMat);
+      foregrip.position.set(0, 0.018, 0.61);
+      g.add(brake, foregrip);
+    }
     if (weaponId === 'sniper') {
       const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.38, 10).rotateX(Math.PI / 2), metalMat);
       scope.position.set(0, 0.17, 0.24);

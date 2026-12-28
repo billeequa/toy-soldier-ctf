@@ -7,7 +7,7 @@ export const TEAM_COLORS = {
   red: { primary: 0x847662, dark: 0x665945, accent: 0xba6656 },
 };
 
-const SHOT_RECOIL = { rifle: 0.026, smg: 0.014, shotgun: 0.05, sniper: 0.045, grenade_launcher: 0.048 };
+const SHOT_RECOIL = { rifle: 0.026, smg: 0.014, shotgun: 0.05, sniper: 0.045, grenade_launcher: 0.048, anti_tank_rifle: 0.069, bazooka: 0.045 };
 
 function dampAngle(current, target, lambda, dt) {
   let diff = target - current;
@@ -49,10 +49,10 @@ export class Soldier {
     this.unlockedWeapons = new Set(['rifle']);
     this.activeWeaponId = 'rifle';
     this.ammo = {};
-    for (const w of WEAPON_LIST) {
-      this.ammo[w.id] = w.magSize;
-    }
+    this.reserveAmmo = {};
+    this._refillWeapons();
     this.grenades = 2;
+    this.stickyGrenades = isPlayer ? 1 : 0;
     this.fpvDrones = 0;
     this.activeDrone = null;
     this.fireCooldown = 0;
@@ -194,13 +194,14 @@ export class Soldier {
     this.points -= w.cost;
     this.unlockedWeapons.add(weaponId);
     this.ammo[weaponId] = w.magSize;
+    if (w.reserveAmmo !== undefined) this.reserveAmmo[weaponId] = w.reserveAmmo;
     this.selectWeapon(weaponId);
     return true;
   }
 
   buyConsumable(consumableId) {
     const item = SHOP_CONSUMABLES.find((c) => c.id === consumableId);
-    if (!item || this.points < item.cost) return false;
+    if (!item || this.points < item.cost || (item.canBuy && !item.canBuy(this))) return false;
     if (item.id === 'medkit' && this.hp >= this.maxHp) return false;
     if (item.id === 'shield_potion' && this.shield >= this.maxShield) return false;
     if (item.id === 'grenade_pack' && this.grenades >= 9) return false;
@@ -213,6 +214,7 @@ export class Soldier {
   startReload(engine = null) {
     const w = this.getActiveWeapon();
     if (this.reloadTimer > 0 || this.ammo[w.id] >= w.magSize) return;
+    if (w.reserveAmmo !== undefined && this.reserveAmmo[w.id] <= 0) return;
     this.reloadDuration = w.reloadTime;
     this.reloadTimer = w.reloadTime;
     if (this.isPlayer && engine) engine.sound.playReload();
@@ -245,11 +247,20 @@ export class Soldier {
   getMuzzleWorldPosition(out = new THREE.Vector3()) {
     if (this.weaponMesh) {
       this.rig.root.updateMatrixWorld(true);
-      out.set(0, 0.06, 0.85);
+      const weapon = this.getActiveWeapon();
+      out.set(0, weapon.id === 'bazooka' ? 0.095 : 0.06,
+        weapon.id === 'bazooka' ? 1.17 : weapon.id === 'anti_tank_rifle' ? 1.57 : 0.85);
       this.weaponMesh.localToWorld(out);
       return out;
     }
     return this.getEyeWorldPosition(out);
+  }
+
+  _refillWeapons() {
+    for (const w of WEAPON_LIST) {
+      this.ammo[w.id] = w.magSize;
+      if (w.reserveAmmo !== undefined) this.reserveAmmo[w.id] = w.reserveAmmo;
+    }
   }
 
   spawnAt(pos, yaw = 0) {
@@ -274,9 +285,8 @@ export class Soldier {
     this.reloadTimer = 0;
     this.smoothMove = 0;
     this.grenades = Math.max(this.grenades, 2);
-    for (const w of WEAPON_LIST) {
-      this.ammo[w.id] = w.magSize;
-    }
+    if (this.isPlayer) this.stickyGrenades = Math.max(this.stickyGrenades, 1);
+    this._refillWeapons();
     if (this.rig) {
       this.rig.root.visible = true;
       this.rig.root.position.copy(this.position);
@@ -315,7 +325,13 @@ export class Soldier {
       this.reloadTimer -= dt;
       if (this.reloadTimer <= 0) {
         const w = this.getActiveWeapon();
-        this.ammo[w.id] = w.magSize;
+        if (w.reserveAmmo === undefined) {
+          this.ammo[w.id] = w.magSize;
+        } else {
+          const rounds = Math.min(w.magSize - this.ammo[w.id], this.reserveAmmo[w.id]);
+          this.ammo[w.id] += rounds;
+          this.reserveAmmo[w.id] -= rounds;
+        }
       }
     }
 
@@ -328,9 +344,9 @@ export class Soldier {
       this.parachuting = false;
       this.vehicle.positionSeatOccupant(this);
       this.moveRatio = 0;
-      const inFirstPersonHeli = this.isPlayer && this.vehicle.type === 'helicopter';
+      const enclosed = this.vehicle.type === 'tank' || (this.isPlayer && this.vehicle.type === 'helicopter');
       const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
-      this.rig.root.visible = !inFirstPersonHeli && !hideForScope;
+      this.rig.root.visible = !enclosed && !hideForScope;
       if (this.rig.head) this.rig.head.visible = true;
       this.rig.root.position.copy(this.position);
       this.visualYaw = dampAngle(this.visualYaw, this.yaw, 24, dt);
@@ -539,9 +555,10 @@ export class Soldier {
     const crouchMul = 1 - this.crouchBlend * 0.35;
     const spread = ((isAiming ? w.adsSpread : w.spread) + extraSpread) * crouchMul;
 
-    if (w.kind === 'grenade_launcher') {
+    if (w.kind === 'grenade_launcher' || w.kind === 'rocket') {
+      const rocket = w.kind === 'rocket';
       const dir = baseDir.clone();
-      dir.y += 0.16;
+      if (!rocket) dir.y += 0.16;
       dir.x += (Math.random() - 0.5) * spread;
       dir.z += (Math.random() - 0.5) * spread;
       dir.normalize();
@@ -551,8 +568,14 @@ export class Soldier {
         owner: this,
         weaponName: w.name,
         damage: w.damage,
+        vehicleDamage: w.vehicleDamage,
+        antiArmor: w.antiArmor,
         blastRadius: w.blastRadius,
-        fuse: 3.0,
+        fuse: rocket ? 3.8 : 3.0,
+        acceleration: rocket ? 28 : 0,
+        maxSpeed: rocket ? 93 : 160,
+        gravity: rocket ? 2.0 : 26,
+        shape: rocket ? 'missile' : 'grenade',
         explodeOnImpact: true,
         color: 0xf59e0b,
         radius: 0.24,
@@ -569,6 +592,8 @@ export class Soldier {
           direction: dir,
           maxRange: w.id === 'sniper' ? 350 : 240,
           damage: w.damage,
+          vehicleDamage: w.vehicleDamage,
+          antiArmor: w.antiArmor,
           falloffStart: w.falloffStart,
           falloffEnd: w.falloffEnd,
           minDamageMult: w.minDamageMult,
@@ -622,6 +647,22 @@ export class Soldier {
       radius: 0.22,
     });
 
+    if (this.isPlayer) engine.sound.playGrenadeThrow();
+    return true;
+  }
+
+  throwStickyGrenade(aimDir, engine) {
+    if (!this.alive || this.parachuting || this.vehicle || !this.stickyGrenades || this.grenadeCooldown > 0) return false;
+    this.stickyGrenades--;
+    this.grenadeCooldown = 0.85;
+    const origin = this.getEyeWorldPosition().addScaledVector(aimDir, 0.53);
+    const velocity = aimDir.clone().multiplyScalar(15);
+    velocity.y += 4;
+    engine.projectiles.spawnExplosive({
+      origin, velocity, owner: this, weaponName: 'Anti-Tank Sticky Grenade', damage: 64,
+      vehicleDamage: 292, antiArmor: true, sticky: true, blastRadius: 5.0, fuse: 2.8,
+      shape: 'sticky', radius: 0.25, gravity: 23,
+    });
     if (this.isPlayer) engine.sound.playGrenadeThrow();
     return true;
   }

@@ -237,6 +237,15 @@ export class SoundFX {
       return;
     }
 
+    if (weaponId === 'tank_cannon' || weaponId === 'anti_tank_rifle') {
+      const cannon = weaponId === 'tank_cannon';
+      this._punch(ctx, { dur: cannon ? 0.34 : 0.16, f0: cannon ? 92 : 142, f1: 28, gain: v * 0.91, distort: true });
+      this._burst(ctx, this.pinkBuf, { dur: cannon ? 0.24 : 0.12, gain: v * 0.88,
+        f0: cannon ? 960 : 2150, f1: 340, distort: true, reverb: 0.47 });
+      return;
+    }
+
+    if (weaponId === 'bazooka') weaponId = 'rocket';
     if (weaponId === 'rocket') {
       this._punch(ctx, { start: now, dur: 0.18, f0: 120, f1: 40, gain: v * 0.85 });
       this._burst(ctx, this.pinkBuf, { start: now, dur: 0.5, gain: v * 1.0, filterType: 'bandpass', f0: 1800, f1: 380, q: 0.75, distort: true, reverb: 0.55 });

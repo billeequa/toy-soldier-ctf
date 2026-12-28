@@ -94,6 +94,156 @@ def map_and_display_controls(page):
     print("PASS terrain-only Tab map, pointer-lock return, K scoreboard, native fullscreen, and paced 144 FPS settings")
 
 
+def interactive_tank(page):
+    page.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    page.evaluate("""() => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      e.bots = [];
+      e.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off' });
+      const tank = e.vehicles.find((v) => v.id === 'blue_tank');
+      const position = tank.position.clone();
+      position.x += 3.8;
+      position.y = e.terrain.getHeight(position.x, position.z);
+      e.player.spawnAt(position);
+    }""")
+    expect(page.locator("#interact-prompt")).to_contain_text("Sherman")
+    page.keyboard.press("e")
+    page.wait_for_function(f"() => {ENGINE}.player.vehicle?.id === 'blue_tank'")
+    expect(page.locator("#vehicle-banner")).to_contain_text("CANNON READY")
+    assert page.evaluate(f"{ENGINE}.camera.position.distanceTo({ENGINE}.player.vehicle.getCenter()) > 3")
+
+    page.keyboard.down("w")
+    try:
+        page.wait_for_function(f"() => {ENGINE}.player.vehicle.speed > 5")
+    finally:
+        page.keyboard.up("w")
+    page.mouse.down(button="left")
+    try:
+        page.wait_for_function(f"() => {ENGINE}.player.vehicle.cannonCooldown > 0")
+    finally:
+        page.mouse.up(button="left")
+    page.mouse.down(button="right")
+    try:
+        page.wait_for_function(f"() => {ENGINE}.player.vehicle.machineGunCooldown > 0")
+    finally:
+        page.mouse.up(button="right")
+
+    page.keyboard.press("e")
+    page.wait_for_function(f"() => {ENGINE}.player.vehicle === null")
+    page.evaluate(f"{ENGINE}.player.points = 1000")
+    page.keyboard.press("b")
+    shop = page.locator("#shop-overlay")
+    expect(shop).to_be_visible()
+    for name in ("Anti-Tank Rifle", "Bazooka", "Anti-Tank Sticky Grenades"):
+        shop.locator(".shop-item").filter(has_text=name).get_by_role("button", name="BUY", exact=False).click()
+    expect(page.locator("#sticky-grenade-count")).to_have_text("3")
+    shop.get_by_role("button", name="CLOSE [B]", exact=True).click()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    page.keyboard.press("6")
+    expect(page.locator("#weapon-name")).to_contain_text("ANTI-TANK RIFLE")
+    page.keyboard.press("7")
+    expect(page.locator("#weapon-name")).to_contain_text("BAZOOKA")
+    page.keyboard.press("x")
+    expect(page.locator("#sticky-grenade-count")).to_have_text("2")
+    page.reload()
+    print("PASS Sherman third-person driving, cannon and machine gun, and shop controls for all three counters")
+
+
+def tank_combat_scenarios(page):
+    result = page.evaluate("""(maps) => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const check = (value, label) => { if (!value) throw new Error(label); };
+      const still = { x: 0, z: 0, jump: false, crouch: false, sprint: false };
+      e.input.requestPointerLock = () => {};
+      for (const mapId of maps) {
+        e.startMatch({ mapId, modeId: 'conquest', teamSize: 3 });
+        const tanks = e.vehicles.filter((vehicle) => vehicle.type === 'tank');
+        check(tanks.length === 2, mapId + ': two team tanks');
+        for (const tank of tanks) {
+          check(tank.spawnPos.y - 0.09 > e.terrain.getWaterLevel() &&
+            !e.terrain.findHitObstacle(tank.getCenter(), 2), mapId + ': unobstructed dry tank pad');
+          check(tank.treads.count === 54 && tank.turret.children.length >= 5, mapId + ': renderer has tracks and turret');
+        }
+        const pilot = e.bots.find((bot) => bot.soldier.id === e.teamSize + 2);
+        const redTank = tanks[1];
+        pilot.soldier.position.copy(redTank.position).x += 4;
+        pilot.update(0.03, e);
+        check(redTank.occupants[0] === pilot.soldier, mapId + ': enemy bot boards its tank');
+        const yawBefore = redTank.yaw;
+        redTank.setDriveInput(0, 1);
+        redTank.update(0.20, e.terrain, e);
+        check(Math.abs(redTank.yaw - yawBefore) > 0.25, mapId + ': tank pivots at a standstill');
+      }
+
+      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 3 });
+      const redTank = e.vehicles.find((v) => v.id === 'red_tank');
+      const player = e.player;
+      const pilot = e.bots.find((bot) => bot.soldier.team === 'red').soldier;
+      const place = (object, x, z) => {
+        object.position.set(x, e.terrain.getHeight(x, z) + 0.05, z);
+        if (object.mesh) object.mesh.position.copy(object.position);
+        object.mesh?.updateMatrixWorld(true);
+      };
+      place(redTank, -32, -130);
+      place(player, -32, -142);
+      player.spawnAt(player.position.clone(), 0);
+      check(redTank.addOccupant(pilot), 'crew boards target tank');
+      redTank.positionSeatOccupant(pilot);
+      const pilotHealth = pilot.hp + pilot.shield;
+      const initialArmor = redTank.armor;
+      const origin = player.getEyeWorldPosition();
+      const bullet = redTank.getCenter().sub(origin).normalize();
+      e.projectiles.fireHitscan({ origin, direction: bullet, damage: 25, owner: player,
+        weaponName: 'Test rifle', infantryShot: true, engine: e });
+      check(redTank.armor < initialArmor && redTank.armor > initialArmor - 6, 'ordinary bullets are weak against tank armor');
+      check(pilot.hp + pilot.shield === pilotHealth, 'closed hull protects the crew from rifle fire');
+      player.points = 600;
+      check(player.buyWeapon('anti_tank_rifle'), 'buy anti-tank rifle');
+      check(player.fireAt(redTank.getCenter(), e, true), 'anti-tank rifle fires from infantry controls');
+      check(redTank.armor < initialArmor - 100, 'anti-tank rifle damages armor');
+      check(player.ammo.anti_tank_rifle === 3 && player.reserveAmmo.anti_tank_rifle === 12, 'AT rifle uses a finite magazine');
+      check(player.buyWeapon('bazooka'), 'buy Bazooka');
+      player.fireCooldown = 0;
+      const hull = redTank.hp;
+      check(player.fireAt(redTank.getCenter(), e, true), 'Bazooka launches a rocket');
+      check(e.projectiles.explosives.some((projectile) => projectile.weaponName === 'Bazooka'), 'rocket exists as an arcade projectile');
+      for (let i = 0; i < 70 && e.projectiles.explosives.length; i++) e.projectiles.update(0.025, e);
+      check(redTank.hp < hull && pilot.hp + pilot.shield === pilotHealth, 'Bazooka hits the hull and crew remains protected');
+      player.update(3.2, still, e.terrain, e);
+      check(player.ammo.bazooka === 1 && player.reserveAmmo.bazooka === 2, 'Bazooka reload consumes one spare rocket');
+
+      player.spawnAt(player.position.clone().set(-32, e.terrain.getHeight(-32,-139), -139), 0);
+      const direction = redTank.getCenter().sub(player.getEyeWorldPosition()).normalize();
+      check(player.throwStickyGrenade(direction, e), 'sticky grenade throws from infantry controls');
+      const sticky = e.projectiles.explosives.find((projectile) => projectile.sticky);
+      for (let i = 0; i < 50 && !sticky.attachment; i++) e.projectiles.update(0.025, e);
+      check(sticky.attachment?.vehicle === redTank, 'sticky grenade attaches to the tank');
+      const oldX = sticky.pos.x;
+      place(redTank, -29, -130);
+      e.projectiles.update(0.016, e);
+      check(sticky.pos.x > oldX + 2.5, 'attached grenade moves with the hull');
+      const beforeSticky = redTank.hp;
+      for (let i = 0; i < 75 && e.projectiles.explosives.length; i++) e.projectiles.update(0.025, e);
+      check(redTank.hp < beforeSticky, 'sticky grenade detonates against its attached hull');
+
+      if (redTank.alive) redTank.takeDamage(1000, player, 'Test shell', e, true, true);
+      check(!redTank.alive && !pilot.vehicle, 'destroying tank ejects its crew');
+      for (const soldier of e.soldiers) place(soldier, -32, -139);
+      place(player, redTank.spawnPos.x, redTank.spawnPos.z);
+      e.fleet.update(29.9);
+      check(!redTank.alive, 'tank does not respawn before its 30-second wave');
+      e.fleet.update(0.2);
+      check(!redTank.alive, 'tank waits if infantry blocks the pad');
+      place(player, -32, -139);
+      e.fleet.update(0.02);
+      check(redTank.alive && redTank.armor === redTank.maxArmor, 'clear tank pad respawns a repaired tank');
+      return maps.join(', ');
+    }""", MAPS)
+    print("PASS dry pads, NPC drivers, and tank pivot steering on", result)
+    print("PASS rifle, Bazooka, sticky impact, moving attachment, crew protection, finite rockets, and safe respawn")
+
+
 def interactive_controls(page):
     page.get_by_role("button", name="Conquest", exact=True).click()
     page.get_by_role("button", name="PLAY MATCH", exact=True).click()
@@ -223,7 +373,12 @@ def regression_scenarios(page):
           start(map, modeId);
           const helis = e.vehicles.filter((v) => v.type === 'helicopter');
           check(helis.length === 2 && helis[0].team !== helis[1].team, map + ': one helicopter per team');
-          check(e.vehicles.length === 10, map + ': full original motor pool');
+          check(e.vehicles.length === 12, map + ': full motor pool including team tanks');
+          for (let z = -135; z <= 135; z += 18) {
+            const lane = e.terrain.groundLaneX(z);
+            check(e.terrain.getHeight(lane - 2.35, z) > e.terrain.getWaterLevel() &&
+              e.terrain.getHeight(lane + 2.35, z) > e.terrain.getWaterLevel(), map + ': dry route wide enough for tanks');
+          }
           for (const heli of helis) {
             const field = e.terrain.airfields[heli.team];
             check(heli.position.equals(field.spawn), map + ': matching assigned pad');
@@ -321,29 +476,29 @@ def regression_scenarios(page):
       start('rolling_hills', 'conquest', 3);
       const [blueHeli, redHeli] = e.vehicles.filter((v) => v.type === 'helicopter');
       const pilot = e.bots.find((b) => b.soldier.team === 'red').soldier;
-      const stepRespawn = (heli, seconds) => heli._updateAirfieldRespawn(seconds, e.terrain, e);
+      const stepRespawn = (seconds) => e.fleet.update(seconds);
       e.deployPlayer();
       atPoint(e.player, e.mode.points[0]);
       check(blueHeli.addOccupant(e.player), 'player can board');
       blueHeli.position.x += 80;
-      stepRespawn(blueHeli, 60);
+      stepRespawn(60);
       check(blueHeli.occupants[0] === e.player && blueHeli.position.x !== blueHeli.spawnPos.x,
         'occupied aircraft is neither duplicated nor recalled');
       blueHeli.removeOccupant(e.player);
-      stepRespawn(blueHeli, 39.9);
-      check(blueHeli.position.x !== blueHeli.spawnPos.x, 'empty away aircraft waits 40 seconds');
+      stepRespawn(29.9);
+      check(blueHeli.position.x !== blueHeli.spawnPos.x, 'empty away aircraft waits 30 seconds');
       redHeli.position.copy(blueHeli.spawnPos);
-      stepRespawn(blueHeli, 0.2);
+      stepRespawn(0.2);
       check(blueHeli.position.x !== blueHeli.spawnPos.x, 'another aircraft blocks pad');
       redHeli.position.copy(redHeli.spawnPos);
-      stepRespawn(blueHeli, 0.1);
+      stepRespawn(0.1);
       check(blueHeli.position.equals(blueHeli.spawnPos), 'clear pad receives original airframe');
       blueHeli.destroy(null, 'Test impact', e);
       e.player.position.copy(blueHeli.spawnPos);
-      stepRespawn(blueHeli, 40);
+      stepRespawn(30);
       check(!blueHeli.alive, 'infantry blocks respawn');
       atPoint(e.player, e.mode.points[0]);
-      stepRespawn(blueHeli, 0.1);
+      stepRespawn(0.1);
       check(blueHeli.alive && blueHeli.minigunAmmo === 1000 && blueHeli.stores.ammo.rockets === 6,
         'destroyed airframe respawns rearmed once pad is clear');
 
@@ -351,7 +506,7 @@ def regression_scenarios(page):
       const firstLoadout = redHeli.stores.loadout.join(',');
       redHeli.destroy(null, 'Test impact', e);
       atPoint(pilot, e.mode.points[2]);
-      stepRespawn(redHeli, 40);
+      stepRespawn(30);
       check(redHeli.addOccupant(pilot) && firstLoadout !== redHeli.stores.loadout.join(','),
         'enemy NPC loadouts vary across sorties');
 
@@ -382,7 +537,8 @@ def regression_scenarios(page):
 
       start('rolling_hills', 'ctf');
       check(!e.deployment && e.player.alive && e.projectiles.napalmZones.length === 0 &&
-        e.vehicles.filter((v) => v.type === 'helicopter').every((v) => v.alive && v.respawnTimer > 39.99),
+        e.vehicles.filter((v) => v.type === 'helicopter').every((v) => v.alive) &&
+        e.fleet.classes.every((group) => group.remaining === 30),
         'full match reset clears deployment, ordnance and airframe cooldowns');
       return report;
     }""", MAPS)
@@ -514,6 +670,58 @@ def infantry_polish_scenarios(page):
     print("PASS NPC crouch, peek and fire from placed cover")
 
 
+def fleet_and_fpv_scenarios(page):
+    page.evaluate("""() => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const check = (value, label) => { if (!value) throw new Error(label); };
+      e.input.requestPointerLock = () => {};
+      e.startMatch({ mapId: 'desert_dunes', modeId: 'tdm', teamSize: 20 });
+      const fleet = e.fleet;
+      const kinds = fleet.classes.map((group) => group.kind);
+      const count = (kind) => e.vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === kind).length;
+      const vacatePads = () => {
+        for (const [i, vehicle] of e.vehicles.entries()) {
+          vehicle.position.set(i % 2 ? 165 : -165, 16, i * 1.7);
+          vehicle.trailerPos?.copy(vehicle.position);
+          vehicle.abandonedTime = 0;
+        }
+        for (const soldier of e.soldiers) soldier.position.set(0, 24, 0);
+      };
+      check(fleet.capPerClass === 5 && kinds.every((kind) => count(kind) === 2), '40 slots cap each class at five');
+      vacatePads();
+      fleet.update(29.95);
+      check(kinds.every((kind) => count(kind) === 2), 'no type spawns early');
+      fleet.update(0.10);
+      check(kinds.every((kind) => count(kind) === 3), 'one spawn per type at 30 seconds');
+      fleet.update(0.10);
+      check(kinds.every((kind) => count(kind) === 3), 'a second spawn cannot sneak into the same interval');
+      for (const goal of [4, 5]) {
+        vacatePads();
+        fleet.update(30.0);
+        check(kinds.every((kind) => count(kind) === goal), 'next wave adds just one of each class');
+      }
+      vacatePads();
+      fleet.update(60);
+      check(kinds.every((kind) => count(kind) === 5), 'class cap holds even with every pad clear');
+      for (const kind of kinds) {
+        const blue = e.vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === kind && vehicle.team === 'blue').length;
+        check(blue === 2 || blue === 3, 'extra vehicles alternate between teams');
+      }
+      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 1 });
+      check(e.fleet.capPerClass === 2 && e.vehicles.length === 12, 'small rematch resets the caps and fleet');
+      const baseRatio = e.renderer.getPixelRatio();
+      e.drones.launchDrone(e.player, 0, 0, false);
+      e._updateRenderScale();
+      check(e.player.activeDrone?.alive && e.renderer.getPixelRatio() < baseRatio * 0.60 &&
+        e.canvas.classList.contains('fpv-render'), 'piloting a drone lowers actual renderer resolution');
+      e.drones.clear();
+      e._updateRenderScale();
+      check(Math.abs(e.renderer.getPixelRatio() - baseRatio) < 0.001 &&
+        !e.canvas.classList.contains('fpv-render'), 'leaving FPV restores the configured display quality');
+    }""")
+    print("PASS 30-second waves and fair capped spawns for each vehicle class, plus FPV quality restoration")
+
+
 def main():
     failures = []
     launch_options = {"args": ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
@@ -536,10 +744,13 @@ def main():
         page.route("**/*", allow_local)
         page.goto(URL)
         map_and_display_controls(page)
+        interactive_tank(page)
         interactive_controls(page)
         interactive_original_modes(page)
         regression_scenarios(page)
         infantry_polish_scenarios(page)
+        tank_combat_scenarios(page)
+        fleet_and_fpv_scenarios(page)
         assert not failures, "\n".join(failures)
         print("PASS browser console and offline-only requests")
         browser.close()

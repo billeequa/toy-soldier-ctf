@@ -30,6 +30,9 @@ export class ProjectileManager {
     this._mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
     this._flakMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
     this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 });
+    this._stickyGeo = new THREE.BoxGeometry(1.35, 0.66, 1.35);
+    this._stickyMat = new THREE.MeshStandardMaterial({ color: 0xce953e, roughness: 0.74 });
+    this._shellMat = new THREE.MeshBasicMaterial({ color: 0xffe4a2 });
   }
 
   fireHitscan({
@@ -37,6 +40,8 @@ export class ProjectileManager {
     direction,
     maxRange = 280,
     damage,
+    vehicleDamage,
+    antiArmor = false,
     falloffStart = 60,
     falloffEnd = 160,
     minDamageMult = 0.45,
@@ -70,7 +75,7 @@ export class ProjectileManager {
 
     // 1. Check ALL enemy soldiers (INCLUDING occupants inside Jeeps, Boats, AA Trailers, and Helicopters!)
     for (const s of soldiers) {
-      if (!s.alive || s === owner) continue;
+      if (!s.alive || s === owner || s.vehicle?.type === 'tank') continue;
       if (owner && s.team === owner.team) continue;
 
       const r = s.modelDef.radius * 1.15;
@@ -171,7 +176,11 @@ export class ProjectileManager {
         effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
-      hitVehicle.takeDamage(finalDamage, owner, weaponName, engine, false);
+      const tankTeam = hitVehicle.occupants[0]?.team ?? hitVehicle.team;
+      if (!(hitVehicle.type === 'tank' && owner?.team === tankTeam)) {
+        const damageToVehicle = vehicleDamage === undefined ? finalDamage : vehicleDamage * finalDamage / Math.max(1, damage);
+        hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor);
+      }
       effects.spawnImpact(hitPoint, 0xf97316, impactCount);
     } else if (hitObstacle) {
       terrain.damageObstacle(hitObstacle, finalDamage, hitPoint, engine, owner);
@@ -224,6 +233,9 @@ export class ProjectileManager {
     owner,
     weaponName,
     damage = 80,
+    vehicleDamage,
+    antiArmor = false,
+    sticky = false,
     blastRadius = 7.5,
     fuse = 1.8,
     explodeOnImpact = false,
@@ -240,7 +252,9 @@ export class ProjectileManager {
       mesh.position.copy(origin);
       mesh.lookAt(markerTarget || origin.clone().add(velocity));
     } else {
-      mesh = new THREE.Mesh(this._sphereGeo, shape === 'flak' ? this._flakMat : this._grenadeMat);
+      const material = shape === 'flak' ? this._flakMat : shape === 'shell' ? this._shellMat :
+        shape === 'sticky' ? this._stickyMat : this._grenadeMat;
+      mesh = new THREE.Mesh(shape === 'sticky' ? this._stickyGeo : this._sphereGeo, material);
       mesh.scale.setScalar(radius);
       mesh.position.copy(origin);
     }
@@ -258,8 +272,14 @@ export class ProjectileManager {
       turnRate,
       proximityRadius,
       owner,
+      sourceVehicle: owner?.vehicle,
       weaponName,
       damage,
+      vehicleDamage,
+      antiArmor,
+      sticky,
+      attachment: null,
+      directVehicle: null,
       blastRadius,
       fuse,
       maxFuse: fuse,
@@ -291,11 +311,22 @@ export class ProjectileManager {
   update(dt, engine) {
     const { terrain, soldiers, vehicles } = engine;
     const normal = new THREE.Vector3();
+    const previous = new THREE.Vector3();
     this._updateNapalm(dt, engine);
 
     for (let i = this.explosives.length - 1; i >= 0; i--) {
       const e = this.explosives[i];
       e.fuse -= dt;
+      if (e.attachment) {
+        if (e.attachment.vehicle?.alive) {
+          e.attachment.vehicle.mesh.localToWorld(e.pos.copy(e.attachment.local));
+        } else if (e.attachment.vehicle) {
+          e.fuse = Math.min(e.fuse, 0.15);
+        }
+        e.mesh.position.copy(e.pos);
+        if (e.fuse <= 0) this._finishExplosive(i, e, engine);
+        continue;
+      }
       if (e.markerTarget) {
         // This arcade strike animates to a fixed map marker over a fixed duration.
         const progress = 1 - Math.max(0, e.fuse) / e.maxFuse;
@@ -348,6 +379,7 @@ export class ProjectileManager {
       }
 
       e.vel.y -= e.gravity * dt;
+      if (e.antiArmor) previous.copy(e.pos);
       e.pos.addScaledVector(e.vel, dt);
       e.mesh.position.copy(e.pos);
 
@@ -358,12 +390,17 @@ export class ProjectileManager {
           e.smokeTimer = 0.028;
           engine.effects.spawnHopDust(e.pos);
         }
-      } else if (e.shape === 'grenade') {
+      } else if (e.shape === 'grenade' || e.shape === 'sticky') {
         e.mesh.rotation.x += dt * 7;
         e.mesh.rotation.z += dt * 5;
       }
 
       let shouldExplode = e.fuse <= 0;
+      if (e.antiArmor && !shouldExplode) {
+        const contact = this._armorProjectileContact(e, previous, engine);
+        if (contact === 'attached') continue;
+        shouldExplode = contact === 'impact';
+      }
 
       // Flak proximity airburst near enemy helicopters!
       if (!shouldExplode && e.proximityRadius > 0) {
@@ -380,7 +417,7 @@ export class ProjectileManager {
 
       if (!shouldExplode && e.explodeOnImpact) {
         for (const s of soldiers) {
-          if (!s.alive || s === e.owner) continue;
+          if (!s.alive || s === e.owner || s.vehicle?.type === 'tank') continue;
           if (e.owner && s.team === e.owner.team) continue;
           const dist = e.pos.distanceTo(
             new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z)
@@ -392,7 +429,8 @@ export class ProjectileManager {
         }
         if (!shouldExplode) {
           for (const v of vehicles) {
-            if (!v.alive || (e.owner && e.owner.vehicle === v)) continue;
+            if (!v.alive || v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
+            if (e.antiArmor && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
             if (e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.85) {
               shouldExplode = true;
               break;
@@ -434,6 +472,48 @@ export class ProjectileManager {
 
       if (shouldExplode) this._finishExplosive(i, e, engine);
     }
+  }
+
+  _armorProjectileContact(explosive, previous, engine) {
+    const direction = explosive.pos.clone().sub(previous);
+    const distance = direction.length();
+    if (distance < 0.0001) return null;
+    direction.divideScalar(distance);
+    const cover = engine.terrain.traceCover(previous, direction, distance);
+    let hitDistance = cover?.distance ?? distance;
+    let hitVehicle = null;
+
+    for (const vehicle of engine.vehicles) {
+      if (!vehicle.alive || vehicle === explosive.sourceVehicle) continue;
+      if (explosive.sticky && (vehicle.type === 'helicopter' || vehicle.type === 'gunboat')) continue;
+      const team = vehicle.occupants[0]?.team ?? vehicle.team;
+      if (explosive.owner?.team === team) continue;
+      const center = vehicle.getCenter();
+      const radius = vehicle.hitRadius + (explosive.sticky ? 0.03 : 0.33);
+      const travel = previous.distanceToSquared(center) <= radius * radius ? 0 :
+        this._raySphereDist(previous, direction, center, radius);
+      if (travel === null || travel > hitDistance) continue;
+      hitVehicle = vehicle;
+      hitDistance = travel;
+    }
+    if (!hitVehicle && !cover) return null;
+
+    explosive.pos.copy(previous).addScaledVector(direction, hitDistance);
+    explosive.directVehicle = hitVehicle;
+    if (!explosive.sticky) return 'impact';
+    explosive.fuse = Math.min(explosive.fuse, 1.45);
+    explosive.vel.set(0, 0, 0);
+    explosive.attachment = {
+      vehicle: hitVehicle,
+      local: hitVehicle?.getStickyMount?.(explosive.pos) ??
+        (hitVehicle ? hitVehicle.mesh.worldToLocal(explosive.pos.clone()) : null),
+    };
+    explosive.mesh.rotation.set(0, 0, 0);
+    explosive.mesh.position.copy(explosive.pos);
+    if (hitVehicle && engine.player && explosive.pos.distanceTo(engine.player.position) < 40) {
+      engine.sound.playMetalClank(0.22);
+    }
+    return 'attached';
   }
 
   _finishExplosive(i, explosive, engine) {
@@ -494,7 +574,7 @@ export class ProjectileManager {
     engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner);
 
     for (const s of engine.soldiers) {
-      if (!s.alive) continue;
+      if (!s.alive || s.vehicle?.type === 'tank') continue;
       const isSelf = s === e.owner;
       if (!isSelf && e.owner && s.team === e.owner.team) continue;
 
@@ -511,11 +591,12 @@ export class ProjectileManager {
 
     for (const v of engine.vehicles) {
       if (!v.alive) continue;
-      if (e.owner && e.owner.vehicle === v) continue;
+      if (v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
+      if ((e.antiArmor || v.type === 'tank') && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
       const dist = v.getCenter().distanceTo(e.pos);
-      if (dist <= e.blastRadius + v.hitRadius) {
-        const falloff = Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
-        v.takeDamage(e.damage * 1.25 * falloff, e.owner, e.weaponName, engine, true);
+      if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
+        const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
+        v.takeDamage((e.vehicleDamage ?? e.damage * 1.25) * falloff, e.owner, e.weaponName, engine, true, e.antiArmor);
       }
     }
 
@@ -528,6 +609,22 @@ export class ProjectileManager {
         }
       }
     }
+  }
+
+  aimAtVehicle(origin, terrainAim, vehicles, ownVehicle) {
+    const direction = terrainAim.clone().sub(origin);
+    const range = direction.length();
+    if (range <= 0) return terrainAim;
+    direction.divideScalar(range);
+    let closest = range;
+    for (const vehicle of vehicles) {
+      if (!vehicle.alive || vehicle === ownVehicle) continue;
+      const center = vehicle.getCenter();
+      const surface = this._raySphereDist(origin, direction, center, vehicle.hitRadius);
+      if (surface === null || surface >= closest) continue;
+      closest = surface;
+    }
+    return closest < range ? origin.clone().addScaledVector(direction, closest + 0.06) : terrainAim;
   }
 
   _raySphereDist(origin, dir, center, radius) {

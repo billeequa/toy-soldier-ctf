@@ -20,6 +20,8 @@ html, body, #game-root {
   height: 100%;
 }
 
+#game-canvas.fpv-render { image-rendering: pixelated; }
+
 .hidden {
   display: none !important;
 }
@@ -1042,7 +1044,10 @@ kbd {
 
 .weapon-slots {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+  max-width: calc(100vw - 32px);
 }
 
 .w-slot {

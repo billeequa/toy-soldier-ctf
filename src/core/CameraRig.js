@@ -157,6 +157,32 @@ export class CameraRig {
       return;
     }
 
+    if (player.vehicle?.type === 'tank') {
+      const tank = player.vehicle;
+      this.isSniperScoped = false;
+      this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 5), 12, dt);
+      this.camera.updateProjectionMatrix();
+
+      const forward = tank.getAimDirection(this._forward);
+      const pivot = tank.position.clone();
+      pivot.y += 3.45;
+      const flat = this._right.copy(forward).setY(0).normalize();
+      this._desiredPos.copy(pivot).addScaledVector(flat, -7.9).addScaledVector(this._up, 2.9);
+      this._clampToTerrain(this._desiredPos, terrain, 0.75);
+      const boom = this._boom.subVectors(this._desiredPos, pivot);
+      const length = boom.length();
+      const obstruction = terrain.traceCover(pivot, boom.divideScalar(length), length, { clearance: 0.2 });
+      if (obstruction) this._desiredPos.copy(pivot).addScaledVector(boom, Math.max(0, obstruction.distance - 0.2));
+      this.camera.position.copy(this._desiredPos);
+      this._smoothPos.copy(this.camera.position);
+      this._smoothPivotY = pivot.y;
+      this._initialized = true;
+      this._lookTarget.copy(this.camera.position).addScaledVector(forward, 80);
+      this.camera.lookAt(this._lookTarget);
+      this._applyShakeOffset(0.13);
+      return;
+    }
+
     const weapon = player.getActiveWeapon();
     const canAimPersonalWeapon =
       !player.vehicle || (player.vehicle.type === 'jeep' && player.seatIndex > 0);

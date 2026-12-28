@@ -71,11 +71,17 @@ export class BotAI {
 
     if (this.shopTimer <= 0) {
       this.shopTimer = 6 + Math.random() * 6;
-      if (s.points >= 350 && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.4) {
+      const armorThreat = engine.vehicles.some((vehicle) => vehicle.type === 'tank' && vehicle.alive &&
+        vehicle.occupants[0] && vehicle.occupants[0].team !== s.team);
+      const boughtArmorGear = armorThreat &&
+        ((!s.unlockedWeapons.has('bazooka') && s.buyWeapon('bazooka')) ||
+         (!s.unlockedWeapons.has('anti_tank_rifle') && s.buyWeapon('anti_tank_rifle')) ||
+         (s.stickyGrenades === 0 && s.buyConsumable('sticky_grenades')));
+      if (!boughtArmorGear && s.points >= 350 && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.4) {
         s.buyWeapon('grenade_launcher');
-      } else if (s.points >= 200 && !s.unlockedWeapons.has('shotgun') && Math.random() < 0.4) {
+      } else if (!boughtArmorGear && s.points >= 200 && !s.unlockedWeapons.has('shotgun') && Math.random() < 0.4) {
         s.buyWeapon('shotgun');
-      } else if (s.points >= 150 && !s.unlockedWeapons.has('smg') && Math.random() < 0.55) {
+      } else if (!boughtArmorGear && s.points >= 150 && !s.unlockedWeapons.has('smg') && Math.random() < 0.55) {
         s.buyWeapon('smg');
       }
     }
@@ -99,6 +105,7 @@ export class BotAI {
       if (s.vehicle.type === 'aa_truck') return this._updateInAATruck(dt, engine);
       if (s.vehicle.type === 'gunboat') return this._updateInGunboat(dt, engine);
       if (s.vehicle.type === 'jeep') return this._updateInJeep(dt, engine);
+      if (s.vehicle.type === 'tank') return this._updateInTank(dt, engine);
     }
 
     // Parachuting down safely
@@ -146,6 +153,7 @@ export class BotAI {
       const aimPos = this.targetEnemy.position.clone();
       aimPos.y += this.targetEnemy.getCurrentHeight() * 0.55;
       aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 28));
+      if (this.targetEnemy.vehicle?.type === 'tank') aimPos.copy(this.targetEnemy.vehicle.getCenter());
 
       this._lookAndFire(dt, aimPos, enemyDist, engine);
     } else {
@@ -351,9 +359,75 @@ export class BotAI {
     }
   }
 
+  _updateInTank(dt, engine) {
+    const s = this.soldier;
+    const tank = s.vehicle;
+    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    const goal = this.objectivePos;
+    const targetDz = goal.z - tank.position.z;
+    const laneZ = tank.position.z + Math.sign(targetDz) * Math.min(18, Math.abs(targetDz));
+    const lane = Math.abs(targetDz) > 26 ? engine.terrain.groundLaneX(laneZ) : null;
+    const dx = (lane ?? goal.x) - tank.position.x;
+    const dz = (lane === null ? goal.z : laneZ) - tank.position.z;
+    const distance = Math.hypot(dx, dz);
+    const targetHeading = Math.atan2(dx, dz);
+    const water = engine.terrain.getWaterLevel() ?? -Infinity;
+    let steer = 0;
+    let throttle = 0;
+    if (distance > 4) {
+      const side = s.id % 2 === 0 ? 1 : -1;
+      for (const offset of [0, 0.60 * side, -0.60 * side, 1.05 * side, -1.05 * side]) {
+        const look = targetHeading + offset;
+        const probe = tank.position.clone();
+        probe.x += Math.sin(look) * Math.min(distance, 7);
+        probe.z += Math.cos(look) * Math.min(distance, 7);
+        const floor = engine.terrain.getHeight(probe.x, probe.z);
+        probe.y = floor + 0.9;
+        if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.35)) continue;
+        const delta = Math.atan2(Math.sin(look - tank.yaw), Math.cos(look - tank.yaw));
+        steer = THREE.MathUtils.clamp(delta * 1.8, -1, 1);
+        throttle = Math.abs(delta) < 1.0 ? Math.min(0.88, distance / 13) : 0;
+        break;
+      }
+    }
+    tank.setDriveInput(throttle, steer, distance < 4);
+
+    if (!this.targetEnemy?.alive) {
+      tank.setTurretAim(tank.yaw, -0.09);
+      return;
+    }
+    const enemy = this.targetEnemy;
+    const point = enemy.vehicle?.getCenter() ?? enemy.getEyeWorldPosition();
+    if (!enemy.vehicle) point.y -= 0.55;
+    const dir = point.clone().sub(tank.getCenter());
+    const range = dir.length();
+    const yaw = Math.atan2(dir.x, dir.z);
+    tank.setTurretAim(yaw, Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
+    const angle = Math.atan2(Math.sin(yaw - tank.turretYaw), Math.cos(yaw - tank.turretYaw));
+    if (Math.abs(angle) > 0.14 || range > 115 || range < 2) return;
+
+    const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 22) && Math.random() < dt * 1.25;
+    const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && Math.random() < dt * 5;
+    if (!shootShell && !shootMG) return;
+    const origin = tank.getCenter();
+    origin.y += 0.9;
+    const shot = point.clone().sub(origin);
+    const length = shot.length();
+    if (engine.terrain.traceCover(origin, shot.divideScalar(length), length, { nearStep: 0.5, step: 2 })) return;
+    if (shootShell) tank.fireCannon(engine, point);
+    if (shootMG) tank.fireMachineGun(engine, point.addScaledVector(this.aimNoise, 0.36));
+  }
+
   _considerVehicles(engine) {
     const s = this.soldier;
     const conquest = engine.selectedModeId === 'conquest';
+    if (s.team === 'red' && engine.teamSize >= 3 && s.id === engine.teamSize + 2) {
+      const tank = engine.vehicles.find((vehicle) =>
+        vehicle.type === 'tank' && vehicle.team === s.team && vehicle.alive && vehicle.hasOpenSeat() &&
+        s.position.distanceTo(vehicle.position) < 48
+      );
+      if (tank) return { veh: tank, preferDriver: true };
+    }
     if (conquest && engine.teamSize >= 3 && s.team === 'red' && s.id === engine.teamSize + 1) {
       const helicopter = engine.vehicles.find((vehicle) =>
         vehicle.type === 'helicopter' && vehicle.team === s.team && vehicle.alive &&
@@ -575,6 +649,13 @@ export class BotAI {
   _lookAndFire(dt, aimPos, dist, engine) {
     const s = this.soldier;
     this._facePoint(dt, aimPos);
+    const againstTank = this.targetEnemy?.vehicle?.type === 'tank';
+    if (againstTank) {
+      const armorWeapon = ['bazooka', 'anti_tank_rifle'].find((id) =>
+        s.unlockedWeapons.has(id) && (s.ammo[id] > 0 || s.reserveAmmo[id] > 0));
+      if (armorWeapon) s.selectWeapon(armorWeapon);
+      else if (s.getActiveWeapon().antiArmor) s.selectWeapon('rifle');
+    }
     if (this.pauseBurstTimer > 0) {
       this.pauseBurstTimer -= dt;
       return;
@@ -589,6 +670,7 @@ export class BotAI {
     const range = direction.length();
     if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) return;
 
+    if (againstTank && dist < 14 && s.throwStickyGrenade(direction, engine)) return;
     if (dist > 14 && dist < 36 && s.grenades > 0 && Math.random() < dt * 0.1) {
       s.throwGrenade(direction, engine);
       return;

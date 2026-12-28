@@ -362,8 +362,6 @@ export class AATruckVehicle extends BaseVehicle {
   update(dt, terrain, engine) {
     if (!this.alive) {
       this.trailerGroup.visible = false;
-      this.respawnTimer -= dt;
-      if (this.respawnTimer <= 0) this.respawn(terrain);
       return;
     }
     this.trailerGroup.visible = true;
@@ -492,6 +490,8 @@ export class AATruckVehicle extends BaseVehicle {
   respawn(terrain) {
     super.respawn(terrain);
     this.trailerYaw = this.spawnYaw;
+    this.speed = this.throttle = this.steer = this.smoothSteer = this.fireCooldown = 0;
+    this.brake = false;
     this.samAmmo = 4;
     this.samReloadTimer = 0;
     this.lockTimer = 0;
@@ -731,11 +731,7 @@ export class GunboatVehicle extends BaseVehicle {
   }
 
   update(dt, terrain, engine) {
-    if (!this.alive) {
-      this.respawnTimer -= dt;
-      if (this.respawnTimer <= 0) this.respawn(terrain);
-      return;
-    }
+    if (!this.alive) return;
 
     this.bowGunCooldown = Math.max(0, this.bowGunCooldown - dt);
     this.aftGunCooldown = Math.max(0, this.aftGunCooldown - dt);

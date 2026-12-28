@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
 
-export const HELICOPTER_RESPAWN_SECONDS = 40;
-
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function damp(current, target, lambda, dt) {
@@ -36,7 +34,6 @@ export class BaseVehicle {
     this.maxArmor = maxArmor;
     this.armor = maxArmor;
     this.alive = true;
-    this.respawnTimer = 0;
     this.hitRadius = hitRadius;
     this.occupants = new Array(seatCount).fill(null);
 
@@ -165,7 +162,6 @@ export class BaseVehicle {
     this.alive = false;
     this.hp = 0;
     this.armor = 0;
-    this.respawnTimer = this.type === 'helicopter' ? HELICOPTER_RESPAWN_SECONDS : 9;
     this.mesh.visible = false;
 
     engine.effects.spawnExplosion(this.getCenter(), 9.2, 0xf97316);
@@ -440,6 +436,12 @@ export class JeepVehicle extends BaseVehicle {
     this.brake = brake;
   }
 
+  respawn(terrain) {
+    super.respawn(terrain);
+    this.speed = this.throttle = this.steer = this.smoothSteer = 0;
+    this.brake = false;
+  }
+
   isNearRearBed(worldPos) {
     const local = worldPos.clone().sub(this.position);
     local.applyAxisAngle(UP, -this.yaw);
@@ -456,11 +458,7 @@ export class JeepVehicle extends BaseVehicle {
   }
 
   update(dt, terrain, engine) {
-    if (!this.alive) {
-      this.respawnTimer -= dt;
-      if (this.respawnTimer <= 0) this.respawn(terrain);
-      return;
-    }
+    if (!this.alive) return;
 
     const hasDriver = Boolean(this.occupants[0]);
     if (!hasDriver) {
@@ -565,7 +563,6 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this.minigunAccum = 0;
     this.minigunSoundCooldown = 0;
-    this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
     this.minigunAmmo = MINIGUN_AMMO;
     this.botOutfitted = false;
     this.sorties = 0;
@@ -1152,7 +1149,6 @@ export class HelicopterVehicle extends BaseVehicle {
 
   respawn(terrain) {
     super.respawn(terrain);
-    this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
     this.flightState = 'free';
     this.gunnerModePref = 'hover';
     this.targetYaw = this.spawnYaw;
@@ -1171,28 +1167,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.applyLoadout(['rockets']);
   }
 
-  _updateAirfieldRespawn(dt, terrain, engine) {
-    const airfield = terrain.airfields[this.team];
-    const parkedAtHome = airfield.isServiceArea(this.position) &&
-      this.position.y - terrain.getHeight(this.position.x, this.position.z) < 1.3;
-    if (this.alive && (!this.hasOpenSeat() || airfield.isPadOccupied(this.position) || parkedAtHome)) {
-      this.respawnTimer = HELICOPTER_RESPAWN_SECONDS;
-      return;
-    }
-    this.respawnTimer = Math.max(0, this.respawnTimer - dt);
-    if (this.respawnTimer > 0) return;
-    const blocked = engine.vehicles.some((vehicle) =>
-      vehicle !== this && vehicle.alive &&
-      (airfield.isPadOccupied(vehicle.position, vehicle.hitRadius) ||
-        (vehicle.trailerPos && airfield.isPadOccupied(vehicle.trailerPos, 2)))
-    ) || engine.soldiers.some((soldier) =>
-      soldier.alive && !soldier.vehicle && airfield.isPadOccupied(soldier.position, 0, 3.5)
-    );
-    if (!blocked) this.respawn(terrain);
-  }
-
   update(dt, terrain, engine) {
-    this._updateAirfieldRespawn(dt, terrain, engine);
     if (!this.alive) return;
 
     this.minigunSoundCooldown = Math.max(0, this.minigunSoundCooldown - dt);

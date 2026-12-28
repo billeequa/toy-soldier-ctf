@@ -20,7 +20,11 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 - **Weapons & Point Shop (`B`)**: Earn points from kills and flag plays to buy **Zipper SMG**, **Popper Shotgun**, **Longshot Sniper**, **Frag Grenades (`G`)**, **Thumper Grenade Launcher**, and **Field Medkits**.
 - **Combined-arms bots**: Supports **1v1** through **20v20**. Infantry can take nearby cover, crouch, peek, and fire short bursts. Bots still pursue objectives and operate vehicles.
 - **Jeep (3rd Person + 360° Rear Bed Gunners)**: Drive over rolling hills in 3rd person, or hop into the rear bed (`E` near the back or `F` inside) to spin around 360° and shoot with any weapon. Friendly bots will hop into your rear seats to gun for you — or jump into the driver seat to chauffeur you if you hop in the back!
-- **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. One helicopter is assigned to each airbase. A destroyed or abandoned off-site airframe returns after 40 seconds of active match time, once the pad is clear. Occupied aircraft and aircraft parked at their own airbase stay in place.
+- **Sherman-inspired tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. Follow the graded land route to cross between bases.
+- **Anti-tank equipment**: The Point Shop sells the Anti-Tank Rifle (slot `6`, 200 points), Bazooka (slot `7`, 300 points), and two sticky grenades (90 points). The rifle and Bazooka use finite spare rounds that refill on respawn. Start with one sticky grenade and press `X` to throw it. It travels with an enemy ground vehicle if it sticks to the hull.
+- **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
+- **Vehicle supply**: Each team starts with one of each vehicle. Each vehicle class can spawn one more vehicle every 30 seconds of active play when a pad is clear. The cap across both teams is `ceil(total player and bot slots / 10) + 1` per class, with SAM and Flak trucks counted separately.
+- **FPV view**: Piloting a drone lowers the render resolution for a pixelated video feed. The normal render scale returns when you leave the drone.
 - **Hangar loadouts**: Stand near a parked friendly helicopter at its airbase and press `F`. Apply a loadout to refill the minigun and fit up to two stores. New helicopters start with the minigun and a rocket pod. Bombs (3), rocket salvos (6), napalm canisters (3), and air-to-surface missiles (2) have separate ammo counts. Napalm leaves a short-lived damage zone. Enemy pilots use different loadouts across sorties.
 - **Conquest**: Capture three objectives in Mekong Valley, Alpine Fjord, Redrock Oasis, or Coral Lagoon. Ground troops and ground vehicles can capture. Opposing teams inside a capture zone stall progress, and an enemy-owned site must be neutralized before it changes hands. Each death costs one ticket. Every four seconds, the team holding fewer points loses tickets equal to the difference. The first team to run out loses.
 - **Tactical deployment**: At the start of Conquest and after each elimination, the live map shows ticket totals, objective ownership, contest status, and both airbases. Select an uncontested friendly objective or your airbase, then click **Deploy**. If enemies make your selected objective unavailable, the map selects your airbase. CTF and Team Deathmatch keep automatic base respawns.
@@ -29,19 +33,19 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 
 | Key | Action |
 | --- | --- |
-| `W A S D` | Move / Drive Jeep / Fly Heli |
+| `W A S D` | Move / Drive vehicles / Fly helicopters |
 | `Mouse` | Aim / Look / Steer Helicopter / Aim Scoped Minigun |
-| `Space` | Tap to jump / Jeep brake / Hold to ascend in a helicopter / Cut a parachute |
+| `Space` | Tap to jump / Vehicle brake / Hold to ascend in a helicopter / Cut a parachute |
 | `H` / `V` | Select helicopter Hover or Orbit / Open or close FLIR. In Orbit selection, click the ground to set the center. |
 | `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Sprint on foot |
 | `Q` | Launch an equipped FPV drone |
-| `Left Click` | Fire / Helicopter minigun / Confirm orbit center |
-| `Right Click` | Aim or scope / Fire selected helicopter store (hold for rocket salvos) / Cancel orbit selection |
+| `Left Click` | Fire / Tank cannon / Helicopter minigun / Confirm orbit center |
+| `Right Click` | Aim or scope / Tank machine gun / Fire selected helicopter store / Cancel orbit selection |
 | `T` | Lock or clear a virtual ground marker with missiles selected in FLIR. Aim at dry ground in range, lock, then fire. |
-| `G` | Throw Frag Grenade |
-| `1`–`5` / Scroll | Switch infantry weapons. In a helicopter use `1` or `2` to select a fitted store. |
+| `G` / `X` | Throw frag grenade / Throw anti-tank sticky grenade on foot |
+| `1`–`7` / Scroll | Switch infantry weapons. In a helicopter use `1` or `2` to select a fitted store. |
 | `R` | Reload on foot / Helicopter flares |
-| `E` | Enter / Exit Jeep or Helicopter |
+| `E` | Enter or exit a vehicle |
 | `F` | Switch vehicle seat / Open the hangar loadout from outside a parked friendly helicopter |
 | `B` | Open / Close Point Shop & Live Model Swapper |
 | `Tab` | Open or close the terrain map |

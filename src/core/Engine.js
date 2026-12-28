@@ -10,14 +10,16 @@ import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
 import { DroneManager } from '../entities/Drones.js';
-import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
-import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
+import { VehicleFleet } from '../entities/VehicleFleet.js';
+import { WEAPON_LIST } from '../registries/weapons.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
 import { HUD } from '../ui/HUD.js';
 import { BattlefieldMap } from '../ui/BattlefieldMap.js';
 import { TacticalDeployment } from '../ui/TacticalDeployment.js';
 import { HangarLoadout } from '../ui/HangarLoadout.js';
+
+const FPV_RENDER_SCALE = 0.55;
 
 const BOT_NAMES_BLUE = [
   'Alpha-1', 'Bravo-2', 'Charlie-3', 'Delta-4', 'Echo-5',
@@ -116,6 +118,7 @@ export class GameEngine {
     this.soldiers = [];
     this.bots = [];
     this.vehicles = [];
+    this.fleet = new VehicleFleet(this);
     this.player = null;
     this.mode = null;
 
@@ -151,8 +154,7 @@ export class GameEngine {
     this.music.setVolume(s.muted ? 0 : s.musicVolume);
 
     // Resolution / Render Scale
-    const targetRatio = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (s.renderScale || 1.0)));
-    this._setPixelRatioIfNeeded(targetRatio);
+    this._updateRenderScale();
 
     // Shadow Quality (Huge GPU FPS lever!)
     this._applyShadowQuality(s.shadowQuality);
@@ -261,10 +263,28 @@ export class GameEngine {
     this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    const scale = this.settings ? this.settings.renderScale || 1.0 : 1.0;
-    this._currentPixelRatio = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * scale));
+    this._currentPixelRatio = this._viewPixelRatio();
     this.renderer.setPixelRatio(this._currentPixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  _isFpvView() {
+    return Boolean(this.running && !this.matchEnded && this.player?.alive && this.player.activeDrone?.alive);
+  }
+
+  _viewPixelRatio(fpv = this._isFpvView()) {
+    if (this.matchEnded) return this._nativePixelRatio;
+    const normal = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (this.settings.renderScale || 1)));
+    return fpv ? Math.min(0.72, Math.max(0.26, normal * FPV_RENDER_SCALE)) : normal;
+  }
+
+  _updateRenderScale() {
+    const fpv = this._isFpvView();
+    if (this._usingFpvRender !== fpv) {
+      this.canvas.classList.toggle('fpv-render', fpv);
+      this._usingFpvRender = fpv;
+    }
+    this._setPixelRatioIfNeeded(this._viewPixelRatio(fpv));
   }
 
   _setPixelRatioIfNeeded(ratio) {
@@ -325,49 +345,7 @@ export class GameEngine {
       this.respawnSoldier(bot);
     }
 
-    // Spawn full combined-arms motor pool for BOTH teams!
-    for (const team of ['blue', 'red']) {
-      const yaw = team === 'blue' ? 0 : Math.PI;
-      this.vehicles.push(
-        new JeepVehicle({
-          id: `${team}_jeep`,
-          team,
-          spawnPos: this.terrain.getJeepPadPos(team),
-          spawnYaw: yaw,
-          scene: this.scene,
-        }),
-        new HelicopterVehicle({
-          id: `${team}_heli`,
-          team,
-          spawnPos: this.terrain.getHelipadPos(team),
-          spawnYaw: yaw,
-          scene: this.scene,
-        }),
-        new AATruckVehicle({
-          id: `${team}_sam`,
-          aaKind: 'sam',
-          team,
-          spawnPos: this.terrain.getAASpawnPos(team, 'sam'),
-          spawnYaw: yaw,
-          scene: this.scene,
-        }),
-        new AATruckVehicle({
-          id: `${team}_flak`,
-          aaKind: 'flak',
-          team,
-          spawnPos: this.terrain.getAASpawnPos(team, 'flak'),
-          spawnYaw: yaw,
-          scene: this.scene,
-        }),
-        new GunboatVehicle({
-          id: `${team}_boat`,
-          team,
-          spawnPos: this.terrain.getBoatSpawnPos(team),
-          spawnYaw: yaw,
-          scene: this.scene,
-        })
-      );
-    }
+    this.fleet.start(this.soldiers.length);
 
     const modeDef = getGameMode(modeId);
     const mapDef = getMap(mapId);
@@ -559,7 +537,7 @@ export class GameEngine {
     this.shopOpen = false;
     this.input.pointerLockEnabled = false;
     this.input.exitPointerLock();
-    this._setPixelRatioIfNeeded(this._nativePixelRatio);
+    this._updateRenderScale();
     this.sound.playChime(winnerTeam === 'blue');
     if (this.callbacks.onMatchEnd) {
       this.callbacks.onMatchEnd(winnerTeam, this);
@@ -713,7 +691,11 @@ export class GameEngine {
 
           if (v.addOccupant(p, preferDriver)) {
             this.sound.playVehicleToggle(true);
-            if (v.type === 'helicopter') {
+            if (v.type === 'tank') {
+              this.cameraRig.resetView(v.turretYaw);
+              this.cameraRig.pitch = v.gunPitch;
+              this.hud.showBanner('SHERMAN • [WASD] DRIVE · MOUSE TURRET · [LMB] CANNON · [RMB] MACHINE GUN', 3.4);
+            } else if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
               this.hud.showBanner('ALOUETTE III: [SPACE/CTRL] ALT | [1/2] STORES | [V] FLIR | [R] FLARES', 3.4);
@@ -773,8 +755,8 @@ export class GameEngine {
     }
 
     if (p.vehicle?.type !== 'helicopter') {
-      for (let slot = 1; slot <= 5; slot++) {
-        if (this.input.wasPressed(`Digit${slot}`)) p.selectWeaponBySlot(slot);
+      for (const weapon of WEAPON_LIST) {
+        if (this.input.wasPressed(`Digit${weapon.slot}`)) p.selectWeaponBySlot(weapon.slot);
       }
       if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     }
@@ -894,6 +876,28 @@ export class GameEngine {
       return;
     }
 
+    if (p.vehicle?.type === 'tank') {
+      const tank = p.vehicle;
+      this.cameraRig.applyLook(dx, dy, -0.43, 0.33);
+      tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
+      const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
+      const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
+      tank.setDriveInput(drive, steer, this.input.isDown('Space'));
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      this.cameraRig.update(dt, p, this.terrain, false);
+      if (this.input.isPointerLocked) {
+        const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);
+        const machineGun = tank.machineGunCooldown <= 0 && this.input.isMouseDown(2);
+        if (cannon || machineGun) {
+          const aimPoint = this.projectiles.aimAtVehicle(this.camera.position,
+            this.cameraRig.getInfantryAimPoint(this.terrain, 235), this.vehicles, tank);
+          if (cannon) tank.fireCannon(this, aimPoint);
+          if (machineGun) tank.fireMachineGun(this, aimPoint);
+        }
+      }
+      return;
+    }
+
     // Branch 4: Jeep Driver
     if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex === 0) {
       const jeep = p.vehicle;
@@ -954,11 +958,18 @@ export class GameEngine {
       this.muzzleBlocked = distance > 0 && Boolean(this.terrain.traceCover(eye, direction.divideScalar(distance), distance));
     }
     if (this.input.isMouseDown(0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
-      p.fireAt(this.cameraRig.getInfantryAimPoint(this.terrain), this, isAiming);
+      const aimPoint = this.cameraRig.getInfantryAimPoint(this.terrain);
+      const target = p.getActiveWeapon().antiArmor
+        ? this.projectiles.aimAtVehicle(this.camera.position, aimPoint, this.vehicles, p.vehicle)
+        : aimPoint;
+      p.fireAt(target, this, isAiming);
     }
     if (this.input.wasPressed('KeyG')) {
       const aimDir = this.cameraRig.getForwardVector();
       p.throwGrenade(aimDir, this);
+    }
+    if (this.input.wasPressed('KeyX')) {
+      p.throwStickyGrenade(this.cameraRig.getForwardVector(), this);
     }
   }
 
@@ -1059,6 +1070,7 @@ export class GameEngine {
 
       this.projectiles.update(dt, this);
       this.drones.update(dt, this);
+      if (!this.matchEnded) this.fleet.update(dt);
       this.loot.update(dt, this);
       this.effects.update(dt);
       this.effects.updateContactShadows(this.soldiers, this.terrain);
@@ -1072,6 +1084,7 @@ export class GameEngine {
       this.hud.update(dt, this);
     }
 
+    this._updateRenderScale();
     this.renderer.render(this.scene, this.camera);
     this.input.endFrame();
   }
