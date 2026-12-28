@@ -11,7 +11,7 @@ export const OBJECTIVE_COLORS = {
 export class ConquestMode extends BaseMode {
   constructor(engine) {
     super(engine, { name: 'CONQUEST' });
-    const tickets = Math.max(100, engine.teamSize * 8);
+    const tickets = engine.matchOptions?.tickets ?? Math.max(100, engine.teamSize * 8);
     this.scores = { blue: tickets, red: tickets };
     this.points = [];
     this.bleedTimer = 0;
@@ -154,14 +154,26 @@ export class ConquestMode extends BaseMode {
         best = score;
       }
     }
-    // Approach through the nearest intervening point on the graded route.
-    const here = soldier.position.z;
-    const direction = Math.sign(target.z - here);
-    const route = direction > 0 ? this.points : [...this.points].reverse();
-    const through = route.find((point) =>
-      (point.z - here) * direction > 12 && (target.z - point.z) * direction > 0
-    );
-    return (through || target).position;
+    if (soldier.vehicle) {
+      const { terrain } = this.engine;
+      const offsets = [0, -6, 6, -10, 10];
+      for (const offset of offsets) {
+        const z = target.z + offset;
+        const x = terrain.groundLaneX(z);
+        if (x === null || Math.hypot(x - target.x, offset) >= CAPTURE_RADIUS - 0.6) continue;
+        const y = terrain.getHeight(x, z);
+        const probe = new THREE.Vector3(x, y + 0.9, z);
+        if (y > terrain.getWaterLevel() && !terrain.findHitObstacle(probe, 2.4)) return probe;
+      }
+      return target.position;
+    }
+    // Several rally positions spread squads through the capture zone and its interiors.
+    const offset = [[0, 0], [3, 3], [-3, 3], [5, -3], [-5, -3]][Math.floor(soldier.id / 3) % 5];
+    const { terrain } = this.engine;
+    const x = target.x + offset[0];
+    const z = target.z + offset[1];
+    return terrain.navigation.isClear(x, z)
+      ? new THREE.Vector3(x, terrain.getStandingHeight(x, z), z) : target.position;
   }
 
   getDeploymentState(team) {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * PLUGGABLE WEAPONS & POINT SHOP REGISTRY
  * =======================================
- * All guns are instant HITSCAN with realistic distance DAMAGE FALLOFF.
+ * Infantry guns use arcade effective ranges and distinct damage curves.
  */
 
 export const WEAPONS = {
@@ -12,14 +12,14 @@ export const WEAPONS = {
     slot: 1,
     name: 'Assault Rifle',
     shortName: 'Rifle',
-    description: 'Balanced hitscan carbine. Full damage up to 60m.',
+    description: 'Versatile starter for midfield fights. Full damage through 46m.',
     cost: 0,
     starter: true,
     kind: 'hitscan',
     damage: 22,
-    falloffStart: 60,
-    falloffEnd: 150,
-    minDamageMult: 0.45,
+    falloffStart: 46,
+    falloffEnd: 115,
+    minDamageMult: 0.36,
     fireRate: 6.2,
     magSize: 24,
     reloadTime: 1.45,
@@ -36,14 +36,15 @@ export const WEAPONS = {
     slot: 2,
     name: 'Tactical SMG',
     shortName: 'SMG',
-    description: 'Fast close-quarters hitscan spray. Heavy damage falloff past 32m.',
+    description: 'Fast bursts in corridors. Loses damage quickly past 23m.',
     cost: 150,
     starter: false,
     kind: 'hitscan',
     damage: 14,
-    falloffStart: 32,
-    falloffEnd: 95,
-    minDamageMult: 0.32,
+    falloffStart: 23,
+    falloffEnd: 68,
+    minDamageMult: 0.24,
+    falloffExponent: 0.85,
     fireRate: 12.8,
     magSize: 36,
     reloadTime: 1.35,
@@ -60,14 +61,15 @@ export const WEAPONS = {
     slot: 3,
     name: 'Pump Shotgun',
     shortName: 'Shotgun',
-    description: '7-pellet close-range devastator. Sharp falloff past 18m.',
+    description: 'Seven pellets for room-length fights. Sharp falloff after 9m.',
     cost: 200,
     starter: false,
     kind: 'hitscan',
-    damage: 17,
-    falloffStart: 18,
-    falloffEnd: 52,
-    minDamageMult: 0.22,
+    damage: 18,
+    falloffStart: 9,
+    falloffEnd: 33,
+    minDamageMult: 0.14,
+    falloffExponent: 0.72,
     fireRate: 1.3,
     magSize: 6,
     reloadTime: 1.8,
@@ -84,14 +86,15 @@ export const WEAPONS = {
     slot: 4,
     name: 'Longshot Sniper',
     shortName: 'Sniper',
-    description: 'Right-click 4x SCOPED hitscan rifle. Minimal falloff out to 180m+.',
+    description: 'A slow 4× scoped rifle for exposed approaches. Full damage through 132m.',
     cost: 300,
     starter: false,
     kind: 'hitscan',
     damage: 85,
-    falloffStart: 150,
-    falloffEnd: 320,
-    minDamageMult: 0.72,
+    falloffStart: 132,
+    falloffEnd: 310,
+    minDamageMult: 0.70,
+    falloffExponent: 1.35,
     fireRate: 0.9,
     magSize: 5,
     reloadTime: 1.95,
@@ -181,9 +184,26 @@ export const WEAPONS = {
 
 export const WEAPON_LIST = Object.values(WEAPONS).sort((a, b) => a.slot - b.slot);
 
+export function damageAtRange(damage, distance, start, end, minimum, exponent = 1) {
+  if (distance <= start) return damage;
+  const t = Math.min(1, (distance - start) / Math.max(1, end - start));
+  return damage * (1 - t ** exponent * (1 - minimum));
+}
+
 export const MAX_STICKY_GRENADES = 4;
+export const SKY_PULSE = Object.freeze({ range: 115, cooldown: 7, damage: 138, capacity: 4 });
 
 export const SHOP_CONSUMABLES = [
+  {
+    id: 'sky_pulse',
+    name: 'Sky Pulse (+2)',
+    description: 'Portable arcade pulse for airborne enemy helicopters within 115m. Aim at the aircraft and press [Y].',
+    cost: 175,
+    canBuy: (soldier) => soldier.skyPulses < SKY_PULSE.capacity,
+    apply(soldier) {
+      soldier.skyPulses = Math.min(SKY_PULSE.capacity, soldier.skyPulses + 2);
+    },
+  },
   {
     id: 'sticky_grenades',
     name: 'Anti-Tank Sticky Grenades (+2)',

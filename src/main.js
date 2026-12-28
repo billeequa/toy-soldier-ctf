@@ -1,8 +1,10 @@
 import { GameEngine } from './core/Engine.js';
+import { normalizeMatchOptions } from './core/MatchOptions.js';
 import { listGameModes } from './registries/gameModes.js';
 import { listMaps, getMap } from './registries/maps.js';
 
 const STORAGE_KEY = 'toy_soldier_settings_v2';
+const MATCH_STORAGE_KEY = 'toy_soldier_match_options';
 const LEGACY_STORAGE_KEY = 'toy_soldier_settings';
 
 const DEFAULT_SETTINGS = {
@@ -60,6 +62,10 @@ const btnCloseShop = document.getElementById('btn-close-shop');
 const mapPills = document.getElementById('map-pills');
 const mapDesc = document.getElementById('map-desc');
 const teamSizePills = document.getElementById('team-size-pills');
+const teamSizeInput = document.getElementById('match-team-size');
+const difficultyInput = document.getElementById('match-difficulty');
+const ticketInput = document.getElementById('match-tickets');
+const vehicleInputs = [...document.querySelectorAll('#match-vehicles input')];
 const gameModePills = document.getElementById('game-mode-pills');
 
 // Settings controls
@@ -96,7 +102,6 @@ const toggleKillfeed = document.getElementById('toggle-killfeed');
 const toggleMute = document.getElementById('toggle-mute');
 
 let selectedMapId = 'rolling_hills';
-let selectedTeamSize = 5;
 let selectedModeId = 'ctf';
 let currentSettings = { ...DEFAULT_SETTINGS };
 
@@ -370,13 +375,47 @@ for (const map of listMaps()) {
 }
 updateMapDesc();
 
+function renderMatchOptions(options) {
+  teamSizeInput.value = options.teamSize;
+  setActivePill(teamSizePills, 'size', options.teamSize);
+  difficultyInput.value = options.difficulty;
+  ticketInput.value = options.tickets ?? '';
+  for (const input of vehicleInputs) input.checked = options.vehicles[input.value];
+}
+
+function readMatchOptions() {
+  return normalizeMatchOptions({
+    teamSize: teamSizeInput.value,
+    difficulty: difficultyInput.value,
+    tickets: ticketInput.value,
+    vehicles: Object.fromEntries(vehicleInputs.map((input) => [input.value, input.checked])),
+  });
+}
+
+function saveMatchOptions(options = readMatchOptions()) {
+  renderMatchOptions(options);
+  try {
+    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(options));
+  } catch (_) {}
+  return options;
+}
+
+try {
+  renderMatchOptions(normalizeMatchOptions(JSON.parse(localStorage.getItem(MATCH_STORAGE_KEY))));
+} catch (_) {
+  renderMatchOptions(normalizeMatchOptions());
+}
+
 teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => {
-    teamSizePills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    selectedTeamSize = Number(btn.dataset.size);
+    teamSizeInput.value = btn.dataset.size;
+    saveMatchOptions();
   });
 });
+for (const input of [teamSizeInput, difficultyInput, ticketInput, ...vehicleInputs]) {
+  input.addEventListener('change', () => saveMatchOptions());
+}
+document.getElementById('match-reset').addEventListener('click', () => saveMatchOptions(normalizeMatchOptions()));
 
 for (const mode of listGameModes()) {
   const btn = document.createElement('button');
@@ -397,7 +436,7 @@ btnPlay.addEventListener('click', () => {
   victoryOverlay.classList.add('hidden');
   shopOverlay.classList.add('hidden');
   engine.startMatch({
-    teamSize: selectedTeamSize,
+    ...saveMatchOptions(),
     modeId: selectedModeId,
     mapId: selectedMapId,
   });
@@ -411,7 +450,7 @@ btnResume.addEventListener('click', () => {
 btnRematch.addEventListener('click', () => {
   victoryOverlay.classList.add('hidden');
   engine.startMatch({
-    teamSize: selectedTeamSize,
+    ...saveMatchOptions(),
     modeId: selectedModeId,
     mapId: selectedMapId,
   });

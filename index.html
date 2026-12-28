@@ -32,13 +32,14 @@
           </div>
 
           <div class="setting-group">
-            <label>TEAM MODE</label>
+            <label for="match-team-size">TEAM SIZE</label>
             <div class="pill-row" id="team-size-pills">
               <button class="pill" data-size="1">1v1</button>
               <button class="pill" data-size="3">3v3</button>
               <button class="pill active" data-size="5">5v5</button>
               <button class="pill" data-size="10">10v10</button>
               <button class="pill" data-size="20">20v20</button>
+              <input id="match-team-size" class="match-input" type="number" min="1" max="20" value="5" aria-label="Players per team">
             </div>
           </div>
 
@@ -47,6 +48,32 @@
             <div class="pill-row" id="game-mode-pills"></div>
           </div>
         </div>
+
+        <details class="match-options">
+          <summary>Match options</summary>
+          <div class="match-fields">
+            <label>Bot difficulty
+              <select id="match-difficulty" class="match-input">
+                <option value="relaxed">Relaxed</option>
+                <option value="standard" selected>Standard</option>
+                <option value="veteran">Veteran</option>
+              </select>
+            </label>
+            <label>Conquest tickets per team
+              <input id="match-tickets" class="match-input" type="number" min="25" max="500" placeholder="Auto">
+            </label>
+            <fieldset id="match-vehicles">
+              <legend>Vehicles available to both teams</legend>
+              <label><input type="checkbox" value="jeep" checked> Jeeps</label>
+              <label><input type="checkbox" value="tank" checked> Tanks</label>
+              <label><input type="checkbox" value="heli" checked> Helicopters</label>
+              <label><input type="checkbox" value="boat" checked> Gunboats</label>
+              <label><input type="checkbox" value="sam" checked> SAM trucks</label>
+              <label><input type="checkbox" value="flak" checked> Flak trucks</label>
+            </fieldset>
+            <button id="match-reset" type="button" class="btn-small">Reset match options</button>
+          </div>
+        </details>
 
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">PLAY MATCH</button>
@@ -66,6 +93,8 @@
           <div><kbd>LMB</kbd> Fire / Launch SAM</div>
           <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
           <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
+          <div><kbd>8</kbd> Follow &bull; <kbd>9</kbd> Defend &bull; <kbd>0</kbd> Capture</div>
+          <div><kbd>Y</kbd> Sky Pulse (hold aim on airborne enemy)</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
           <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
           <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
@@ -459,6 +488,8 @@
       </div>
 
       <div class="hud-bottom-right">
+        <div class="match-hud hidden" id="squad-status"></div>
+        <div class="match-hud hidden" id="sky-pulse-status"></div>
         <div class="ammo-box">
           <span id="weapon-name">ASSAULT RIFLE</span>
           <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>

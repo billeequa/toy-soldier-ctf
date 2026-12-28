@@ -59,6 +59,8 @@ export class HUD {
     this.elAmmoCur = document.getElementById('ammo-cur');
     this.elAmmoMax = document.getElementById('ammo-max');
     this.elInfantryLoadout = document.querySelector('.hud-bottom-right');
+    this.elSquad = document.getElementById('squad-status');
+    this.elSkyPulse = document.getElementById('sky-pulse-status');
     this.elStickyGrenades = document.getElementById('sticky-grenade-count');
     this.elGrenades = document.getElementById('grenade-count');
     this.elSlots = document.getElementById('weapon-slots');
@@ -244,6 +246,20 @@ export class HUD {
     this.elAmmoMax.textContent = String(finiteReserve ? player.reserveAmmo[w.id] : w.magSize);
     this.elAmmoMax.title = finiteReserve ? 'Spare rounds' : 'Magazine capacity';
     this.elStickyGrenades.textContent = String(player.stickyGrenades);
+    const { squad } = engine;
+    this.elSquad.classList.toggle('hidden', !squad?.order);
+    if (squad?.order) {
+      const active = squad.members.filter(({ soldier }) => soldier.alive).length;
+      const status = 'SQUAD ' + active + '/' + squad.members.length + ' · ' + squad.label;
+      if (this.elSquad.textContent !== status) this.elSquad.textContent = status;
+    }
+    const showPulse = !player.vehicle && (player.skyPulses > 0 || player.skyPulseCooldown > 0);
+    this.elSkyPulse.classList.toggle('hidden', !showPulse);
+    if (showPulse) {
+      const cooldown = player.skyPulseCooldown > 0 ? ' · ' + Math.ceil(player.skyPulseCooldown) + 's' : ' · READY';
+      const status = 'SKY PULSE [Y] · ' + player.skyPulses + cooldown;
+      if (this.elSkyPulse.textContent !== status) this.elSkyPulse.textContent = status;
+    }
     this.elInfantryLoadout.classList.toggle('hidden', player.vehicle?.type === 'tank');
     this.elGrenades.textContent = String(player.grenades);
     this.elFpvCount.textContent = String(player.fpvDrones || 0);

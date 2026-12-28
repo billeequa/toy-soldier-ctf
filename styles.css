@@ -1656,3 +1656,64 @@ tr.is-player {
   #minimap { width: 108px; height: 108px; }
   #hud:has(#minimap-wrap:not(.hidden)) #kill-feed { top: 147px; }
 }
+
+.match-options {
+  margin-top: 15px;
+  color: #cbd5e1;
+}
+
+.match-options summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.match-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0 0;
+  font-size: 13px;
+}
+
+.match-input {
+  max-width: 105px;
+  padding: 5px 8px;
+  border: 1px solid #617487;
+  border-radius: 5px;
+  background: #182536;
+  color: #eef6ff;
+  font: inherit;
+  color-scheme: dark;
+}
+
+#match-team-size {
+  width: 62px;
+}
+
+#match-vehicles {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  border: 1px solid #526476;
+  border-radius: 5px;
+  padding: 6px 9px;
+}
+
+#match-vehicles input {
+  vertical-align: middle;
+  accent-color: #93c5fd;
+}
+
+.match-hud {
+  color: #e0f2fe;
+  background: rgba(15, 23, 34, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}

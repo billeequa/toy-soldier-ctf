@@ -1,3 +1,5 @@
+import { BATTLEFIELDS } from '../world/Battlefields.js';
+
 /**
  * PLUGGABLE MAP REGISTRY (400 x 400 Large Battlefields with Navigable Rivers!)
  * ============================================================================
@@ -53,13 +55,9 @@ export const MAPS = {
   rolling_hills: {
     id: 'rolling_hills',
     airbaseX: -32,
-    conquestPoints: [
-      { id: 'A', name: 'Supply Road', x: -10, z: -89 },
-      { id: 'B', name: 'Hilltop', x: 2, z: -15 },
-      { id: 'C', name: 'Ridge Camp', x: -19, z: 78 },
-    ],
+    battlefield: BATTLEFIELDS.rolling_hills,
     name: 'Mekong Valley',
-    description: '400m sunlit green hills bisected by a winding navigable river — ideal for PBR Gunboats & Alouette IIIs.',
+    description: 'Riverfront supply depot, a central signal station and covered terraces below a wooded west bluff.',
     halfSize: 200,
     baseZ: 146,
     light: { position: [110, 91, 105], fill: 0.88, rim: 0.49, cloud: 0.76 },
@@ -106,13 +104,9 @@ export const MAPS = {
   alpine_peaks: {
     id: 'alpine_peaks',
     airbaseX: 32,
-    conquestPoints: [
-      { id: 'A', name: 'Pine Pass', x: 20, z: -78 },
-      { id: 'B', name: 'Summit', x: 5, z: -16 },
-      { id: 'C', name: 'Glacier Post', x: 22, z: 77 },
-    ],
+    battlefield: BATTLEFIELDS.alpine_peaks,
     name: 'Alpine Fjord',
-    description: 'Snowy mountain ridges with a deep glacial river canyon cutting past both bases.',
+    description: 'A road climbs from the avalanche gate to a weather station, with a separate pine ridge above the fjord.',
     halfSize: 200,
     baseZ: 146,
     light: { position: [-100, 106, 105], fill: 0.96, rim: 0.46, cloud: 0.82 },
@@ -160,13 +154,9 @@ export const MAPS = {
   desert_dunes: {
     id: 'desert_dunes',
     airbaseX: -32,
-    conquestPoints: [
-      { id: 'A', name: 'Dry Crossing', x: -10, z: -83 },
-      { id: 'B', name: 'Mesa Camp', x: 2, z: -13 },
-      { id: 'C', name: 'Oasis Ridge', x: -21, z: 76 },
-    ],
+    battlefield: BATTLEFIELDS.desert_dunes,
     name: 'Redrock Oasis',
-    description: 'Golden sand dunes, mesas, and a wide desert oasis canal for gunboat raids.',
+    description: 'A wash, stepped mesa yard and walled oasis market connected by the canyon shelf.',
     halfSize: 200,
     baseZ: 146,
     light: { position: [116, 96, -83], fill: 0.85, rim: 0.37, cloud: 0.36 },
@@ -211,13 +201,9 @@ export const MAPS = {
   lagoon_islands: {
     id: 'lagoon_islands',
     airbaseX: -32,
-    conquestPoints: [
-      { id: 'A', name: 'Reed Causeway', x: -10, z: -82 },
-      { id: 'B', name: 'Central Island', x: -8, z: -18 },
-      { id: 'C', name: 'Palm Causeway', x: -18, z: 77 },
-    ],
+    battlefield: BATTLEFIELDS.lagoon_islands,
     name: 'Coral Lagoon',
-    description: 'Expansive tropical islands and wide turquoise waterways — paradise for River Gunboats!',
+    description: 'Low landing huts and a radio island between two land routes, with shallow shores and an open boat channel.',
     halfSize: 200,
     baseZ: 146,
     light: { position: [-100, 80, -96], fill: 0.88, rim: 0.40, cloud: 0.70 },

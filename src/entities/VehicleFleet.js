@@ -19,9 +19,9 @@ export class VehicleFleet {
     this.engine = engine;
   }
 
-  start(playerCount) {
+  start(playerCount, availability) {
     this.capPerClass = Math.ceil(playerCount / 10) + 1;
-    this.classes = CLASSES.map((definition) => ({
+    this.classes = CLASSES.filter(({ kind }) => availability?.[kind] !== false).map((definition) => ({
       ...definition, remaining: VEHICLE_SPAWN_INTERVAL, nextTeam: 'blue',
     }));
     for (const team of TEAMS) {

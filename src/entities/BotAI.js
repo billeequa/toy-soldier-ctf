@@ -12,7 +12,6 @@ export class BotAI {
   constructor(soldier) {
     this.soldier = soldier;
     this.thinkTimer = Math.random() * 0.6;
-    this.wanderAngle = (Math.random() - 0.5) * 0.8;
     this.targetEnemy = null;
     this.objectivePos = new THREE.Vector3();
     this.fireBurstTimer = 0;
@@ -24,6 +23,11 @@ export class BotAI {
     this.heliOrbitPhase = Math.random() * Math.PI * 2;
     this.boatDir = soldier.team === 'blue' ? 1 : -1;
     this.vehicleRole = this._pickRole(soldier.id);
+    this.path = [];
+    this.pathGoal = new THREE.Vector3(Infinity, 0, Infinity);
+    this.pathTimer = 0;
+    this.pathDistance = Infinity;
+    this.pathStall = 0;
   }
 
   _pickRole(id) {
@@ -38,8 +42,16 @@ export class BotAI {
 
   update(dt, engine) {
     const s = this.soldier;
-    if (!s.alive) return;
+    if (!s.alive) {
+      this.pathTimer = 0;
+      this.path.length = 0;
+      // Soldiers own their respawn timer.
+      s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+      return;
+    }
 
+    const ordered = engine.squad?.includes(this) && !s.carryingFlag;
+    this.pathTimer -= dt;
     this.thinkTimer -= dt;
     this.shopTimer -= dt;
     this.droneLaunchCooldown -= dt;
@@ -52,6 +64,7 @@ export class BotAI {
 
     // Bots occasionally launch single-use enemy/ally FPV Strike Drones from cover!
     if (
+      !ordered &&
       this.droneLaunchCooldown <= 0 &&
       !s.vehicle &&
       !s.parachuting &&
@@ -88,12 +101,12 @@ export class BotAI {
 
     const rethinking = this.thinkTimer <= 0;
     if (rethinking) {
-      this.thinkTimer = 0.45 + Math.random() * 0.4;
-      this.wanderAngle = (Math.random() - 0.5) * 0.65;
+      const { reaction, aimError } = engine.botDifficulty;
+      this.thinkTimer = (0.45 + Math.random() * 0.4) * reaction;
       this.aimNoise.set(
-        (Math.random() - 0.5) * 3.2,
-        (Math.random() - 0.5) * 2.0,
-        (Math.random() - 0.5) * 3.2
+        (Math.random() - 0.5) * 3.2 * aimError,
+        (Math.random() - 0.5) * 2.0 * aimError,
+        (Math.random() - 0.5) * 3.2 * aimError
       );
       this._pickEnemy(engine);
       this._pickObjective(engine);
@@ -117,7 +130,7 @@ export class BotAI {
     }
 
     // Consider boarding a friendly vehicle (Heli, AA Truck/Trailer, Gunboat, or Jeep!)
-    if (!s.carryingFlag) {
+    if (!s.carryingFlag && !ordered) {
       const action = this._considerVehicles(engine);
       if (action) {
         const targetPos =
@@ -137,16 +150,16 @@ export class BotAI {
     // Standard infantry movement & combat
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
-    const canUseCover = !s.carryingFlag && enemyDist >= 14 && enemyDist <= 65 &&
+    const canUseCover = !ordered && !s.carryingFlag && enemyDist >= 14 && enemyDist <= 65 &&
       this.targetEnemy.vehicle?.type !== 'helicopter';
     if (!canUseCover || this.cover?.enemy !== this.targetEnemy || !this.cover?.obstacle.alive) this.cover = null;
     if (canUseCover && !this.cover && rethinking) this.cover = this._findCover(engine);
     if (this.cover && this._updateCover(dt, engine, enemyDist)) return;
 
-    const moveTarget =
-      hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos;
-
-    const moveInput = this._computeMoveInput(moveTarget, hasEnemy && enemyDist < 16);
+    const squadTarget = ordered ? engine.squad.getTarget(this) : null;
+    const moveTarget = squadTarget ?? (
+      hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos);
+    const moveInput = this._computeMoveInput(dt, moveTarget, engine, squadTarget ? 1.3 : 2.0);
     s.update(dt, moveInput, engine.terrain, engine);
 
     if (hasEnemy && enemyDist < 85) {
@@ -332,8 +345,8 @@ export class BotAI {
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     if (s.seatIndex === 0) {
-      const toObj = new THREE.Vector3().subVectors(this.objectivePos, jeep.position);
-      const dist = Math.hypot(toObj.x, toObj.z);
+      const dist = Math.hypot(this.objectivePos.x - jeep.position.x, this.objectivePos.z - jeep.position.z);
+      const toObj = this._groundDriveVector(jeep, this.objectivePos, engine.terrain);
       const playerInBack = jeep.occupants.some((o, idx) => idx > 0 && o && o.isPlayer);
       if (dist < 12 && !playerInBack) {
         jeep.removeOccupant(s, engine);
@@ -348,8 +361,7 @@ export class BotAI {
       if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
         const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.85);
         aimPos.y += 1.0;
-        s.yaw = this._lerpAngle(s.yaw, Math.atan2(aimPos.x - s.position.x, aimPos.z - s.position.z), Math.min(1, dt * 8));
-        this._tryDumbFire(dt, aimPos, s.position.distanceTo(aimPos), engine);
+        this._lookAndFire(dt, aimPos, s.position.distanceTo(aimPos), engine);
       } else {
         s.yaw += dt * 1.0;
       }
@@ -364,11 +376,7 @@ export class BotAI {
     const tank = s.vehicle;
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
     const goal = this.objectivePos;
-    const targetDz = goal.z - tank.position.z;
-    const laneZ = tank.position.z + Math.sign(targetDz) * Math.min(18, Math.abs(targetDz));
-    const lane = Math.abs(targetDz) > 26 ? engine.terrain.groundLaneX(laneZ) : null;
-    const dx = (lane ?? goal.x) - tank.position.x;
-    const dz = (lane === null ? goal.z : laneZ) - tank.position.z;
+    const { x: dx, z: dz } = this._groundDriveVector(tank, goal, engine.terrain);
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
@@ -416,6 +424,16 @@ export class BotAI {
     if (engine.terrain.traceCover(origin, shot.divideScalar(length), length, { nearStep: 0.5, step: 2 })) return;
     if (shootShell) tank.fireCannon(engine, point);
     if (shootMG) tank.fireMachineGun(engine, point.addScaledVector(this.aimNoise, 0.36));
+  }
+
+  _groundDriveVector(vehicle, goal, terrain) {
+    const dz = goal.z - vehicle.position.z;
+    if (Math.abs(dz) > 26) {
+      const lookZ = vehicle.position.z + Math.sign(dz) * 18;
+      const lane = terrain.groundLaneX(lookZ);
+      if (lane !== null) return { x: lane - vehicle.position.x, z: lookZ - vehicle.position.z };
+    }
+    return { x: goal.x - vehicle.position.x, z: dz };
   }
 
   _considerVehicles(engine) {
@@ -520,37 +538,55 @@ export class BotAI {
     this.objectivePos.copy(fallback);
   }
 
-  _computeMoveInput(target, strafeMode) {
+  _computeMoveInput(dt, target, engine, standOff) {
     const s = this.soldier;
-    const dx = target.x - s.position.x;
-    const dz = target.z - s.position.z;
-    const dist = Math.hypot(dx, dz);
+    const { navigation } = engine.terrain;
+    const remaining = Math.hypot(target.x - s.position.x, target.z - s.position.z);
+    const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 20 || Boolean(s.carryingFlag) };
+    if (remaining < standOff && navigation.canWalk(s.position, target)) return input;
 
-    if (dist < 2.2) {
-      return { x: 0, z: 0, jump: false, sprint: false, crouch: false };
+    let waypoint = this.path[0];
+    if (waypoint) {
+      const distance = Math.hypot(waypoint.x - s.position.x, waypoint.z - s.position.z);
+      if (distance < 0.8) {
+        this.path.shift();
+        waypoint = this.path[0];
+        this.pathDistance = Infinity;
+        this.pathStall = 0;
+      } else if (this.pathDistance - distance > 0.35) {
+        this.pathDistance = distance;
+        this.pathStall = 0;
+      } else {
+        this.pathStall += dt;
+      }
     }
 
-    let angle = Math.atan2(dx, dz) + this.wanderAngle * 0.45;
-    if (strafeMode) {
-      angle += Math.sin(s.animPhase * 0.35) * 0.95;
+    const goalMoved = Math.hypot(target.x - this.pathGoal.x, target.z - this.pathGoal.z);
+    if (this.pathTimer <= 0 && (!waypoint || goalMoved > 4 || this.pathStall > 0.8)) {
+      this.path = navigation.findPath(s.position, target);
+      waypoint = this.path[0];
+      this.pathGoal.copy(target);
+      this.pathTimer = 0.45 + (s.id % 7) * 0.065;
+      this.pathDistance = Infinity;
+      this.pathStall = 0;
     }
-
-    return {
-      x: Math.sin(angle),
-      z: Math.cos(angle),
-      jump: false,
-      sprint: dist > 20 || Boolean(s.carryingFlag),
-      crouch: false,
-    };
+    if (!waypoint) return input;
+    const dx = waypoint.x - s.position.x;
+    const dz = waypoint.z - s.position.z;
+    const distance = Math.hypot(dx, dz) || 1;
+    const speed = Math.min(1, distance / 1.2);
+    input.x = dx / distance * speed;
+    input.z = dz / distance * speed;
+    return input;
   }
 
   _moveToward(dt, target, engine, sprint) {
     const s = this.soldier;
-    const dx = target.x - s.position.x;
-    const dz = target.z - s.position.z;
-    const dist = Math.hypot(dx, dz) || 1;
-    s.update(dt, { x: dx / dist, z: dz / dist, jump: false, sprint, crouch: false }, engine.terrain, engine);
-    s.yaw = this._lerpAngle(s.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
+    const movement = this._computeMoveInput(dt, target, engine, 2);
+    s.update(dt, { ...movement, sprint }, engine.terrain, engine);
+    if (movement.x || movement.z) {
+      s.yaw = this._lerpAngle(s.yaw, Math.atan2(movement.x, movement.z), Math.min(1, dt * 7));
+    }
   }
 
   _findCover(engine) {
@@ -662,7 +698,7 @@ export class BotAI {
     }
     if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.26 + Math.random() * 0.34;
     this.fireBurstTimer -= dt;
-    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = 0.42 + Math.random() * 0.62;
+    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.42 + Math.random() * 0.62) * engine.botDifficulty.burstPause;
     if (!s.canShoot()) return;
 
     const eye = s.getEyeWorldPosition();
@@ -675,7 +711,7 @@ export class BotAI {
       s.throwGrenade(direction, engine);
       return;
     }
-    s.fireAt(aimPos, engine, false, 0.052);
+    s.fireAt(aimPos, engine, false, 0.052 * engine.botDifficulty.aimError);
   }
 
   _lerpAngle(a, b, t) {

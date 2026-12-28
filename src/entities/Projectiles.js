@@ -1,3 +1,4 @@
+import { damageAtRange } from '../registries/weapons.js';
 import * as THREE from 'three';
 
 /**
@@ -45,6 +46,7 @@ export class ProjectileManager {
     falloffStart = 60,
     falloffEnd = 160,
     minDamageMult = 0.45,
+    falloffExponent = 1,
     owner,
     weaponName,
     color = 0xfff3a8,
@@ -110,46 +112,18 @@ export class ProjectileManager {
     }
 
     // 3. Terrain & destructible props (O(1) spatial grid lookup, coarser 3.2m step for rapid fire!)
-    if (infantryShot) {
-      const cover = terrain.traceCover(origin, dir, bestDist);
-      if (cover) {
-        bestDist = cover.distance;
-        hitSoldier = hitVehicle = hitDrone = null;
-        hitObstacle = cover.obstacle;
-        hitGround = !hitObstacle;
-      }
-    } else {
-      const step = lightImpact ? 3.5 : 2.2;
-      const p = new THREE.Vector3();
-      for (let dist = 1.5; dist < bestDist; dist += step) {
-        p.copy(origin).addScaledVector(dir, dist);
-        const ob = terrain.findHitObstacle(p);
-        if (ob) {
-          bestDist = Math.max(0.5, dist - step * 0.35);
-          hitSoldier = null;
-          hitVehicle = null;
-          hitDrone = null;
-          hitObstacle = ob;
-          break;
-        }
-        if (p.y <= terrain.getHeight(p.x, p.z)) {
-          bestDist = Math.max(0.5, dist - step * 0.35);
-          hitSoldier = null;
-          hitVehicle = null;
-          hitDrone = null;
-          hitGround = true;
-          break;
-        }
-      }
+    const cover = terrain.traceCover(origin, dir, bestDist, infantryShot
+      ? undefined : { nearStep: 0.75, step: lightImpact ? 3.5 : 2.2 });
+    if (cover) {
+      bestDist = cover.distance;
+      hitSoldier = hitVehicle = hitDrone = null;
+      hitObstacle = cover.obstacle;
+      hitGround = !hitObstacle;
     }
 
     const hitPoint = origin.clone().addScaledVector(dir, bestDist);
 
-    let finalDamage = damage;
-    if (falloffStart && falloffEnd && bestDist > falloffStart) {
-      const t = Math.min(1, (bestDist - falloffStart) / Math.max(1, falloffEnd - falloffStart));
-      finalDamage = damage * (1 - t * (1 - minDamageMult));
-    }
+    const finalDamage = damageAtRange(damage, bestDist, falloffStart, falloffEnd, minDamageMult, falloffExponent);
 
     if (bestDist > 0.05) effects.spawnTracer(origin, hitPoint, color, infantryShot ? 0.045 : 0.08);
 
@@ -312,6 +286,7 @@ export class ProjectileManager {
     const { terrain, soldiers, vehicles } = engine;
     const normal = new THREE.Vector3();
     const previous = new THREE.Vector3();
+    const travel = new THREE.Vector3();
     this._updateNapalm(dt, engine);
 
     for (let i = this.explosives.length - 1; i >= 0; i--) {
@@ -379,7 +354,7 @@ export class ProjectileManager {
       }
 
       e.vel.y -= e.gravity * dt;
-      if (e.antiArmor) previous.copy(e.pos);
+      previous.copy(e.pos);
       e.pos.addScaledVector(e.vel, dt);
       e.mesh.position.copy(e.pos);
 
@@ -395,12 +370,18 @@ export class ProjectileManager {
         e.mesh.rotation.z += dt * 5;
       }
 
+      travel.subVectors(e.pos, previous);
+      const distance = travel.length();
+      const structure = distance > 0 && terrain.traceStructures(previous, travel.divideScalar(distance), distance);
+      if (structure) e.pos.copy(previous).addScaledVector(travel, Math.max(0, structure.distance - 0.04));
       let shouldExplode = e.fuse <= 0;
       if (e.antiArmor && !shouldExplode) {
         const contact = this._armorProjectileContact(e, previous, engine);
         if (contact === 'attached') continue;
         shouldExplode = contact === 'impact';
       }
+
+      if (!shouldExplode && structure && e.explodeOnImpact) shouldExplode = true;
 
       // Flak proximity airburst near enemy helicopters!
       if (!shouldExplode && e.proximityRadius > 0) {
@@ -439,17 +420,21 @@ export class ProjectileManager {
         }
       }
 
-      const hitOb = !shouldExplode ? terrain.findHitObstacle(e.pos) : null;
-      if (hitOb) {
-        if (e.explodeOnImpact) {
-          shouldExplode = true;
-        } else {
-          e.vel.x *= -0.45;
-          e.vel.z *= -0.45;
+      if (!shouldExplode) {
+        const hitOb = structure?.obstacle ?? terrain.findHitObstacle(e.pos);
+        if (hitOb) {
+          if (e.explodeOnImpact) {
+            shouldExplode = true;
+          } else if (hitOb.slab) {
+            e.vel.y *= -0.42;
+          } else {
+            e.vel.x *= -0.45;
+            e.vel.z *= -0.45;
+          }
         }
       }
 
-      const groundY = terrain.getHeight(e.pos.x, e.pos.z) + 0.2;
+      const groundY = terrain.getStandingHeight(e.pos.x, e.pos.z, previous.y) + 0.2;
       if (!shouldExplode && e.pos.y <= groundY) {
         e.pos.y = groundY;
         if (e.explodeOnImpact) {
@@ -471,6 +456,7 @@ export class ProjectileManager {
       }
 
       if (shouldExplode) this._finishExplosive(i, e, engine);
+      else e.mesh.position.copy(e.pos);
     }
   }
 
@@ -581,6 +567,7 @@ export class ProjectileManager {
       const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
       const dist = center.distanceTo(e.pos);
       if (dist <= e.blastRadius) {
+        if (engine.terrain.structureBetween(e.pos, center)) continue;
         const falloff = 1 - (dist / e.blastRadius) * 0.72;
         const dmg = e.damage * falloff * (isSelf ? 0.35 : 1.0);
         const kb = center.sub(e.pos).normalize().multiplyScalar(12 * falloff);
@@ -593,8 +580,10 @@ export class ProjectileManager {
       if (!v.alive) continue;
       if (v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
       if ((e.antiArmor || v.type === 'tank') && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
-      const dist = v.getCenter().distanceTo(e.pos);
+      const center = v.getCenter();
+      const dist = center.distanceTo(e.pos);
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
+        if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center)) continue;
         const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
         v.takeDamage((e.vehicleDamage ?? e.damage * 1.25) * falloff, e.owner, e.weaponName, engine, true, e.antiArmor);
       }

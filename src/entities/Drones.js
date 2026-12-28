@@ -160,6 +160,7 @@ export class DroneManager {
         const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
         const dist = center.distanceTo(drone.position);
         if (dist <= blastRadius) {
+          if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = 1 - (dist / blastRadius) * 0.7;
           const kb = center.sub(drone.position).normalize().multiplyScalar(14 * falloff);
           kb.y = Math.max(kb.y, 8 * falloff);
@@ -169,8 +170,10 @@ export class DroneManager {
 
       for (const v of engine.vehicles) {
         if (!v.alive) continue;
-        const dist = v.getCenter().distanceTo(drone.position);
+        const center = v.getCenter();
+        const dist = center.distanceTo(drone.position);
         if (dist <= blastRadius + v.hitRadius) {
+          if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
           v.takeDamage(blastDamage * 1.35 * falloff, drone.operator, 'FPV Strike Drone', engine, true);
         }
@@ -195,6 +198,7 @@ export class DroneManager {
     const { terrain, soldiers, vehicles } = engine;
     const fwd = new THREE.Vector3();
     const right = new THREE.Vector3();
+    const previous = new THREE.Vector3();
 
     for (let i = this.drones.length - 1; i >= 0; i--) {
       const d = this.drones[i];
@@ -235,8 +239,14 @@ export class DroneManager {
       d.velocity.y = damp(d.velocity.y, desiredVy, 5.2, dt);
       d.velocity.z = damp(d.velocity.z, desiredVz, 5.2, dt);
 
+      previous.copy(d.position);
       d.position.addScaledVector(d.velocity, dt);
       terrain.clampToWorld(d.position, 6);
+      const structure = terrain.structureBetween(previous, d.position, d.hitRadius * 0.35);
+      if (structure) {
+        const delta = d.position.sub(previous);
+        delta.setLength(Math.max(0, structure.distance - 0.05)).add(previous);
+      }
 
       // Visual mesh (hide own mesh when player is viewing 1st-person FPV camera!)
       const isPlayerView = Boolean(d.operator.isPlayer);
@@ -264,7 +274,7 @@ export class DroneManager {
       // Impact detection (terrain, obstacles, enemy soldiers, enemy vehicles!)
       let impacted = false;
       const groundY = terrain.getHeight(d.position.x, d.position.z) + 0.35;
-      if (d.position.y <= groundY || terrain.hitsObstacle(d.position)) {
+      if (structure || d.position.y <= groundY || terrain.hitsObstacle(d.position)) {
         impacted = true;
       }
 
@@ -303,13 +313,13 @@ export class DroneManager {
   }
 
   _steerBotDrone(d, dt, engine) {
-    // Pick nearest living enemy (prefer player or occupied enemy vehicles!)
+    // Pick the nearest living enemy.
     if (!d.botTarget || !d.botTarget.alive) {
       let best = null;
       let bestDist = 260;
       for (const s of engine.soldiers) {
         if (!s.alive || s.team === d.team) continue;
-        const dist = d.position.distanceTo(s.position) - (s.isPlayer ? 25 : 0);
+        const dist = d.position.distanceTo(s.position);
         if (dist < bestDist) {
           bestDist = dist;
           best = s;

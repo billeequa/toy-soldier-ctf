@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { getMap } from '../registries/maps.js';
 import { Airfield } from './Airfield.js';
+import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
+import { InfantryNavigation } from './InfantryNavigation.js';
 import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
   getTerrainTextures,
@@ -31,6 +33,10 @@ export class Terrain {
     this._cellSize = 18;
     this._obstacleGrid = new Map();
     this._tracePoint = new THREE.Vector3();
+    this._structureRay = new THREE.Ray();
+    this._structureHit = new THREE.Vector3();
+    this._structureDirection = new THREE.Vector3();
+    this._expandedBounds = new THREE.Box3();
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
@@ -38,12 +44,16 @@ export class Terrain {
       ['blue', 'red'].map((team) => [team, new Airfield(team, this.mapDef, bz)])
     );
     this.airfieldList = Object.values(this.airfields);
-    this.conquestPoints = this.mapDef.conquestPoints || [
+    this.battlefield = this.mapDef.battlefield;
+    initializeBattlefield(this, bz);
+    this.conquestPoints = this.battlefield?.objectives.map(([id, name, x, z]) => ({ id, name, x, z })) ||
+      this.mapDef.conquestPoints || [
       { id: 'A', name: 'Blue Approach', x: 0, z: -bz / 2 },
       { id: 'B', name: 'Midfield', x: 0, z: -12 },
       { id: 'C', name: 'Red Approach', x: 0, z: bz / 2 },
     ];
-    this.groundRoute = [this.blueBase, ...this.conquestPoints, this.redBase];
+    this.groundRoute = this.travelRoutes[0]?.[0].map(([x, z]) => ({ x, z })) ||
+      [this.blueBase, ...this.conquestPoints, this.redBase];
     this.conquestRoute = conquest ? this.groundRoute : null;
 
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
@@ -55,9 +65,11 @@ export class Terrain {
     this._buildWaterPlane();
     this._buildBases();
     for (const airfield of this.airfieldList) airfield.build(this);
+    addFieldStructures(this);
     this._buildCoverAndProps();
     this._buildInstancedFoliage();
     this._rebuildObstacleGrid();
+    this.navigation = new InfantryNavigation(this);
   }
 
   _gridKey(cx, cz) {
@@ -66,14 +78,17 @@ export class Terrain {
 
   _rebuildObstacleGrid() {
     this._obstacleGrid.clear();
+    this.navigation?.clearCache();
     const cs = this._cellSize;
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
       if (!ob.alive) continue;
-      const minX = Math.floor((ob.x - ob.radius - 1.5) / cs);
-      const maxX = Math.floor((ob.x + ob.radius + 1.5) / cs);
-      const minZ = Math.floor((ob.z - ob.radius - 1.5) / cs);
-      const maxZ = Math.floor((ob.z + ob.radius + 1.5) / cs);
+      const extentX = (ob.halfWidth ?? ob.radius) + 3.2;
+      const extentZ = (ob.halfDepth ?? ob.radius) + 3.2;
+      const minX = Math.floor((ob.x - extentX) / cs);
+      const maxX = Math.floor((ob.x + extentX) / cs);
+      const minZ = Math.floor((ob.z - extentZ) / cs);
+      const maxZ = Math.floor((ob.z + extentZ) / cs);
       for (let gx = minX; gx <= maxX; gx++) {
         for (let gz = minZ; gz <= maxZ; gz++) {
           const key = this._gridKey(gx, gz);
@@ -102,7 +117,9 @@ export class Terrain {
   getHeight(x, z) {
     let height = this.mapDef.getHeight(x, z);
     const water = this.getWaterLevel();
-    if (water !== null) {
+    if (this.battlefield) {
+      height = gradeBattlefield(this, x, z, height);
+    } else if (water !== null) {
       const lane = this.groundLaneX(z);
       if (lane !== null) {
         // Grade a narrow land route for tracked vehicles while leaving the river channel open.
@@ -133,9 +150,44 @@ export class Terrain {
     return null;
   }
 
+  _structureAt(x, z, extra = 0) {
+    return this.structureSites.find((site) =>
+      Math.abs(site.x - x) <= site.w / 2 + extra && Math.abs(site.z - z) <= site.d / 2 + extra);
+  }
+
+  getStandingHeight(x, z, previousY = -Infinity) {
+    const terrain = this.getHeight(x, z);
+    const site = this._structureAt(x, z, 0.43);
+    if (!site) return terrain;
+    if (previousY >= site.y + 4.03) return Math.max(terrain, site.y + 4.05);
+    if (Math.abs(site.x - x) <= site.w / 2 + 0.2 && Math.abs(site.z - z) <= site.d / 2 + 0.2) {
+      return Math.max(terrain, site.y + 0.12);
+    }
+    return terrain;
+  }
+
+  resolveFieldAircraft(aircraft, previousAltitude) {
+    const { position, velocity } = aircraft;
+    const rotorRadius = 3;
+    const site = this._structureAt(position.x, position.z, rotorRadius + 0.43);
+    if (!site || position.y >= site.y + 4.05) return;
+    if (previousAltitude >= site.y + 4.05) {
+      position.y = site.y + 4.05;
+      velocity.y = Math.max(0, velocity.y);
+      return;
+    }
+    const x = position.x;
+    const z = position.z;
+    this._resolveBoxCollision(position, rotorRadius, {
+      x: site.x, z: site.z, halfWidth: site.w / 2 + 0.43, halfDepth: site.d / 2 + 0.43,
+    });
+    if (x !== position.x) velocity.x = 0;
+    if (z !== position.z) velocity.z = 0;
+  }
+
   getSurfaceAt({ x, z }) {
     if (this.getHeight(x, z) < (this.getWaterLevel() ?? -Infinity)) return 'water';
-    if (this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
+    if (this._structureAt(x, z) || this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
     if (this.mapDef.propStyle === 'snow_pine') return 'snow';
     if (this.mapDef.propStyle === 'desert') return 'sand';
     return 'dirt';
@@ -157,17 +209,20 @@ export class Terrain {
     pos.z = Math.max(-limit, Math.min(limit, pos.z));
   }
 
-  resolveObstacleCollision(pos, entityRadius, entityY = null) {
+  resolveObstacleCollision(pos, entityRadius, entityY = null, bodyHeight = 0, previousY = entityY) {
     const cx = Math.floor(pos.x / this._cellSize);
     const cz = Math.floor(pos.z / this._cellSize);
     const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
     if (!bucket) return;
-    for (let i = 0; i < bucket.length; i++) {
-      const ob = bucket[i];
-      if (!ob.alive) continue;
-      if (entityY !== null && entityY > ob.baseY + ob.height) continue;
+    for (const ob of bucket) {
+      if (!ob.alive || ob.slab) continue;
+      if (entityY !== null && entityY >= ob.baseY + ob.height) continue;
       if (ob.halfWidth !== undefined) {
-        if (entityY === null || entityY >= ob.baseY - 0.25) this._resolveBoxCollision(pos, entityRadius, ob);
+        if (ob.bounds) {
+          // Check the full body against window sills and headers.
+          if (entityY !== null && Math.max(entityY, previousY) + bodyHeight <= ob.baseY) continue;
+        } else if (entityY !== null && entityY + bodyHeight < ob.baseY - 0.25) continue;
+        this._resolveBoxCollision(pos, entityRadius, ob);
         continue;
       }
       const dx = pos.x - ob.x;
@@ -181,6 +236,32 @@ export class Terrain {
         pos.z += (dz / dist) * push;
       }
     }
+  }
+
+  getCeiling(x, z, feet, radius, bodyHeight) {
+    const site = this._structureAt(x, z, radius + 0.45);
+    if (!site) return Infinity;
+    let ceiling = Infinity;
+    for (const ob of site.boxes) {
+      if (ob.baseY < feet + bodyHeight - 0.01 || ob.baseY >= ceiling) continue;
+      if (Math.abs(ob.x - x) < ob.halfWidth + radius && Math.abs(ob.z - z) < ob.halfDepth + radius) ceiling = ob.baseY;
+    }
+    return ceiling;
+  }
+
+  isInfantryBlocked(x, y, z, radius) {
+    const bucket = this._obstacleGrid.get(this._gridKey(Math.floor(x / this._cellSize), Math.floor(z / this._cellSize)));
+    if (!bucket) return false;
+    for (const obstacle of bucket) {
+      if (!obstacle.alive || obstacle.slab || y >= obstacle.baseY + obstacle.height ||
+          y + 1.86 <= obstacle.baseY) continue;
+      const dx = Math.abs(x - obstacle.x);
+      const dz = Math.abs(z - obstacle.z);
+      if (obstacle.halfWidth !== undefined) {
+        if (dx < obstacle.halfWidth + radius && dz < obstacle.halfDepth + radius) return true;
+      } else if (dx * dx + dz * dz < (obstacle.radius + radius) ** 2) return true;
+    }
+    return false;
   }
 
   _resolveBoxCollision(pos, entityRadius, obstacle) {
@@ -213,13 +294,44 @@ export class Terrain {
     return null;
   }
 
+  traceStructures(origin, direction, distance, clearance = 0) {
+    const ray = this._structureRay.set(origin, direction);
+    let nearest = distance;
+    let hit = null;
+    for (const site of this.structureSites) {
+      const bounds = this._expandedBounds.copy(site.bounds).expandByScalar(clearance);
+      if (!bounds.containsPoint(origin)) {
+        const point = ray.intersectBox(bounds, this._structureHit);
+        if (!point || origin.distanceToSquared(point) > nearest * nearest) continue;
+      }
+      for (const obstacle of site.boxes) {
+        bounds.copy(obstacle.bounds).expandByScalar(clearance);
+        const point = ray.intersectBox(bounds, this._structureHit);
+        if (!point) continue;
+        const along = bounds.containsPoint(origin) ? 0 : origin.distanceTo(point);
+        if (along <= nearest) {
+          nearest = along;
+          hit = obstacle;
+        }
+      }
+    }
+    return hit ? { distance: nearest, obstacle: hit } : null;
+  }
+
+  structureBetween(start, end, clearance = 0) {
+    const direction = this._structureDirection.subVectors(end, start);
+    const distance = direction.length();
+    return distance > 0 ? this.traceStructures(start, direction.divideScalar(distance), distance, clearance) : null;
+  }
+
   traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
-    // Finer samples near the camera or muzzle catch close edges and thin cover.
-    for (let along = 0; ; along = Math.min(distance, along + (along < 8 ? nearStep : step))) {
+    const structure = this.traceStructures(origin, direction, distance, clearance);
+    const limit = structure?.distance ?? distance;
+    for (let along = 0; ; along = Math.min(limit, along + (along < 8 ? nearStep : step))) {
       const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
       const obstacle = this.findHitObstacle(p, clearance);
       if (obstacle || p.y <= this.getHeight(p.x, p.z) + clearance) return { distance: along, obstacle };
-      if (along >= distance) return null;
+      if (along >= limit) return structure;
     }
   }
 
@@ -256,6 +368,7 @@ export class Terrain {
 
     if (ob.hp <= 0) {
       ob.alive = false;
+      this.navigation?.clearCache();
       const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
       if (ob.mesh && ob.mesh.parent) {
         ob.mesh.parent.remove(ob.mesh);
@@ -645,7 +758,8 @@ export class Terrain {
     const bz = this.mapDef.baseZ || 146;
 
     // 1. Tactical midfield clusters: rocks (high HP 450), crates (75 HP), sandbags (220 HP), explosive barrels (45 HP)!
-    const tacticalSpots = [
+    const tacticalSpots = this.battlefield?.cover.map(([x, z, kind]) =>
+      [x, z, kind === 'crate' ? 'crate_cluster' : kind]) || [
       [0, 0, 'bunker'],
       [-24, 0, 'crate_cluster'],
       [24, 0, 'crate_cluster'],
@@ -670,7 +784,7 @@ export class Terrain {
     ];
 
     for (const [x, z, kind] of tacticalSpots) {
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
@@ -735,7 +849,7 @@ export class Terrain {
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 24);
       const z = (rand() * 2 - 1) * (this.halfSize - 26);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5)) continue;
       if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
       const lane = this.groundLaneX(z);
@@ -875,7 +989,7 @@ export class Terrain {
           const x = point.x + flank * 11;
           const z = point.z + approach * 13;
           const y = this.getHeight(x, z);
-          if (this._inAirfield(x, z) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
+          if (this._inAirfield(x, z) || this._structureAt(x, z, 4) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
               this.getNormal(x, z).y < 0.94 ||
               this.obstacles.some((obstacle) => Math.hypot(obstacle.x - x, obstacle.z - z) < obstacle.radius + 3.9)) continue;
           const group = new THREE.Group();
@@ -935,7 +1049,7 @@ export class Terrain {
     for (let attempt = 0; attempt < bushCount * 2 && placed < bushCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 18);
       const z = (rand() * 2 - 1) * (this.halfSize - 18);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       if (Math.hypot(x, z + bz) < 28 || Math.hypot(x, z - bz) < 28) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY + 0.15) continue;
@@ -967,7 +1081,7 @@ export class Terrain {
     for (let attempt = 0; attempt < stoneCount * 2 && sPlaced < stoneCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 16);
       const z = (rand() * 2 - 1) * (this.halfSize - 16);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       if (Math.hypot(x, z + bz) < 24 || Math.hypot(x, z - bz) < 24) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY - 0.3) continue;

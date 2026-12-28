@@ -1292,6 +1292,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.position.addScaledVector(this.velocity, dt);
     terrain.clampToWorld(this.position, 10);
     for (const airfield of terrain.airfieldList) airfield.resolveAircraftCollision(this, previousAltitude);
+    terrain.resolveFieldAircraft(this, previousAltitude);
 
     const newGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
     if (this.position.y < newGround) {

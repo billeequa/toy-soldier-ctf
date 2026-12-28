@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getCharacterModel } from '../registries/characterModels.js';
-import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, buildWeaponMesh } from '../registries/weapons.js';
+import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
   blue: { primary: 0x687274, dark: 0x575e56, accent: 0x78a4cd },
@@ -54,6 +54,8 @@ export class Soldier {
     this.grenades = 2;
     this.stickyGrenades = isPlayer ? 1 : 0;
     this.fpvDrones = 0;
+    this.skyPulses = 0;
+    this.skyPulseCooldown = 0;
     this.activeDrone = null;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
@@ -319,6 +321,7 @@ export class Soldier {
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.grenadeCooldown = Math.max(0, this.grenadeCooldown - dt);
+    this.skyPulseCooldown = Math.max(0, this.skyPulseCooldown - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     if (this.reloadTimer > 0) {
@@ -447,14 +450,22 @@ export class Soldier {
       this.velocity.y -= 29 * dt;
     }
 
+    const previousY = this.position.y;
+    const bodyHeight = this.getCurrentHeight();
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
     this.position.z += this.velocity.z * dt;
 
     terrain.clampToWorld(this.position, 6);
-    terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y);
-
-    const groundY = terrain.getHeight(this.position.x, this.position.z);
+    if (this.velocity.y > 0) {
+      const ceiling = terrain.getCeiling(this.position.x, this.position.z, previousY, this.modelDef.radius, bodyHeight);
+      if (this.position.y + bodyHeight > ceiling) {
+        this.position.y = ceiling - bodyHeight;
+        this.velocity.y = 0;
+      }
+    }
+    terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y, bodyHeight, previousY);
+    const groundY = terrain.getStandingHeight(this.position.x, this.position.z, previousY);
     if (this.position.y <= groundY) {
       this.position.y = groundY;
       if (this.parachuting) {
@@ -595,6 +606,7 @@ export class Soldier {
           vehicleDamage: w.vehicleDamage,
           antiArmor: w.antiArmor,
           falloffStart: w.falloffStart,
+          falloffExponent: w.falloffExponent,
           falloffEnd: w.falloffEnd,
           minDamageMult: w.minDamageMult,
           owner: this,
@@ -648,6 +660,43 @@ export class Soldier {
     });
 
     if (this.isPlayer) engine.sound.playGrenadeThrow();
+    return true;
+  }
+
+  fireSkyPulse(direction, engine) {
+    if (!this.alive || this.parachuting || this.vehicle || this.activeDrone || this.skyPulseCooldown > 0) return false;
+    if (!this.skyPulses) {
+      engine.hud.showBanner('SKY PULSE · NO CHARGES', 1.5);
+      return false;
+    }
+
+    const origin = this.getEyeWorldPosition();
+    let selected = null;
+    let best = 0.991;
+    for (const vehicle of engine.vehicles) {
+      if (!vehicle.alive || vehicle.type !== 'helicopter' || vehicle.altitudeAGL < 5 ||
+          (vehicle.occupants[0]?.team ?? vehicle.team) === this.team) continue;
+      const point = vehicle.getCenter();
+      const delta = point.clone().sub(origin);
+      const distance = delta.length();
+      if (distance < 1 || distance > SKY_PULSE.range) continue;
+      const aim = delta.divideScalar(distance).dot(direction);
+      if (aim <= best || engine.terrain.traceCover(origin, delta, distance)) continue;
+      selected = { vehicle, point };
+      best = aim;
+    }
+    if (!selected) {
+      engine.hud.showBanner('SKY PULSE · AIM AT AN AIRBORNE ENEMY WITHIN 115M', 1.8);
+      return false;
+    }
+
+    this.skyPulses--;
+    this.skyPulseCooldown = SKY_PULSE.cooldown;
+    engine.effects.spawnTracer(origin, selected.point, 0x67e8f9, 0.2);
+    engine.effects.spawnImpact(selected.point, 0x67e8f9, 10);
+    engine.cameraRig.addShotRecoil(0.035);
+    selected.vehicle.takeDamage(SKY_PULSE.damage, this, 'Sky Pulse', engine, true);
+    engine.hud.showBanner('SKY PULSE · HIT', 1.2);
     return true;
   }
 

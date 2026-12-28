@@ -6,6 +6,8 @@ import { MusicPlayer } from '../audio/MusicPlayer.js';
 import { Terrain } from '../world/Terrain.js';
 import { EffectsManager } from '../world/Effects.js';
 import { Soldier } from '../entities/Soldier.js';
+import { Squad } from '../entities/Squad.js';
+import { BOT_DIFFICULTIES, normalizeMatchOptions } from './MatchOptions.js';
 import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
@@ -295,7 +297,10 @@ export class GameEngine {
     }
   }
 
-  startMatch({ teamSize = 5, modeId = 'ctf', mapId = 'rolling_hills' }) {
+  startMatch({ modeId = 'ctf', mapId = 'rolling_hills', ...options } = {}) {
+    this.matchOptions = normalizeMatchOptions(options);
+    const { teamSize, difficulty } = this.matchOptions;
+    this.botDifficulty = BOT_DIFFICULTIES[difficulty];
     this._clearMatch();
     this.loadMap(mapId, modeId);
 
@@ -345,7 +350,8 @@ export class GameEngine {
       this.respawnSoldier(bot);
     }
 
-    this.fleet.start(this.soldiers.length);
+    this.fleet.start(this.soldiers.length, this.matchOptions.vehicles);
+    this.squad = new Squad(this);
 
     const modeDef = getGameMode(modeId);
     const mapDef = getMap(mapId);
@@ -385,13 +391,29 @@ export class GameEngine {
 
   respawnSoldier(soldier) {
     const base = soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase;
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 5 + Math.random() * 11;
-    const x = base.x + Math.cos(angle) * dist;
-    const z = base.z + Math.sin(angle) * dist;
-    const y = this.terrain.getHeight(x, z);
+    const direction = soldier.team === 'blue' ? 1 : -1;
+    const spawn = base.clone();
+    let best = -Infinity;
+    for (let slot = 0; slot < 30; slot++) {
+      const index = (slot + soldier.id * 7) % 30;
+      const x = base.x + (index % 6 - 2.5) * 4.6;
+      const z = base.z + direction * (Math.floor(index / 6) * 4 - 11);
+      const y = this.terrain.getStandingHeight(x, z);
+      if (!this.terrain.navigation.isClear(x, z, y)) continue;
+      const clearance = Math.min(
+        ...this.soldiers.filter((other) => other.alive && other !== soldier)
+          .map((other) => Math.hypot(x - other.position.x, z - other.position.z)),
+        ...this.vehicles.filter((vehicle) => vehicle.alive)
+          .map((vehicle) => Math.hypot(x - vehicle.position.x, z - vehicle.position.z) - vehicle.hitRadius + 2)
+      );
+      if (clearance > best) {
+        best = clearance;
+        spawn.set(x, y, z);
+      }
+      if (clearance >= 3.5) break;
+    }
     const yaw = soldier.team === 'blue' ? 0 : Math.PI;
-    soldier.spawnAt(new THREE.Vector3(x, y, z), yaw);
+    soldier.spawnAt(spawn, yaw);
     if (soldier.isPlayer) this.cameraRig.resetView(yaw);
   }
 
@@ -445,13 +467,12 @@ export class GameEngine {
     for (const [dx, dz] of offsets) {
       const x = center.x + dx;
       const z = center.z + dz;
-      const y = this.terrain.getHeight(x, z);
-      const pos = new THREE.Vector3(x, y + 0.8, z);
-      if (this.terrain.hitsObstacle(pos) || (this.terrain.getWaterLevel() ?? -Infinity) >= y) continue;
+      const y = this.terrain.getStandingHeight(x, z);
+      const pos = new THREE.Vector3(x, y, z);
+      if (!this.terrain.navigation.isClear(x, z, y) || (this.terrain.getWaterLevel() ?? -Infinity) >= y) continue;
       if (this.soldiers.some((s) => s.alive && pos.distanceToSquared(s.position) < 9)) continue;
       if (this.vehicles.some((v) => v.alive && pos.distanceTo(v.position) < v.hitRadius + 1.2)) continue;
       spawn = pos;
-      spawn.y = y;
       break;
     }
     if (!spawn) {
@@ -627,6 +648,10 @@ export class GameEngine {
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       return;
     }
+
+    if (this.input.wasPressed('Digit8')) this.squad.issue('follow');
+    if (this.input.wasPressed('Digit9')) this.squad.issue('defend');
+    if (this.input.wasPressed('Digit0')) this.squad.issue('capture');
 
     const { dx, dy } = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
@@ -971,6 +996,7 @@ export class GameEngine {
     if (this.input.wasPressed('KeyX')) {
       p.throwStickyGrenade(this.cameraRig.getForwardVector(), this);
     }
+    if (this.input.wasPressed('KeyY')) p.fireSkyPulse(this.cameraRig.getForwardVector(), this);
   }
 
   _shouldRender(now, cap) {
@@ -1042,13 +1068,7 @@ export class GameEngine {
         this._updatePlayer(dt);
       }
 
-      for (const bot of this.bots) {
-        if (!bot.soldier.alive) {
-          bot.soldier.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
-        } else {
-          bot.update(dt, this);
-        }
-      }
+      for (const bot of this.bots) bot.update(dt, this);
 
       for (const v of this.vehicles) {
         v.update(dt, this.terrain, this);
