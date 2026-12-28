@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 
 /**
- * Intentionally charming, slightly goofy / dumb bot AI:
- * - Follows active game mode objectives (CTF flags, TDM fights)
- * - Wanders slightly, has imperfect wobbly aim, occasional jumps & grenades
- * - Jumps into the back of friendly Jeeps to spin around and shoot!
- * - If the player hops into the rear gunner seat of a driverless Jeep,
- *   a nearby friendly bot runs over to chauffeur them toward the objective!
+ * Full-Spectrum Vehicle-Capable Dumb Bot AI:
+ * - Pilots Alouette III Helicopters (strafe, minigun, rockets, auto-flares vs SAM!)
+ * - Operates Mobile AA Trucks & Towed SAM / Flak Trailers against enemy helicopters!
+ * - Steers & guns Vietnam PBR River Gunboats along waterways!
+ * - Drives & rear-guns Jeeps (and chauffeurs the player!)
+ * - Still has charmingly imperfect infantry aim & occasional goofy wanders.
  */
 export class BotAI {
   constructor(soldier) {
@@ -17,10 +17,22 @@ export class BotAI {
     this.objectivePos = new THREE.Vector3();
     this.fireBurstTimer = 0;
     this.pauseBurstTimer = 0;
-    this.jumpCooldown = 1.5 + Math.random() * 2;
+    this.jumpCooldown = 2.0 + Math.random() * 3.0;
     this.aimNoise = new THREE.Vector3();
-    this.shopTimer = 4 + Math.random() * 6;
-    this.jeepDesire = Math.random() < 0.45;
+    this.shopTimer = 5 + Math.random() * 6;
+    this.heliOrbitPhase = Math.random() * Math.PI * 2;
+    this.boatDir = soldier.team === 'blue' ? 1 : -1;
+    this.vehicleRole = this._pickRole(soldier.id);
+  }
+
+  _pickRole(id) {
+    // Spread bots across infantry, heli, AA, boat, and jeep roles cleanly!
+    const mod = id % 7;
+    if (mod === 1) return 'heli';
+    if (mod === 2) return 'aa';
+    if (mod === 3) return 'boat';
+    if (mod === 4) return 'jeep';
+    return 'infantry';
   }
 
   update(dt, engine) {
@@ -31,10 +43,9 @@ export class BotAI {
     this.jumpCooldown -= dt;
     this.shopTimer -= dt;
 
-    // Bots occasionally spend earned points on cooler guns
     if (this.shopTimer <= 0) {
       this.shopTimer = 6 + Math.random() * 6;
-      if (s.points >= 350 && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.45) {
+      if (s.points >= 350 && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.4) {
         s.buyWeapon('grenade_launcher');
       } else if (s.points >= 200 && !s.unlockedWeapons.has('shotgun') && Math.random() < 0.4) {
         s.buyWeapon('shotgun');
@@ -44,40 +55,52 @@ export class BotAI {
     }
 
     if (this.thinkTimer <= 0) {
-      this.thinkTimer = 0.45 + Math.random() * 0.45; // sluggish, dumb reaction cadence
-      this.wanderAngle = (Math.random() - 0.5) * 0.7;
+      this.thinkTimer = 0.45 + Math.random() * 0.4;
+      this.wanderAngle = (Math.random() - 0.5) * 0.65;
       this.aimNoise.set(
-        (Math.random() - 0.5) * 3.4,
-        (Math.random() - 0.5) * 2.2,
-        (Math.random() - 0.5) * 3.4
+        (Math.random() - 0.5) * 3.2,
+        (Math.random() - 0.5) * 2.0,
+        (Math.random() - 0.5) * 3.2
       );
       this._pickEnemy(engine);
       this._pickObjective(engine);
     }
 
-    // Check vehicle behaviors
-    if (s.vehicle && s.vehicle.type === 'jeep') {
-      this._updateInJeep(dt, engine);
+    // Vehicle-specific AI behaviors!
+    if (s.vehicle) {
+      if (s.vehicle.type === 'helicopter') return this._updateInHelicopter(dt, engine);
+      if (s.vehicle.type === 'aa_truck') return this._updateInAATruck(dt, engine);
+      if (s.vehicle.type === 'gunboat') return this._updateInGunboat(dt, engine);
+      if (s.vehicle.type === 'jeep') return this._updateInJeep(dt, engine);
+    }
+
+    // Parachuting down safely
+    if (s.parachuting) {
+      const toObj = new THREE.Vector3().subVectors(this.objectivePos, s.position);
+      const len = Math.hypot(toObj.x, toObj.z) || 1;
+      s.update(dt, { x: toObj.x / len, z: toObj.z / len, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
       return;
     }
 
-    // Try boarding a friendly jeep if nearby & useful
+    // Consider boarding a friendly vehicle (Heli, AA Truck/Trailer, Gunboat, or Jeep!)
     if (!s.carryingFlag) {
-      const jeepAction = this._considerJeep(engine);
-      if (jeepAction) {
-        const toJeep = new THREE.Vector3().subVectors(jeepAction.jeep.position, s.position);
-        const dist = Math.hypot(toJeep.x, toJeep.z);
-        if (dist < 4.8) {
-          jeepAction.jeep.addOccupant(s, jeepAction.preferDriver);
+      const action = this._considerVehicles(engine);
+      if (action) {
+        const targetPos =
+          action.veh.type === 'aa_truck' && !action.preferDriver
+            ? action.veh.trailerPos
+            : action.veh.position;
+        const dist = Math.hypot(targetPos.x - s.position.x, targetPos.z - s.position.z);
+        if (dist < 6.0) {
+          action.veh.addOccupant(s, action.preferDriver);
           return;
         }
-        // Run toward the jeep!
-        this._moveToward(dt, jeepAction.jeep.position, engine, true);
+        this._moveToward(dt, targetPos, engine, true);
         return;
       }
     }
 
-    // On-foot dumb combat & movement
+    // Standard infantry movement & combat
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : 999;
 
@@ -87,97 +110,257 @@ export class BotAI {
     const moveInput = this._computeMoveInput(moveTarget, hasEnemy && enemyDist < 16);
     s.update(dt, moveInput, engine.terrain, engine);
 
-    if (hasEnemy && enemyDist < 82) {
+    if (hasEnemy && enemyDist < 85) {
       const aimPos = this.targetEnemy.position.clone();
-      aimPos.y += this.targetEnemy.modelDef.height * 0.55;
-      aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 26));
+      aimPos.y += this.targetEnemy.getCurrentHeight() * 0.55;
+      aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 28));
 
       const toEnemy = new THREE.Vector3().subVectors(aimPos, s.position);
-      const desiredYaw = Math.atan2(toEnemy.x, toEnemy.z);
-      s.yaw = this._lerpAngle(s.yaw, desiredYaw, Math.min(1, dt * 5.5));
+      s.yaw = this._lerpAngle(s.yaw, Math.atan2(toEnemy.x, toEnemy.z), Math.min(1, dt * 5.5));
       s.pitch = Math.max(-0.5, Math.min(0.5, Math.atan2(toEnemy.y, Math.hypot(toEnemy.x, toEnemy.z))));
 
       this._tryDumbFire(dt, aimPos, enemyDist, engine);
     } else {
-      // Face movement direction
       if (Math.hypot(moveInput.x, moveInput.z) > 0.1) {
-        const moveYaw = Math.atan2(moveInput.x, moveInput.z);
-        s.yaw = this._lerpAngle(s.yaw, moveYaw, Math.min(1, dt * 6));
+        s.yaw = this._lerpAngle(s.yaw, Math.atan2(moveInput.x, moveInput.z), Math.min(1, dt * 6));
       }
       s.pitch *= Math.max(0, 1 - dt * 5);
+    }
+  }
+
+  _updateInHelicopter(dt, engine) {
+    const s = this.soldier;
+    const heli = s.vehicle;
+    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+
+    // Pop countermeasure Flares automatically if incoming SAM missile!
+    if ((heli.incomingMissile || (heli.isBeingLocked && Math.random() < dt * 0.5)) && heli.flareCooldown <= 0) {
+      heli.deployFlares(engine);
+    }
+
+    // Cruise smoothly around midfield / enemy positions at ~32m altitude
+    this.heliOrbitPhase += dt * 0.34;
+    const patrolCenter =
+      this.targetEnemy && this.targetEnemy.alive
+        ? this.targetEnemy.position
+        : s.team === 'blue'
+          ? engine.terrain.redBase
+          : engine.terrain.blueBase;
+
+    const goalX = patrolCenter.x + Math.sin(this.heliOrbitPhase) * 52;
+    const goalZ = patrolCenter.z + Math.cos(this.heliOrbitPhase) * 52;
+    const dx = goalX - heli.position.x;
+    const dz = goalZ - heli.position.z;
+    const desiredYaw = Math.atan2(dx, dz);
+
+    heli.targetYaw = this._lerpAngle(heli.targetYaw, desiredYaw, Math.min(1, dt * 2.2));
+    heli.targetPitch = 0.04;
+
+    const desiredAlt = 30;
+    const lift = heli.altitudeAGL < desiredAlt - 3 ? 1 : heli.altitudeAGL > desiredAlt + 6 ? -0.6 : 0;
+    heli.setFlightInput(0.75, 0, lift);
+
+    // Shoot minigun & occasional accelerating rockets at nearby enemies below!
+    if (this.targetEnemy && this.targetEnemy.alive) {
+      const dist = heli.position.distanceTo(this.targetEnemy.position);
+      if (dist < 145 && heli.altitudeAGL > 10) {
+        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 1.3);
+        aimPos.y += 1.0;
+        if (Math.random() < 0.72) {
+          heli.fireMinigun(dt, engine, aimPos);
+        }
+        if (dist > 35 && Math.random() < dt * 0.35) {
+          heli.fireRockets(engine, aimPos);
+        }
+      }
+    }
+  }
+
+  _updateInAATruck(dt, engine) {
+    const s = this.soldier;
+    const aa = s.vehicle;
+    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+
+    // Find any airborne enemy helicopter!
+    let enemyHeli = null;
+    let bestD = 300;
+    for (const v of engine.vehicles) {
+      if (v.type !== 'helicopter' || !v.alive) continue;
+      const enemyOwned = (v.occupants[0] && v.occupants[0].team !== s.team) || (!v.occupants[0] && v.team !== s.team && v.altitudeAGL > 4);
+      if (!enemyOwned) continue;
+      const d = aa.trailerPos.distanceTo(v.position);
+      if (d < bestD) {
+        bestD = d;
+        enemyHeli = v;
+      }
+    }
+
+    if (s.seatIndex === 0) {
+      // Truck Driver: move AA truck out to an open midfield overlook, then hop onto AA trailer if empty!
+      const spot = s.team === 'blue' ? new THREE.Vector3(-28, 0, -55) : new THREE.Vector3(28, 0, 55);
+      const dx = spot.x - aa.position.x;
+      const dz = spot.z - aa.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 14) {
+        aa.setDriveInput(0, 0, true);
+        if (!aa.occupants[1]) aa.switchSeat(s);
+      } else {
+        let diff = Math.atan2(dx, dz) - aa.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        aa.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.4)), false);
+      }
+    } else {
+      // AA Trailer Operator: track enemy helicopter (or fallback ground target for Flak!)
+      const targetPos = enemyHeli
+        ? enemyHeli.getCenter()
+        : aa.aaKind === 'flak' && this.targetEnemy && this.targetEnemy.alive
+          ? this.targetEnemy.position.clone().add(new THREE.Vector3(0, 1.0, 0))
+          : null;
+
+      if (targetPos) {
+        const origin = aa.getTurretEyePos(new THREE.Vector3());
+        const to = new THREE.Vector3().subVectors(targetPos, origin);
+        const yaw = Math.atan2(to.x, to.z);
+        const pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
+        aa.setTurretAim(yaw, pitch);
+
+        if (aa.aaKind === 'sam') {
+          if (aa.lockTimer >= aa.lockRequired) {
+            aa.fireAA(engine);
+          }
+        } else {
+          // Flak fires whenever barrels are roughly aligned with target!
+          const aimDot = aa.getTurretForward().dot(to.normalize());
+          if (aimDot > 0.94 && origin.distanceTo(targetPos) < 230) {
+            aa.fireAA(engine);
+          }
+        }
+      } else {
+        // Slowly scan the skies
+        aa.setTurretAim(aa.turretYaw + dt * 0.5, 0.35);
+      }
+    }
+  }
+
+  _updateInGunboat(dt, engine) {
+    const s = this.soldier;
+    const boat = s.vehicle;
+    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+
+    if (s.seatIndex === 0) {
+      // Patrol back and forth along the navigable river channel!
+      if (boat.position.z > 110) this.boatDir = -1;
+      if (boat.position.z < -110) this.boatDir = 1;
+
+      const lookAheadZ = boat.position.z + this.boatDir * 28;
+      const riverFn = engine.terrain.mapDef.riverCenterX;
+      const targetX = typeof riverFn === 'function' ? riverFn(lookAheadZ) : boat.position.x;
+
+      const dx = targetX - boat.position.x;
+      const dz = lookAheadZ - boat.position.z;
+      let diff = Math.atan2(dx, dz) - boat.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      boat.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.6)));
+
+      // Helmsman also fires the Bow Twin .50-Cal Gun at enemies along the banks!
+      if (this.targetEnemy && this.targetEnemy.alive && boat.position.distanceTo(this.targetEnemy.position) < 120) {
+        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.9);
+        aimPos.y += 1.0;
+        s.yaw = Math.atan2(aimPos.x - boat.position.x, aimPos.z - boat.position.z);
+        boat.fireBoatGun(0, aimPos, engine);
+      } else {
+        s.yaw = boat.yaw;
+      }
+    } else {
+      // Aft 360° Turret Gunner shoots at any enemy in range!
+      if (this.targetEnemy && this.targetEnemy.alive && boat.position.distanceTo(this.targetEnemy.position) < 135) {
+        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.85);
+        aimPos.y += 1.0;
+        s.yaw = this._lerpAngle(s.yaw, Math.atan2(aimPos.x - s.position.x, aimPos.z - s.position.z), Math.min(1, dt * 8));
+        boat.fireBoatGun(1, aimPos, engine);
+      } else {
+        s.yaw += dt * 0.9;
+      }
     }
   }
 
   _updateInJeep(dt, engine) {
     const s = this.soldier;
     const jeep = s.vehicle;
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false }, engine.terrain, engine);
+    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     if (s.seatIndex === 0) {
-      // Bot driving Jeep toward objective!
       const toObj = new THREE.Vector3().subVectors(this.objectivePos, jeep.position);
       const dist = Math.hypot(toObj.x, toObj.z);
-
-      // Exit if reached enemy flag/base and player isn't riding gunner
       const playerInBack = jeep.occupants.some((o, idx) => idx > 0 && o && o.isPlayer);
-      if (dist < 10 && !playerInBack) {
-        jeep.removeOccupant(s);
+      if (dist < 12 && !playerInBack) {
+        jeep.removeOccupant(s, engine);
         return;
       }
-
-      const desiredYaw = Math.atan2(toObj.x, toObj.z);
-      let angleDiff = desiredYaw - jeep.yaw;
+      let angleDiff = Math.atan2(toObj.x, toObj.z) - jeep.yaw;
       while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
       while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-
-      const steer = Math.max(-1, Math.min(1, angleDiff * 1.4));
-      const throttle = dist < 12 ? 0.35 : Math.abs(angleDiff) > 1.4 ? -0.4 : 0.85;
-      jeep.setDriveInput(throttle, steer, false);
+      jeep.setDriveInput(dist < 14 ? 0.35 : Math.abs(angleDiff) > 1.4 ? -0.4 : 0.82, Math.max(-1, Math.min(1, angleDiff * 1.4)), false);
     } else {
-      // Bot in rear bed: SPIN AROUND 360° AND SHOOT ENEMIES!
       const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
-      if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 68) {
-        const aimPos = this.targetEnemy.position.clone();
-        aimPos.y += this.targetEnemy.modelDef.height * 0.55;
-        aimPos.addScaledVector(this.aimNoise, 0.85);
-        const toEnemy = new THREE.Vector3().subVectors(aimPos, s.position);
-        const desiredYaw = Math.atan2(toEnemy.x, toEnemy.z);
-        s.yaw = this._lerpAngle(s.yaw, desiredYaw, Math.min(1, dt * 8));
+      if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
+        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.85);
+        aimPos.y += 1.0;
+        s.yaw = this._lerpAngle(s.yaw, Math.atan2(aimPos.x - s.position.x, aimPos.z - s.position.z), Math.min(1, dt * 8));
         this._tryDumbFire(dt, aimPos, s.position.distanceTo(aimPos), engine);
       } else {
-        // Look around excitedly in the back of the jeep
-        s.yaw += dt * 1.1;
+        s.yaw += dt * 1.0;
       }
-
-      // If jeep is abandoned without a driver and player isn't in it, hop out after a bit
       if (!jeep.occupants[0] && !jeep.occupants.some((o) => o && o.isPlayer) && Math.random() < dt * 0.4) {
-        jeep.removeOccupant(s);
+        jeep.removeOccupant(s, engine);
       }
     }
   }
 
-  _considerJeep(engine) {
+  _considerVehicles(engine) {
     const s = this.soldier;
     for (const v of engine.vehicles) {
-      if (v.type !== 'jeep' || !v.alive) continue;
-      if (v.hasEnemyOccupant(s.team)) continue;
-      const dist = s.position.distanceTo(v.position);
+      if (!v.alive || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
 
-      // Priority 1: Player is sitting in the rear bed waiting for a chauffeur!
-      const playerInRear = v.occupants.some((o, idx) => idx > 0 && o && o.isPlayer && o.team === s.team);
-      if (playerInRear && !v.occupants[0] && dist < 55) {
-        return { jeep: v, preferDriver: true };
+      // Priority 1: Player is in the back of a Jeep or Gunboat waiting for a driver!
+      if (v.type === 'jeep' || v.type === 'gunboat') {
+        const playerGunner = v.occupants.some((o, idx) => idx > 0 && o && o.isPlayer && o.team === s.team);
+        if (playerGunner && !v.occupants[0] && s.position.distanceTo(v.position) < 65) {
+          return { veh: v, preferDriver: true };
+        }
+        // Or friendly driver nearby -> hop into gunner seat!
+        const friendlyDriver = v.occupants[0] && v.occupants[0].team === s.team;
+        if (friendlyDriver && v.hasOpenRearSeat() && s.position.distanceTo(v.position) < 32) {
+          return { veh: v, preferDriver: false };
+        }
       }
 
-      // Priority 2: Friendly driver (like the player!) is driving nearby -> hop in the back to spin & shoot!
-      const friendlyDriver = v.occupants[0] && v.occupants[0].team === s.team;
-      if (friendlyDriver && v.hasOpenRearSeat() && dist < 24) {
-        return { jeep: v, preferDriver: false };
+      // Priority 2: Team vehicles matching bot role (Enemy AND Ally bots use Helicopters, AA Trucks, Boats, Jeeps!)
+      if (v.team !== s.team) continue;
+
+      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red')) {
+        // Leave Blue heli free for the player for the first 12s or unless plenty of bots exist
+        if (s.team === 'blue' && engine.teamSize < 5) continue;
+        if (s.position.distanceTo(v.position) < 55) {
+          return { veh: v, preferDriver: true };
+        }
       }
 
-      // Priority 3: Team jeep sitting at base & bot feels like driving
-      if (this.jeepDesire && v.team === s.team && !v.occupants[0] && dist < 22) {
-        return { jeep: v, preferDriver: true };
+      if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65) {
+        // Prefer jumping directly onto the AA launcher/flak gun!
+        if (!v.occupants[1]) return { veh: v, preferDriver: false };
+        if (!v.occupants[0]) return { veh: v, preferDriver: true };
+      }
+
+      if (v.type === 'gunboat' && this.vehicleRole === 'boat' && s.position.distanceTo(v.position) < 85) {
+        return { veh: v, preferDriver: !v.occupants[0] };
+      }
+
+      if (v.type === 'jeep' && this.vehicleRole === 'jeep' && !v.occupants[0] && s.position.distanceTo(v.position) < 42) {
+        return { veh: v, preferDriver: true };
       }
     }
     return null;
@@ -190,9 +373,8 @@ export class BotAI {
     for (const other of engine.soldiers) {
       if (!other.alive || other.team === s.team) continue;
       const d = s.position.distanceTo(other.position);
-      if (d > 105) continue;
-      // Slight bias toward flag carriers, otherwise closest
-      const score = d - (other.carryingFlag ? 16 : 0);
+      if (d > 115) continue;
+      const score = d - (other.carryingFlag ? 20 : 0);
       if (score < bestScore) {
         bestScore = score;
         best = other;
@@ -209,7 +391,6 @@ export class BotAI {
         return;
       }
     }
-    // Fallback: enemy base
     const fallback = this.soldier.team === 'blue' ? engine.terrain.redBase : engine.terrain.blueBase;
     this.objectivePos.copy(fallback);
   }
@@ -221,25 +402,26 @@ export class BotAI {
     const dist = Math.hypot(dx, dz);
 
     if (dist < 2.2) {
-      return { x: 0, z: 0, jump: false, sprint: false };
+      return { x: 0, z: 0, jump: false, sprint: false, crouch: false };
     }
 
     let angle = Math.atan2(dx, dz) + this.wanderAngle * 0.45;
     if (strafeMode) {
-      angle += Math.sin(s.animPhase * 0.4) * 1.1;
+      angle += Math.sin(s.animPhase * 0.35) * 0.95;
     }
 
     let jump = false;
-    if (this.jumpCooldown <= 0 && Math.random() < 0.08) {
+    if (this.jumpCooldown <= 0 && Math.random() < 0.05) {
       jump = true;
-      this.jumpCooldown = 2.0 + Math.random() * 3.0;
+      this.jumpCooldown = 2.5 + Math.random() * 3.5;
     }
 
     return {
       x: Math.sin(angle),
       z: Math.cos(angle),
       jump,
-      sprint: dist > 18 || Boolean(s.carryingFlag),
+      sprint: dist > 20 || Boolean(s.carryingFlag),
+      crouch: false,
     };
   }
 
@@ -248,8 +430,7 @@ export class BotAI {
     const dx = target.x - s.position.x;
     const dz = target.z - s.position.z;
     const dist = Math.hypot(dx, dz) || 1;
-    const input = { x: dx / dist, z: dz / dist, jump: false, sprint };
-    s.update(dt, input, engine.terrain, engine);
+    s.update(dt, { x: dx / dist, z: dz / dist, jump: false, sprint, crouch: false }, engine.terrain, engine);
     s.yaw = this._lerpAngle(s.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
   }
 
@@ -260,17 +441,15 @@ export class BotAI {
       return;
     }
 
-    // Occasional goofy grenade toss at medium range
-    if (dist > 14 && dist < 34 && s.grenades > 0 && Math.random() < dt * 0.12) {
+    if (dist > 14 && dist < 36 && s.grenades > 0 && Math.random() < dt * 0.1) {
       const dir = new THREE.Vector3().subVectors(aimPos, s.position).normalize();
       s.throwGrenade(dir, engine);
       return;
     }
 
-    // Burst fire with intentional pauses & extra dumb spread
     if (this.fireBurstTimer <= 0) {
       this.fireBurstTimer = 0.45 + Math.random() * 0.65;
-      this.pauseBurstTimer = 0.55 + Math.random() * 0.8;
+      this.pauseBurstTimer = 0.55 + Math.random() * 0.85;
     }
     this.fireBurstTimer -= dt;
     s.fireAt(aimPos, engine, false, 0.065);

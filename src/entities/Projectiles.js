@@ -2,8 +2,11 @@ import * as THREE from 'three';
 
 /**
  * Handles:
- * - Instant HITSCAN gunfire with realistic distance DAMAGE FALLOFF and destructible prop hits
- * - Physical arcing explosives: hand grenades, grenade launcher shells, and 3D MISSILE rockets!
+ * - Instant HITSCAN gunfire with distance damage falloff, destructible props,
+ *   AND direct occupant hitboxes inside Jeeps, Boats, AA Trailers & Helicopters
+ *   (with directional belly/lower shielding on helicopters!).
+ * - Accelerating 3D Helicopter Rockets, Heat-Seeking SAM Missiles (decoyed by Flares!),
+ *   Proximity-Airburst Flak Shells, and bouncing Frag/Launcher Grenades.
  */
 export class ProjectileManager {
   constructor(scene) {
@@ -15,7 +18,7 @@ export class ProjectileManager {
   fireHitscan({
     origin,
     direction,
-    maxRange = 250,
+    maxRange = 280,
     damage,
     falloffStart = 60,
     falloffEnd = 160,
@@ -33,19 +36,18 @@ export class ProjectileManager {
     let hitObstacle = null;
     let hitGround = false;
 
-    // 1. Enemy soldiers
+    // 1. Check ALL enemy soldiers (INCLUDING occupants inside Jeeps, Boats, AA Trailers, and Helicopters!)
     for (const s of soldiers) {
       if (!s.alive || s === owner) continue;
       if (owner && s.team === owner.team) continue;
-      if (s.vehicle && s.vehicle.type === 'helicopter') continue;
 
-      const r = s.modelDef.radius * 1.12;
+      const r = s.modelDef.radius * 1.15;
       const h = s.getCurrentHeight();
       const torsoCenter = new THREE.Vector3(s.position.x, s.position.y + h * 0.48, s.position.z);
       const headCenter = new THREE.Vector3(s.position.x, s.position.y + h * 0.86, s.position.z);
 
-      const dTorso = this._raySphereDist(origin, dir, torsoCenter, Math.max(r, h * 0.34));
-      const dHead = this._raySphereDist(origin, dir, headCenter, r * 0.68);
+      const dTorso = this._raySphereDist(origin, dir, torsoCenter, Math.max(r, h * 0.35));
+      const dHead = this._raySphereDist(origin, dir, headCenter, r * 0.7);
       const d = dTorso !== null && dHead !== null ? Math.min(dTorso, dHead) : (dTorso ?? dHead);
 
       if (d !== null && d < bestDist) {
@@ -55,12 +57,14 @@ export class ProjectileManager {
       }
     }
 
-    // 2. Vehicles
+    // 2. Check vehicles (skip shooter's own vehicle; allow direct soldier hit to take priority if closer or within occupant radius!)
     for (const v of vehicles) {
       if (!v.alive) continue;
       if (owner && owner.vehicle === v) continue;
       const d = this._raySphereDist(origin, dir, v.getCenter(), v.hitRadius);
       if (d !== null && d < bestDist) {
+        // If we already hit a soldier sitting inside THIS vehicle, keep the direct hit on the soldier!
+        if (hitSoldier && hitSoldier.vehicle === v) continue;
         bestDist = d;
         hitVehicle = v;
         hitSoldier = null;
@@ -91,20 +95,32 @@ export class ProjectileManager {
 
     const hitPoint = origin.clone().addScaledVector(dir, bestDist);
 
-    // Distance damage falloff calculation
     let finalDamage = damage;
     if (falloffStart && falloffEnd && bestDist > falloffStart) {
       const t = Math.min(1, (bestDist - falloffStart) / Math.max(1, falloffEnd - falloffStart));
       finalDamage = damage * (1 - t * (1 - minDamageMult));
     }
 
-    effects.spawnTracer(origin, hitPoint, color, 0.085);
+    effects.spawnTracer(origin, hitPoint, color, 0.08);
 
     if (hitSoldier) {
-      const kb = dir.clone().multiplyScalar(2.6);
-      kb.y = 1.0;
-      hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine);
-      effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, 5);
+      // Helicopter directional shielding: strong belly plate underneath, light front/side protection!
+      if (hitSoldier.vehicle && hitSoldier.vehicle.type === 'helicopter') {
+        const heli = hitSoldier.vehicle;
+        const shield = heli.getPilotDamageMultiplier(dir);
+        if (shield.deflectedToHull > 0) {
+          heli.takeDamage(finalDamage * shield.deflectedToHull, owner, weaponName, engine, false);
+        }
+        if (shield.pilotMult > 0) {
+          hitSoldier.takeDamage(finalDamage * shield.pilotMult, owner, weaponName, null, engine);
+        }
+        effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, 4);
+      } else {
+        const kb = dir.clone().multiplyScalar(2.4);
+        kb.y = 0.9;
+        hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine);
+        effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, 5);
+      }
     } else if (hitVehicle) {
       hitVehicle.takeDamage(finalDamage, owner, weaponName, engine, false);
       effects.spawnImpact(hitPoint, 0xf97316, 5);
@@ -119,25 +135,22 @@ export class ProjectileManager {
 
   _buildMissileMesh() {
     const g = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.4 });
-    const noseMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.25 });
-    const finMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.32, metalness: 0.38 });
+    const noseMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.25 });
+    const finMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
     const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
 
-    // Cylindrical fuselage along +Z (so mesh.lookAt(pos + vel) aims nose forward!)
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.35, 10).rotateX(Math.PI / 2), bodyMat);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.45, 10).rotateX(Math.PI / 2), noseMat);
-    nose.position.z = 0.9;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.45, 10).rotateX(Math.PI / 2), bodyMat);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.48, 10).rotateX(Math.PI / 2), noseMat);
+    nose.position.z = 0.96;
 
-    // 4 cruciform rear stabilizer fins
-    const finH = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.03, 0.32), finMat);
-    finH.position.z = -0.52;
-    const finV = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.54, 0.32), finMat);
-    finV.position.z = -0.52;
+    const finH = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.03, 0.34), finMat);
+    finH.position.z = -0.55;
+    const finV = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 0.34), finMat);
+    finV.position.z = -0.55;
 
-    // Rocket thruster flame cone at rear (-Z)
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.55, 8).rotateX(-Math.PI / 2), flameMat);
-    flame.position.z = -0.95;
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.65, 8).rotateX(-Math.PI / 2), flameMat);
+    flame.position.z = -1.04;
 
     g.add(body, nose, finH, finV, flame);
     return g;
@@ -146,6 +159,11 @@ export class ProjectileManager {
   spawnExplosive({
     origin,
     velocity,
+    acceleration = 0,
+    maxSpeed = 160,
+    homingTarget = null,
+    turnRate = 3.2,
+    proximityRadius = 0,
     owner,
     weaponName,
     damage = 80,
@@ -155,7 +173,7 @@ export class ProjectileManager {
     gravity = 26,
     color = 0x22c55e,
     radius = 0.22,
-    shape = 'grenade', // 'grenade' | 'missile'
+    shape = 'grenade', // 'grenade' | 'missile' | 'flak'
   }) {
     let mesh;
     if (shape === 'missile') {
@@ -165,8 +183,8 @@ export class ProjectileManager {
     } else {
       const mat = new THREE.MeshStandardMaterial({
         color,
-        emissive: color,
-        emissiveIntensity: 0.3,
+        emissive: shape === 'flak' ? 0xf97316 : color,
+        emissiveIntensity: shape === 'flak' ? 0.65 : 0.3,
         roughness: 0.4,
       });
       mesh = new THREE.Mesh(this._sphereGeo, mat);
@@ -180,6 +198,12 @@ export class ProjectileManager {
       shape,
       pos: origin.clone(),
       vel: velocity.clone(),
+      acceleration,
+      maxSpeed,
+      homingTarget,
+      decoyPos: null,
+      turnRate,
+      proximityRadius,
       owner,
       weaponName,
       damage,
@@ -193,6 +217,21 @@ export class ProjectileManager {
     });
   }
 
+  /**
+   * Decoys any active Heat-Seeking SAM Missiles tracking `heli` toward its deployed Flares!
+   */
+  decoyMissilesTargeting(heli, flarePos) {
+    for (const e of this.explosives) {
+      if (e.homingTarget === heli) {
+        e.homingTarget = null;
+        e.decoyPos = flarePos.clone().add(
+          new THREE.Vector3((Math.random() - 0.5) * 18, -6 - Math.random() * 8, (Math.random() - 0.5) * 18)
+        );
+        e.fuse = Math.min(e.fuse, 1.4);
+      }
+    }
+  }
+
   update(dt, engine) {
     const { terrain, soldiers, vehicles } = engine;
     const normal = new THREE.Vector3();
@@ -200,6 +239,39 @@ export class ProjectileManager {
     for (let i = this.explosives.length - 1; i >= 0; i--) {
       const e = this.explosives[i];
       e.fuse -= dt;
+
+      // Active Heat-Seeking SAM Guidance (or Flare decoy deflection!)
+      if (e.homingTarget && e.homingTarget.alive) {
+        e.homingTarget.incomingMissile = true;
+        // If target helicopter currently has burning flares out, get decoyed immediately!
+        if (e.homingTarget.flaresActiveTimer > 0) {
+          e.decoyPos = e.homingTarget.activeFlarePos.clone();
+          e.homingTarget = null;
+          e.fuse = Math.min(e.fuse, 1.2);
+        } else {
+          const speed = Math.max(20, e.vel.length());
+          const desiredDir = new THREE.Vector3().subVectors(e.homingTarget.getCenter(), e.pos).normalize();
+          const curDir = e.vel.clone().normalize();
+          curDir.lerp(desiredDir, Math.min(1, dt * e.turnRate)).normalize();
+          e.vel.copy(curDir).multiplyScalar(speed);
+        }
+      } else if (e.decoyPos) {
+        const speed = Math.max(20, e.vel.length());
+        const desiredDir = new THREE.Vector3().subVectors(e.decoyPos, e.pos).normalize();
+        const curDir = e.vel.clone().normalize();
+        curDir.lerp(desiredDir, Math.min(1, dt * 4.5)).normalize();
+        e.vel.copy(curDir).multiplyScalar(speed);
+      }
+
+      // Rocket motor acceleration!
+      if (e.acceleration > 0) {
+        const curSpeed = e.vel.length();
+        if (curSpeed > 0.1 && curSpeed < e.maxSpeed) {
+          const newSpeed = Math.min(e.maxSpeed, curSpeed + e.acceleration * dt);
+          e.vel.multiplyScalar(newSpeed / curSpeed);
+        }
+      }
+
       e.vel.y -= e.gravity * dt;
       e.pos.addScaledVector(e.vel, dt);
       e.mesh.position.copy(e.pos);
@@ -208,10 +280,10 @@ export class ProjectileManager {
         e.mesh.lookAt(e.pos.clone().add(e.vel));
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
-          e.smokeTimer = 0.035;
+          e.smokeTimer = 0.028;
           engine.effects.spawnHopDust(e.pos);
         }
-      } else {
+      } else if (e.shape === 'grenade') {
         e.mesh.rotation.x += dt * 7;
         e.mesh.rotation.z += dt * 5;
         if (!e.explodeOnImpact) {
@@ -222,6 +294,19 @@ export class ProjectileManager {
       }
 
       let shouldExplode = e.fuse <= 0;
+
+      // Flak proximity airburst near enemy helicopters!
+      if (!shouldExplode && e.proximityRadius > 0) {
+        for (const v of vehicles) {
+          if (v.type !== 'helicopter' || !v.alive) continue;
+          if (e.owner && v.occupants[0] && v.occupants[0].team === e.owner.team) continue;
+          if (e.owner && !v.occupants[0] && v.team === e.owner.team) continue;
+          if (e.pos.distanceTo(v.getCenter()) <= e.proximityRadius) {
+            shouldExplode = true;
+            break;
+          }
+        }
+      }
 
       if (!shouldExplode && e.explodeOnImpact) {
         for (const s of soldiers) {
@@ -238,7 +323,7 @@ export class ProjectileManager {
         if (!shouldExplode) {
           for (const v of vehicles) {
             if (!v.alive || (e.owner && e.owner.vehicle === v)) continue;
-            if (e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.65) {
+            if (e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.85) {
               shouldExplode = true;
               break;
             }
@@ -286,19 +371,19 @@ export class ProjectileManager {
   }
 
   _detonate(e, engine) {
-    engine.effects.spawnExplosion(e.pos, e.blastRadius, 0xff7b29);
+    const burstColor = e.shape === 'flak' ? 0x334155 : 0xff7b29;
+    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
-      if (dist < 130) {
-        engine.sound.playExplosion(0.55 * (1 - dist / 130));
+      if (dist < 140) {
+        engine.sound.playExplosion(0.55 * (1 - dist / 140));
       }
       if (dist < 26) {
-        engine.cameraRig.addShake(0.62 * (1 - dist / 26));
+        engine.cameraRig.addShake(0.6 * (1 - dist / 26));
       }
     }
 
-    // Damage destructible props inside blast radius!
     engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner);
 
     for (const s of engine.soldiers) {
@@ -311,18 +396,18 @@ export class ProjectileManager {
       if (dist <= e.blastRadius) {
         const falloff = 1 - (dist / e.blastRadius) * 0.72;
         const dmg = e.damage * falloff * (isSelf ? 0.35 : 1.0);
-        const kb = center.sub(e.pos).normalize().multiplyScalar(13 * falloff);
-        kb.y = Math.max(kb.y, 7.5 * falloff);
+        const kb = center.sub(e.pos).normalize().multiplyScalar(12 * falloff);
+        kb.y = Math.max(kb.y, 7 * falloff);
         s.takeDamage(dmg, e.owner, e.weaponName, kb, engine);
       }
     }
 
-    for (const v of engine.vehicles) {
+    for (const v of vehicles) {
       if (!v.alive) continue;
       if (e.owner && e.owner.vehicle === v) continue;
       const dist = v.getCenter().distanceTo(e.pos);
       if (dist <= e.blastRadius + v.hitRadius) {
-        const falloff = Math.max(0.25, 1 - dist / (e.blastRadius + v.hitRadius));
+        const falloff = Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
         v.takeDamage(e.damage * 1.25 * falloff, e.owner, e.weaponName, engine, true);
       }
     }

@@ -15,7 +15,7 @@ function dampAngle(current, target, lambda, dt) {
 }
 
 export class Soldier {
-  constructor({ id, name, team, isPlayer = false, modelId = 'toy_soldier', scene }) {
+  constructor({ id, name, team, isPlayer = false, modelId = 'soldier', scene }) {
     this.id = id;
     this.name = name;
     this.team = team;
@@ -31,6 +31,7 @@ export class Soldier {
     this.onGround = true;
     this.crouchBlend = 0;
     this.isCrouching = false;
+    this.parachuting = false;
     this.alive = true;
     this.respawnTimer = 0;
 
@@ -254,6 +255,7 @@ export class Soldier {
     this.onGround = true;
     this.crouchBlend = 0;
     this.isCrouching = false;
+    this.parachuting = false;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.smoothMove = 0;
@@ -266,6 +268,20 @@ export class Soldier {
       this.rig.root.position.copy(this.position);
       this.rig.root.rotation.y = this.visualYaw;
     }
+  }
+
+  deployParachute(engine = null) {
+    if (!this.alive || this.onGround || this.vehicle) return;
+    this.parachuting = true;
+    if (this.velocity.y < -4.5) this.velocity.y = -4.5;
+    if (this.isPlayer && engine) {
+      engine.sound.playGrenadeThrow();
+      engine.hud.showBanner('PARACHUTE DEPLOYED — WASD TO STEER | [SPACE] CUT CHUTE', 2.6);
+    }
+  }
+
+  cutParachute() {
+    this.parachuting = false;
   }
 
   update(dt, moveInput, terrain, engine) {
@@ -295,11 +311,13 @@ export class Soldier {
     if (this.vehicle) {
       this.crouchBlend = 0;
       this.isCrouching = false;
+      this.parachuting = false;
       this.vehicle.positionSeatOccupant(this);
       this.moveRatio = 0;
       const inFirstPersonHeli = this.isPlayer && this.vehicle.type === 'helicopter';
       const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
       this.rig.root.visible = !inFirstPersonHeli && !hideForScope;
+      if (this.rig.head) this.rig.head.visible = true;
       this.rig.root.position.copy(this.position);
       this.visualYaw = dampAngle(this.visualYaw, this.yaw, 24, dt);
       this.rig.root.rotation.y = this.visualYaw;
@@ -314,6 +332,7 @@ export class Soldier {
         crouchBlend: 0,
         reloadProgress,
         pitch: this.pitch,
+        parachuting: false,
       };
       this.modelDef.motionProfile.animate(this.rig, animState, dt);
       this.smoothMove = animState.smoothMove;
@@ -325,13 +344,13 @@ export class Soldier {
     this.rig.root.visible = !hideForScope;
 
     // Smooth Ctrl Crouch
-    this.isCrouching = Boolean(moveInput.crouch && this.onGround);
+    this.isCrouching = Boolean(moveInput.crouch && this.onGround && !this.parachuting);
     const targetCrouch = this.isCrouching ? 1 : 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
 
-    // Calmer, smoother tactical movement speed (easier to track & fight!)
-    const baseSpeed = 9.4 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.isCrouching ? 0.56 : moveInput.sprint ? 1.3 : 1.0;
+    // Realistic athletic movement speed
+    const baseSpeed = 9.0 * this.modelDef.moveSpeedMultiplier;
+    const speedMul = this.parachuting ? 1.15 : this.isCrouching ? 0.56 : moveInput.sprint ? 1.32 : 1.0;
     const maxSpeed = baseSpeed * speedMul;
 
     const wishX = moveInput.x || 0;
@@ -340,7 +359,7 @@ export class Soldier {
     const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
-    const damping = this.onGround ? (wishLen > 0.05 ? 10.5 : 13.0) : 3.8;
+    const damping = this.parachuting ? 2.6 : this.onGround ? (wishLen > 0.05 ? 10.5 : 13.0) : 3.8;
     const blend = 1 - Math.exp(-damping * dt);
     this.velocity.x += (nx * maxSpeed - this.velocity.x) * blend;
     this.velocity.z += (nz * maxSpeed - this.velocity.z) * blend;
@@ -349,7 +368,7 @@ export class Soldier {
     let jumpedThisFrame = false;
 
     if (moveInput.jump && this.onGround) {
-      this.velocity.y = 12.6 * this.modelDef.jumpMultiplier;
+      this.velocity.y = 11.4 * this.modelDef.jumpMultiplier;
       this.onGround = false;
       this.isCrouching = false;
       jumpedThisFrame = true;
@@ -357,7 +376,12 @@ export class Soldier {
       engine.effects.spawnHopDust(this.position);
     }
 
-    this.velocity.y -= 28.0 * dt;
+    // Parachute controlled descent vs normal gravity
+    if (this.parachuting) {
+      this.velocity.y = Math.max(-4.6, this.velocity.y - 9.0 * dt);
+    } else {
+      this.velocity.y -= 28.0 * dt;
+    }
 
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
@@ -369,13 +393,16 @@ export class Soldier {
     const groundY = terrain.getHeight(this.position.x, this.position.z);
     if (this.position.y <= groundY) {
       this.position.y = groundY;
-      if (this.velocity.y < -6.5) {
+      if (this.parachuting) {
+        this.parachuting = false;
+        engine.effects.spawnHopDust(this.position);
+      } else if (this.velocity.y < -6.5) {
         engine.effects.spawnHopDust(this.position);
         if (this.isPlayer) engine.sound.playHop(this.modelDef.hopSoundPitch * 0.85, false);
       }
       this.velocity.y = 0;
       this.onGround = true;
-    } else if (wasOnGround && !jumpedThisFrame && this.velocity.y <= 0 && this.position.y - groundY < 0.9) {
+    } else if (wasOnGround && !jumpedThisFrame && !this.parachuting && this.velocity.y <= 0 && this.position.y - groundY < 0.9) {
       this.position.y = groundY;
       this.velocity.y = 0;
       this.onGround = true;
@@ -396,6 +423,7 @@ export class Soldier {
       crouchBlend: this.crouchBlend,
       reloadProgress,
       pitch: this.pitch,
+      parachuting: this.parachuting,
     };
     const landedHop = this.modelDef.motionProfile.animate(this.rig, animState, dt);
     this.animPhase = animState.animPhase;
@@ -435,9 +463,8 @@ export class Soldier {
   }
 
   canShoot() {
-    if (!this.alive || this.fireCooldown > 0 || this.reloadTimer > 0) return false;
-    if (this.vehicle && this.vehicle.type === 'jeep' && this.seatIndex === 0) return false;
-    if (this.vehicle && this.vehicle.type === 'helicopter') return false;
+    if (!this.alive || this.parachuting || this.fireCooldown > 0 || this.reloadTimer > 0) return false;
+    if (this.vehicle && (this.vehicle.type !== 'jeep' || this.seatIndex === 0)) return false;
     return true;
   }
 

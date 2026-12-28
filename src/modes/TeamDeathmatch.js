@@ -11,9 +11,9 @@ export class TeamDeathmatchMode extends BaseMode {
   }
 
   onStart() {
-    // Scale kill goal nicely with team size
-    const perTeam = this.engine.teamSize || 3;
-    this.config.killsToWin = Math.max(10, perTeam * 5);
+    // Generous kill target scaled by team size (25 up to 200 for 20v20)
+    const perTeam = this.engine.teamSize || 5;
+    this.config.killsToWin = Math.max(25, perTeam * 10);
   }
 
   onSoldierKilled(victim, attacker) {

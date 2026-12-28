@@ -20,13 +20,13 @@
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-card">
-        <div class="menu-badge">3RD PERSON TACTICAL SANDBOX</div>
+        <div class="menu-badge">COMBINED-ARMS 3RD PERSON SANDBOX</div>
         <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
-        <p class="menu-subtitle">Large 400m destructible battlefields, hitscan guns with falloff, shields, loot drops, jeeps, and FLIR gunships.</p>
+        <p class="menu-subtitle">Alouette III helicopters, SAM &amp; Flak AA trucks, Vietnam PBR gunboats, jeeps, parachutes &amp; destructible hills.</p>
 
         <div class="menu-grid">
           <div class="setting-group">
-            <label>MAP <span class="hint">(400x400 Destructible &bull; Live Preview)</span></label>
+            <label>MAP <span class="hint">(400x400 Destructible + Rivers &bull; Live Preview)</span></label>
             <div class="pill-row" id="map-pills"></div>
             <div class="model-desc" id="map-desc"></div>
           </div>
@@ -45,12 +45,6 @@
           <div class="setting-group">
             <label>GAME MODE <span class="hint">(Pluggable)</span></label>
             <div class="pill-row" id="game-mode-pills"></div>
-          </div>
-
-          <div class="setting-group">
-            <label>SOLDIER MODEL <span class="hint">(Size &amp; Motion)</span></label>
-            <div class="pill-row" id="model-pills"></div>
-            <div class="model-desc" id="model-desc"></div>
           </div>
 
           <div class="setting-group settings-sliders">
@@ -78,18 +72,18 @@
         </div>
 
         <div class="controls-strip">
-          <div><kbd>WASD</kbd> Move</div>
+          <div><kbd>WASD</kbd> Move / Drive / Steer</div>
           <div><kbd>Ctrl / C</kbd> Crouch / Heli Down</div>
-          <div><kbd>Space</kbd> Jump / Heli Up</div>
-          <div><kbd>V</kbd> Heli FLIR Minigun Cam</div>
+          <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
+          <div><kbd>V</kbd> Heli FLIR 6000 RPM Cam</div>
           <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
-          <div><kbd>LMB</kbd> Fire (Hitscan)</div>
-          <div><kbd>RMB</kbd> Aim / Sniper 4x / Missiles</div>
+          <div><kbd>X</kbd> Helicopter Flares</div>
+          <div><kbd>LMB</kbd> Fire / Launch SAM</div>
+          <div><kbd>RMB</kbd> Aim / Sniper 4x / Rockets</div>
           <div><kbd>G</kbd> Grenade &bull; <kbd>R</kbd> Reload</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
-          <div><kbd>F</kbd> Jeep Driver / Rear Gunner</div>
-          <div><kbd>B</kbd> Point Shop</div>
-          <div><kbd>Tab</kbd> Scoreboard</div>
+          <div><kbd>F</kbd> Switch Vehicle Seat</div>
+          <div><kbd>B</kbd> Shop &bull; <kbd>Tab</kbd> Scores</div>
         </div>
       </div>
     </div>
@@ -109,7 +103,6 @@
 
     <!-- In-Game HUD -->
     <div id="hud" class="hidden">
-      <!-- Top Score & Mode Banner -->
       <div class="hud-top">
         <div class="team-score blue">
           <span class="team-label">BLUE</span>
@@ -128,8 +121,17 @@
         </div>
       </div>
 
-      <!-- Center Announcement Toast -->
       <div id="banner-toast" class="hidden"></div>
+
+      <!-- Helicopter SAM Lock / Incoming Warning Alarm -->
+      <div id="heli-warning" class="hidden">⚠ MISSILE LOCK WARNING! PRESS [X] FOR FLARES ⚠</div>
+
+      <!-- Mobile AA (SAM 4s Lock / Flak Traverse) HUD -->
+      <div id="aa-hud" class="hidden">
+        <div class="aa-title" id="aa-title">SAM LAUNCHER</div>
+        <div class="aa-bar-bg"><div class="aa-bar-fill" id="aa-lock-fill"></div></div>
+        <div class="aa-status" id="aa-status">AIM AT ENEMY HELI FOR 4s</div>
+      </div>
 
       <!-- Sniper 4x Scope Overlay -->
       <div id="sniper-scope" class="hidden">
@@ -160,9 +162,9 @@
           <div class="hs-line h"></div>
           <div class="hs-line v"></div>
           <div class="hs-dot"></div>
-          <div class="hs-rec">&bull; FLIR CAM [30MM MINIGUN]</div>
-          <div class="hs-header" id="heli-scope-mode">STABILIZED FLIR &bull; HOVER</div>
-          <div class="hs-footer">LMB: MINIGUN &bull; RMB: MISSILES &bull; [SPC/CTRL] ALT &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
+          <div class="hs-rec">&bull; FLIR CAM [M134 6000 RPM]</div>
+          <div class="hs-header" id="heli-scope-mode">FLIR HOVER</div>
+          <div class="hs-footer">LMB: 6000 RPM MINIGUN &bull; RMB: ROCKETS &bull; [X] FLARES &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
         </div>
       </div>
 
@@ -186,14 +188,15 @@
             <div>ALT <span id="heli-alt">0</span>m</div>
             <div>SPD <span id="heli-spd">0</span></div>
             <div>ARMOR <span id="heli-armor">240</span></div>
-            <div>FLIR MODE: <span id="heli-mode-pref">HOVER</span> [H]</div>
+            <div>FLARES <span id="heli-flares">READY [X]</span></div>
+            <div>FLIR: <span id="heli-mode-pref">HOVER</span> [H]</div>
           </div>
           <div class="heli-horizon-wrap">
             <div id="heli-horizon"></div>
           </div>
           <div class="heli-readout right">
-            <div>LMB: MINIGUN</div>
-            <div>RMB: MISSILES <span id="heli-rockets">READY</span></div>
+            <div>LMB: 6000 RPM MINIGUN</div>
+            <div>RMB: ROCKETS <span id="heli-rockets">READY</span></div>
             <div>[V] FLIR <span id="heli-space-label">HOVER</span> CAM</div>
             <div>[SPACE / CTRL] UP / DOWN</div>
           </div>
@@ -203,32 +206,23 @@
         </div>
       </div>
 
-      <!-- Interaction Prompt -->
       <div id="interact-prompt" class="hidden"></div>
-
-      <!-- Vehicle Status Pill -->
       <div id="vehicle-banner" class="hidden"></div>
-
-      <!-- Kill Feed (Top Right) -->
       <div id="kill-feed"></div>
 
-      <!-- Mini Radar (Top Left) -->
       <div id="minimap-wrap">
         <canvas id="minimap" width="150" height="150"></canvas>
         <div class="minimap-hint">[B] SHOP &bull; [ESC] SETTINGS</div>
       </div>
 
-      <!-- Red / Shield Damage Screen Flash -->
       <div id="damage-flash"></div>
 
-      <!-- Respawn Overlay -->
       <div id="respawn-banner" class="hidden">
         <div class="respawn-title">ELIMINATED</div>
         <div class="respawn-sub" id="respawn-timer">Respawning in 3...</div>
         <div class="respawn-tip">Press <kbd>B</kbd> to spend your points in the Shop!</div>
       </div>
 
-      <!-- Bottom Left: Shield, Health & Points -->
       <div class="hud-bottom-left">
         <div class="points-box">
           <span class="pts-label">POINTS</span>
@@ -245,7 +239,6 @@
         </div>
       </div>
 
-      <!-- Bottom Right: Active Weapon & Slots -->
       <div class="hud-bottom-right">
         <div class="ammo-box">
           <span id="weapon-name">ASSAULT RIFLE</span>
@@ -271,8 +264,6 @@
         </div>
         <div class="shop-section-title">WEAPONS, SHIELDS &amp; GEAR</div>
         <div class="shop-grid" id="shop-items"></div>
-        <div class="shop-section-title">CHARACTER MODEL (FREE LIVE SWAP)</div>
-        <div class="shop-models" id="shop-models"></div>
       </div>
     </div>
 

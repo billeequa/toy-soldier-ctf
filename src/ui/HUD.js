@@ -1,5 +1,4 @@
 import { WEAPON_LIST, SHOP_CONSUMABLES } from '../registries/weapons.js';
-import { listCharacterModels } from '../registries/characterModels.js';
 
 export class HUD {
   constructor() {
@@ -19,11 +18,17 @@ export class HUD {
     this.elHeliAlt = document.getElementById('heli-alt');
     this.elHeliSpd = document.getElementById('heli-spd');
     this.elHeliArmor = document.getElementById('heli-armor');
+    this.elHeliFlares = document.getElementById('heli-flares');
     this.elHeliHorizon = document.getElementById('heli-horizon');
     this.elHeliRockets = document.getElementById('heli-rockets');
     this.elHeliModePref = document.getElementById('heli-mode-pref');
     this.elHeliSpaceLabel = document.getElementById('heli-space-label');
     this.elHeliOrbitPrompt = document.getElementById('heli-orbit-prompt');
+    this.elHeliWarning = document.getElementById('heli-warning');
+    this.elAAHud = document.getElementById('aa-hud');
+    this.elAATitle = document.getElementById('aa-title');
+    this.elAALockFill = document.getElementById('aa-lock-fill');
+    this.elAAStatus = document.getElementById('aa-status');
     this.elInteract = document.getElementById('interact-prompt');
     this.elVehicleBanner = document.getElementById('vehicle-banner');
     this.elKillFeed = document.getElementById('kill-feed');
@@ -43,7 +48,6 @@ export class HUD {
     this.elShopOverlay = document.getElementById('shop-overlay');
     this.elShopPoints = document.getElementById('shop-points');
     this.elShopItems = document.getElementById('shop-items');
-    this.elShopModels = document.getElementById('shop-models');
     this.elScoreboard = document.getElementById('scoreboard-overlay');
     this.elSbBlue = document.getElementById('sb-blue');
     this.elSbRed = document.getElementById('sb-red');
@@ -169,13 +173,12 @@ export class HUD {
       this.elRespawn.classList.add('hidden');
     }
 
-    // Weapon & ammo bar
     const w = player.getActiveWeapon();
-    const crouchTag = player.isCrouching ? ' [CROUCH]' : '';
+    const stateTag = player.parachuting ? ' [PARACHUTE]' : player.isCrouching ? ' [CROUCH]' : '';
     this.elWeaponName.textContent =
       player.reloadTimer > 0
         ? `${w.name.toUpperCase()} (RELOADING...)`
-        : `${w.name.toUpperCase()}${crouchTag}`;
+        : `${w.name.toUpperCase()}${stateTag}`;
     this.elAmmoCur.textContent = String(player.ammo[w.id] ?? 0);
     this.elAmmoMax.textContent = String(w.magSize);
     this.elGrenades.textContent = String(player.grenades);
@@ -198,7 +201,7 @@ export class HUD {
 
     const inHeli = Boolean(player.alive && player.vehicle && player.vehicle.type === 'helicopter');
     const heli = inHeli ? player.vehicle : null;
-    const heliScoped = Boolean(heli && heli.scopeBlend > 0.45);
+    const heliScoped = Boolean(heli && heli.isScopedGunnerActive());
 
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
@@ -206,9 +209,11 @@ export class HUD {
 
     if (heli) {
       const prefUpper = heli.gunnerModePref.toUpperCase();
+      const flareTxt = heli.flareCooldown <= 0 ? 'READY [X]' : `${heli.flareCooldown.toFixed(1)}s`;
       this.elHeliAlt.textContent = String(Math.round(heli.altitudeAGL));
       this.elHeliSpd.textContent = String(Math.round(heli.velocity.length()));
       this.elHeliArmor.textContent = `${Math.ceil(heli.armor)}/${heli.maxArmor}`;
+      this.elHeliFlares.textContent = flareTxt;
       this.elHeliModePref.textContent = prefUpper;
       this.elHeliSpaceLabel.textContent = prefUpper;
       this.elHeliRockets.textContent =
@@ -218,13 +223,60 @@ export class HUD {
       )}deg)`;
       this.elHeliOrbitPrompt.classList.toggle('hidden', heli.flightState !== 'select_orbit');
 
+      // Missile Lock / Incoming Warning Alarm Banner!
+      if (heli.incomingMissile) {
+        this.elHeliWarning.classList.remove('hidden');
+        this.elHeliWarning.textContent = `⚠ INCOMING SAM MISSILE! PRESS [X] FOR FLARES (${flareTxt}) ⚠`;
+      } else if (heli.isBeingLocked) {
+        this.elHeliWarning.classList.remove('hidden');
+        this.elHeliWarning.textContent = `⚠ SAM LOCKING ON! PREPARE FLARES [X] (${flareTxt}) ⚠`;
+      } else {
+        this.elHeliWarning.classList.add('hidden');
+      }
+
       if (heliScoped) {
         const stateText = heli.flightState === 'orbit' ? 'ORBIT LOCKED' : 'HOVER';
         const rkt = heli.rocketCooldown <= 0 ? 'READY' : `${heli.rocketCooldown.toFixed(1)}s`;
-        this.elHeliScopeMode.textContent = `FLIR ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ARMOR ${Math.ceil(heli.armor)} • HULL ${Math.ceil(heli.hp)} • MSL: ${rkt}`;
+        this.elHeliScopeMode.textContent = `FLIR ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ARMOR ${Math.ceil(heli.armor)} • FLARES ${flareTxt} • RKT ${rkt}`;
+      }
+    } else {
+      this.elHeliWarning.classList.add('hidden');
+    }
+
+    // Mobile AA Trailer HUD (SAM 4s Lock Bar OR Flak Traverse Status!)
+    const inAAGunner = Boolean(
+      player.alive && player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1
+    );
+    this.elAAHud.classList.toggle('hidden', !inAAGunner);
+    if (inAAGunner) {
+      const aa = player.vehicle;
+      if (aa.aaKind === 'sam') {
+        this.elAATitle.textContent = `HEAT-SEEKING SAM LAUNCHER (${aa.samAmmo}/4)`;
+        const pct = Math.min(100, (aa.lockTimer / aa.lockRequired) * 100);
+        this.elAALockFill.style.width = `${pct}%`;
+        this.elAALockFill.style.background = pct >= 100 ? '#ef4444' : '#fbbf24';
+        if (aa.samReloadTimer > 0) {
+          this.elAAStatus.textContent = `RELOADING SAM POD (${aa.samReloadTimer.toFixed(1)}s)...`;
+        } else if (pct >= 100) {
+          this.elAAStatus.textContent = 'LOCK ACQUIRED! PRESS [LMB] TO LAUNCH SAM!';
+        } else if (aa.lockTimer > 0.05) {
+          this.elAAStatus.textContent = `LOCKING ENEMY HELI: ${aa.lockTimer.toFixed(1)}s / 4.0s — KEEP AIMED!`;
+        } else {
+          this.elAAStatus.textContent = 'AIM AT ENEMY HELICOPTER FOR 4.0s TO LOCK';
+        }
+      } else {
+        this.elAATitle.textContent = 'TWIN FLAK AUTOCANNON (SLOW HEAVY TRAVERSE)';
+        let yawErr = Math.abs(aa.desiredTurretYaw - aa.turretYaw);
+        while (yawErr > Math.PI) yawErr = Math.abs(yawErr - Math.PI * 2);
+        const aligned = Math.max(0, 100 - yawErr * 120);
+        this.elAALockFill.style.width = `${aligned}%`;
+        this.elAALockFill.style.background = aligned > 85 ? '#4ade80' : '#f59e0b';
+        this.elAAStatus.textContent =
+          aligned > 85 ? 'BARRELS ON TARGET — [LMB] FIRE AIRBURST FLAK!' : 'SLEWING HEAVY FLAK TURRET...';
       }
     }
 
+    // Vehicle Banner / Enter Prompt
     if (player.vehicle) {
       this.elInteract.classList.add('hidden');
       this.elVehicleBanner.classList.remove('hidden');
@@ -238,28 +290,46 @@ export class HUD {
               : v.flightState === 'select_orbit'
                 ? 'PICK ORBIT POS'
                 : 'FREE FLIGHT';
-        this.elVehicleBanner.textContent = `GUNSHIP [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR CAM | [H] ${v.gunnerModePref.toUpperCase()} | [E] EXIT`;
+        this.elVehicleBanner.textContent = `ALOUETTE III [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR | [H] ${v.gunnerModePref.toUpperCase()} | [X] FLARES | [E] BAIL (CHUTE)`;
+      } else if (v.type === 'aa_truck') {
+        const seat = player.seatIndex === 0 ? 'TOW TRUCK DRIVER' : `TOWED ${v.aaKind.toUpperCase()} OPERATOR`;
+        this.elVehicleBanner.textContent = `MOBILE AA (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH TRUCK / AA | [E] EXIT`;
+      } else if (v.type === 'gunboat') {
+        const seat = player.seatIndex === 0 ? 'HELMSMAN + BOW TWIN .50' : 'AFT 360° TURRET GUNNER';
+        this.elVehicleBanner.textContent = `PBR RIVER GUNBOAT (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH SEAT | [E] EXIT`;
       } else {
-        const seatLabel =
-          player.seatIndex === 0
-            ? 'DRIVER (3RD PERSON)'
-            : `REAR GUNNER #${player.seatIndex} (360° AIM)`;
+        const seatLabel = player.seatIndex === 0 ? 'DRIVER (3P)' : `REAR GUNNER #${player.seatIndex} (360° AIM)`;
         const rearCount = v.occupants.slice(1).filter(Boolean).length;
-        this.elVehicleBanner.textContent = `JEEP ${seatLabel} — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | GUNNERS: ${rearCount}/2 | [F] SEAT | [E] EXIT`;
+        this.elVehicleBanner.textContent = `JEEP ${seatLabel} — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | GUNNERS: ${rearCount}/2 | [F] SEAT | [E] EXIT`;
       }
+    } else if (player.parachuting) {
+      this.elInteract.classList.add('hidden');
+      this.elVehicleBanner.classList.remove('hidden');
+      this.elVehicleBanner.textContent = 'PARACHUTE DEPLOYED — WASD TO STEER LANDING | [SPACE] CUT CHUTE';
     } else {
       this.elVehicleBanner.classList.add('hidden');
       const nearby = engine.findNearestEnterableVehicle(player);
       if (nearby && player.alive) {
         this.elInteract.classList.remove('hidden');
         if (nearby.type === 'helicopter') {
-          this.elInteract.textContent = 'Press [E] to pilot Attack Helicopter (FLIR Minigun & Missiles)';
+          this.elInteract.textContent = 'Press [E] to pilot Alouette III Helicopter (6000 RPM Minigun & Flares)';
+        } else if (nearby.type === 'aa_truck') {
+          const onTrailer = nearby.isNearTrailer(player.position);
+          const label = nearby.aaKind === 'sam' ? 'Heat-Seeking SAM Launcher' : 'Twin Flak Gun';
+          this.elInteract.textContent = onTrailer
+            ? `Press [E] to operate Towed ${label}`
+            : `Press [E] to drive AA Tow Truck (${label})`;
+        } else if (nearby.type === 'gunboat') {
+          const aft = nearby.isNearAftGun(player.position);
+          this.elInteract.textContent = aft
+            ? 'Press [E] to man PBR River Gunboat Aft 360° Turret'
+            : 'Press [E] to pilot PBR River Gunboat (Steer + Bow Twin .50)';
         } else {
           const seatHint =
             nearby.isNearRearBed(player.position) && nearby.hasOpenRearSeat()
               ? 'Jump into Jeep Rear Bed (360° Gunner)'
               : nearby.occupants[0] === null
-                ? 'Drive Armored Jeep (3rd Person)'
+                ? 'Drive Military Jeep (3rd Person)'
                 : 'Jump into Jeep Rear Bed (360° Gunner)';
           this.elInteract.textContent = `Press [E] to ${seatHint}`;
         }
@@ -270,9 +340,7 @@ export class HUD {
 
     const showSb = engine.input.isDown('Tab') && !engine.shopOpen && !engine.paused;
     this.elScoreboard.classList.toggle('hidden', !showSb);
-    if (showSb) {
-      this._renderScoreboard(engine);
-    }
+    if (showSb) this._renderScoreboard(engine);
 
     this._renderMinimap(engine);
   }
@@ -335,21 +403,6 @@ export class HUD {
       card.appendChild(btn);
       this.elShopItems.appendChild(card);
     }
-
-    this.elShopModels.innerHTML = '';
-    for (const m of listCharacterModels()) {
-      const btn = document.createElement('button');
-      btn.className = `pill${player.modelDef.id === m.id ? ' active' : ''}`;
-      btn.textContent = `${m.name} (${m.scale}x)`;
-      btn.title = m.description;
-      btn.onclick = () => {
-        player.setModel(m.id);
-        engine.selectedModelId = m.id;
-        engine.sound.playHop(m.hopSoundPitch, true);
-        this.renderShop(engine);
-      };
-      this.elShopModels.appendChild(btn);
-    }
   }
 
   _renderScoreboard(engine) {
@@ -391,6 +444,19 @@ export class HUD {
             : 'rgba(30, 56, 36, 0.85)';
     ctx.fillRect(0, 0, w, h);
 
+    // Draw river ribbon on minimap
+    if (typeof engine.terrain.mapDef.riverCenterX === 'function') {
+      ctx.strokeStyle = 'rgba(34, 180, 214, 0.55)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      for (let z = -halfWorld; z <= halfWorld; z += 16) {
+        const p = toMap(engine.terrain.mapDef.riverCenterX(z), z);
+        if (z === -halfWorld) ctx.moveTo(p.mx, p.my);
+        else ctx.lineTo(p.mx, p.my);
+      }
+      ctx.stroke();
+    }
+
     const bb = toMap(engine.terrain.blueBase.x, engine.terrain.blueBase.z);
     ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
     ctx.beginPath();
@@ -406,7 +472,14 @@ export class HUD {
     for (const v of engine.vehicles) {
       if (!v.alive) continue;
       const p = toMap(v.position.x, v.position.z);
-      ctx.fillStyle = v.type === 'helicopter' ? '#fde047' : '#cbd5e1';
+      ctx.fillStyle =
+        v.type === 'helicopter'
+          ? '#fde047'
+          : v.type === 'aa_truck'
+            ? '#fb923c'
+            : v.type === 'gunboat'
+              ? '#38bdf8'
+              : '#e2e8f0';
       ctx.fillRect(p.mx - 3, p.my - 3, 6, 6);
     }
 
@@ -415,7 +488,7 @@ export class HUD {
       const p = toMap(s.position.x, s.position.z);
       ctx.fillStyle = s.isPlayer ? '#fef08a' : s.team === 'blue' ? '#60a5fa' : '#f87171';
       ctx.beginPath();
-      ctx.arc(p.mx, p.my, s.isPlayer ? 3.8 : 2.1, 0, Math.PI * 2);
+      ctx.arc(p.mx, p.my, s.isPlayer ? 3.8 : 2.0, 0, Math.PI * 2);
       ctx.fill();
     }
 

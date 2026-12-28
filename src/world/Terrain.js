@@ -25,11 +25,23 @@ export class Terrain {
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
     this._detailTexture = this._createGroundDetailTexture();
+    this._waterMesh = null;
     this._buildSkyDome();
     this._buildTerrainMesh();
     this._buildWaterPlane();
     this._buildBases();
     this._buildCoverAndProps();
+  }
+
+  getWaterLevel() {
+    return this.mapDef.waterLevel !== undefined ? this.mapDef.waterLevel : null;
+  }
+
+  update(dt) {
+    if (this._waterMesh && this._waterMesh.material.map) {
+      this._waterMesh.material.map.offset.x += dt * 0.035;
+      this._waterMesh.material.map.offset.y += dt * 0.02;
+    }
   }
 
   getHeight(x, z) {
@@ -289,21 +301,40 @@ export class Terrain {
 
   _buildWaterPlane() {
     if (this.mapDef.waterLevel === null || this.mapDef.waterLevel === undefined) return;
+    // Procedural shimmering water normal/albedo canvas texture
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 420; i++) {
+      const a = 0.06 + Math.random() * 0.14;
+      ctx.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${a})` : `rgba(180,235,255,${a})`;
+      ctx.fillRect(Math.random() * 128, Math.random() * 128, 10 + Math.random() * 18, 2);
+    }
+    const wTex = new THREE.CanvasTexture(c);
+    wTex.wrapS = THREE.RepeatWrapping;
+    wTex.wrapT = THREE.RepeatWrapping;
+    wTex.repeat.set(28, 28);
+
     const size = this.halfSize * 2.05;
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
       new THREE.MeshStandardMaterial({
-        color: 0x18b4d6,
+        color: this.mapDef.waterColor || 0x18b4d6,
+        map: wTex,
         transparent: true,
-        opacity: 0.72,
-        roughness: 0.14,
-        metalness: 0.22,
+        opacity: 0.78,
+        roughness: 0.12,
+        metalness: 0.28,
       })
     );
     water.rotation.x = -Math.PI / 2;
     water.position.y = this.mapDef.waterLevel;
     water.receiveShadow = true;
     this.group.add(water);
+    this._waterMesh = water;
   }
 
   _buildBases() {
@@ -404,6 +435,24 @@ export class Terrain {
     const x = center.x + dir * 20;
     const z = center.z + dir * 4;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
+  }
+
+  getAASpawnPos(team, kind = 'sam') {
+    const center = team === 'blue' ? this.blueBase : this.redBase;
+    const dir = team === 'blue' ? 1 : -1;
+    // Park SAM truck on one flank of base and Flak truck on the other!
+    const ox = kind === 'sam' ? -dir * 12 : dir * 10;
+    const oz = dir * 22;
+    const x = center.x + ox;
+    const z = center.z + oz;
+    return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
+  }
+
+  getBoatSpawnPos(team) {
+    const z = team === 'blue' ? -112 : 112;
+    const rx = typeof this.mapDef.riverCenterX === 'function' ? this.mapDef.riverCenterX(z) : 44;
+    const wy = this.getWaterLevel() ?? 2.3;
+    return new THREE.Vector3(rx, wy - 0.15, z);
   }
 
   _buildCoverAndProps() {

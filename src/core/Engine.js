@@ -9,6 +9,7 @@ import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
 import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
+import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
 import { HUD } from '../ui/HUD.js';
@@ -39,10 +40,10 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.18, 560);
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.18, 580);
     this.cameraRig = new CameraRig(this.camera);
     this.input = new InputManager(canvas);
     this.sound = new SoundFX();
@@ -72,7 +73,7 @@ export class GameEngine {
     this.matchEnded = false;
     this.teamSize = 5;
     this.selectedModeId = 'ctf';
-    this.selectedModelId = 'toy_soldier';
+    this.selectedModelId = 'soldier';
 
     this.soldiers = [];
     this.bots = [];
@@ -110,16 +111,16 @@ export class GameEngine {
   }
 
   _setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6b32, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3b6930, 0.98);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5dc, 1.55);
-    this.sunLight.position.set(110, 175, 75);
+    this.sunLight = new THREE.DirectionalLight(0xfff4d6, 1.65);
+    this.sunLight.position.set(115, 180, 75);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 480;
-    const d = 210;
+    this.sunLight.shadow.camera.far = 490;
+    const d = 215;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -127,16 +128,24 @@ export class GameEngine {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
 
-    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
+    // Subtle cool sky rim-bounce directional fill for richer 3D shading
+    const fillLight = new THREE.DirectionalLight(0x9ec5fe, 0.42);
+    fillLight.position.set(-90, 80, -110);
+    this.scene.add(fillLight);
+
+    // Soft stylized multi-puff volumetric clouds
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, transparent: true, opacity: 0.82 });
     const cloudPositions = [
-      [-95, 92, -70], [80, 98, -35], [-40, 95, 95], [115, 88, 105], [-125, 96, 40], [35, 102, -135],
+      [-105, 96, -75], [85, 102, -40], [-45, 98, 95], [120, 92, 110], [-130, 100, 35], [40, 106, -135],
     ];
     for (const [cx, cy, cz] of cloudPositions) {
       const cloud = new THREE.Group();
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(24, 5.2, 13), cloudMat);
-      const b2 = new THREE.Mesh(new THREE.BoxGeometry(15, 6.2, 10), cloudMat);
-      b2.position.set(6, 2.5, 1.5);
-      cloud.add(b1, b2);
+      for (const [ox, oy, oz, r] of [[0, 0, 0, 9], [8, 1.5, 2, 7.5], [-8, -0.5, -1, 7], [3, 3.2, -2, 6]]) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), cloudMat);
+        puff.scale.set(1.3, 0.65, 1.0);
+        puff.position.set(ox, oy, oz);
+        cloud.add(puff);
+      }
       cloud.position.set(cx, cy, cz);
       this.scene.add(cloud);
     }
@@ -172,13 +181,12 @@ export class GameEngine {
     }
   }
 
-  startMatch({ teamSize = 5, modeId = 'ctf', modelId = 'toy_soldier', mapId = 'rolling_hills' }) {
+  startMatch({ teamSize = 5, modeId = 'ctf', mapId = 'rolling_hills' }) {
     this._clearMatch();
     this.loadMap(mapId);
 
     this.teamSize = teamSize;
     this.selectedModeId = modeId;
-    this.selectedModelId = modelId;
     this.running = true;
     this.paused = false;
     this.shopOpen = false;
@@ -190,7 +198,7 @@ export class GameEngine {
       name: 'YOU',
       team: 'blue',
       isPlayer: true,
-      modelId,
+      modelId: 'soldier',
       scene: this.scene,
     });
     this.soldiers.push(this.player);
@@ -204,7 +212,7 @@ export class GameEngine {
         name: BOT_NAMES_BLUE[i % BOT_NAMES_BLUE.length],
         team: 'blue',
         isPlayer: false,
-        modelId: 'toy_soldier',
+        modelId: 'soldier',
         scene: this.scene,
       });
       this.soldiers.push(bot);
@@ -218,7 +226,7 @@ export class GameEngine {
         name: BOT_NAMES_RED[i % BOT_NAMES_RED.length],
         team: 'red',
         isPlayer: false,
-        modelId: 'toy_soldier',
+        modelId: 'soldier',
         scene: this.scene,
       });
       this.soldiers.push(bot);
@@ -226,36 +234,49 @@ export class GameEngine {
       this.respawnSoldier(bot);
     }
 
-    this.vehicles.push(
-      new JeepVehicle({
-        id: 'blue_jeep',
-        team: 'blue',
-        spawnPos: this.terrain.getJeepPadPos('blue'),
-        spawnYaw: 0,
-        scene: this.scene,
-      }),
-      new JeepVehicle({
-        id: 'red_jeep',
-        team: 'red',
-        spawnPos: this.terrain.getJeepPadPos('red'),
-        spawnYaw: Math.PI,
-        scene: this.scene,
-      }),
-      new HelicopterVehicle({
-        id: 'blue_heli',
-        team: 'blue',
-        spawnPos: this.terrain.getHelipadPos('blue'),
-        spawnYaw: 0,
-        scene: this.scene,
-      }),
-      new HelicopterVehicle({
-        id: 'red_heli',
-        team: 'red',
-        spawnPos: this.terrain.getHelipadPos('red'),
-        spawnYaw: Math.PI,
-        scene: this.scene,
-      })
-    );
+    // Spawn full combined-arms motor pool for BOTH teams!
+    for (const team of ['blue', 'red']) {
+      const yaw = team === 'blue' ? 0 : Math.PI;
+      this.vehicles.push(
+        new JeepVehicle({
+          id: `${team}_jeep`,
+          team,
+          spawnPos: this.terrain.getJeepPadPos(team),
+          spawnYaw: yaw,
+          scene: this.scene,
+        }),
+        new HelicopterVehicle({
+          id: `${team}_heli`,
+          team,
+          spawnPos: this.terrain.getHelipadPos(team),
+          spawnYaw: yaw,
+          scene: this.scene,
+        }),
+        new AATruckVehicle({
+          id: `${team}_sam`,
+          aaKind: 'sam',
+          team,
+          spawnPos: this.terrain.getAASpawnPos(team, 'sam'),
+          spawnYaw: yaw,
+          scene: this.scene,
+        }),
+        new AATruckVehicle({
+          id: `${team}_flak`,
+          aaKind: 'flak',
+          team,
+          spawnPos: this.terrain.getAASpawnPos(team, 'flak'),
+          spawnYaw: yaw,
+          scene: this.scene,
+        }),
+        new GunboatVehicle({
+          id: `${team}_boat`,
+          team,
+          spawnPos: this.terrain.getBoatSpawnPos(team),
+          spawnYaw: yaw,
+          scene: this.scene,
+        })
+      );
+    }
 
     const modeDef = getGameMode(modeId);
     const mapDef = getMap(mapId);
@@ -336,11 +357,14 @@ export class GameEngine {
 
   findNearestEnterableVehicle(soldier) {
     let best = null;
-    let bestDist = 5.8;
+    let bestDist = 6.6;
     for (const v of this.vehicles) {
       if (!v.alive || !v.hasOpenSeat()) continue;
       if (v.hasEnemyOccupant(soldier.team)) continue;
-      const d = soldier.position.distanceTo(v.position);
+      let d = soldier.position.distanceTo(v.position);
+      if (v.type === 'aa_truck' && v.trailerPos) {
+        d = Math.min(d, soldier.position.distanceTo(v.trailerPos));
+      }
       if (d < bestDist) {
         bestDist = d;
         best = v;
@@ -368,71 +392,108 @@ export class GameEngine {
     const { dx, dy } = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
 
-    // Vehicle Enter / Exit (`E`) and Jeep Seat Switch (`F`)
+    // Vehicle Enter / Exit (`E`) and Seat Switch (`F`)
     if (this.input.wasPressed('KeyE')) {
       if (p.vehicle) {
         const oldVeh = p.vehicle;
-        oldVeh.removeOccupant(p);
+        oldVeh.removeOccupant(p, this);
         this.cameraRig.yaw = oldVeh.yaw;
         this.cameraRig.pitch = -0.12;
         this.sound.playVehicleToggle(false);
       } else {
         const v = this.findNearestEnterableVehicle(p);
         if (v) {
-          const preferDriver = v.type === 'jeep' ? !v.isNearRearBed(p.position) : true;
+          let preferDriver = true;
+          if (v.type === 'jeep') preferDriver = !v.isNearRearBed(p.position);
+          else if (v.type === 'aa_truck') preferDriver = !v.isNearTrailer(p.position);
+          else if (v.type === 'gunboat') preferDriver = !v.isNearAftGun(p.position);
+
           if (v.addOccupant(p, preferDriver)) {
             this.sound.playVehicleToggle(true);
             if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('HELI: [SPACE/CTRL] ALTITUDE | [V] FLIR HOVER/ORBIT CAM | [H] TOGGLE MODE', 3.4);
+              this.hud.showBanner('ALOUETTE III: [SPC/CTRL] ALT | [V] FLIR 6000RPM | [H] HOVER/ORBIT | [X] FLARES', 3.4);
+            } else if (v.type === 'aa_truck') {
+              if (p.seatIndex === 1) {
+                this.cameraRig.yaw = v.turretYaw;
+                this.cameraRig.pitch = v.turretPitch;
+                this.hud.showBanner(
+                  v.aaKind === 'sam'
+                    ? 'SAM LAUNCHER: AIM AT ENEMY HELI FOR 4s TO LOCK, THEN [LMB] FIRE! [F] DRIVE TRUCK'
+                    : 'TWIN FLAK GUN (SLOW TRAVERSE): TRACK AIRCRAFT & [LMB] AIRBURST! [F] DRIVE TRUCK',
+                  3.2
+                );
+              } else {
+                this.cameraRig.yaw = v.yaw;
+                this.hud.showBanner('AA TOW TRUCK DRIVER — [F] HOP ONTO TOWED AA GUN!', 2.4);
+              }
+            } else if (v.type === 'gunboat') {
+              this.cameraRig.yaw = v.yaw;
+              this.hud.showBanner(
+                p.seatIndex === 0
+                  ? 'PBR RIVER GUNBOAT: WASD STEER + LMB BOW TWIN .50 | [F] AFT TURRET'
+                  : 'PBR AFT 360° TURRET GUNNER — [F] HELM SEAT',
+                2.6
+              );
             } else if (p.seatIndex > 0) {
-              this.hud.showBanner('JEEP REAR GUNNER — SPIN 360° & SHOOT! [F] TO DRIVE', 2.4);
+              this.hud.showBanner('JEEP REAR GUNNER — SPIN 360° & SHOOT! [F] DRIVE', 2.4);
             } else {
               this.cameraRig.yaw = v.yaw;
-              this.hud.showBanner('JEEP DRIVER — [F] TO HOP IN BACK & SHOOT!', 2.2);
+              this.hud.showBanner('JEEP DRIVER — [F] HOP IN BACK & SHOOT!', 2.2);
             }
           }
         }
       }
     }
 
-    if (this.input.wasPressed('KeyF') && p.vehicle && p.vehicle.type === 'jeep') {
+    if (this.input.wasPressed('KeyF') && p.vehicle && p.vehicle.occupants.length > 1) {
       if (p.vehicle.switchSeat(p)) {
         this.sound.playVehicleToggle(p.seatIndex > 0);
-        this.hud.showBanner(
-          p.seatIndex === 0 ? 'SWITCHED TO DRIVER SEAT' : `SWITCHED TO REAR GUNNER #${p.seatIndex} — SPIN & SHOOT!`,
-          1.6
-        );
+        if (p.vehicle.type === 'aa_truck') {
+          this.hud.showBanner(
+            p.seatIndex === 0 ? 'SWITCHED TO AA TRUCK DRIVER' : `SWITCHED TO TOWED ${p.vehicle.aaKind.toUpperCase()} GUNNER`,
+            1.8
+          );
+        } else if (p.vehicle.type === 'gunboat') {
+          this.hud.showBanner(
+            p.seatIndex === 0 ? 'SWITCHED TO PBR HELMSMAN + BOW GUN' : 'SWITCHED TO PBR AFT 360° TURRET',
+            1.8
+          );
+        } else {
+          this.hud.showBanner(
+            p.seatIndex === 0 ? 'SWITCHED TO DRIVER SEAT' : `SWITCHED TO REAR GUNNER #${p.seatIndex}`,
+            1.6
+          );
+        }
       }
     }
 
     for (let slot = 1; slot <= 5; slot++) {
-      if (this.input.wasPressed(`Digit${slot}`)) {
-        p.selectWeaponBySlot(slot);
-      }
+      if (this.input.wasPressed(`Digit${slot}`)) p.selectWeaponBySlot(slot);
     }
     if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     if (this.input.wasPressed('KeyR')) p.startReload(this);
 
-    // Control Branch 1: Helicopter (Space/Ctrl Altitude + [V] FLIR Hover/Orbit Minigun + [H] Mode Toggle)
+    // Branch 1: Alouette III Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
       heli.applyLook(dx, dy, this.settings.lookSensitivity, this.settings.adsSensitivity);
 
       if (this.input.wasPressed('KeyH')) {
         const nextMode = heli.toggleGunnerModePref(this);
-        this.hud.showBanner(`HELI FLIR MODE: ${nextMode.toUpperCase()} (PRESS [V] TO ENGAGE)`, 2.0);
+        this.hud.showBanner(`HELI FLIR MODE: ${nextMode.toUpperCase()} (PRESS [V])`, 2.0);
       }
-
       if (this.input.wasPressed('KeyV')) {
         const msg = heli.handleGunnerCamToggle(this.terrain, this);
         if (msg) this.hud.showBanner(msg, 2.4);
       }
+      if (this.input.wasPressed('KeyX')) {
+        heli.deployFlares(this);
+      }
 
       const fwd = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const strafe = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
-      // Spacebar = Ascend, Ctrl (or C) = Descend!
       const lift =
         (this.input.isDown('Space') ? 1 : 0) -
         (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
@@ -442,19 +503,19 @@ export class GameEngine {
       this.cameraRig.update(dt, p, this.terrain, false);
 
       if (heli.flightState === 'select_orbit') {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 300);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
         heli.updateOrbitMarkerAim(aimPt, this.terrain);
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) {
           const msg = heli.confirmOrbitTarget(this.terrain, this);
           if (msg) this.hud.showBanner(msg, 2.4);
         } else if (this.input.wasMousePressed(2)) {
           heli.cancelOrbitSelect(this);
-          this.hud.showBanner('ORBIT SELECTION CANCELLED', 1.4);
+          this.hud.showBanner('ORBIT CANCELLED', 1.4);
         }
       } else {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 340);
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-          heli.fireMinigun(this, aimPt);
+          heli.fireMinigun(dt, this, aimPt);
         }
         if (this.input.isMouseDown(2) && this.input.isPointerLocked) {
           heli.fireRockets(this, aimPt);
@@ -463,15 +524,64 @@ export class GameEngine {
       return;
     }
 
-    // Control Branch 2: Driving Jeep (3rd Person)
+    // Branch 2: Mobile AA Truck (Driver OR Towed SAM/Flak Operator)
+    if (p.vehicle && p.vehicle.type === 'aa_truck') {
+      const aa = p.vehicle;
+      const isAiming = this.input.isMouseDown(2);
+      if (p.seatIndex === 0) {
+        this.cameraRig.applyLook(dx, dy, -0.75, 0.55);
+        const throttle = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
+        const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
+        aa.setDriveInput(throttle, steer, this.input.isDown('Space'));
+        if (Math.abs(dx) < 0.5 && Math.abs(aa.speed) > 2.5) {
+          let diff = aa.yaw - this.cameraRig.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.cameraRig.yaw += diff * (1 - Math.exp(-2.2 * dt));
+        }
+      } else {
+        this.cameraRig.applyLook(dx, dy, -0.18, 1.25);
+        aa.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
+        if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
+          aa.fireAA(this);
+        }
+      }
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      this.cameraRig.update(dt, p, this.terrain, isAiming);
+      return;
+    }
+
+    // Branch 3: Vietnam PBR River Gunboat (Steer + Bow Gun OR 360° Aft Gunner!)
+    if (p.vehicle && p.vehicle.type === 'gunboat') {
+      const boat = p.vehicle;
+      const isAiming = this.input.isMouseDown(2);
+      this.cameraRig.applyLook(dx, dy, -0.65, 0.95);
+      p.yaw = this.cameraRig.yaw;
+      p.pitch = this.cameraRig.pitch;
+
+      if (p.seatIndex === 0) {
+        const throttle = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
+        const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
+        boat.setDriveInput(throttle, steer);
+      }
+
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      this.cameraRig.update(dt, p, this.terrain, isAiming);
+
+      if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 280);
+        boat.fireBoatGun(p.seatIndex, aimPt, this);
+      }
+      return;
+    }
+
+    // Branch 4: Jeep Driver
     if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex === 0) {
       const jeep = p.vehicle;
       this.cameraRig.applyLook(dx, dy, -0.75, 0.55);
-
       const throttle = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
-      const brake = this.input.isDown('Space');
-      jeep.setDriveInput(throttle, steer, brake);
+      jeep.setDriveInput(throttle, steer, this.input.isDown('Space'));
 
       if (Math.abs(dx) < 0.5 && Math.abs(jeep.speed) > 3) {
         let diff = jeep.yaw - this.cameraRig.yaw;
@@ -485,12 +595,16 @@ export class GameEngine {
       return;
     }
 
-    // Control Branch 3: Jeep Rear Gunner OR On-Foot 3rd Person (Ctrl = Crouch, RMB Sniper = 4x Scope!)
+    // Branch 5: Jeep Rear Gunner OR On-Foot (with Parachute cut, Ctrl Crouch, Sniper Scope!)
     this.cameraRig.applyLook(dx, dy);
     const isAiming = this.input.isMouseDown(2);
 
     p.yaw = this.cameraRig.yaw;
     p.pitch = this.cameraRig.pitch;
+
+    if (p.parachuting && this.input.wasPressed('Space')) {
+      p.cutParachute();
+    }
 
     if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex > 0) {
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
@@ -503,7 +617,7 @@ export class GameEngine {
       const moveInput = {
         x: fwd.x * moveF + right.x * moveR,
         z: fwd.z * moveF + right.z * moveR,
-        jump: this.input.isDown('Space'),
+        jump: !p.parachuting && this.input.isDown('Space'),
         sprint: this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'),
         crouch: this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC'),
       };
@@ -526,6 +640,8 @@ export class GameEngine {
     requestAnimationFrame(this._loop);
     const dt = Math.min(0.05, Math.max(0.001, (now - this._lastTime) / 1000));
     this._lastTime = now;
+
+    if (this.terrain) this.terrain.update(dt);
 
     if (!this.running) {
       this._previewAngle += dt * 0.1;
@@ -574,13 +690,12 @@ export class GameEngine {
         this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
       }
 
-      // Slightly lower-res green FLIR camera monitor when in Helicopter Minigun view!
       const inFlirCam = Boolean(
         this.player &&
         this.player.alive &&
         this.player.vehicle &&
         this.player.vehicle.type === 'helicopter' &&
-        this.player.vehicle.scopeBlend > 0.45
+        this.player.vehicle.isScopedGunnerActive()
       );
       this._setPixelRatioIfNeeded(inFlirCam ? 0.42 : this._nativePixelRatio);
 

@@ -5,17 +5,17 @@ function damp(current, target, lambda, dt) {
 }
 
 /**
- * Silky-smooth camera controller supporting:
- * - Fortnite-style over-the-right-shoulder 3rd person (on foot)
- * - Right-click Sniper Scope (1st-person 4x optic zoom with lowered sensitivity!)
- * - 3rd-person Jeep driving & 360° free-aim Jeep rear gunner
- * - 1st-person Helicopter cockpit <-> smooth stabilized Scoped Minigun view (Hover & Orbit!)
+ * Unified camera rig supporting:
+ * - Fortnite-style over-the-right-shoulder 3rd person (zero head-in-crosshair clipping!)
+ * - Right-click 4x Sniper Scope
+ * - 3rd-person Jeep (driver + 360° rear gunner), AA Truck/Trailer, and River Gunboat
+ * - 1st-person Alouette III Helicopter cockpit <-> pure-Euler stabilized FLIR Minigun cam (zero spin/clip!)
  */
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;
     this.yaw = 0;
-    this.pitch = -0.14;
+    this.pitch = -0.12;
     this.sensitivity = 0.0022;
     this.lookSensMult = 1.0;
     this.adsSensMult = 1.0;
@@ -28,17 +28,19 @@ export class CameraRig {
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
-    this._smoothPos = new THREE.Vector3(0, 10, -100);
-    this._smoothPivot = new THREE.Vector3(0, 5, -92);
+    this._smoothPos = new THREE.Vector3(0, 10, -150);
+    this._smoothPivotY = 5;
     this._initialized = false;
   }
 
   addShake(amount) {
-    this.shake = Math.min(1.0, this.shake + amount);
+    this.shake = Math.min(0.9, this.shake + amount);
   }
 
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
-    const adsFactor = this.isSniperScoped ? 0.34 * this.adsSensMult : (1.0 - this.adsAmount * 0.25) * (this.adsAmount > 0.2 ? this.adsSensMult : 1.0);
+    const adsFactor = this.isSniperScoped
+      ? 0.34 * this.adsSensMult
+      : (1.0 - this.adsAmount * 0.22) * (this.adsAmount > 0.2 ? this.adsSensMult : 1.0);
     const sens = this.sensitivity * this.lookSensMult * adsFactor;
     this.yaw -= dx * sens;
     this.pitch -= dy * sens;
@@ -65,7 +67,7 @@ export class CameraRig {
   }
 
   update(dt, player, terrain, isAiming) {
-    this.shake = Math.max(0, this.shake - dt * 3.8);
+    this.shake = Math.max(0, this.shake - dt * 4.0);
     const targetAds = isAiming ? 1 : 0;
     this.adsAmount = damp(this.adsAmount, targetAds, 14, dt);
 
@@ -74,164 +76,205 @@ export class CameraRig {
       return;
     }
 
-    // 1. Helicopter 1st-Person Cockpit <-> Smooth Stabilized Scoped Minigun View!
+    // 1. Alouette III Helicopter: 1st-Person Cockpit OR Clean Pure-Euler Stabilized FLIR Camera!
     if (player.vehicle && player.vehicle.type === 'helicopter') {
       this.isSniperScoped = false;
       const heli = player.vehicle;
-      const sb = heli.scopeBlend; // 0 = cockpit, 1 = stabilized scoped minigun
+      const inFlir = heli.isScopedGunnerActive();
 
-      const targetFov = 74 + (32 - 74) * sb;
-      this.camera.fov = damp(this.camera.fov, targetFov, 12, dt);
-      this.camera.updateProjectionMatrix();
+      if (inFlir) {
+        // Pure gimbal-stabilized FLIR camera below belly (ZERO spinning, ZERO helicopter clipping!)
+        this.camera.fov = damp(this.camera.fov, 32, 14, dt);
+        this.camera.updateProjectionMatrix();
 
-      const cockpitPos = heli.getCockpitWorldPos(new THREE.Vector3());
-      const gunnerPos = heli.getGunnerCamWorldPos(new THREE.Vector3());
-      this._desiredPos.lerpVectors(cockpitPos, gunnerPos, sb);
-      this.camera.position.copy(this._desiredPos);
+        const flirPos = heli.getGunnerCamWorldPos(new THREE.Vector3());
+        this.camera.position.copy(flirPos);
 
-      // Build cockpit quaternion (looking along helicopter local +Z)
-      const cockpitQuat = heli.mesh.quaternion.clone();
-      const flipY = new THREE.Quaternion().setFromAxisAngle(this._up, Math.PI);
-      cockpitQuat.multiply(flipY);
-
-      if (sb > 0.005) {
-        // Gimbal-stabilized turret look quaternion (totally independent of helicopter roll/orbit!)
-        const turretDir = heli.getTurretForward(new THREE.Vector3());
-        const lookMat = new THREE.Matrix4().lookAt(
-          this._desiredPos,
-          this._desiredPos.clone().add(turretDir),
-          this._up
-        );
-        const gunnerQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
-        this.camera.quaternion.copy(cockpitQuat).slerp(gunnerQuat, sb);
+        const lookDir = heli.getTurretForward(new THREE.Vector3());
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(flirPos.clone().add(lookDir));
       } else {
-        this.camera.quaternion.copy(cockpitQuat);
+        this.camera.fov = damp(this.camera.fov, 74, 12, dt);
+        this.camera.updateProjectionMatrix();
+
+        const cockpitPos = heli.getCockpitWorldPos(new THREE.Vector3());
+        this.camera.position.copy(cockpitPos);
+        this.camera.quaternion.copy(heli.mesh.quaternion);
+        this.camera.rotateY(Math.PI);
       }
 
       if (this.shake > 0.001) {
-        const amp = (1 - sb * 0.65) * 0.1;
+        const amp = inFlir ? 0.025 : 0.1;
         this.camera.position.x += (Math.random() - 0.5) * this.shake * amp;
         this.camera.position.y += (Math.random() - 0.5) * this.shake * amp;
       }
       this._smoothPos.copy(this.camera.position);
-      this._smoothPivot.copy(heli.position);
+      this._smoothPivotY = heli.position.y;
       this._initialized = true;
       return;
     }
 
     const weapon = player.getActiveWeapon();
-    const canShootSniper =
-      weapon && weapon.scoped && (!player.vehicle || (player.vehicle.type === 'jeep' && player.seatIndex > 0));
-    this.isSniperScoped = Boolean(canShootSniper && isAiming && this.adsAmount > 0.45);
+    const canAimPersonalWeapon =
+      !player.vehicle || (player.vehicle.type === 'jeep' && player.seatIndex > 0);
+    this.isSniperScoped = Boolean(
+      canAimPersonalWeapon && weapon && weapon.scoped && isAiming && this.adsAmount > 0.42
+    );
 
-    // 2. Sniper 4x Scoped View (On Foot OR Jeep Rear Gunner!)
+    // 2. Sniper 4x Scope
     if (this.isSniperScoped) {
       this.camera.fov = damp(this.camera.fov, weapon.adsFov || 18, 16, dt);
       this.camera.updateProjectionMatrix();
 
       const eye = player.getEyeWorldPosition(new THREE.Vector3());
       const forward = this.getForwardVector(this._forward);
-      this.camera.position.copy(eye).addScaledVector(forward, 0.25);
-      this._lookTarget.copy(this.camera.position).addScaledVector(forward, 80);
+      this.camera.position.copy(eye).addScaledVector(forward, 0.28);
+      this._lookTarget.copy(this.camera.position).addScaledVector(forward, 100);
       this.camera.lookAt(this._lookTarget);
       this._smoothPos.copy(this.camera.position);
-      this._smoothPivot.copy(eye);
-      this._applyShakeOffset(0.08);
+      this._applyShakeOffset(0.06);
       return;
     }
 
-    // 3. Jeep 3rd-Person (Driver vs 360° Rear Gunner)
-    if (player.vehicle && player.vehicle.type === 'jeep') {
-      const jeep = player.vehicle;
-      const isDriver = player.seatIndex === 0;
-      const targetFov = isDriver ? 72 : 68 - this.adsAmount * 18;
+    // 3. Mobile AA Trailer Gunner (SAM / Flak — clean over-turret 3rd/optic view!)
+    if (player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1) {
+      const aa = player.vehicle;
+      const targetFov = isAiming ? 42 : 64;
+      this.camera.fov = damp(this.camera.fov, targetFov, 12, dt);
+      this.camera.updateProjectionMatrix();
+
+      const turretPos = aa.getTurretEyePos(new THREE.Vector3());
+      const forward = this.getForwardVector(this._forward);
+      const right = this.getFlatRight(this._right);
+      const back = isAiming ? 1.8 : 4.6;
+      const up = isAiming ? 0.55 : 1.15;
+
+      this._desiredPos
+        .copy(turretPos)
+        .addScaledVector(right, isAiming ? 0.45 : 0.75)
+        .addScaledVector(forward, -back)
+        .addScaledVector(this._up, up);
+      this._clampToTerrain(this._desiredPos, terrain, 0.7);
+      this._moveCameraSmooth(dt, 22);
+
+      this._lookTarget.copy(turretPos).addScaledVector(forward, 90);
+      this.camera.lookAt(this._lookTarget);
+      this._applyShakeOffset(0.14);
+      return;
+    }
+
+    // 4. Vietnam River Gunboat (Helmsman + Bow Gun OR 360° Turret Gunner!)
+    if (player.vehicle && player.vehicle.type === 'gunboat') {
+      const boat = player.vehicle;
+      const targetFov = isAiming ? 48 : 70;
       this.camera.fov = damp(this.camera.fov, targetFov, 12, dt);
       this.camera.updateProjectionMatrix();
 
       const forward = this.getForwardVector(this._forward);
       const right = this.getFlatRight(this._right);
+      const pivot =
+        player.seatIndex === 0
+          ? boat.position.clone().add(new THREE.Vector3(0, 2.5, 0))
+          : player.getEyeWorldPosition(new THREE.Vector3());
 
-      if (isDriver) {
-        const rawPivot = jeep.position.clone();
-        rawPivot.y += 2.35;
-        this._updateSmoothPivot(rawPivot, dt, 18);
+      const back = player.seatIndex === 0 ? (isAiming ? 4.8 : 8.8) : (isAiming ? 2.6 : 4.6);
+      const up = player.seatIndex === 0 ? 1.7 : 0.65;
+      const side = player.seatIndex === 0 ? 0.55 : 0.85;
 
-        this._desiredPos
-          .copy(this._smoothPivot)
-          .addScaledVector(forward, -9.2)
-          .addScaledVector(this._up, 2.1);
+      this._desiredPos
+        .copy(pivot)
+        .addScaledVector(right, side)
+        .addScaledVector(forward, -back)
+        .addScaledVector(this._up, up);
+      this._clampToTerrain(this._desiredPos, terrain, 0.8);
+      this._moveCameraSmooth(dt, 18);
 
-        this._clampToTerrain(this._desiredPos, terrain, 0.9);
-        this._moveCameraSmooth(dt, 14);
-
-        this._lookTarget.copy(this._smoothPivot).addScaledVector(forward, 18);
-        this.camera.lookAt(this._lookTarget);
-      } else {
-        const rawPivot = player.getEyeWorldPosition(new THREE.Vector3());
-        this._updateSmoothPivot(rawPivot, dt, 26);
-
-        const shoulder = 0.85 * (1 - this.adsAmount * 0.25);
-        const backDist = 4.4 - this.adsAmount * 1.9;
-        this._desiredPos
-          .copy(this._smoothPivot)
-          .addScaledVector(right, shoulder)
-          .addScaledVector(forward, -backDist)
-          .addScaledVector(this._up, 0.42);
-
-        this._clampToTerrain(this._desiredPos, terrain, 0.7);
-        this._moveCameraSmooth(dt, 24);
-
-        this._lookTarget
-          .copy(this._smoothPivot)
-          .addScaledVector(right, shoulder * 0.55)
-          .addScaledVector(forward, 50);
-        this.camera.lookAt(this._lookTarget);
-      }
-      this._applyShakeOffset(0.18);
+      this._lookTarget.copy(pivot).addScaledVector(right, side * 0.4).addScaledVector(forward, 75);
+      this.camera.lookAt(this._lookTarget);
+      this._applyShakeOffset(0.14);
       return;
     }
 
-    // 4. On-Foot Fortnite-Style Smooth Over-The-Right-Shoulder 3rd Person
-    const scale = player.modelDef ? player.modelDef.scale : 1.0;
+    // 5. Driving Vehicles (Jeep Driver OR AA Truck Driver)
+    if (player.vehicle && player.seatIndex === 0) {
+      const veh = player.vehicle;
+      const isTruck = veh.type === 'aa_truck';
+      this.camera.fov = damp(this.camera.fov, 72, 12, dt);
+      this.camera.updateProjectionMatrix();
+
+      const forward = this.getForwardVector(this._forward);
+      const pivot = veh.position.clone();
+      pivot.y += isTruck ? 3.2 : 2.35;
+
+      this._desiredPos
+        .copy(pivot)
+        .addScaledVector(forward, isTruck ? -12.5 : -9.0)
+        .addScaledVector(this._up, isTruck ? 3.2 : 2.0);
+      this._clampToTerrain(this._desiredPos, terrain, 0.9);
+      this._moveCameraSmooth(dt, 14);
+
+      this._lookTarget.copy(pivot).addScaledVector(forward, 22);
+      this.camera.lookAt(this._lookTarget);
+      this._applyShakeOffset(0.16);
+      return;
+    }
+
+    // 6. Jeep Rear Gunner OR On-Foot Fortnite-Style Over-The-Right-Shoulder 3rd Person
+    // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
+    //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
     const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : 48;
     const targetFov = 68 + (zoomFov - 68) * this.adsAmount;
-    this.camera.fov = damp(this.camera.fov, targetFov, 14, dt);
+    this.camera.fov = damp(this.camera.fov, targetFov, 15, dt);
     this.camera.updateProjectionMatrix();
 
     const forward = this.getForwardVector(this._forward);
     const right = this.getFlatRight(this._right);
 
     const rawPivot = player.getCameraPivot(new THREE.Vector3());
-    this._updateSmoothPivot(rawPivot, dt, 22);
+    if (!this._initialized) {
+      this._smoothPivotY = rawPivot.y;
+    } else {
+      this._smoothPivotY = damp(this._smoothPivotY, rawPivot.y, 18, dt);
+    }
+    // Locked tightly to player's exact X/Z -> zero strafe lag -> head NEVER crosses crosshair!
+    const pivot = new THREE.Vector3(rawPivot.x, this._smoothPivotY, rawPivot.z);
 
-    const shoulder = 0.92 * scale * (1 - this.adsAmount * 0.2);
-    const backDist = 4.9 * Math.pow(scale, 0.65) * (1 - this.adsAmount * 0.44);
-    const upOffset = 0.5 * scale * (1 - this.adsAmount * 0.2);
+    // Keep consistent generous right-shoulder offset during ADS so soldier sits cleanly on left side
+    const shoulder = 1.02 + this.adsAmount * 0.08;
+    const backDist = player.parachuting ? 7.2 : 4.75 - this.adsAmount * 2.15;
+    const upOffset = player.parachuting ? 1.4 : 0.42 - this.adsAmount * 0.14;
 
     this._desiredPos
-      .copy(this._smoothPivot)
+      .copy(pivot)
       .addScaledVector(right, shoulder)
       .addScaledVector(forward, -backDist)
       .addScaledVector(this._up, upOffset);
 
     this._clampToTerrain(this._desiredPos, terrain, 0.65);
-    this._moveCameraSmooth(dt, 20);
 
-    this._lookTarget
-      .copy(this._smoothPivot)
-      .addScaledVector(right, shoulder * 0.5)
-      .addScaledVector(forward, 60);
-    this.camera.lookAt(this._lookTarget);
-    this._applyShakeOffset(0.2);
-  }
-
-  _updateSmoothPivot(rawPivot, dt, lambda) {
-    if (!this._initialized) {
-      this._smoothPivot.copy(rawPivot);
+    // Direct crisp follow when ADS so rapid strafing never drags the character across the crosshair
+    if (this.adsAmount > 0.35) {
+      this.camera.position.copy(this._desiredPos);
+      this._smoothPos.copy(this._desiredPos);
+      this._initialized = true;
     } else {
-      const t = 1 - Math.exp(-lambda * dt);
-      this._smoothPivot.lerp(rawPivot, t);
+      this._moveCameraSmooth(dt, 24);
     }
+
+    // Look straight parallel down the right-shoulder ray so character stays strictly left of center!
+    this._lookTarget
+      .copy(pivot)
+      .addScaledVector(right, shoulder * 0.92)
+      .addScaledVector(forward, 80);
+    this.camera.lookAt(this._lookTarget);
+
+    // Safety check: if pressed against a steep slope and camera is pushed right next to head, hide head cleanly
+    if (player.rig && player.rig.head) {
+      const headDist = this.camera.position.distanceTo(pivot);
+      player.rig.head.visible = headDist > 1.25;
+    }
+
+    this._applyShakeOffset(0.18);
   }
 
   _clampToTerrain(pos, terrain, clearance) {
@@ -260,7 +303,7 @@ export class CameraRig {
     }
   }
 
-  getCrosshairAimPoint(terrain, maxDist = 220) {
+  getCrosshairAimPoint(terrain, maxDist = 280) {
     const origin = this.camera.position.clone();
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
 

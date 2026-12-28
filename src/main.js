@@ -1,5 +1,4 @@
 import { GameEngine } from './core/Engine.js';
-import { listCharacterModels, getCharacterModel } from './registries/characterModels.js';
 import { listGameModes } from './registries/gameModes.js';
 import { listMaps, getMap } from './registries/maps.js';
 
@@ -21,8 +20,6 @@ const mapPills = document.getElementById('map-pills');
 const mapDesc = document.getElementById('map-desc');
 const teamSizePills = document.getElementById('team-size-pills');
 const gameModePills = document.getElementById('game-mode-pills');
-const modelPills = document.getElementById('model-pills');
-const modelDesc = document.getElementById('model-desc');
 
 const sliderLook = document.getElementById('slider-look-sens');
 const sliderAds = document.getElementById('slider-ads-sens');
@@ -34,7 +31,6 @@ const valVol = document.getElementById('val-volume');
 let selectedMapId = 'rolling_hills';
 let selectedTeamSize = 5;
 let selectedModeId = 'ctf';
-let selectedModelId = 'toy_soldier';
 
 const engine = new GameEngine(canvas, {
   onPauseChange(paused) {
@@ -58,7 +54,6 @@ const engine = new GameEngine(canvas, {
 
 window.__TOY_SOLDIER_ENGINE__ = engine;
 
-// Restore & wire sensitivity & audio settings sliders
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem('toy_soldier_settings') || '{}');
@@ -87,7 +82,6 @@ sliderAds.addEventListener('input', syncSettings);
 sliderVol.addEventListener('input', syncSettings);
 loadSettings();
 
-// Populate Maps (with live 3D preview behind menu)
 function updateMapDesc() {
   const m = getMap(selectedMapId);
   mapDesc.textContent = m ? m.description : '';
@@ -103,15 +97,12 @@ for (const map of listMaps()) {
     btn.classList.add('active');
     selectedMapId = map.id;
     updateMapDesc();
-    if (!engine.running) {
-      engine.loadMap(selectedMapId);
-    }
+    if (!engine.running) engine.loadMap(selectedMapId);
   });
   mapPills.appendChild(btn);
 }
 updateMapDesc();
 
-// Team Size pills (1v1, 3v3, 5v5, 10v10, 20v20)
 teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => {
     teamSizePills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
@@ -120,7 +111,6 @@ teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   });
 });
 
-// Game Modes
 for (const mode of listGameModes()) {
   const btn = document.createElement('button');
   btn.className = `pill${mode.id === selectedModeId ? ' active' : ''}`;
@@ -134,28 +124,6 @@ for (const mode of listGameModes()) {
   gameModePills.appendChild(btn);
 }
 
-// Character Models
-function updateModelDesc() {
-  const m = getCharacterModel(selectedModelId);
-  modelDesc.textContent = m ? m.description : '';
-}
-
-for (const model of listCharacterModels()) {
-  const btn = document.createElement('button');
-  btn.className = `pill${model.id === selectedModelId ? ' active' : ''}`;
-  btn.textContent = `${model.name} (${model.scale}x)`;
-  btn.title = model.description;
-  btn.addEventListener('click', () => {
-    modelPills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    selectedModelId = model.id;
-    updateModelDesc();
-  });
-  modelPills.appendChild(btn);
-}
-updateModelDesc();
-
-// Menu Buttons
 btnPlay.addEventListener('click', () => {
   menuOverlay.classList.add('hidden');
   victoryOverlay.classList.add('hidden');
@@ -163,21 +131,17 @@ btnPlay.addEventListener('click', () => {
   engine.startMatch({
     teamSize: selectedTeamSize,
     modeId: selectedModeId,
-    modelId: selectedModelId,
     mapId: selectedMapId,
   });
 });
 
-btnResume.addEventListener('click', () => {
-  engine.setPaused(false);
-});
+btnResume.addEventListener('click', () => engine.setPaused(false));
 
 btnRematch.addEventListener('click', () => {
   victoryOverlay.classList.add('hidden');
   engine.startMatch({
     teamSize: selectedTeamSize,
     modeId: selectedModeId,
-    modelId: selectedModelId,
     mapId: selectedMapId,
   });
 });
