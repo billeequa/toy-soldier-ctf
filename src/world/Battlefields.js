@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.

@@ -1,0 +1,12 @@
+{
+  "name": "toy-soldier-ctf",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#three": "./vendor/three.module.min.js"
+  },
+  "scripts": {
+    "test": "node --test tests/headless.test.js",
+    "simulate": "node scripts/simulate.js"
+  }
+}

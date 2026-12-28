@@ -1,0 +1,17 @@
+// Explicit silent effects and UI ports for simulations without a browser.
+// The browser supplies its existing adapters. These methods intentionally
+// have no effect on simulation state (including health, ammo or match rules).
+const noop = () => {};
+const port = (methods) => Object.fromEntries(methods.split(' ').map(name => [name, noop]));
+
+export function createSilentPresentation() {
+  return {
+    sound: port('playChime playDroneBuzz playFootstep playGrenadeBounce playGrenadeThrow playHit playLootPickup playMetalClank playReload playShieldHit playShot playVehicleToggle playWorldBreak playWorldDrone playWorldExplosion playWorldImpact playWorldShot'),
+    effects: port('clear setAtmosphere spawnExplosion spawnHopDust spawnImpact spawnMuzzleFlash spawnSurfaceEffect spawnTracer'),
+    hud: port('addKillFeed flashDamage showBanner showHitmarker setVisible renderShop update'),
+    music: port('setState'),
+    battlefieldMap: port('setOpen'),
+    deploymentUI: port('open close update'),
+    hangarUI: port('open close'),
+  };
+}

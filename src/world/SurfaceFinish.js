@@ -1,13 +1,22 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 const surfaces = new Map();
 
 export function finishCanvas(width, height, draw, color = true) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
+  // The simulation retains Three.js transforms and geometry for gameplay, but
+  // a Node process has no canvas. A neutral one-pixel texture keeps materials
+  // usable without running any drawing callbacks or requiring DOM shims.
+  let texture;
+  if (typeof document === 'undefined') {
+    texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    texture.needsUpdate = true;
+  } else {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    draw(canvas.getContext('2d'), width, height);
+    texture = new THREE.CanvasTexture(canvas);
+  }
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   if (color) texture.colorSpace = THREE.SRGBColorSpace;
   return texture;

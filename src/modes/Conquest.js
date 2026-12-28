@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { BaseMode } from './BaseMode.js';
 
 const CAPTURE_RADIUS = 13;
@@ -21,6 +21,12 @@ export class ConquestMode extends BaseMode {
     const { terrain, scene } = this.engine;
     this.points = terrain.conquestPoints.map((site) => {
       const position = new THREE.Vector3(site.x, terrain.getHeight(site.x, site.z), site.z);
+      const state = {
+        ...site, position,
+        owner: null, progress: 0, capturingTeam: null, contested: false, underAttack: false,
+      };
+      if (this.engine.headless) return state;
+
       const marker = new THREE.Group();
       marker.position.copy(position);
 
@@ -64,8 +70,7 @@ export class ConquestMode extends BaseMode {
       scene.add(marker);
 
       return {
-        ...site, position, marker, material, ring, texture, label,
-        owner: null, progress: 0, capturingTeam: null, contested: false, underAttack: false,
+        ...state, marker, material, ring, texture, label,
       };
     });
   }
@@ -113,9 +118,9 @@ export class ConquestMode extends BaseMode {
       }
       if (point.owner) held[point.owner]++;
       const color = OBJECTIVE_COLORS[point.contested || point.underAttack ? 'contested' : point.owner || 'neutral'];
-      point.material.color.set(color);
-      point.ring.material.color.set(color);
-      point.label.material.color.set(color);
+      point.material?.color.set(color);
+      point.ring?.material.color.set(color);
+      point.label?.material.color.set(color);
     }
 
     this.bleedTimer += dt;
@@ -216,6 +221,7 @@ export class ConquestMode extends BaseMode {
 
   dispose() {
     for (const { marker, texture } of this.points) {
+      if (!marker) continue;
       this.engine.scene.remove(marker);
       marker.traverse((object) => {
         object.geometry?.dispose();

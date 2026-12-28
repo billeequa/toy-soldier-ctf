@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 const FORMATION_OFFSETS = [[-2.4, -3.5], [2.4, -3.5], [0, -6]];
 

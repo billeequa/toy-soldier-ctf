@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 /**
  * Fortnite-style glowing loot drops spawned when enemies are eliminated:

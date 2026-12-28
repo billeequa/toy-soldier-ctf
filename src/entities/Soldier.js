@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
 

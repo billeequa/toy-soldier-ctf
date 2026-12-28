@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
 

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { getWornApronTexture } from './Textures.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 

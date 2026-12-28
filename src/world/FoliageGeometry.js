@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 function indexedMesh(positions, indices) {
   const geometry = new THREE.BufferGeometry();

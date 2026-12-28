@@ -77,9 +77,50 @@ The corner minimap remains available while playing and can be disabled in **Cont
 
 The presentation milestone's textures, signs, sky, effects, ambience, and score are generated locally by the repository's JavaScript. It uses no external image, sound, sample, score, or recording assets. The vendored Three.js library retains its own license.
 
+## Multiplayer foundation (MP1)
+
+Offline play still uses `play.bat` or `python play.py` with no new dependencies. The browser now runs the same match simulation that can be imported from a standalone Node.js process. This is the groundwork for a dedicated multiplayer server.
+
+### Headless development
+
+With Node.js 22 or newer, run the simulation without a browser, display, audio device, GPU, npm install, or external assets:
+
+```bash
+npm test
+npm run simulate -- --map lagoon_islands --mode conquest --team-size 20 --seconds 60
+```
+
+The simulator runs as fast as the CPU allows, advancing the match in 1/30-second steps. It prints tick timing, soldier/vehicle counts, team scores and the winning team (if any). It does not listen on a network port.
+
+The shared API is available to Node ES modules and the existing web client:
+
+```js
+import { MatchSimulation } from './src/core/MatchSimulation.js';
+
+const match = new MatchSimulation();
+try {
+  match.startMatch({ mapId: 'rolling_hills', modeId: 'conquest', teamSize: 5 });
+  match.deployPlayer();
+  for (let i = 0; i < 300; i++) {
+    match.input.setFrame({ keys: ['KeyW'] });
+    match.step(1 / 30);
+  }
+  console.log(match.mode.scores);
+} finally {
+  match.dispose();
+}
+```
+
+- `MatchSimulation` owns match lifecycle, player commands, spawning, bots, vehicle fleets, terrain collision, projectiles, drones, loot, modes, deployment and the simulation clock. The caller supplies a timestep in (0, 0.05] seconds.
+- `SimulationInput` derives held and newly pressed state and mouse input for a manually controlled player. The browser's `InputManager` extends it to translate DOM events.
+- `GameEngine` extends the simulation with the WebGL renderer, animation frame timing, camera display, audio, effects, HUD and browser controls. The headless implementation uses silent presentation ports.
+- The server-side process retains Three.js CPU transforms and geometry where the original game uses them for aiming, hit detection, attachments and seats. It avoids WebGL, decorative terrain meshes, foliage, Conquest sprites and canvas drawing. Both environments import the exact same bundled Three.js module.
+
+MP1 supports one manually controlled player and the remaining bot slots. MP2 must add separately identified human player input streams, server-side validation, authoritative snapshots, and a WebSocket connection. Server/browser login, host delegation and public deployment are further milestones. There is no network listener or remote play yet.
+
 ## Gameplay regression checks
 
-Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` `python tests/milestone_two.py`, and `python tests/presentation_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages.
+Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` `python tests/milestone_two.py`, and `python tests/presentation_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages. Run `python tests/presentation_smoke.py` for the visual regression suite. Run `npm test` for the dependency-free headless suite (all 12 map/mode combinations, input, combat, lifecycle and a 20v20 load test).
 
 ---
 

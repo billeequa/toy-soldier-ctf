@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 const MAX_TRACERS = 160;
 const MAX_PARTICLES = 420;

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));

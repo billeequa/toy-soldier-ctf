@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 const CELL = 2;
 const CLEARANCE = 0.68;

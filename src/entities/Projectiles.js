@@ -1,5 +1,5 @@
 import { damageAtRange } from '../registries/weapons.js';
-import * as THREE from 'three';
+import * as THREE from '#three';
 
 /**
  * Handles:

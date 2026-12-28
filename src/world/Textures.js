@@ -1,30 +1,14 @@
-import * as THREE from 'three';
-import { finishRandom } from './SurfaceFinish.js';
+import { finishCanvas, finishRandom } from './SurfaceFinish.js';
 
 // Original albedo and bump tiles shared by vehicles, uniforms and props.
 const _cache = {};
 
 function makeCanvas(size, drawFn) {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  drawFn(c.getContext('2d'), size);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return finishCanvas(size, size, drawFn);
 }
 
 function makeBumpCanvas(size, drawFn) {
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  drawFn(c.getContext('2d'), size);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
+  return finishCanvas(size, size, drawFn, false);
 }
 
 export function getMilitaryMetalTextures() {

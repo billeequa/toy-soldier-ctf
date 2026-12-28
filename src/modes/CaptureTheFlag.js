@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { BaseMode } from './BaseMode.js';
 
 export class CaptureTheFlagMode extends BaseMode {

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as THREE from '#three';
 import { getMap } from '../registries/maps.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
@@ -25,7 +25,7 @@ const TERRAIN_SEGMENTS = 168;
  *   sandbags crumble, boulders have high HP!)
  */
 export class Terrain {
-  constructor(scene, mapId = 'rolling_hills', { conquest = false } = {}) {
+  constructor(scene, mapId = 'rolling_hills', { conquest = false, headless = false } = {}) {
     this.scene = scene;
     this.mapDef = getMap(mapId);
     this.halfSize = this.mapDef.halfSize || 200;
@@ -63,15 +63,19 @@ export class Terrain {
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
     this._waterMesh = null;
-    this._buildSkyDome();
-    const groundPositions = this._buildTerrainMesh();
-    this._buildWaterPlane(groundPositions);
+    if (!headless) {
+      this._buildSkyDome();
+      const groundPositions = this._buildTerrainMesh();
+      this._buildWaterPlane(groundPositions);
+    }
     this._buildBases();
     for (const airfield of this.airfieldList) airfield.build(this);
     addFieldStructures(this);
     this._buildCoverAndProps();
-    this._batchTrees();
-    this._buildInstancedFoliage();
+    if (!headless) {
+      this._batchTrees();
+      this._buildInstancedFoliage();
+    }
     this._rebuildObstacleGrid();
     this.navigation = new InfantryNavigation(this);
   }

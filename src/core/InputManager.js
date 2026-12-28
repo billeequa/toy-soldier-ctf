@@ -1,15 +1,9 @@
-export class InputManager {
+import { SimulationInput } from './SimulationInput.js';
+
+export class InputManager extends SimulationInput {
   constructor(canvas) {
+    super();
     this.canvas = canvas;
-    this.keys = new Set();
-    this.justPressed = new Set();
-    this.mouseButtons = new Set();
-    this.mouseJustPressed = new Set();
-    this.mouseDeltaX = 0;
-    this.mouseDeltaY = 0;
-    this.wheelDelta = 0;
-    this.isPointerLocked = false;
-    this.pointerLockEnabled = false;
 
     this._onKeyDown = (e) => {
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -97,41 +91,4 @@ export class InputManager {
     }
   }
 
-  isDown(code) {
-    return this.keys.has(code);
-  }
-
-  wasPressed(code) {
-    return this.justPressed.has(code);
-  }
-
-  isMouseDown(button = 0) {
-    return this.mouseButtons.has(button);
-  }
-
-  wasMousePressed(button = 0) {
-    return this.mouseJustPressed.has(button);
-  }
-
-  consumeMouseDelta() {
-    const dx = this.mouseDeltaX;
-    const dy = this.mouseDeltaY;
-    this.mouseDeltaX = 0;
-    this.mouseDeltaY = 0;
-    return { dx, dy };
-  }
-
-  consumeWheel() {
-    const w = this.wheelDelta;
-    this.wheelDelta = 0;
-    return w;
-  }
-
-  endFrame() {
-    this.justPressed.clear();
-    this.mouseJustPressed.clear();
-    this.mouseDeltaX = 0;
-    this.mouseDeltaY = 0;
-    this.wheelDelta = 0;
-  }
 }
