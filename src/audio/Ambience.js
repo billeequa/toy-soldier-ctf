@@ -74,7 +74,7 @@ export class Ambience {
       Math.max(0, 1 - Math.max(0, y - water - 3) / 34);
     active.wind.frequency.setTargetAtTime(indoor ? 275 : profile.wind * (.78 + swell * .40), now, .16);
     active.washGain.gain.setTargetAtTime((indoor ? .11 : .46) * proximity * swell, now, .25);
-    active.output.gain.setTargetAtTime(profile.level * (indoor ? .42 : inMatch ? 1 : .56), now, .22);
+    active.output.gain.setTargetAtTime(profile.level * (indoor ? .42 : inMatch ? 1 : .12), now, .22);
 
     if (now < this.nextCall || indoor || !inMatch || !profile.calls.length || !this.sound.activeContext) return;
     this.nextCall = now + 7 + Math.random() * 8;

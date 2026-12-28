@@ -483,7 +483,7 @@ export class BotAI {
       if (v.team !== s.team) continue;
 
       const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
-      if (v.type === 'tank' && !v.occupants[0] && s.position.distanceTo(v.position) < 88) {
+      if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && s.position.distanceTo(v.position) < 88) {
         // Leave a blue tank open only if the player is standing right beside it (< 18m)
         const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
         if (!playerClaiming) return { veh: v, preferDriver: true };
