@@ -202,30 +202,30 @@ export function getBarkTexture() {
 
 export function getCamoUniformTexture() {
   if (!_cache.camo) {
-    _cache.camo = makeCanvas(256, (ctx, s) => {
-      // Neutral grayscale ripstop camo so team tint color multiplies cleanly!
-      ctx.fillStyle = '#d4d4ce';
+    _cache.camo = makeCanvas(512, (ctx, s) => {
+      const rand = finishRandom(31051);
+      // High-contrast tactical multicam / ripstop weave so CoD/Fortnite soldiers pop cleanly!
+      ctx.fillStyle = '#cfcfc6';
       ctx.fillRect(0, 0, s, s);
-      // Organic woodland camo patches
-      const shades = ['rgba(95,98,92,0.36)', 'rgba(145,148,140,0.32)', 'rgba(65,68,62,0.28)', 'rgba(230,228,220,0.25)'];
-      for (let i = 0; i < 85; i++) {
+      const shades = ['rgba(62,68,60,0.46)', 'rgba(118,122,112,0.38)', 'rgba(42,46,40,0.36)', 'rgba(235,232,222,0.30)'];
+      for (let i = 0; i < 160; i++) {
         ctx.fillStyle = shades[i % shades.length];
         ctx.beginPath();
         ctx.ellipse(
-          Math.random() * s,
-          Math.random() * s,
-          10 + Math.random() * 24,
-          6 + Math.random() * 16,
-          Math.random() * Math.PI,
+          rand() * s,
+          rand() * s,
+          14 + rand() * 38,
+          8 + rand() * 24,
+          rand() * Math.PI,
           0,
           Math.PI * 2
         );
         ctx.fill();
       }
-      // Subtle ripstop cloth cross-grid
-      ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+      // Fine ripstop weave + stitched tactical seam lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.11)';
       ctx.lineWidth = 1;
-      for (let i = 0; i < s; i += 6) {
+      for (let i = 0; i < s; i += 8) {
         ctx.beginPath();
         ctx.moveTo(0, i);
         ctx.lineTo(s, i);

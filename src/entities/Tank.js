@@ -26,6 +26,7 @@ export class TankVehicle extends BaseVehicle {
     this.cannonCooldown = 0;
     this.machineGunCooldown = 0;
     this.recoil = 0;
+    this.treadSoundTimer = 0;
     this._dummy = new THREE.Object3D();
     this._normal = new THREE.Vector3();
     this._hullTilt = new THREE.Quaternion();
@@ -241,6 +242,9 @@ export class TankVehicle extends BaseVehicle {
   }
 
   takeDamage(amount, attacker, weaponName, engine, isExplosive = false, antiArmor = false) {
+    if (engine && this.alive && amount > 4) {
+      engine.sound.playWorldImpact('metal', this.getCenter(), antiArmor || isExplosive ? 0.82 : 0.56, 110);
+    }
     super.takeDamage(amount * (antiArmor ? 1 : isExplosive ? 0.40 : 0.12), attacker, weaponName, engine, isExplosive || antiArmor);
   }
 
@@ -265,12 +269,12 @@ export class TankVehicle extends BaseVehicle {
       weaponName: 'Tank Cannon', damage: 100, vehicleDamage: 282, antiArmor: true,
       blastRadius: 6.7, gravity: 2.2, fuse: 3.8, explodeOnImpact: true, shape: 'shell', radius: 0.17,
     });
-    engine.effects.spawnMuzzleFlash(origin, direction);
+    engine.effects.spawnMuzzleFlash(origin, direction, true);
     if (driver.isPlayer) {
-      engine.sound.playShot('tank_cannon', 0.58);
-      engine.cameraRig.addShake(0.38);
+      engine.sound.playShot('tank_cannon', 0.88);
+      engine.cameraRig.addShake(0.54);
     } else {
-      engine.sound.playWorldShot('tank_cannon', 0.34, origin, 158);
+      engine.sound.playWorldShot('tank_cannon', 0.68, origin, 210);
     }
     return true;
   }
@@ -346,6 +350,17 @@ export class TankVehicle extends BaseVehicle {
     this.mesh.quaternion.slerp(this._hullTilt.multiply(this._hullYaw), 1 - Math.exp(-13 * dt));
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
+      // Loud rhythmic steel track clanking & diesel rumble while rolling or pivoting!
+      const moveIntensity = Math.min(1.5, Math.abs(this.speed) / 9 + Math.abs(turn) * 16);
+      this.treadSoundTimer -= dt * (0.75 + moveIntensity);
+      if (this.treadSoundTimer <= 0 && moveIntensity > 0.08) {
+        this.treadSoundTimer = 0.24;
+        if (this.occupants[0]?.isPlayer) {
+          engine.sound.playTankTread(0.55 + Math.min(0.3, moveIntensity * 0.2));
+        } else {
+          engine.sound.playWorldTankTread(this.position, 0.74);
+        }
+      }
     }
     this.turretYaw = dampAngle(this.turretYaw, this.targetTurretYaw, 6.5, dt);
     this.gunPitch = damp(this.gunPitch, this.targetGunPitch, 8.5, dt);

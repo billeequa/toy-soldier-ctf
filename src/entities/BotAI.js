@@ -103,11 +103,11 @@ export class BotAI {
     const rethinking = this.thinkTimer <= 0;
     if (rethinking) {
       const { reaction, aimError } = engine.botDifficulty;
-      this.thinkTimer = (0.45 + Math.random() * 0.4) * reaction;
+      this.thinkTimer = (0.24 + Math.random() * 0.22) * reaction;
       this.aimNoise.set(
-        (Math.random() - 0.5) * 3.2 * aimError,
-        (Math.random() - 0.5) * 2.0 * aimError,
-        (Math.random() - 0.5) * 3.2 * aimError
+        (Math.random() - 0.5) * 2.6 * aimError,
+        (Math.random() - 0.5) * 1.6 * aimError,
+        (Math.random() - 0.5) * 2.6 * aimError
       );
       this._pickEnemy(engine);
       this._pickObjective(engine);
@@ -148,25 +148,21 @@ export class BotAI {
       }
     }
 
-    // Standard infantry movement & combat
+    // Mindlessly aggressive infantry combat (strictly obeys player squad orders when directed!)
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
-    const canUseCover = !ordered && !s.carryingFlag && enemyDist >= 14 && enemyDist <= 65 &&
-      this.targetEnemy.vehicle?.type !== 'helicopter';
-    if (!canUseCover || this.cover?.enemy !== this.targetEnemy || !this.cover?.obstacle.alive) this.cover = null;
-    if (canUseCover && !this.cover && rethinking) this.cover = this._findCover(engine);
-    if (this.cover && this._updateCover(dt, engine, enemyDist)) return;
+    this.cover = null;
 
     const squadTarget = ordered ? squad.getTarget(this) : null;
     const moveTarget = squadTarget ?? (
-      hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos);
-    const moveInput = this._computeMoveInput(dt, moveTarget, engine, squadTarget ? 1.3 : 2.0);
+      hasEnemy && enemyDist < 54 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos);
+    const moveInput = this._computeMoveInput(dt, moveTarget, engine, squadTarget ? 1.3 : 1.8);
     s.update(dt, moveInput, engine.terrain, engine);
 
-    if (hasEnemy && enemyDist < 85) {
+    if (hasEnemy && enemyDist < 130) {
       const aimPos = this.targetEnemy.position.clone();
       aimPos.y += this.targetEnemy.getCurrentHeight() * 0.55;
-      aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 28));
+      aimPos.addScaledVector(this.aimNoise, Math.min(1.4, enemyDist / 34));
       if (this.targetEnemy.vehicle?.type === 'tank') aimPos.copy(this.targetEnemy.vehicle.getCenter());
 
       this._lookAndFire(dt, aimPos, enemyDist, engine);
@@ -376,14 +372,23 @@ export class BotAI {
     const s = this.soldier;
     const tank = s.vehicle;
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
-    const goal = this.objectivePos;
+
+    // Prioritize hunting enemy tanks & pushing aggressively straight into combat!
+    const enemyTank = engine.vehicles.find((v) =>
+      v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team);
+    const goal = enemyTank && tank.position.distanceTo(enemyTank.position) < 150
+      ? enemyTank.position
+      : this.targetEnemy?.alive && tank.position.distanceTo(this.targetEnemy.position) < 90
+        ? this.targetEnemy.position
+        : this.objectivePos;
+
     const { x: dx, z: dz } = this._groundDriveVector(tank, goal, engine.terrain);
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
     let steer = 0;
     let throttle = 0;
-    if (distance > 4) {
+    if (distance > 12) {
       const side = s.id % 2 === 0 ? 1 : -1;
       for (const offset of [0, 0.60 * side, -0.60 * side, 1.05 * side, -1.05 * side]) {
         const look = targetHeading + offset;
@@ -394,18 +399,21 @@ export class BotAI {
         probe.y = floor + 0.9;
         if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.35)) continue;
         const delta = Math.atan2(Math.sin(look - tank.yaw), Math.cos(look - tank.yaw));
-        steer = THREE.MathUtils.clamp(delta * 1.8, -1, 1);
-        throttle = Math.abs(delta) < 1.0 ? Math.min(0.88, distance / 13) : 0;
+        steer = THREE.MathUtils.clamp(delta * 1.9, -1, 1);
+        throttle = Math.abs(delta) < 1.05 ? Math.min(1.0, distance / 12) : 0;
         break;
       }
     }
-    tank.setDriveInput(throttle, steer, distance < 4);
+    tank.setDriveInput(throttle, steer, distance <= 12);
 
-    if (!this.targetEnemy?.alive) {
+    const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
+      ? enemyTank.occupants[0]
+      : this.targetEnemy;
+    if (!targetUnit?.alive) {
       tank.setTurretAim(tank.yaw, -0.09);
       return;
     }
-    const enemy = this.targetEnemy;
+    const enemy = targetUnit;
     const point = enemy.vehicle?.getCenter() ?? enemy.getEyeWorldPosition();
     if (!enemy.vehicle) point.y -= 0.55;
     const dir = point.clone().sub(tank.getCenter());
@@ -413,10 +421,11 @@ export class BotAI {
     const yaw = Math.atan2(dir.x, dir.z);
     tank.setTurretAim(yaw, Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
     const angle = Math.atan2(Math.sin(yaw - tank.turretYaw), Math.cos(yaw - tank.turretYaw));
-    if (Math.abs(angle) > 0.14 || range > 115 || range < 2) return;
+    if (Math.abs(angle) > 0.16 || range > 165 || range < 2) return;
 
-    const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 22) && Math.random() < dt * 1.25;
-    const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && Math.random() < dt * 5;
+    // Aggressive armored tank fire: blasts 75mm cannon immediately & hoses infantry with coax MG!
+    const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 14) && Math.random() < dt * 6.0;
+    const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && Math.random() < dt * 11;
     if (!shootShell && !shootMG) return;
     const origin = tank.getCenter();
     origin.y += 0.9;
@@ -470,13 +479,18 @@ export class BotAI {
         }
       }
 
-      // Priority 2: Team vehicles matching bot role
+      // Priority 2: Team vehicles — BOTH teams eagerly crew Sherman tanks for big tank battles!
       if (v.team !== s.team) continue;
 
-      // Leave friendly (Blue) vehicles open when the player is on foot so it's easy for the player to grab them!
       const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
+      if (v.type === 'tank' && !v.occupants[0] && s.position.distanceTo(v.position) < 88) {
+        // Leave a blue tank open only if the player is standing right beside it (< 18m)
+        const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
+        if (!playerClaiming) return { veh: v, preferDriver: true };
+      }
+
+      // Leave non-tank Blue vehicles open when player is on foot right near base
       if (s.team === 'blue' && playerOnFoot) {
-        // Only occasionally let a distant blue bot hop onto an AA trailer if enemy heli is attacking
         if (v.type === 'aa_truck' && !v.occupants[1] && s.position.distanceTo(v.trailerPos) < 28 && this.vehicleRole === 'aa') {
           const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.team === 'red' && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
@@ -517,8 +531,8 @@ export class BotAI {
     for (const other of engine.soldiers) {
       if (!other.alive || other.team === s.team) continue;
       const d = s.position.distanceTo(other.position);
-      if (d > 115) continue;
-      const score = d - (other.carryingFlag ? 20 : 0);
+      if (d > 155) continue;
+      const score = d - (other.carryingFlag ? 24 : 0) - (other.vehicle?.type === 'tank' ? 18 : 0);
       if (score < bestScore) {
         bestScore = score;
         best = other;
@@ -543,7 +557,7 @@ export class BotAI {
     const s = this.soldier;
     const { navigation } = engine.terrain;
     const remaining = Math.hypot(target.x - s.position.x, target.z - s.position.z);
-    const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 20 || Boolean(s.carryingFlag) };
+    const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 6 || Boolean(s.carryingFlag) };
     if (remaining < standOff && navigation.canWalk(s.position, target)) return input;
 
     let waypoint = this.path[0];
@@ -697,9 +711,9 @@ export class BotAI {
       this.pauseBurstTimer -= dt;
       return;
     }
-    if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.26 + Math.random() * 0.34;
+    if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.55 + Math.random() * 0.5;
     this.fireBurstTimer -= dt;
-    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.42 + Math.random() * 0.62) * engine.botDifficulty.burstPause;
+    if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.14 + Math.random() * 0.22) * engine.botDifficulty.burstPause;
     if (!s.canShoot()) return;
 
     const eye = s.getEyeWorldPosition();
@@ -707,12 +721,12 @@ export class BotAI {
     const range = direction.length();
     if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) return;
 
-    if (againstTank && dist < 14 && s.throwStickyGrenade(direction, engine)) return;
-    if (dist > 14 && dist < 36 && s.grenades > 0 && Math.random() < dt * 0.1) {
+    if (againstTank && dist < 16 && s.throwStickyGrenade(direction, engine)) return;
+    if (dist > 11 && dist < 42 && s.grenades > 0 && Math.random() < dt * 0.42) {
       s.throwGrenade(direction, engine);
       return;
     }
-    s.fireAt(aimPos, engine, false, 0.052 * engine.botDifficulty.aimError);
+    s.fireAt(aimPos, engine, false, 0.045 * engine.botDifficulty.aimError);
   }
 
   _lerpAngle(a, b, t) {

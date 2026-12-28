@@ -1,10 +1,10 @@
 import * as THREE from '#three';
 
-const MAX_TRACERS = 160;
-const MAX_PARTICLES = 420;
-const MAX_FLASHES = 14;
+const MAX_TRACERS = 200;
+const MAX_PARTICLES = 640;
+const MAX_FLASHES = 24;
 const MAX_CONTACT_SHADOWS = 48;
-const MAX_PUFFS = 56;
+const MAX_PUFFS = 128;
 const SURFACE_DUST = {
   concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
 };
@@ -194,7 +194,7 @@ export class EffectsManager {
   _spawnPuff(pos, color, size, time, opacity, lift, drift = 1) {
     if (this._quality === 'off') return;
     const puff = this._puffs[this._puffCursor];
-    this._puffCursor = (this._puffCursor + 1) % (this._quality === 'reduced' ? 20 : MAX_PUFFS);
+    this._puffCursor = (this._puffCursor + 1) % (this._quality === 'reduced' ? 40 : MAX_PUFFS);
     puff.x = pos.x;
     puff.y = pos.y + .16;
     puff.z = pos.z;
@@ -336,43 +336,110 @@ export class EffectsManager {
   }
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29) {
-    const f = this._flashes[this._flashCursor];
+    const isFlak = color === 0x334155;
+    // Stage 1: blinding hot inner core flash
+    const core = this._flashes[this._flashCursor];
     this._flashCursor = (this._flashCursor + 1) % MAX_FLASHES;
-    f.mesh.position.copy(pos);
-    f.mesh.scale.setScalar(0.8);
-    f.mesh.material.color.setHex(color === 0x334155 ? 0x475569 : 0xffc857);
-    f.mesh.material.opacity = 0.65;
-    f.mesh.visible = true;
-    f.life = f.maxLife = 0.19;
-    f.targetScale = radius * 0.53;
-    this._spawnPuff(pos, this._air.dust, radius * .64, 1.15, .37, .68);
-    this._spawnPuff(pos, 0x69727b, radius * .49, 1.55, .39, 1.46);
-    if (this._quality === 'full') this._spawnPuff(pos, 0x8e8881, radius * .38, 1.85, .30, 2.25);
+    core.mesh.position.copy(pos);
+    core.mesh.scale.setScalar(0.9);
+    core.mesh.material.color.setHex(isFlak ? 0x64748b : 0xfff3b0);
+    core.mesh.material.opacity = 0.92;
+    core.mesh.visible = true;
+    core.life = core.maxLife = 0.16;
+    core.targetScale = radius * 0.48;
 
-    const count = 14;
+    // Stage 2: expanding fiery orange fireball envelope
+    const fireball = this._flashes[this._flashCursor];
+    this._flashCursor = (this._flashCursor + 1) % MAX_FLASHES;
+    fireball.mesh.position.set(pos.x, pos.y + 0.4, pos.z);
+    fireball.mesh.scale.setScalar(1.0);
+    fireball.mesh.material.color.setHex(isFlak ? 0x334155 : color);
+    fireball.mesh.material.opacity = 0.78;
+    fireball.mesh.visible = true;
+    fireball.life = fireball.maxLife = 0.34;
+    fireball.targetScale = radius * 0.74;
+
+    // Towering multi-layer smoke & fireball plume
+    this._spawnPuff(pos, isFlak ? 0x334155 : 0xff6b1a, radius * 0.56, 0.55, 0.65, 1.35, 0.4);
+    this._spawnPuff(pos, this._air.dust, radius * 0.82, 1.45, 0.48, 0.85, 0.85);
+    this._spawnPuff(pos, 0x26292e, radius * 0.68, 2.2, 0.62, 1.95, 1.1);
+    if (this._quality === 'full') {
+      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 1.4, y: pos.y + 0.8, z: pos.z + (Math.random() - 0.5) * 1.4 }, 0x3f434a, radius * 0.58, 2.65, 0.48, 2.85, 1.3);
+      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 1.8, y: pos.y + 0.2, z: pos.z + (Math.random() - 0.5) * 1.8 }, 0x1c1f24, radius * 0.72, 2.4, 0.52, 1.3, 0.9);
+    }
+
+    // Violent burst of hot sparks, fiery chunks & flying shrapnel/dirt debris
+    const count = this._quality === 'reduced' ? 16 : 26;
     for (let k = 0; k < count; k++) {
-      const speed = 5 + Math.random() * 13;
+      const speed = 7 + Math.random() * 18;
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.random() * Math.PI * 0.65;
-      const col = k % 3 === 0 ? 0xfef08a : k % 3 === 1 ? color : this._air.dust;
+      const phi = Math.random() * Math.PI * 0.72;
+      const col = k % 4 === 0 ? 0xfff099 : k % 4 === 1 ? 0xff6b1a : k % 4 === 2 ? 0x272a2e : this._air.dust;
       this._spawnParticle(
         pos.x,
-        pos.y,
+        pos.y + 0.2,
         pos.z,
         Math.cos(theta) * Math.sin(phi) * speed,
-        Math.cos(phi) * speed + 3.5,
+        Math.cos(phi) * speed + 4.8,
         Math.sin(theta) * Math.sin(phi) * speed,
-        0.75 + Math.random() * 1.4,
-        0.42 + Math.random() * 0.38,
-        22,
+        0.75 + Math.random() * 1.65,
+        0.48 + Math.random() * 0.48,
+        24,
         col
       );
     }
   }
 
-  spawnMuzzleFlash(position, direction) {
+  spawnMissileTrail(pos, vel = null, isShell = false) {
+    // Thick billowing smoke ribbon + bright hot motor flame sparks!
+    const smokeColor = isShell ? 0xcbd5e1 : 0xe2e8f0;
+    const smokeSize = isShell ? 0.62 : 1.15;
+    const smokeLife = isShell ? 0.55 : 1.35;
+    this._spawnPuff(pos, smokeColor, smokeSize, smokeLife, isShell ? 0.38 : 0.58, isShell ? 0.35 : 0.55, 0.7);
+    if (!isShell && this._quality === 'full') {
+      this._spawnPuff(pos, 0xff922b, 0.52, 0.16, 0.72, 0.15, 0.2);
+    }
+    this._spawnParticle(
+      pos.x + (Math.random() - 0.5) * 0.18,
+      pos.y + (Math.random() - 0.5) * 0.18,
+      pos.z + (Math.random() - 0.5) * 0.18,
+      (Math.random() - 0.5) * 1.6,
+      0.5 + Math.random() * 1.2,
+      (Math.random() - 0.5) * 1.6,
+      isShell ? 0.48 : 0.72,
+      isShell ? 0.14 : 0.22,
+      2.5,
+      isShell ? 0xffe082 : 0xff7b1c
+    );
+    if (vel && vel.lengthSq() > 4) {
+      const len = vel.length();
+      const tailLen = isShell ? 2.8 : 2.1;
+      const tail = {
+        x: pos.x - (vel.x / len) * tailLen,
+        y: pos.y - (vel.y / len) * tailLen,
+        z: pos.z - (vel.z / len) * tailLen,
+      };
+      this.spawnTracer(tail, pos, isShell ? 0xffe694 : 0xff922b, 0.08);
+    }
+  }
+
+  spawnMuzzleFlash(position, direction, heavy = false) {
     const { x, y, z } = position;
-    this._spawnParticle(x, y, z, direction.x * 5, direction.y * 5, direction.z * 5, 0.31, 0.048, 0, 0xffcd75);
+    const scale = heavy ? 1.15 : 0.42;
+    this._spawnParticle(x, y, z, direction.x * 6, direction.y * 6, direction.z * 6, scale, heavy ? 0.095 : 0.055, 0, 0xffe082);
+    if (heavy) {
+      this._spawnPuff(position, 0xff8c2b, 1.35, 0.24, 0.75, 0.6, 0.3);
+      this._spawnPuff(position, 0x52575e, 2.2, 1.15, 0.52, 1.1, 0.9);
+      for (let k = 0; k < 6; k++) {
+        this._spawnParticle(
+          x, y, z,
+          direction.x * (12 + Math.random() * 10) + (Math.random() - 0.5) * 6,
+          direction.y * (12 + Math.random() * 10) + (Math.random() - 0.5) * 5,
+          direction.z * (12 + Math.random() * 10) + (Math.random() - 0.5) * 6,
+          0.55, 0.22, 14, k % 2 === 0 ? 0xffd166 : 0xff6b1a
+        );
+      }
+    }
   }
 
   spawnImpact(pos, color = 0xfef08a, count = 3) {

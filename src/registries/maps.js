@@ -13,6 +13,57 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+// Fast deterministic 2D value-noise + multi-octave fBm & ridged multifractal terrain relief
+function hash2(ix, iz) {
+  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function noise2D(x, z) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
+function fbm2D(x, z, octaves = 4) {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += (noise2D(x * freq, z * freq) * 2 - 1) * amp;
+    norm += amp;
+    freq *= 2.07;
+    amp *= 0.48;
+  }
+  return sum / norm;
+}
+
+function ridged2D(x, z, octaves = 3) {
+  let sum = 0;
+  let amp = 0.55;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    const r = 1 - Math.abs(noise2D(x * freq, z * freq) * 2 - 1);
+    sum += r * r * amp;
+    norm += amp;
+    freq *= 2.13;
+    amp *= 0.46;
+  }
+  return sum / norm;
+}
+
 function flattenBases(h, x, z, baseZ, flatHeight) {
   const blueDist = Math.hypot(x, z + baseZ);
   const redDist = Math.hypot(x, z - baseZ);
@@ -91,14 +142,15 @@ export const MAPS = {
     propStyle: 'forest',
     getHeight(x, z) {
       let h =
-        Math.sin(x * 0.022) * Math.cos(z * 0.02) * 7.6 +
-        Math.sin(x * 0.048 + 1.1) * 2.6 +
-        Math.cos(z * 0.041 - 0.6) * 2.9 +
-        Math.sin((x + z) * 0.017) * 3.5;
+        Math.sin(x * 0.022) * Math.cos(z * 0.02) * 7.2 +
+        Math.sin((x + z) * 0.017) * 3.1 +
+        fbm2D(x * 0.016 + 3.1, z * 0.016 - 1.7, 4) * 5.8 +
+        ridged2D(x * 0.028 - 4.2, z * 0.028 + 2.5, 3) * 2.8 +
+        fbm2D(x * 0.068, z * 0.068, 2) * 0.75;
       h += Math.exp(-(x * x + z * z) / 2800) * 6.0;
       h = bowlRim(h, x, z, 200, 18);
       h = flattenBases(h, x, z, 146, 4.4);
-      h = h + 3.2;
+      h = h + 2.6;
       h = carveRiver(h, x, z, (zz) => 44 + Math.sin(zz * 0.022) * 20, 17, 0.7);
       return h;
     },
@@ -144,14 +196,14 @@ export const MAPS = {
     getHeight(x, z) {
       const passFactor = 1 - Math.exp(-(x * x) / 1100) * 0.58;
       let h =
-        (Math.abs(Math.sin(x * 0.019)) * 13.0 +
-          Math.cos(z * 0.024) * 5.2 +
-          Math.sin((x - z) * 0.032) * 3.4) *
+        (Math.abs(Math.sin(x * 0.019)) * 11.2 +
+          ridged2D(x * 0.018 + 7.4, z * 0.018 - 3.1, 4) * 9.5 +
+          fbm2D(x * 0.045, z * 0.045, 3) * 2.6) *
         passFactor;
       h += Math.exp(-((x * x + z * z) / 1600)) * 6.5;
       h = bowlRim(h, x, z, 200, 22);
       h = flattenBases(h, x, z, 146, 4.6);
-      h = h + 3.0;
+      h = h + 2.4;
       h = carveRiver(h, x, z, (zz) => -46 + Math.cos(zz * 0.02) * 18, 17, 0.7);
       return h;
     },
@@ -195,13 +247,14 @@ export const MAPS = {
     },
     propStyle: 'desert',
     getHeight(x, z) {
+      const warp = fbm2D(x * 0.012, z * 0.012, 2) * 22;
       let h =
-        Math.sin(x * 0.02 + Math.sin(z * 0.016) * 1.5) * 6.5 +
-        Math.cos(z * 0.026 + x * 0.012) * 4.0 +
-        Math.sin(x * 0.05) * 1.2;
+        Math.sin((x + warp) * 0.021) * 5.8 +
+        ridged2D(x * 0.022 + 2.3, z * 0.022 + 5.7, 3) * 4.6 +
+        fbm2D(x * 0.052, z * 0.052, 3) * 1.45;
       h = bowlRim(h, x, z, 200, 17);
       h = flattenBases(h, x, z, 146, 4.4);
-      h = h + 4.2;
+      h = h + 3.6;
       h = carveRiver(h, x, z, (zz) => 46 + Math.sin(zz * 0.018) * 16, 17, 0.7);
       return h;
     },

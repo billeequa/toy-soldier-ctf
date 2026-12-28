@@ -20,7 +20,9 @@ export class VehicleFleet {
   }
 
   start(playerCount, availability) {
+    this.playerCount = playerCount;
     this.capPerClass = Math.ceil(playerCount / 10) + 1;
+    this.tankCap = Math.min(5, Math.max(4, Math.ceil(playerCount / 6) + 2));
     this.classes = CLASSES.filter(({ kind }) => availability?.[kind] !== false).map((definition) => ({
       ...definition, remaining: VEHICLE_SPAWN_INTERVAL, nextTeam: 'blue',
     }));
@@ -79,8 +81,9 @@ export class VehicleFleet {
       if (group.remaining > 0) continue;
 
       const active = vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === group.kind);
+      const classCap = group.kind === 'tank' ? this.tankCap : this.capPerClass;
       let didSpawn = false;
-      if (active.length < this.capPerClass) {
+      if (active.length < classCap) {
         const blueCount = active.filter((vehicle) => vehicle.team === 'blue').length;
         const redCount = active.length - blueCount;
         const first = blueCount === redCount ? group.nextTeam : blueCount < redCount ? 'blue' : 'red';
@@ -90,6 +93,11 @@ export class VehicleFleet {
           this._spawn(group, available);
           group.nextTeam = available === 'blue' ? 'red' : 'blue';
           didSpawn = true;
+          // For tank battles: reinforce BOTH teams on the wave whenever under tankCap and both pads are clear!
+          const other = available === 'blue' ? 'red' : 'blue';
+          if (group.kind === 'tank' && active.length + 1 < classCap && this._padClear(group, other)) {
+            this._spawn(group, other);
+          }
         }
       }
       if (!didSpawn && group.kind === 'heli') {

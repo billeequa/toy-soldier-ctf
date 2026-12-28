@@ -3,7 +3,7 @@ import { getMap } from '../registries/maps.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
-import { finishCanvas, finishRandom, surfaceFinish } from './SurfaceFinish.js';
+import { finishCanvas, finishRandom, surfaceBump, surfaceFinish } from './SurfaceFinish.js';
 import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
   getWoodCrateTexture,
@@ -579,13 +579,18 @@ export class Terrain {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
-    const groundMap = surfaceFinish(this.mapDef.groundStyle ?? 'loam');
-    groundMap.repeat.set(48, 48);
+    const style = this.mapDef.groundStyle ?? 'loam';
+    const groundMap = surfaceFinish(style);
+    groundMap.repeat.set(52, 52);
+    const groundBump = surfaceBump(style);
+    groundBump.repeat.set(52, 52);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: groundMap,
-      roughness: 0.94,
-      metalness: 0.02,
+      bumpMap: groundBump,
+      bumpScale: 0.36,
+      roughness: 0.92,
+      metalness: 0.03,
     });
 
     const mesh = new THREE.Mesh(geo, mat);
@@ -776,7 +781,13 @@ export class Terrain {
 
     const pal = this.mapDef.colors;
     const rockMat = new THREE.MeshStandardMaterial({
-      color: pal.rock, map: surfaceFinish('stone'), roughness: 0.92, flatShading: true,
+      color: pal.rock, map: surfaceFinish('stone'), bumpMap: surfaceBump('stone'), bumpScale: 0.42, roughness: 0.9, flatShading: true,
+    });
+    const steelRustMat = new THREE.MeshStandardMaterial({
+      color: 0x4f4742, map: getMilitaryMetalTextures().map, bumpMap: getMilitaryMetalTextures().bump, bumpScale: 0.14, roughness: 0.72, metalness: 0.58,
+    });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0x9fa3a0, map: getConcreteTexture(), bumpMap: surfaceBump('stone'), bumpScale: 0.25, roughness: 0.92,
     });
     const crateMat = new THREE.MeshStandardMaterial({ color: 0xd6b896, map: getWoodCrateTexture(), roughness: 0.84 });
     const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x5c3c1e, roughness: 0.86 });
@@ -921,14 +932,54 @@ export class Terrain {
       }
 
       if (i % 13 === 0) {
+        // Stacked wooden supply crates + explosive red fuel barrel
         const cr = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.7, 2.1), crateMat);
         cr.position.y = 0.85;
         cr.rotation.y = rand() * Math.PI;
         cr.castShadow = true;
         cr.receiveShadow = true;
-        prop.add(cr);
+        const cr2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 1.4), crateMat);
+        cr2.position.set(0.2, 2.25, -0.15);
+        cr2.rotation.y = rand() * Math.PI;
+        cr2.castShadow = true;
+        prop.add(cr, cr2);
         this.group.add(prop);
-        this.obstacles.push({ x, z, radius: 1.4, height: 1.8, baseY: y, kind: 'crate', hp: 70, maxHp: 70, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: 1.45, height: 2.7, baseY: y, kind: 'crate', hp: 85, maxHp: 85, mesh: prop, alive: true });
+        continue;
+      }
+
+      if (i % 11 === 0) {
+        // Steel Anti-Tank Czech Hedgehog (3 crossed heavy weathered steel I-beams!)
+        for (const [rx, ry, rz] of [[0.65, 0, 0.55], [-0.65, 2.1, 0.55], [0.55, 4.2, -0.65]]) {
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.0, 0.24), steelRustMat);
+          beam.position.y = 1.05;
+          beam.rotation.set(rx, ry, rz);
+          beam.castShadow = true;
+          beam.receiveShadow = true;
+          prop.add(beam);
+        }
+        prop.rotation.y = rand() * Math.PI;
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: 1.35, height: 2.0, baseY: y, kind: 'wall', hp: 360, maxHp: 360, mesh: prop, alive: true });
+        continue;
+      }
+
+      if (i % 15 === 0) {
+        // War-torn ruined concrete barricade wall with blast notches & explosive fuel barrel
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.75, 0.72), concreteMat);
+        wall.position.y = 0.88;
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, 0.92), concreteMat);
+        pillar.position.set(-1.75, 1.18, 0);
+        pillar.castShadow = true;
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.38, 12), barrelMat);
+        barrel.position.set(1.65, 0.69, 0.9);
+        barrel.castShadow = true;
+        prop.add(wall, pillar, barrel);
+        prop.rotation.y = rand() * Math.PI;
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: 2.15, height: 2.2, baseY: y, kind: 'wall', hp: 290, maxHp: 290, mesh: prop, alive: true });
         continue;
       }
 

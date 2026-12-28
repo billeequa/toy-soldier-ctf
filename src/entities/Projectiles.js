@@ -304,11 +304,18 @@ export class ProjectileManager {
       }
       if (e.markerTarget) {
         // This arcade strike animates to a fixed map marker over a fixed duration.
+        previous.copy(e.pos);
         const progress = 1 - Math.max(0, e.fuse) / e.maxFuse;
         e.pos.lerpVectors(e.markerStart, e.markerTarget, progress);
         e.pos.y += Math.sin(progress * Math.PI) * 5;
         e.mesh.position.copy(e.pos);
         e.mesh.lookAt(e.markerTarget);
+        e.smokeTimer -= dt;
+        if (e.smokeTimer <= 0) {
+          e.smokeTimer = 0.018;
+          const stepVel = e.pos.clone().sub(previous).multiplyScalar(1 / Math.max(0.005, dt));
+          engine.effects.spawnMissileTrail(e.pos, stepVel, false);
+        }
         if (e.fuse <= 0) this._finishExplosive(i, e, engine);
         continue;
       }
@@ -362,8 +369,14 @@ export class ProjectileManager {
         e.mesh.lookAt(e.pos.clone().add(e.vel));
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
-          e.smokeTimer = 0.028;
-          engine.effects.spawnHopDust(e.pos);
+          e.smokeTimer = 0.016;
+          engine.effects.spawnMissileTrail(e.pos, e.vel, false);
+        }
+      } else if (e.shape === 'shell' || e.shape === 'flak') {
+        e.smokeTimer -= dt;
+        if (e.smokeTimer <= 0) {
+          e.smokeTimer = 0.022;
+          engine.effects.spawnMissileTrail(e.pos, e.vel, true);
         }
       } else if (e.shape === 'grenade' || e.shape === 'sticky') {
         e.mesh.rotation.x += dt * 7;
@@ -544,12 +557,12 @@ export class ProjectileManager {
       }
     }
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
-    engine.sound.playWorldExplosion(e.pos, 0.58, 164);
+    engine.sound.playWorldExplosion(e.pos, 0.85, 220);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
-      if (dist < 26) {
-        engine.cameraRig.addShake(0.6 * (1 - dist / 26));
+      if (dist < 42) {
+        engine.cameraRig.addShake(0.85 * (1 - dist / 42));
       }
     }
 

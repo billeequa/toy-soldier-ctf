@@ -1,6 +1,7 @@
 import * as THREE from '#three';
 
 const surfaces = new Map();
+const surfaceBumps = new Map();
 
 export function finishCanvas(width, height, draw, color = true) {
   // The simulation retains Three.js transforms and geometry for gameplay, but
@@ -32,9 +33,9 @@ export function finishRandom(seed) {
 // Neutral tiles let the map and material colors carry the palette.
 export function surfaceFinish(kind) {
   if (surfaces.has(kind)) return surfaces.get(kind);
-  const texture = finishCanvas(256, 256, (ctx, size) => {
+  const texture = finishCanvas(512, 512, (ctx, size) => {
     const random = finishRandom(9087 + kind.charCodeAt(0));
-    ctx.fillStyle = '#ededeb';
+    ctx.fillStyle = '#e8e6e1';
     ctx.fillRect(0, 0, size, size);
     const gradient = (x, y, radius, color) => {
       for (const dx of [-size, 0, size]) {
@@ -49,66 +50,132 @@ export function surfaceFinish(kind) {
         }
       }
     };
-    for (let i = 0; i < 110; i++) {
-      gradient(random() * size, random() * size, 4 + random() * 31, i % 3 ? '#49392625' : '#ffffff70');
+    for (let i = 0; i < 180; i++) {
+      gradient(random() * size, random() * size, 8 + random() * 58, i % 3 ? '#3a2c1d30' : '#ffffff72');
     }
-    for (let i = 0; i < 3900; i++) {
-      ctx.fillStyle = i % 3 ? '#463b3326' : '#ffffffaa';
-      ctx.fillRect(random() * size, random() * size, 1 + random() * 3, 1 + random() * 3);
+    for (let i = 0; i < 9500; i++) {
+      ctx.fillStyle = i % 3 ? '#3b322a32' : '#ffffff9e';
+      ctx.fillRect(random() * size, random() * size, 1 + random() * 4, 1 + random() * 4);
     }
 
     if (kind === 'sand' || kind === 'stone') {
-      for (let y = 0; y < size; y += 13) {
+      for (let y = 0; y < size; y += 16) {
         ctx.beginPath();
-        ctx.strokeStyle = y % 3 ? '#74574140' : '#fff2dd70';
-        ctx.lineWidth = kind === 'stone' ? 2.5 : 1.5;
-        for (let x = 0; x <= size; x += 4) {
-          ctx.lineTo(x, y + Math.sin(x / size * Math.PI * 4 + y / 28) * 3 + Math.sin(x / size * Math.PI * 8) * 1.2);
+        ctx.strokeStyle = y % 3 ? '#62473355' : '#fff4de88';
+        ctx.lineWidth = kind === 'stone' ? 3.2 : 1.8;
+        for (let x = 0; x <= size; x += 6) {
+          ctx.lineTo(x, y + Math.sin(x / size * Math.PI * 4 + y / 34) * 5 + Math.sin(x / size * Math.PI * 8) * 2.2);
         }
         ctx.stroke();
+      }
+      if (kind === 'stone') {
+        // Deep stratified rock fracture lines
+        ctx.strokeStyle = '#2d292566';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 36; i++) {
+          let x = random() * size, y = random() * size;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          for (let k = 0; k < 5; k++) {
+            x += (random() - 0.5) * 48;
+            y += (random() - 0.5) * 32;
+            ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
       }
     }
 
     if (kind === 'loam' || kind === 'coral' || kind === 'leaf') {
-      for (let i = 0; i < 440; i++) {
+      for (let i = 0; i < 1100; i++) {
         const x = random() * size, y = random() * size;
-        ctx.strokeStyle = i % 3 ? '#57533862' : '#ffffdca0';
+        ctx.strokeStyle = i % 3 ? '#46432872' : '#f7f8c89e';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(x - 4, y - 2, x + random() * 8 - 4, y - 4 - 8 * random());
+        ctx.quadraticCurveTo(x - 4, y - 3, x + random() * 10 - 5, y - 6 - 12 * random());
         ctx.stroke();
+      }
+      // Small earth clods & pebbles for ground micro-contrast
+      for (let i = 0; i < 380; i++) {
+        ctx.fillStyle = i % 2 ? '#3f342744' : '#d5ccb855';
+        ctx.beginPath();
+        ctx.arc(random() * size, random() * size, 1.5 + random() * 3.5, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
     if (kind === 'boards' || kind === 'corrugated' || kind === 'masonry' || kind === 'apron') {
-      const step = kind === 'corrugated' ? 16 : kind === 'apron' ? 128 : 32;
+      const step = kind === 'corrugated' ? 24 : kind === 'apron' ? 128 : 48;
       for (let i = 0; i < size; i += step) {
-        ctx.fillStyle = '#5c504575';
+        ctx.fillStyle = '#4e443b85';
         if (kind === 'corrugated') {
-          ctx.fillRect(i, 0, 3, size);
+          ctx.fillRect(i, 0, 5, size);
           ctx.fillStyle = '#ffffffaa';
-          ctx.fillRect(i + 3, 0, 2, size);
+          ctx.fillRect(i + 5, 0, 3, size);
         } else {
-          ctx.fillRect(0, i, size, kind === 'apron' ? 3 : 2);
+          ctx.fillRect(0, i, size, kind === 'apron' ? 4 : 3);
           ctx.fillStyle = '#ffffff80';
-          ctx.fillRect(0, i + 2, size, 1);
+          ctx.fillRect(0, i + 3, size, 1.5);
           if (kind === 'masonry' || kind === 'apron') {
-            ctx.fillStyle = '#66584c6b';
-            for (let joint = i % 64 ? 32 : 0; joint < size; joint += 64) ctx.fillRect(joint, i, 2, step);
+            ctx.fillStyle = '#5a4d4278';
+            for (let joint = i % 96 ? 48 : 0; joint < size; joint += 96) ctx.fillRect(joint, i, 3, step);
           }
         }
       }
-      for (let i = 0; i < 90; i++) {
+      for (let i = 0; i < 180; i++) {
         const x = random() * size, y = random() * size;
-        ctx.fillStyle = i % 3 ? '#4a40334b' : '#fffcf2b0';
+        ctx.fillStyle = i % 3 ? '#42382c58' : '#fffcf2b0';
         const grain = kind === 'boards';
-        ctx.fillRect(x, y, grain ? 8 + random() * 45 : 1 + random() * 3, grain ? 1 : 3 + random() * 22);
+        ctx.fillRect(x, y, grain ? 12 + random() * 68 : 2 + random() * 4, grain ? 1.5 : 4 + random() * 32);
       }
     }
   });
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   surfaces.set(kind, texture);
   return texture;
+}
+
+export function surfaceBump(kind) {
+  if (surfaceBumps.has(kind)) return surfaceBumps.get(kind);
+  const bump = finishCanvas(256, 256, (ctx, size) => {
+    const random = finishRandom(4133 + kind.charCodeAt(0));
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 2400; i++) {
+      const v = 72 + Math.floor(random() * 112);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(random() * size, random() * size, 2 + random() * 5, 2 + random() * 5);
+    }
+    if (kind === 'sand' || kind === 'snow') {
+      for (let y = 0; y < size; y += 10) {
+        ctx.strokeStyle = y % 20 === 0 ? '#bcbcbc' : '#585858';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = 0; x <= size; x += 6) {
+          ctx.lineTo(x, y + Math.sin(x / size * Math.PI * 4 + y * 0.1) * 3);
+        }
+        ctx.stroke();
+      }
+    } else if (kind === 'stone') {
+      ctx.strokeStyle = '#303030';
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 28; i++) {
+        let x = random() * size, y = random() * size;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 4; k++) {
+          x += (random() - 0.5) * 34;
+          y += (random() - 0.5) * 28;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+  }, false);
+  bump.anisotropy = 4;
+  surfaceBumps.set(kind, bump);
+  return bump;
 }
 
 // Project at consistent scale through walls split into door and window sections.

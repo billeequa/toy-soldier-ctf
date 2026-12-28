@@ -3,8 +3,8 @@ import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
-  blue: { primary: 0x687274, dark: 0x575e56, accent: 0x78a4cd },
-  red: { primary: 0x847662, dark: 0x665945, accent: 0xba6656 },
+  blue: { primary: 0x3b5978, dark: 0x2c3740, accent: 0x38bdf8 },
+  red: { primary: 0x7c3a32, dark: 0x3c2e28, accent: 0xf97316 },
 };
 
 const SHOT_RECOIL = { rifle: 0.026, smg: 0.014, shotgun: 0.05, sniper: 0.045, grenade_launcher: 0.048, anti_tank_rifle: 0.069, bazooka: 0.045 };
