@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toy Soldier CTF</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Main Menu / Pause Overlay -->
+    <div id="menu-overlay" class="overlay">
+      <div class="menu-card">
+        <div class="menu-badge">3RD PERSON SANDBOX</div>
+        <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
+        <p class="menu-subtitle">Smooth hopping troopers, hitscan guns, scoped sniper, jeeps, hover/orbit minigun choppers, and dumb bots.</p>
+
+        <div class="menu-grid">
+          <div class="setting-group">
+            <label>MAP <span class="hint">(Live Preview)</span></label>
+            <div class="pill-row" id="map-pills"></div>
+            <div class="model-desc" id="map-desc"></div>
+          </div>
+
+          <div class="setting-group">
+            <label>TEAM MODE</label>
+            <div class="pill-row" id="team-size-pills">
+              <button class="pill" data-size="1">1v1</button>
+              <button class="pill active" data-size="3">3v3</button>
+              <button class="pill" data-size="5">5v5</button>
+              <button class="pill" data-size="10">10v10</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>GAME MODE <span class="hint">(Pluggable)</span></label>
+            <div class="pill-row" id="game-mode-pills"></div>
+          </div>
+
+          <div class="setting-group">
+            <label>SOLDIER MODEL <span class="hint">(Size, Hop &amp; Jump)</span></label>
+            <div class="pill-row" id="model-pills"></div>
+            <div class="model-desc" id="model-desc"></div>
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="btn-primary">PLAY MATCH</button>
+          <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
+        </div>
+
+        <div class="controls-strip">
+          <div><kbd>WASD</kbd> Move &amp; Hop</div>
+          <div><kbd>Space</kbd> Jump / Heli Hover-Orbit</div>
+          <div><kbd>Q / Shift</kbd> Heli Up / Down</div>
+          <div><kbd>H</kbd> Toggle Heli Hover / Orbit</div>
+          <div><kbd>LMB</kbd> Fire (Hitscan)</div>
+          <div><kbd>RMB</kbd> Aim / Sniper Scope / Rockets</div>
+          <div><kbd>G</kbd> Throw Grenade</div>
+          <div><kbd>1-5</kbd> Weapons &bull; <kbd>R</kbd> Reload</div>
+          <div><kbd>E</kbd> Enter / Exit Vehicle</div>
+          <div><kbd>F</kbd> Jeep Seat (Driver / Rear Gunner)</div>
+          <div><kbd>B</kbd> Point Shop</div>
+          <div><kbd>Tab</kbd> Scoreboard</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Match End Overlay -->
+    <div id="victory-overlay" class="overlay hidden">
+      <div class="menu-card victory-card">
+        <div class="menu-badge" id="victory-sub">MATCH COMPLETE</div>
+        <h1 class="menu-title" id="victory-title">BLUE TEAM WINS!</h1>
+        <p class="menu-subtitle" id="victory-stats"></p>
+        <div class="menu-actions">
+          <button id="btn-rematch" class="btn-primary">PLAY AGAIN</button>
+          <button id="btn-back-menu" class="btn-secondary">CHANGE MODE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden">
+      <!-- Top Score & Mode Banner -->
+      <div class="hud-top">
+        <div class="team-score blue">
+          <span class="team-label">BLUE</span>
+          <span class="score-val" id="score-blue">0</span>
+        </div>
+        <div class="mode-center">
+          <div id="mode-name">CAPTURE THE FLAG</div>
+          <div id="flag-status-row">
+            <span class="flag-pill blue" id="blue-flag-status">BLUE FLAG: HOME</span>
+            <span class="flag-pill red" id="red-flag-status">RED FLAG: HOME</span>
+          </div>
+        </div>
+        <div class="team-score red">
+          <span class="score-val" id="score-red">0</span>
+          <span class="team-label">RED</span>
+        </div>
+      </div>
+
+      <!-- Center Announcement Toast -->
+      <div id="banner-toast" class="hidden"></div>
+
+      <!-- Sniper 4x Scope Overlay -->
+      <div id="sniper-scope" class="hidden">
+        <div class="scope-vignette"></div>
+        <div class="scope-ring">
+          <div class="scope-h"></div>
+          <div class="scope-v"></div>
+          <div class="scope-dot"></div>
+          <div class="scope-tick t1"></div>
+          <div class="scope-tick t2"></div>
+          <div class="scope-tick t3"></div>
+          <div class="scope-tick t4"></div>
+          <div class="scope-label">4.0x OPTIC &bull; HITSCAN</div>
+        </div>
+      </div>
+
+      <!-- Helicopter Scoped Minigun Overlay (Active in Hover & Orbit) -->
+      <div id="heli-scope" class="hidden">
+        <div class="heli-scope-vignette"></div>
+        <div class="heli-scope-box">
+          <div class="hs-corner tl"></div>
+          <div class="hs-corner tr"></div>
+          <div class="hs-corner bl"></div>
+          <div class="hs-corner br"></div>
+          <div class="hs-reticle-circle"></div>
+          <div class="hs-line h"></div>
+          <div class="hs-line v"></div>
+          <div class="hs-dot"></div>
+          <div class="hs-header" id="heli-scope-mode">STABILIZED MINIGUN &bull; HOVER</div>
+          <div class="hs-footer">LMB: MINIGUN &bull; RMB: ROCKETS &bull; [H] HOVER/ORBIT &bull; [SPACE] EXIT TO FLIGHT</div>
+        </div>
+      </div>
+
+      <!-- Crosshair & Hitmarker -->
+      <div id="crosshair">
+        <div class="ch-line top"></div>
+        <div class="ch-line bottom"></div>
+        <div class="ch-line left"></div>
+        <div class="ch-line right"></div>
+        <div class="ch-dot"></div>
+        <div id="hitmarker" class="hidden">
+          <div class="hm-x1"></div>
+          <div class="hm-x2"></div>
+        </div>
+      </div>
+
+      <!-- Helicopter 1st-Person Cockpit Overlay -->
+      <div id="heli-hud" class="hidden">
+        <div class="heli-frame">
+          <div class="heli-readout left">
+            <div>ALT <span id="heli-alt">0</span>m</div>
+            <div>SPD <span id="heli-spd">0</span></div>
+            <div>MODE <span id="heli-mode-pref">HOVER</span> [H]</div>
+          </div>
+          <div class="heli-horizon-wrap">
+            <div id="heli-horizon"></div>
+          </div>
+          <div class="heli-readout right">
+            <div>LMB: MINIGUN</div>
+            <div>RMB: ROCKETS <span id="heli-rockets">READY</span></div>
+            <div>[SPACE] SCOPED <span id="heli-space-label">HOVER</span></div>
+            <div>[Q/SHF] UP / DOWN</div>
+          </div>
+          <div id="heli-orbit-prompt" class="hidden">
+            AIM AT GROUND TARGET &amp; CLICK (OR PRESS SPACE) TO LOCK ORBIT &bull; RMB CANCEL
+          </div>
+        </div>
+      </div>
+
+      <!-- Interaction Prompt -->
+      <div id="interact-prompt" class="hidden"></div>
+
+      <!-- Vehicle Status Pill -->
+      <div id="vehicle-banner" class="hidden"></div>
+
+      <!-- Kill Feed (Top Right) -->
+      <div id="kill-feed"></div>
+
+      <!-- Mini Radar (Top Left) -->
+      <div id="minimap-wrap">
+        <canvas id="minimap" width="150" height="150"></canvas>
+        <div class="minimap-hint">[B] SHOP &bull; [ESC] MENU</div>
+      </div>
+
+      <!-- Damage Vignette -->
+      <div id="damage-flash"></div>
+
+      <!-- Respawn Overlay -->
+      <div id="respawn-banner" class="hidden">
+        <div class="respawn-title">ELIMINATED</div>
+        <div class="respawn-sub" id="respawn-timer">Respawning in 3...</div>
+        <div class="respawn-tip">Press <kbd>B</kbd> to spend your points in the Shop!</div>
+      </div>
+
+      <!-- Bottom Left: Health & Points -->
+      <div class="hud-bottom-left">
+        <div class="points-box">
+          <span class="pts-label">POINTS</span>
+          <span class="pts-val" id="player-points">0</span>
+          <button id="btn-open-shop" class="shop-chip">[B] SHOP</button>
+        </div>
+        <div class="hp-bar-wrap">
+          <div class="hp-bar-fill" id="hp-fill"></div>
+          <span class="hp-text" id="hp-text">100 / 100</span>
+        </div>
+      </div>
+
+      <!-- Bottom Right: Active Weapon & Slots -->
+      <div class="hud-bottom-right">
+        <div class="ammo-box">
+          <span id="weapon-name">CARBINE RIFLE</span>
+          <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
+          <span class="grenade-pill">GRENADES [G]: <strong id="grenade-count">2</strong></span>
+        </div>
+        <div class="weapon-slots" id="weapon-slots"></div>
+      </div>
+    </div>
+
+    <!-- Point Shop Modal -->
+    <div id="shop-overlay" class="overlay hidden">
+      <div class="shop-card">
+        <div class="shop-header">
+          <div>
+            <h2>ARMORY SHOP</h2>
+            <p>Spend points earned from kills &amp; flag plays</p>
+          </div>
+          <div class="shop-balance">
+            <span id="shop-points">0</span> PTS
+            <button id="btn-close-shop" class="btn-small">CLOSE [B]</button>
+          </div>
+        </div>
+        <div class="shop-section-title">WEAPONS &amp; GEAR</div>
+        <div class="shop-grid" id="shop-items"></div>
+        <div class="shop-section-title">CHARACTER MODEL (FREE LIVE SWAP)</div>
+        <div class="shop-models" id="shop-models"></div>
+      </div>
+    </div>
+
+    <!-- Tab Scoreboard -->
+    <div id="scoreboard-overlay" class="hidden">
+      <div class="scoreboard-card">
+        <h3>MATCH SCOREBOARD</h3>
+        <div class="sb-columns">
+          <div>
+            <h4 class="blue-text">BLUE TEAM</h4>
+            <table>
+              <thead><tr><th>Soldier</th><th>Kills</th><th>Deaths</th><th>Pts</th></tr></thead>
+              <tbody id="sb-blue"></tbody>
+            </table>
+          </div>
+          <div>
+            <h4 class="red-text">RED TEAM</h4>
+            <table>
+              <thead><tr><th>Soldier</th><th>Kills</th><th>Deaths</th><th>Pts</th></tr></thead>
+              <tbody id="sb-red"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+import { CaptureTheFlagMode } from '../modes/CaptureTheFlag.js';
+import { TeamDeathmatchMode } from '../modes/TeamDeathmatch.js';
+
+/**
+ * PLUGGABLE GAME MODE REGISTRY
+ * ============================
+ * Add any new BaseMode subclass here and it automatically appears
+ * in the main menu selector.
+ */
+export const GAME_MODES = {
+  ctf: {
+    id: 'ctf',
+    name: 'Capture the Flag',
+    description: 'Steal the enemy flag across the rolling hills and return it home.',
+    create: (engine) => new CaptureTheFlagMode(engine, { capturesToWin: 3 }),
+  },
+  tdm: {
+    id: 'tdm',
+    name: 'Team Deathmatch',
+    description: 'Pure hill warfare — first team to hit the elimination target wins.',
+    create: (engine) => new TeamDeathmatchMode(engine),
+  },
+};
+
+export function registerGameMode(def) {
+  GAME_MODES[def.id] = def;
+}
+
+export function getGameMode(id) {
+  return GAME_MODES[id] || GAME_MODES.ctf;
+}
+
+export function listGameModes() {
+  return Object.values(GAME_MODES);
+}

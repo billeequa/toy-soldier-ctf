@@ -1,0 +1,248 @@
+import * as THREE from 'three';
+import { BaseMode } from './BaseMode.js';
+
+export class CaptureTheFlagMode extends BaseMode {
+  constructor(engine, config = {}) {
+    super(engine, { name: 'CAPTURE THE FLAG', capturesToWin: 3, ...config });
+    this.flags = {};
+    this._waveTime = 0;
+  }
+
+  onStart() {
+    this.flags.blue = this._createFlag('blue', this.engine.terrain.blueBase, 0x3b82f6);
+    this.flags.red = this._createFlag('red', this.engine.terrain.redBase, 0xef4444);
+  }
+
+  _createFlag(team, homePos, hexColor) {
+    const group = new THREE.Group();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.35 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.4, 8), poleMat);
+    pole.position.y = 2.2;
+    pole.castShadow = true;
+    group.add(pole);
+
+    const clothMat = new THREE.MeshStandardMaterial({
+      color: hexColor,
+      emissive: hexColor,
+      emissiveIntensity: 0.22,
+      roughness: 0.6,
+      side: THREE.DoubleSide,
+    });
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.15, 0.08), clothMat);
+    cloth.position.set(1.0, 3.7, 0);
+    cloth.castShadow = true;
+    group.add(cloth);
+
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    orb.position.y = 4.45;
+    group.add(orb);
+
+    const pos = homePos.clone();
+    pos.y += 0.45;
+    group.position.copy(pos);
+    this.engine.scene.add(group);
+
+    return {
+      team,
+      homePos: pos.clone(),
+      position: pos.clone(),
+      state: 'home', // 'home' | 'carried' | 'dropped'
+      carrier: null,
+      dropTimer: 0,
+      mesh: group,
+      cloth,
+    };
+  }
+
+  onUpdate(dt) {
+    if (this.winner) return;
+    this._waveTime += dt;
+
+    for (const flag of Object.values(this.flags)) {
+      // Gentle waving animation
+      flag.cloth.rotation.y = Math.sin(this._waveTime * 5.2) * 0.25;
+
+      if (flag.state === 'carried') {
+        if (!flag.carrier || !flag.carrier.alive) {
+          this._dropFlag(flag);
+        } else {
+          flag.position.copy(flag.carrier.position);
+        }
+      } else if (flag.state === 'dropped') {
+        flag.dropTimer -= dt;
+        flag.mesh.position.y = flag.position.y + Math.sin(this._waveTime * 4) * 0.15;
+        if (flag.dropTimer <= 0) {
+          this._returnFlag(flag, null);
+        }
+      } else {
+        flag.mesh.position.y = flag.homePos.y + Math.sin(this._waveTime * 2.8) * 0.1;
+      }
+    }
+
+    // Check soldier interactions with flags
+    for (const s of this.engine.soldiers) {
+      if (!s.alive) continue;
+      // Helicopter pilots must land/exit to capture flags; Jeeps & on-foot soldiers can grab/cap!
+      if (s.vehicle && s.vehicle.type === 'helicopter') continue;
+
+      const enemyTeam = s.team === 'blue' ? 'red' : 'blue';
+      const ownFlag = this.flags[s.team];
+      const enemyFlag = this.flags[enemyTeam];
+
+      // 1. Pick up enemy flag if home or dropped
+      if (enemyFlag.state !== 'carried' && !s.carryingFlag) {
+        if (this._flatDist(s.position, enemyFlag.position) < 3.4) {
+          this._pickupFlag(enemyFlag, s);
+        }
+      }
+
+      // 2. Return own dropped flag on touch
+      if (ownFlag.state === 'dropped') {
+        if (this._flatDist(s.position, ownFlag.position) < 3.4) {
+          this._returnFlag(ownFlag, s);
+        }
+      }
+
+      // 3. Score capture if carrying enemy flag back to own home pedestal while own flag is home
+      if (s.carryingFlag === enemyFlag && ownFlag.state === 'home') {
+        if (this._flatDist(s.position, ownFlag.homePos) < 4.5) {
+          this._captureFlag(enemyFlag, s);
+        }
+      }
+    }
+  }
+
+  onSoldierKilled(victim) {
+    if (victim.carryingFlag) {
+      this._dropFlag(victim.carryingFlag);
+    }
+  }
+
+  _pickupFlag(flag, soldier) {
+    flag.state = 'carried';
+    flag.carrier = soldier;
+    soldier.carryingFlag = flag;
+
+    this.engine.scene.remove(flag.mesh);
+    flag.mesh.position.set(0, 0, 0);
+    flag.mesh.scale.setScalar(0.65);
+    soldier.rig.flagMount.add(flag.mesh);
+
+    soldier.points += 50;
+    this.engine.sound.playChime(true);
+    this.engine.hud.showBanner(
+      `${soldier.name} TOOK THE ${flag.team.toUpperCase()} FLAG!`,
+      2.4
+    );
+  }
+
+  _dropFlag(flag) {
+    const carrier = flag.carrier;
+    if (carrier) {
+      if (carrier.rig) carrier.rig.flagMount.remove(flag.mesh);
+      carrier.carryingFlag = null;
+      flag.position.copy(carrier.position);
+      flag.position.y = this.engine.terrain.getHeight(flag.position.x, flag.position.z) + 0.35;
+    }
+    flag.carrier = null;
+    flag.state = 'dropped';
+    flag.dropTimer = 20;
+
+    flag.mesh.scale.setScalar(1);
+    flag.mesh.position.copy(flag.position);
+    this.engine.scene.add(flag.mesh);
+    this.engine.hud.showBanner(`${flag.team.toUpperCase()} FLAG DROPPED!`, 1.8);
+  }
+
+  _returnFlag(flag, soldier) {
+    if (flag.carrier && flag.carrier.rig) {
+      flag.carrier.rig.flagMount.remove(flag.mesh);
+      flag.carrier.carryingFlag = null;
+    }
+    flag.carrier = null;
+    flag.state = 'home';
+    flag.position.copy(flag.homePos);
+    flag.mesh.scale.setScalar(1);
+    flag.mesh.position.copy(flag.homePos);
+    if (flag.mesh.parent !== this.engine.scene) {
+      this.engine.scene.add(flag.mesh);
+    }
+
+    if (soldier) {
+      soldier.points += 75;
+      this.engine.sound.playChime(true);
+      this.engine.hud.showBanner(`${soldier.name} RETURNED ${flag.team.toUpperCase()} FLAG! (+75)`, 2.0);
+    } else {
+      this.engine.hud.showBanner(`${flag.team.toUpperCase()} FLAG RETURNED HOME`, 1.8);
+    }
+  }
+
+  _captureFlag(enemyFlag, soldier) {
+    this._returnFlag(enemyFlag, null);
+    this.scores[soldier.team]++;
+    soldier.points += 250;
+    this.engine.sound.playChime(true);
+    this.engine.hud.showBanner(
+      `${soldier.team.toUpperCase()} TEAM SCORES! (${soldier.name} +250 PTS)`,
+      3.0
+    );
+
+    if (this.scores[soldier.team] >= this.config.capturesToWin) {
+      this.winner = soldier.team;
+      this.engine.endMatch(soldier.team);
+    }
+  }
+
+  getBotObjective(soldier) {
+    const enemyTeam = soldier.team === 'blue' ? 'red' : 'blue';
+    const ownFlag = this.flags[soldier.team];
+    const enemyFlag = this.flags[enemyTeam];
+
+    // Carrying enemy flag -> sprint home!
+    if (soldier.carryingFlag) {
+      return ownFlag.homePos;
+    }
+    // Own flag is stolen or dropped -> half the bots chase it!
+    if (ownFlag.state !== 'home' && soldier.id % 2 === 0) {
+      return ownFlag.position;
+    }
+    // Otherwise rush the enemy flag (or escort friendly carrier)
+    if (enemyFlag.state === 'carried' && enemyFlag.carrier) {
+      return enemyFlag.carrier.position;
+    }
+    return enemyFlag.position;
+  }
+
+  getHUDStatus() {
+    const fmt = (f) =>
+      f.state === 'home' ? 'HOME' : f.state === 'carried' ? 'STOLEN!' : `DROPPED (${Math.ceil(f.dropTimer)}s)`;
+    return {
+      modeTitle: `CAPTURE THE FLAG (FIRST TO ${this.config.capturesToWin})`,
+      blueScore: this.scores.blue,
+      redScore: this.scores.red,
+      blueSub: `BLUE FLAG: ${fmt(this.flags.blue)}`,
+      redSub: `RED FLAG: ${fmt(this.flags.red)}`,
+      showFlags: true,
+    };
+  }
+
+  getMinimapMarkers() {
+    return [
+      { x: this.flags.blue.position.x, z: this.flags.blue.position.z, color: '#60a5fa', shape: 'flag' },
+      { x: this.flags.red.position.x, z: this.flags.red.position.z, color: '#f87171', shape: 'flag' },
+    ];
+  }
+
+  _flatDist(a, b) {
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+
+  dispose() {
+    for (const f of Object.values(this.flags)) {
+      if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+    }
+  }
+}
