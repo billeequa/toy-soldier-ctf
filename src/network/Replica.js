@@ -1,0 +1,314 @@
+import * as THREE from '#three';
+import { Soldier } from '../entities/Soldier.js';
+import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
+import { TankVehicle } from '../entities/Tank.js';
+import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
+import { OBJECTIVE_COLORS } from '../modes/Conquest.js';
+import { SimulationInput } from '../core/SimulationInput.js';
+import { createSilentPresentation } from '../core/SimulationPresentation.js';
+import { infantryMoveInput } from '../core/InfantryInput.js';
+import { SIM_HZ } from './Protocol.js';
+
+const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
+const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay spawnGeneration seatIndex'.split(' ');
+const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
+const matrix = values => new THREE.Vector3().fromArray(values);
+const quat = values => new THREE.Quaternion().fromArray(values).normalize();
+const damp = (dt, speed = 22) => 1 - Math.exp(-dt * speed);
+
+export class Replica {
+  constructor(engine) {
+    this.e = engine;
+    this.epoch = null;
+    this.explosives = new Map();
+    this.loot = new Map();
+    this.napalm = new Map();
+    this.droneMap = new Map();
+    this.targets = new Map();
+    this.lastVisualEvent = 0;
+    this.predictionInput = new SimulationInput();
+    this.silent = createSilentPresentation();
+    this.cameraTarget = null;
+  }
+  clear() {
+    for (const collection of [this.explosives, this.loot, this.napalm]) {
+      for (const entry of collection.values()) {
+        entry.mesh.removeFromParent();
+        if (entry.owned) { entry.mesh.geometry.dispose(); entry.mesh.material.dispose(); }
+      }
+      collection.clear();
+    }
+    this.droneMap.clear();
+    this.targets.clear();
+    this.cameraTarget = null;
+    this.lastVisualEvent = 0;
+  }
+
+  update(packet, pending, unsentLook = { dx: 0, dy: 0 }) {
+    const e = this.e, { world, self, epoch, options } = packet;
+    const first = epoch !== this.epoch;
+    if (first) {
+      this.clear(); this.epoch = epoch; e.startReplica(options);
+    }
+    const soldierMap = new Map(e.soldiers.map(s => [s.id, s]));
+    for (const data of world.soldiers) {
+      let s = soldierMap.get(data.id);
+      if (!s) {
+        s = new Soldier({ id: data.id, name: data.name, team: data.team, modelId: data.model, scene: e.scene });
+        e.soldiers.push(s); soldierMap.set(s.id, s);
+      }
+      const local = data.id === self.id;
+      const changed = s.isPlayer !== local;
+      s.isPlayer = local; s.isHuman = data.human;
+      if (changed || s.modelDef.id !== data.model) {
+        // Rebuild the overhead bar only when the local slot changes.
+        s.hpBarGroup = null; s.hpBarFill = null; s.shieldBarFill = null;
+        s.setModel(data.model);
+      }
+      const previousGeneration = s.spawnGeneration;
+      copyFields(s, data, S_FIELDS);
+      if (s.activeWeaponId !== data.activeWeaponId) {
+        s.unlockedWeapons.add(data.activeWeaponId);
+        s.selectWeapon(data.activeWeaponId);
+      }
+      s.position.fromArray(data.position); s.velocity.fromArray(data.velocity);
+      s.vehicle = null; s.carryingFlag = null;
+      if (first || previousGeneration !== s.spawnGeneration || s.rig.root.position.distanceTo(s.position) > 14) {
+        s.rig.root.position.copy(s.position);
+      }
+      if (local) e.player = s;
+    }
+    const vehicleMap = new Map(e.vehicles.map(v => [v.id, v]));
+    for (const data of world.vehicles) {
+      let v = vehicleMap.get(data.id);
+      if (!v) {
+        const Vehicle = VEHICLES[data.type];
+        if (!Vehicle) continue;
+        v = new Vehicle({ id: data.id, team: data.team, scene: e.scene, spawnPos: matrix(data.spawnPos), spawnYaw: data.spawnYaw, aaKind: data.aaKind });
+        v.fleetClass = data.fleetClass;
+        e.vehicles.push(v); vehicleMap.set(v.id, v);
+      }
+      copyFields(v, data, V_FIELDS);
+      v.position.fromArray(data.position); v.velocity.fromArray(data.velocity);
+      if (first || v.mesh.position.distanceTo(v.position) > 14) v.mesh.position.copy(v.position);
+      this.targets.set(v.id, quat(data.rotation));
+      v.occupants = data.occupants.map(id => soldierMap.get(id) ?? null);
+      v.occupants.forEach((s, seat) => { if (s) { s.vehicle = v; s.seatIndex = seat; } });
+      v.mesh.visible = v.alive && !(v.occupants[0] === e.player && v.type === 'helicopter' && v.isScopedGunnerActive());
+      if (v.trailerGroup) {
+        v.trailerPos.fromArray(data.trailerPos); v.trailerGroup.position.copy(v.trailerPos);
+        v.trailerGroup.rotation.y = v.trailerYaw; v.trailerGroup.visible = v.alive;
+        v.turretYawGroup.rotation.y = v.turretYaw - v.trailerYaw; v.turretPitchGroup.rotation.x = -v.turretPitch;
+      }
+      if (v.type === 'tank') v._syncMesh();
+      if (v.aftTurret && data.aftYaw !== undefined) v.aftTurret.rotation.y = data.aftYaw;
+      if (v.orbitMarker) {
+        v.orbitMarker.visible = Boolean(data.orbitMarker && v.occupants[0] === e.player);
+        if (data.orbitMarker) v.orbitMarker.position.fromArray(data.orbitMarker);
+      }
+      if (v.stores && data.stores) {
+        const stores = data.stores;
+        if (v.stores.loadout.join(',') !== stores.loadout.join(',')) v.stores.configure(stores.loadout);
+        Object.assign(v.stores, { ammo: stores.ammo, activeSlot: stores.activeSlot, markerCandidate: stores.markerCandidate });
+        v.stores.mounts.forEach((m, i) => { m.visible = stores.ammo[stores.loadout[i]] > 0; });
+        v.stores.marker.visible = Boolean(stores.marker && v.occupants[0] === e.player);
+        if (stores.marker) v.stores.marker.position.fromArray(stores.marker);
+      }
+    }
+
+    // Mode and collision state, replicated without calling gameplay rule methods.
+    Object.assign(e.mode.scores, world.mode.scores);
+    e.mode.winner = world.mode.winner;
+    for (const [team, data] of Object.entries(world.mode.flags ?? {})) {
+      const f = e.mode.flags[team];
+      f.position.fromArray(data.position); f.state = data.state; f.dropTimer = data.dropTimer;
+      f.carrier = soldierMap.get(data.carrier) ?? null;
+      if (f.carrier) {
+        f.carrier.carryingFlag = f;
+        if (f.mesh.parent !== f.carrier.rig.flagMount) f.carrier.rig.flagMount.add(f.mesh);
+        f.mesh.position.set(0,0,0); f.mesh.scale.setScalar(0.65);
+      } else {
+        if (f.mesh.parent !== e.scene) e.scene.add(f.mesh);
+        f.mesh.position.copy(f.position); f.mesh.scale.setScalar(1);
+      }
+    }
+    for (const p of world.mode.points ?? []) {
+      const point = e.mode.points.find(o => o.id === p.id);
+      Object.assign(point, p);
+      const color = OBJECTIVE_COLORS[point.contested || point.underAttack ? 'contested' : point.owner || 'neutral'];
+      point.material.color.set(color); point.ring.material.color.set(color); point.label.material.color.set(color);
+    }
+    for (const change of world.obstacles) {
+      const ob = e.terrain.obstacles[change.id];
+      if (ob?.alive && ob.hp > change.hp) e.terrain.damageObstacle(ob, change.alive ? ob.hp - change.hp : ob.hp + 1, null, null);
+    }
+
+    this.syncDrones(world.drones, soldierMap);
+    this.syncTransient(world);
+    e.tick = world.tick; e.elapsed = world.elapsed;
+    const wasEnded = e.matchEnded;
+    e.matchEnded = world.ended; e.winnerTeam = world.winner;
+    const p = e.player;
+    const { unlocked, ...inventory } = self.inventory;
+    Object.assign(p, inventory);
+    p.unlockedWeapons = new Set(unlocked);
+    e.muzzleBlocked = self.muzzleBlocked;
+    e.squad = { members: self.squad.members.map(id => ({ soldier: soldierMap.get(id) })), label: self.squad.label, order: self.squad.order };
+    this.cameraTarget = self.camera;
+    Object.assign(e.cameraRig, { yaw: self.camera.yaw, pitch: self.camera.pitch, adsAmount: self.camera.adsAmount, isSniperScoped: self.camera.isSniperScoped, recoilPitch: self.camera.recoilPitch });
+    // Reconcile local on-foot motion against authoritative state, replaying only
+    // unacknowledged control frames. Never predict damage, inventory or scores.
+    const canPredict = p.alive && !p.vehicle && !p.activeDrone && !self.deployment && !self.shopOpen && !self.loadout && !world.paused && !world.ended;
+    this.predictable = canPredict;
+    if (canPredict) {
+      this.predicting = true;
+      for (const input of pending) this.predict(input, true);
+      e.cameraRig.applyLook(unsentLook.dx, unsentLook.dy);
+    } else {
+      this.predicting = false;
+      if (first || !this.cameraInitialized || e.camera.position.distanceTo(matrix(self.camera.position)) > 20) {
+        e.camera.position.fromArray(self.camera.position); e.camera.quaternion.copy(quat(self.camera.rotation));
+        e.camera.fov = self.camera.fov; e.camera.updateProjectionMatrix();
+      }
+    }
+    this.cameraInitialized = true;
+    for (const event of packet.events) this.playEvent(event);
+    e.updateReplicaUI(self);
+    if (world.ended && !wasEnded) {
+      e.music.setState('menu'); e.callbacks.onMatchEnd?.(world.winner, e);
+    }
+    return first;
+  }
+
+  predict(frame, replay = false) {
+    const e = this.e, p = e.player;
+    if (!this.predictable || !p?.alive || p.vehicle || p.activeDrone || e.paused || e.matchEnded) return;
+    const rig = e.cameraRig, input = this.predictionInput;
+    input.setFrame({ keys: frame.keys, buttons: frame.buttons });
+    input.justPressed = new Set(frame.pressed);
+    if (replay) rig.applyLook(frame.dx, frame.dy);
+    p.yaw = rig.yaw; p.pitch = rig.pitch;
+    // Use the original movement integrator. Restore combat data after stepping
+    // because the server exclusively determines weapon and cooldown state.
+    const ammo = { ...p.ammo }, reserve = { ...p.reserveAmmo };
+    const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, grenadeCooldown: p.grenadeCooldown, skyPulseCooldown: p.skyPulseCooldown };
+    p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, input.isMouseDown(2)), e.terrain,
+      { ...this.silent, cameraRig: rig, camera: e.camera });
+    Object.assign(p, combat); p.ammo = ammo; p.reserveAmmo = reserve;
+    input.endFrame();
+  }
+
+  syncDrones(list, soldiers) {
+    const e = this.e;
+    const ids = new Set(list.map(d => d.id));
+    for (const [id, dr] of this.droneMap) if (!ids.has(id)) {
+      dr.mesh.removeFromParent(); this.droneMap.delete(id);
+      if (dr.operator.activeDrone === dr) dr.operator.activeDrone = null;
+      e.drones.drones = e.drones.drones.filter(d => d !== dr);
+    }
+    for (const data of list) {
+      const operator = soldiers.get(data.operator);
+      if (!operator) continue;
+      let dr = this.droneMap.get(data.id);
+      if (!dr) {
+        dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false);
+        if (!dr) continue;
+        this.droneMap.set(data.id, dr);
+      }
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery alive'.split(' '));
+      dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
+      dr.mesh.position.copy(dr.position); dr.mesh.quaternion.copy(quat(data.rotation));
+    }
+  }
+
+  syncTransient(world) {
+    const e = this.e;
+    const sync = (entries, map, create, update) => {
+      const ids = new Set(entries.map(d => d.id));
+      for (const [id, obj] of map) if (!ids.has(id)) {
+        obj.mesh.removeFromParent();
+        if (obj.owned) { obj.mesh.geometry.dispose(); obj.mesh.material.dispose(); }
+        map.delete(id);
+      }
+      for (const data of entries) {
+        let obj = map.get(data.id);
+        if (!obj) { obj = create(data); map.set(data.id, obj); }
+        obj.mesh.position.fromArray(data.position); update?.(obj, data);
+      }
+    };
+    sync(world.explosives, this.explosives, data => {
+      // Reuse the existing projectile visuals without ticking their physics.
+      e.projectiles.spawnExplosive({ origin: matrix(data.position), velocity: new THREE.Vector3(0,0,1), shape: data.shape, radius: data.scale });
+      const projectile = e.projectiles.explosives.pop();
+      return projectile;
+    }, (obj, data) => { obj.mesh.quaternion.copy(quat(data.rotation)); });
+    sync(world.napalm, this.napalm, data => {
+      const mesh = new THREE.Mesh(e.projectiles._napalmGeo, e.projectiles._napalmMat);
+      mesh.scale.setScalar(data.radius);
+      e.scene.add(mesh); return { mesh };
+    });
+    sync(world.loot, this.loot, data => {
+      const color = { shield: 0x38bdf8, medkit: 0x22c55e, ammo: 0xfacc15, points: 0xf97316 }[data.kind] ?? 0xffffff;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(.55,.45,.55), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .45 }));
+      e.scene.add(mesh); return { mesh, owned: true };
+    });
+  }
+
+  playEvent(event) {
+    if (event.id <= this.lastVisualEvent) return;
+    this.lastVisualEvent = event.id;
+    const e = this.e;
+    const allowed = {
+      effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      hud: ['addKillFeed','showBanner','showHitmarker','flashDamage'],
+    };
+    if (!allowed[event.group]?.includes(event.method)) return;
+    e[event.group][event.method](...event.args.map(a => a?.v ? matrix(a.v) : a));
+  }
+
+  frame(dt) {
+    const e = this.e, p = e.player;
+    if (!p || !this.cameraTarget) return;
+    const interpolate = damp(dt);
+    for (const s of e.soldiers) {
+      const local = s === p;
+      const visible = s.alive && s.vehicle?.type !== 'tank' && !(local && (s.vehicle?.type === 'helicopter' || e.cameraRig.isSniperScoped));
+      s.rig.root.visible = visible;
+      if (local && this.predictable) s.rig.root.position.copy(s.position);
+      else s.rig.root.position.lerp(s.position, interpolate);
+      const a = s.rig.root.rotation.y;
+      s.rig.root.rotation.y += Math.atan2(Math.sin(s.visualYaw - a), Math.cos(s.visualYaw - a)) * interpolate;
+      if (visible) {
+        const state = { moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround, inVehicle: Boolean(s.vehicle),
+          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
+        s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
+        if (!local && s.rig.head) s.rig.head.visible = true;
+      }
+      s._updateOverheadBar(e.camera);
+    }
+    for (const v of e.vehicles) {
+      v.mesh.position.lerp(v.position, interpolate);
+      const target = this.targets.get(v.id);
+      if (target) v.mesh.quaternion.slerp(target, interpolate);
+      if (v.mainRotor) v.mainRotor.rotation.y += (v.rotorSpeed ?? 1.5) * dt;
+      if (v.tailRotor) v.tailRotor.rotation.x += (v.rotorSpeed ?? 1.5) * dt * 1.8;
+      for (const wheel of v.wheels ?? []) wheel.rotation.x += (v.speed ?? 0) * dt * 1.45;
+    }
+    for (const obj of this.loot.values()) obj.mesh.rotation.y += dt * 2.4;
+    if (this.predictable && p.alive && !e.paused) {
+      // Look responds on the very next render frame, independently of packet RTT.
+      e.cameraRig.update(dt, p, e.terrain, e.input.isMouseDown(2));
+    } else {
+      const camera = this.cameraTarget;
+      e.camera.position.lerp(matrix(camera.position), interpolate);
+      e.camera.quaternion.slerp(quat(camera.rotation), interpolate);
+      e.camera.fov += (camera.fov - e.camera.fov) * interpolate;
+      e.camera.updateProjectionMatrix();
+    }
+    e._presentEffects(dt);
+    e.hud.update(dt, e);
+    if (e.deployment && !e.paused) e.deploymentUI.update(e.mode.getDeploymentState(p.team));
+  }
+}

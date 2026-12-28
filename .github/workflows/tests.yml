@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci
       - run: npm test
 
   browser:
@@ -43,3 +44,38 @@ jobs:
             sleep 1
           done
           python "tests/${{ matrix.suite }}.py"
+
+  multiplayer-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Run local two-client browser test
+        env:
+          TOY_SOLDIER_SERVER_URL: http://127.0.0.1:8080
+          TOY_SOLDIER_URL: http://127.0.0.1:8081
+          TOY_SOLDIER_PASSWORD: local-ci-test
+        run: |
+          PORT=8080 npm run server > /tmp/toy-online.log 2>&1 &
+          online=$!
+          PORT=8081 python play.py --no-browser > /tmp/toy-offline.log 2>&1 &
+          offline=$!
+          trap 'kill "$online" "$offline" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:8080/api/health >/dev/null && curl -fs http://127.0.0.1:8081/ >/dev/null; then break; fi
+            sleep 1
+          done
+          python tests/multiplayer_browser.py
+      - name: Server log on failure
+        if: failure()
+        run: cat /tmp/toy-online.log /tmp/toy-offline.log

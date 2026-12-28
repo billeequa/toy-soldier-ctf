@@ -81,9 +81,11 @@ export class ProjectileManager {
       if (owner && s.team === owner.team) continue;
 
       const r = s.modelDef.radius * 1.15;
-      const h = s.getCurrentHeight();
-      const torsoCenter = new THREE.Vector3(s.position.x, s.position.y + h * 0.48, s.position.z);
-      const headCenter = new THREE.Vector3(s.position.x, s.position.y + h * 0.86, s.position.z);
+      const rewind = infantryShot ? engine.rewindInfantry?.(owner, s) : null;
+      const pos = rewind?.position ?? s.position;
+      const h = rewind?.height ?? s.getCurrentHeight();
+      const torsoCenter = new THREE.Vector3(pos.x, pos.y + h * 0.48, pos.z);
+      const headCenter = new THREE.Vector3(pos.x, pos.y + h * 0.86, pos.z);
 
       const dTorso = this._raySphereDist(origin, dir, torsoCenter, Math.max(r, h * 0.35));
       const dHead = this._raySphereDist(origin, dir, headCenter, r * 0.7);

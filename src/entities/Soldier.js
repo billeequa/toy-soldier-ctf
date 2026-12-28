@@ -41,6 +41,7 @@ export class Soldier {
     this.isSprinting = false;
     this.alive = true;
     this.respawnTimer = 0;
+    this.spawnGeneration = 0;
 
     this.kills = 0;
     this.deaths = 0;
@@ -266,6 +267,7 @@ export class Soldier {
   }
 
   spawnAt(pos, yaw = 0) {
+    this.spawnGeneration++;
     this.position.copy(pos);
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
@@ -741,19 +743,8 @@ export class Soldier {
       if (knockback.y > 2) this.onGround = false;
     }
 
-    if (this.isPlayer) {
-      // Bold red screen whenever taking HP damage (or shield break!), subtle blue flash when only shield hit
-      engine.hud.flashDamage(remaining > 0 || shieldBroke ? 'red' : 'shield');
-      engine.cameraRig.addShake(remaining > 0 ? 0.28 : 0.15);
-      if (hitShield) engine.sound.playShieldHit(shieldBroke);
-    }
-
     const willDie = this.hp <= 0;
-    if (attacker && attacker.isPlayer && attacker !== this) {
-      engine.sound.playHit(willDie, hitShield && remaining <= 0);
-      if (shieldBroke) engine.sound.playShieldHit(true);
-      engine.hud.showHitmarker(hitShield && remaining <= 0 ? 'shield' : 'hp');
-    }
+    engine.reportDamageFeedback(this, attacker, { remaining, hitShield, shieldBroke, willDie });
 
     if (willDie) {
       this.die(attacker, weaponName, engine);
@@ -801,7 +792,7 @@ export class Soldier {
     if (engine.mode && typeof engine.mode.onSoldierKilled === 'function') {
       engine.mode.onSoldierKilled(this, attacker);
     }
-    if (this.isPlayer) engine.openDeployment(this.respawnTimer);
+    if (this.isPlayer) engine.onPlayerDeath(this);
   }
 
   dispose() {

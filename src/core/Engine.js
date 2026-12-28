@@ -74,6 +74,103 @@ export class GameEngine extends MatchSimulation {
     requestAnimationFrame(this._loop);
   }
 
+  // Build the normal client world once per remote match. The remote session
+  // then applies authoritative state; the local world tick is disabled.
+  startReplica(options) {
+    const remote = this.remote;
+    this.remote = null;
+    const lock = this.input.requestPointerLock;
+    this.input.requestPointerLock = () => {};
+    try { super.startMatch(options); }
+    finally { this.input.requestPointerLock = lock; this.remote = remote; }
+    this.input.exitPointerLock();
+    this.input.pointerLockEnabled = false;
+    this.deploymentUI.close();
+    this.deployment = null;
+    this.paused = true;
+    this.callbacks.onPauseChange?.(true);
+  }
+
+  updateReplicaUI(state) {
+    const wasDeployment = Boolean(this.deployment);
+    this.deployment = state.deployment;
+    if (this.deployment && !this.paused) {
+      if (!wasDeployment || this.deploymentUI.overlay.classList.contains('hidden')) this.deploymentUI.open(this.mode.getDeploymentState(this.player.team));
+      this.input.pointerLockEnabled = false;
+      this.input.exitPointerLock();
+    } else if (wasDeployment && !this.deployment) {
+      this.deploymentUI.close();
+      if (!this.paused) { this.input.pointerLockEnabled = true; this.input.requestPointerLock(); }
+    }
+    const wasShop = this.shopOpen;
+    this.shopOpen = state.shopOpen;
+    if (this.shopOpen && !this.paused) {
+      const signature = JSON.stringify([this.player.points, this.player.activeWeaponId, [...this.player.unlockedWeapons], this.player.hp, this.player.shield, this.player.grenades, this.player.fpvDrones, this.player.skyPulses]);
+      if (signature !== this._remoteShopSignature || !wasShop) { this.hud.renderShop(this); this._remoteShopSignature = signature; }
+      this.input.pointerLockEnabled = false; this.input.exitPointerLock();
+    }
+    if (wasShop !== this.shopOpen) {
+      this.callbacks.onShopChange?.(this.shopOpen && !this.paused);
+      if (!this.shopOpen && !this.paused && !this.deployment) { this.input.pointerLockEnabled = true; this.input.requestPointerLock(); }
+    }
+    const nextHeli = this.vehicles.find(v => v.id === state.loadout) ?? null;
+    if (nextHeli !== this.loadoutHelicopter) {
+      this.loadoutHelicopter = nextHeli;
+      if (nextHeli && !this.paused) {
+        this.hangarUI.open(nextHeli); this.input.pointerLockEnabled = false; this.input.exitPointerLock();
+      } else {
+        this.hangarUI.close();
+        if (!this.paused && !this.deployment && !this.shopOpen) { this.input.pointerLockEnabled = true; this.input.requestPointerLock(); }
+      }
+    }
+  }
+
+  setPaused(paused) {
+    if (!this.remote) return super.setPaused(paused);
+    if (!this.running) return;
+    this.paused = paused;
+    this.remote.neutral();
+    if (paused) {
+      this.setBattlefieldMapOpen(false, false);
+      this.deploymentUI.close(); this.hangarUI.close();
+      this.callbacks.onShopChange?.(false);
+      this.input.pointerLockEnabled = false; this.input.exitPointerLock();
+    } else if (this.deployment) this.deploymentUI.open(this.mode.getDeploymentState(this.player.team));
+    else if (this.shopOpen) { this.hud.renderShop(this); this.callbacks.onShopChange?.(true); }
+    else if (this.loadoutHelicopter) this.hangarUI.open(this.loadoutHelicopter);
+    else { this.input.pointerLockEnabled = true; this.input.requestPointerLock(); }
+    this.callbacks.onPauseChange?.(paused);
+  }
+
+  toggleShop(open = null) {
+    if (!this.remote) return super.toggleShop(open);
+    this.remote.action('shop', { open: open ?? !this.shopOpen });
+  }
+  selectDeploymentSite(site) {
+    if (!this.remote) return super.selectDeploymentSite(site);
+    this.remote.action('selectDeployment', { site });
+  }
+  deployPlayer() {
+    if (!this.remote) return super.deployPlayer();
+    this.remote.action('deploy');
+  }
+  applyHangarLoadout(ids) {
+    if (!this.remote) return super.applyHangarLoadout(ids);
+    this.remote.action('loadout', { ids });
+  }
+  closeHangarLoadout(restoreInput = true) {
+    if (!this.remote) return super.closeHangarLoadout(restoreInput);
+    this.remote.action('closeLoadout');
+  }
+  returnToMenu() {
+    if (this.remote) return this.remote.close();
+    super.returnToMenu();
+  }
+  step(dt) {
+    if (this.remote) { this.remote.frame(dt); return true; }
+    return super.step(dt);
+  }
+
   applySettings(partial = {}) {
     const previousCap = this.settings.targetFps;
     Object.assign(this.settings, partial);
@@ -105,6 +202,7 @@ export class GameEngine extends MatchSimulation {
 
     // HUD & Crosshair
     this.hud.applySettings(s);
+    this.remote?.updateControls();
   }
 
   _applyShadowQuality(quality) {

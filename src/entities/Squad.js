@@ -3,8 +3,9 @@ import * as THREE from '#three';
 const FORMATION_OFFSETS = [[-2.4, -3.5], [2.4, -3.5], [0, -6]];
 
 export class Squad {
-  constructor(engine) {
+  constructor(engine, leader = engine.player) {
     this.engine = engine;
+    this.leader = leader;
     this.members = [];
     this.anchor = new THREE.Vector3();
     this.order = null;
@@ -57,7 +58,8 @@ export class Squad {
   }
 
   getTarget(bot) {
-    const { player, mode, terrain } = this.engine;
+    const { mode, terrain } = this.engine;
+    const player = this.leader;
     const soldier = bot.soldier;
     if (this.order === 'capture' && !this.point) {
       return mode.getBotObjective(soldier, this.engine) ?? bot.objectivePos;

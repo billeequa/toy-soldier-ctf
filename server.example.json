@@ -1,0 +1,12 @@
+{
+  "serverName": "Toy Soldier Server",
+  "host": "127.0.0.1",
+  "port": 8080,
+  "maxHumans": 20,
+  "allowedOrigins": [],
+  "match": {
+    "mapId": "rolling_hills",
+    "modeId": "ctf",
+    "teamSize": 5
+  }
+}

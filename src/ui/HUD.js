@@ -511,6 +511,7 @@ export class HUD {
       btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `BUY (${w.cost} PTS)`;
       btn.disabled = !owned && !canAfford;
       btn.onclick = () => {
+        if (engine.remote) { engine.remote.action('buyWeapon', { id: w.id }); return; }
         if (player.buyWeapon(w.id)) {
           engine.sound.playChime(true);
           this.renderShop(engine);
@@ -538,6 +539,7 @@ export class HUD {
       if (stocked) btn.textContent = 'FULL';
       btn.disabled = !canAfford || stocked;
       btn.onclick = () => {
+        if (engine.remote) { engine.remote.action('buyConsumable', { id: item.id }); return; }
         if (player.buyConsumable(item.id)) {
           engine.sound.playChime(true);
           this.renderShop(engine);
@@ -557,7 +559,9 @@ export class HUD {
       for (const s of list) {
         const tr = document.createElement('tr');
         if (s.isPlayer) tr.className = 'is-player';
-        tr.innerHTML = `<td>${s.name}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${s.points}</td>`;
+        for (const value of [s.name, s.kills, s.deaths, s.points]) {
+          const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
+        }
         tbody.appendChild(tr);
       }
     };

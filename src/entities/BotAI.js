@@ -50,7 +50,8 @@ export class BotAI {
       return;
     }
 
-    const ordered = engine.squad?.includes(this) && !s.carryingFlag;
+    const squad = engine.getSquadForBot(this);
+    const ordered = squad && !s.carryingFlag;
     this.pathTimer -= dt;
     this.thinkTimer -= dt;
     this.shopTimer -= dt;
@@ -156,7 +157,7 @@ export class BotAI {
     if (canUseCover && !this.cover && rethinking) this.cover = this._findCover(engine);
     if (this.cover && this._updateCover(dt, engine, enemyDist)) return;
 
-    const squadTarget = ordered ? engine.squad.getTarget(this) : null;
+    const squadTarget = ordered ? squad.getTarget(this) : null;
     const moveTarget = squadTarget ?? (
       hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos);
     const moveInput = this._computeMoveInput(dt, moveTarget, engine, squadTarget ? 1.3 : 2.0);

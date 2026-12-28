@@ -1,0 +1,27 @@
+// Shared browser/server protocol. Change the version for incompatible wire formats.
+export const PROTOCOL_VERSION = 1;
+export const SIM_HZ = 30;
+export const SNAPSHOT_HZ = 15;
+export const INPUT_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
+  'ControlLeft', 'ControlRight', 'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'KeyR',
+  'KeyG', 'KeyX', 'KeyY', 'KeyH', 'KeyV', 'KeyT', 'KeyB',
+  ...Array.from({ length: 10 }, (_, i) => `Digit${i}`),
+]);
+export const INPUT_BUTTONS = new Set([0, 2]);
+export const validName = name => typeof name === 'string' && /^[\p{L}\p{N} _.-]{1,24}$/u.test(name.trim());
+export function serverAddress(raw, base = undefined) {
+  let url = new URL(raw, base);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Enter an HTTP or HTTPS server website.');
+  }
+  if (url.pathname !== '/' && url.pathname !== '') throw new Error('Use the root address of the server website.');
+  url.pathname = '/';
+  return url;
+}
+export function socketAddress(raw, base) {
+  let url = serverAddress(raw, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.pathname = '/ws';
+  return url.href;
+}

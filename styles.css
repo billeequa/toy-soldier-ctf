@@ -1717,3 +1717,16 @@ tr.is-player {
   font-size: 12px;
   font-weight: 700;
 }
+
+/* Multiplayer connection and match administration use the existing game palette. */
+.connection-card { max-width: min(540px, 94vw); }
+.connection-form { display: flex; flex-direction: column; gap: 9px; margin-top: 22px; text-align: left; }
+.connection-form > label { font-size: .82rem; font-weight: 700; color: #c5d4e5; letter-spacing: .04em; }
+.connection-form > input { width: 100%; min-height: 42px; box-sizing: border-box; padding: 8px 12px; }
+.connection-form > input[readonly] { opacity: .7; }
+#server-connection-status, .network-error { min-height: 1em; color: #f5c682; font-size: .82rem; margin: 4px 0; overflow-wrap: anywhere; }
+.network-controls { border-top: 1px solid #66819b53; padding-top: 13px; margin-top: 8px; }
+.network-label { color: #c6e6f5; font-size: .85rem; overflow-wrap: anywhere; margin-bottom: 8px; }
+.network-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: center; }
+.network-actions label { color: #dbeafe; font-size: .78rem; }
+.network-game-status { position: absolute; z-index: 6; bottom: 12px; left: 50%; transform: translateX(-50%); color: #dbeafe; font-size: 11px; font-weight: 600; background: #172b3abb; padding: 5px 9px; border: 1px solid #92b7d34d; border-radius: 4px; pointer-events: none; max-width: 80vw; text-align: center; }

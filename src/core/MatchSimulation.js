@@ -13,6 +13,7 @@ import { VehicleFleet } from '../entities/VehicleFleet.js';
 import { WEAPON_LIST } from '../registries/weapons.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
+import { infantryMoveInput } from './InfantryInput.js';
 import { SimulationInput } from './SimulationInput.js';
 import { createSilentPresentation } from './SimulationPresentation.js';
 
@@ -240,8 +241,33 @@ export class MatchSimulation {
     }
     const yaw = soldier.team === 'blue' ? 0 : Math.PI;
     soldier.spawnAt(spawn, yaw);
-    if (soldier.isPlayer) this.cameraRig.resetView(yaw);
+    if (soldier.isPlayer) this.cameraFor(soldier).resetView(yaw);
   }
+
+  cameraFor(_soldier) { return this.cameraRig; }
+
+  onPlayerDeath(soldier) {
+    if (soldier === this.player) this.openDeployment(soldier.respawnTimer);
+  }
+
+  reportDamageFeedback(victim, attacker, { remaining, hitShield, shieldBroke, willDie }) {
+    if (victim.isPlayer) this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
+    if (attacker?.isPlayer && attacker !== victim) this.showAttackerDamage(willDie, hitShield, remaining, shieldBroke);
+  }
+
+  showVictimDamage(victim, remaining, hitShield, shieldBroke) {
+    this.hud.flashDamage(remaining > 0 || shieldBroke ? 'red' : 'shield');
+    this.cameraFor(victim).addShake(remaining > 0 ? 0.28 : 0.15);
+    if (hitShield) this.sound.playShieldHit(shieldBroke);
+  }
+
+  showAttackerDamage(willDie, hitShield, remaining, shieldBroke) {
+    this.sound.playHit(willDie, hitShield && remaining <= 0);
+    if (shieldBroke) this.sound.playShieldHit(true);
+    this.hud.showHitmarker(hitShield && remaining <= 0 ? 'shield' : 'hp');
+  }
+
+  getSquadForBot(bot) { return this.squad?.includes(bot) ? this.squad : null; }
 
   openDeployment(delay) {
     const state = this.mode.getDeploymentState(this.player.team);
@@ -786,19 +812,7 @@ export class MatchSimulation {
     if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex > 0) {
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
     } else {
-      const fwd = this.cameraRig.getFlatForward();
-      const right = this.cameraRig.getFlatRight();
-      const moveF = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
-      const moveR = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
-
-      const moveInput = {
-        x: fwd.x * moveF + right.x * moveR,
-        z: fwd.z * moveF + right.z * moveR,
-        jump: !p.parachuting && this.input.wasPressed('Space'),
-        aiming: isAiming,
-        sprint: this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'),
-        crouch: this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC'),
-      };
+      const moveInput = infantryMoveInput(this.cameraRig, this.input, p.parachuting, isAiming);
       p.update(dt, moveInput, this.terrain, this);
     }
 
@@ -828,6 +842,36 @@ export class MatchSimulation {
     if (this.input.wasPressed('KeyY')) p.fireSkyPulse(this.cameraRig.getForwardVector(), this);
   }
 
+  _updateControlledPlayers(dt) {
+    if (this.deployment && this.input.wasPressed('Escape')) {
+      this.setPaused(true);
+      return false;
+    }
+    if ((this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) && this.shopOpen) {
+      this.toggleShop(false);
+    } else {
+      this._updatePlayer(dt);
+    }
+    return true;
+  }
+
+  _updateControlledCameras(dt) {
+    if (this.player && this.player.alive && this.player.vehicle) {
+      this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
+    }
+  }
+
+  _updateDeployments(dt) {
+    if (this.deployment) {
+      this.deployment.remaining = Math.max(0, this.deployment.remaining - dt);
+      const state = this.mode.getDeploymentState(this.player.team);
+      this._revalidateDeployment(state);
+      this.deploymentUI.update(state);
+    }
+  }
+
+  _finishInputFrames() { this.input.endFrame(); }
+
   /**
    * Advance one simulation tick in seconds using the current input state.
    * The caller chooses the cadence. Paused, ended and inactive matches do not
@@ -839,15 +883,7 @@ export class MatchSimulation {
     }
     try {
       if (!this.running || this.paused || this.matchEnded) return false;
-      if (this.deployment && this.input.wasPressed('Escape')) {
-        this.setPaused(true);
-        return false;
-      }
-      if ((this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) && this.shopOpen) {
-        this.toggleShop(false);
-      } else {
-        this._updatePlayer(dt);
-      }
+      if (!this._updateControlledPlayers(dt)) return false;
 
       this.tick++;
       this.elapsed += dt;
@@ -867,9 +903,7 @@ export class MatchSimulation {
         }
       }
 
-      if (this.player && this.player.alive && this.player.vehicle) {
-        this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
-      }
+      this._updateControlledCameras(dt);
 
       this.projectiles.update(dt, this);
       this.drones.update(dt, this);
@@ -877,16 +911,11 @@ export class MatchSimulation {
       this.loot.update(dt, this);
       this._presentEffects(dt);
       if (this.mode) this.mode.onUpdate(dt);
-      if (this.deployment) {
-        this.deployment.remaining = Math.max(0, this.deployment.remaining - dt);
-        const state = this.mode.getDeploymentState(this.player.team);
-        this._revalidateDeployment(state);
-        this.deploymentUI.update(state);
-      }
+      this._updateDeployments(dt);
       this.hud.update(dt, this);
       return true;
     } finally {
-      this.input.endFrame();
+      this._finishInputFrames();
     }
   }
 

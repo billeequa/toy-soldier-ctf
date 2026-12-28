@@ -6,7 +6,11 @@
     "#three": "./vendor/three.module.min.js"
   },
   "scripts": {
-    "test": "node --test tests/headless.test.js",
-    "simulate": "node scripts/simulate.js"
+    "test": "node --test tests/headless.test.js tests/multiplayer.test.js",
+    "simulate": "node scripts/simulate.js",
+    "server": "node server/server.js"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
   }
 }

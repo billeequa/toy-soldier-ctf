@@ -83,9 +83,10 @@ Offline play still uses `play.bat` or `python play.py` with no new dependencies.
 
 ### Headless development
 
-With Node.js 22 or newer, run the simulation without a browser, display, audio device, GPU, npm install, or external assets:
+With Node.js 22 or newer, run the simulation without a browser, display, audio device, GPU, or external assets:
 
 ```bash
+npm ci
 npm test
 npm run simulate -- --map lagoon_islands --mode conquest --team-size 20 --seconds 60
 ```
@@ -116,11 +117,51 @@ try {
 - `GameEngine` extends the simulation with the WebGL renderer, animation frame timing, camera display, audio, effects, HUD and browser controls. The headless implementation uses silent presentation ports.
 - The server-side process retains Three.js CPU transforms and geometry where the original game uses them for aiming, hit detection, attachments and seats. It avoids WebGL, decorative terrain meshes, foliage, Conquest sprites and canvas drawing. Both environments import the exact same bundled Three.js module.
 
-MP1 supports one manually controlled player and the remaining bot slots. MP2 must add separately identified human player input streams, server-side validation, authoritative snapshots, and a WebSocket connection. Server/browser login, host delegation and public deployment are further milestones. There is no network listener or remote play yet.
+## Multiplayer server (MP2)
+
+The same repository contains the downloadable offline client, browser client, and authoritative dedicated server. No external service is needed for local testing.
+
+**To start a server**, download or clone the repository and install Node.js 22 or newer. In the project directory:
+
+```bash
+npm ci
+npm run server
+```
+
+Visit `http://127.0.0.1:8080/` in a browser, enter a username (and the shared password if configured), join, then click **Enter Match**. Open another browser/profile with a different username to join the same game. From a downloaded copy running via `play.py`, choose **Server Connection**, enter the same server address and credentials, then join. Offline play does not require Node.js, an internet connection, or an account.
+
+The first connected human is the match host. From the pause/menu screen, the host can change the map, game mode and match options (restart), pause/resume the whole battle, or transfer host to another connected player. Everyone else can open their own local menu without freezing the match. When the host leaves, the next connected human becomes host. Humans replace bot slots on balanced teams; departing humans are replaced by bots. An empty server releases the match.
+
+### Configuration and hosting
+
+Default bind address is loopback only. For local testing on one machine no configuration is required. Optional environment variables: `PORT` (default 8080), `HOST` (default 127.0.0.1), `TOY_SOLDIER_PASSWORD` (optional shared server password). Alternatively:
+
+```bash
+npm run server -- server.example.json
+```
+
+Copy the example configuration for local customization; keep any password outside Git. The server serves the website and WebSocket endpoint on the same port. A future public deployment should use a reverse proxy with HTTPS and WebSocket upgrade support, and configure permitted downloaded-client origins if needed. A secure website requires a secure (HTTPS/WSS) server connection. No public server or domain is configured by this milestone.
+
+### Network and latency
+
+- Simulation: fixed 30 Hz; snapshots: approximately 15 Hz; input messages: up to 30 Hz.
+- Local on-foot mouse look and movement are predicted without waiting for the server; unacknowledged input is replayed on authoritative snapshots. Other characters and vehicles are visually smoothed between updates.
+- The server retains up to 200 ms of infantry hitbox history for rewind of on-foot hitscan shots. It checks shot damage and collisions itself; clients cannot declare hits, kills or positions. Rewind cannot hit a previous life or a vehicle occupant.
+- Vehicle/drone control and projectile outcomes remain server-authoritative without local prediction/rewind. Internet latency, bandwidth, large public matches, and packet loss still need real-world testing. The shared password is a simple access gate, not individual accounts or a complete public-server security system.
+
+### Loopback tests
+
+`npm test` starts ephemeral real WebSocket servers for simulated clients and covers login, independent controls, shared combat/world state, host permissions/transfer, pause, restart, departure and hitscan history. To test the two actual browser connection paths, run the Node server at port 8080 and the Python offline launcher at another port (set `PORT=8081`), then:
+
+```bash
+TOY_SOLDIER_SERVER_URL=http://127.0.0.1:8080 TOY_SOLDIER_URL=http://127.0.0.1:8081 python tests/multiplayer_browser.py
+```
+
+The browser test requires Python Playwright/Chromium and uses the same `TOY_SOLDIER_PASSWORD` as the server. GitHub Actions runs local tests only; it does not deploy a website.
 
 ## Gameplay regression checks
 
-Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` `python tests/milestone_two.py`, and `python tests/presentation_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages. Run `python tests/presentation_smoke.py` for the visual regression suite. Run `npm test` for the dependency-free headless suite (all 12 map/mode combinations, input, combat, lifecycle and a 20v20 load test).
+Run `python play.py --no-browser`, then run `python tests/gameplay_smoke.py` `python tests/milestone_two.py`, and `python tests/presentation_smoke.py` from another terminal. The tests use Python Playwright with Chromium. Set `TOY_SOLDIER_CHROMIUM` to use an installed executable or `TOY_SOLDIER_URL` to use a different launcher port. The game itself requires no test packages. Run `python tests/presentation_smoke.py` for the visual regression suite. Run `npm test` for the headless and network suite (after `npm ci`) (all 12 map/mode combinations, input, combat, lifecycle and a 20v20 load test).
 
 ---
 

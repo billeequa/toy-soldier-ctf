@@ -131,8 +131,9 @@ export class DroneManager {
     if (drone.operator && drone.operator.activeDrone === drone) {
       drone.operator.activeDrone = null;
       if (drone.operator.isPlayer) {
-        engine.cameraRig.yaw = drone.operator.yaw;
-        engine.cameraRig.pitch = -0.1;
+        const rig = engine.cameraFor(drone.operator);
+        rig.yaw = drone.operator.yaw;
+        rig.pitch = -0.1;
       }
     }
 

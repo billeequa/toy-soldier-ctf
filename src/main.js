@@ -1,3 +1,4 @@
+import { RemoteSession } from './network/RemoteSession.js';
 import { GameEngine } from './core/Engine.js';
 import { normalizeMatchOptions } from './core/MatchOptions.js';
 import { listGameModes } from './registries/gameModes.js';
@@ -113,6 +114,7 @@ const engine = new GameEngine(canvas, {
     menuOverlay.classList.toggle('hidden', !paused || !settingsOverlay.classList.contains('hidden'));
     btnResume.classList.toggle('hidden', !engine.running);
     btnPlay.textContent = engine.running ? 'RESTART MATCH' : 'PLAY MATCH';
+    if (engine.remote) { btnResume.textContent = 'ENTER MATCH'; } else { btnResume.textContent = 'RESUME'; }
   },
   onShopChange(open) {
     shopOverlay.classList.toggle('hidden', !open);
@@ -443,6 +445,10 @@ for (const mode of listGameModes()) {
 }
 
 btnPlay.addEventListener('click', () => {
+  if (engine.remote) {
+    engine.remote.hostAction('restart', { options: { ...saveMatchOptions(), modeId: selectedModeId, mapId: selectedMapId } });
+    return;
+  }
   menuOverlay.classList.add('hidden');
   settingsOverlay.classList.add('hidden');
   victoryOverlay.classList.add('hidden');
@@ -460,6 +466,10 @@ btnResume.addEventListener('click', () => {
 });
 
 btnRematch.addEventListener('click', () => {
+  if (engine.remote) {
+    engine.remote.hostAction('restart', { options: engine.remote.lastState.options });
+    return;
+  }
   victoryOverlay.classList.add('hidden');
   engine.startMatch({
     ...saveMatchOptions(),
@@ -479,3 +489,123 @@ btnBackMenu.addEventListener('click', () => {
 
 btnOpenShop.addEventListener('click', () => engine.toggleShop(true));
 btnCloseShop.addEventListener('click', () => engine.toggleShop(false));
+
+// Server connection tab and same-origin website login share one client.
+const serverOverlay = document.getElementById('server-connection-overlay');
+const connectionForm = document.getElementById('server-connection-form');
+const serverAddressInput = document.getElementById('server-address');
+const usernameInput = document.getElementById('server-username');
+const passwordInput = document.getElementById('server-password');
+const connectionStatus = document.getElementById('server-connection-status');
+const joinButton = document.getElementById('btn-server-join');
+const serverButton = document.getElementById('btn-server-connection');
+const networkControls = document.getElementById('network-menu-controls');
+const networkStatus = document.getElementById('network-game-status');
+const networkMenuStatus = document.getElementById('network-menu-status');
+const networkError = document.getElementById('network-menu-error');
+const hostPause = document.getElementById('btn-network-pause');
+const hostTransfer = document.getElementById('btn-network-transfer');
+const transferLabel = document.getElementById('network-transfer-label');
+const transferSelect = document.getElementById('network-transfer');
+const hostedWebsite = Boolean(document.querySelector('meta[name="toy-soldier-server"]'));
+let connecting = null;
+let rosterSignature = '';
+
+function openConnection() {
+  if (engine.remote) return;
+  if (engine.running) engine.returnToMenu();
+  menuOverlay.classList.add('hidden'); victoryOverlay.classList.add('hidden');
+  settingsOverlay.classList.add('hidden'); serverOverlay.classList.remove('hidden');
+  connectionStatus.textContent = '';
+  joinButton.disabled = false;
+  if (hostedWebsite) {
+    serverAddressInput.value = location.origin;
+    serverAddressInput.readOnly = true;
+  } else {
+    serverAddressInput.readOnly = false;
+    try { serverAddressInput.value = localStorage.getItem('toy_soldier_server') ?? ''; } catch {}
+  }
+  try { usernameInput.value = localStorage.getItem('toy_soldier_username') ?? ''; } catch {}
+  passwordInput.value = '';
+  usernameInput.focus();
+}
+function backFromConnection() {
+  if (connecting) { const s = connecting; connecting = null; s.close(); }
+  serverOverlay.classList.add('hidden');
+  menuOverlay.classList.remove('hidden');
+}
+function disconnected(reason, session) {
+  if (connecting !== session && connecting !== null) return;
+  connecting = null;
+  networkControls.classList.add('hidden'); networkStatus.classList.add('hidden');
+  serverButton.classList.remove('hidden'); btnPlay.disabled = false; btnRematch.disabled = false;
+  btnBackMenu.textContent = 'CHANGE MODE'; btnResume.textContent = 'RESUME';
+  victoryOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
+  shopOverlay.classList.add('hidden'); btnResume.classList.add('hidden');
+  btnPlay.textContent = 'PLAY MATCH'; networkError.textContent = ''; rosterSignature = '';
+  joinButton.disabled = false; passwordInput.value = '';
+  menuOverlay.classList.add('hidden'); serverOverlay.classList.remove('hidden');
+  connectionStatus.textContent = reason;
+}
+function updateConnected(session, packet, changed) {
+  if (connecting !== session) return;
+  const isHost = packet.host === session.id;
+  serverOverlay.classList.add('hidden');
+  serverButton.classList.add('hidden'); networkControls.classList.remove('hidden'); networkStatus.classList.remove('hidden');
+  const hostName = packet.players.find(p => p.id === packet.host)?.name ?? '';
+  const label = `${packet.status.serverName} · ${session.username}${isHost ? ' (HOST)' : ''} · ${packet.status.players}/${packet.status.capacity}${packet.world.paused ? ' · MATCH PAUSED' : ''}`;
+  networkStatus.textContent = label;
+  networkMenuStatus.textContent = `${label} · Host: ${hostName}`;
+  hostPause.classList.toggle('hidden', !isHost);
+  hostPause.textContent = packet.world.paused ? 'RESUME MATCH' : 'PAUSE MATCH';
+  hostTransfer.classList.toggle('hidden', !isHost);
+  transferLabel.classList.toggle('hidden', !isHost);
+  btnPlay.disabled = !isHost;
+  btnRematch.disabled = !isHost;
+  btnBackMenu.textContent = 'DISCONNECT';
+  const others = packet.players.filter(p => p.id !== session.id);
+  const signature = JSON.stringify(others.map(p => [p.id,p.name]));
+  if (signature !== rosterSignature) {
+    const selected = transferSelect.value;
+    transferSelect.replaceChildren(...others.map(p => { const option = document.createElement('option'); option.value = p.id; option.textContent = p.name; return option; }));
+    if (others.some(p => p.id === selected)) transferSelect.value = selected;
+    rosterSignature = signature;
+  }
+  hostTransfer.disabled = others.length === 0;
+  if (changed) {
+    victoryOverlay.classList.add('hidden'); networkError.textContent = '';
+    selectedMapId = packet.options.mapId; selectedModeId = packet.options.modeId;
+    renderMatchOptions(packet.options);
+    [...mapPills.children].forEach((b,i) => b.classList.toggle('active', listMaps()[i]?.id === selectedMapId));
+    [...gameModePills.children].forEach((b,i) => b.classList.toggle('active', listGameModes()[i]?.id === selectedModeId));
+    updateMapDesc();
+    btnResume.classList.remove('hidden'); btnResume.textContent = 'ENTER MATCH';
+    menuOverlay.classList.remove('hidden');
+    try { localStorage.setItem('toy_soldier_server', session.url); localStorage.setItem('toy_soldier_username', session.username); } catch {}
+    passwordInput.value = '';
+  }
+}
+serverButton.addEventListener('click', openConnection);
+document.getElementById('btn-server-back').addEventListener('click', backFromConnection);
+connectionForm.addEventListener('submit', event => {
+  event.preventDefault();
+  if (connecting) connecting.close();
+  let session;
+  session = new RemoteSession(engine, {
+    onState: (packet, changed) => updateConnected(session, packet, changed),
+    onError: message => {
+      if (session.connected) networkError.textContent = message;
+      else connectionStatus.textContent = message;
+    },
+    onClose: reason => disconnected(reason, session),
+  });
+  connecting = session;
+  try {
+    connectionStatus.textContent = 'Connecting…'; joinButton.disabled = true;
+    session.connect(serverAddressInput.value.trim(), usernameInput.value, passwordInput.value);
+  } catch (error) { session.close(error.message); }
+});
+document.getElementById('btn-network-disconnect').addEventListener('click', () => engine.remote?.close());
+hostPause.addEventListener('click', () => engine.remote?.hostAction('pause', { paused: !engine.remote.lastState.world.paused }));
+hostTransfer.addEventListener('click', () => { if (transferSelect.value) engine.remote?.hostAction('transfer', { id: transferSelect.value }); });
+if (hostedWebsite) openConnection();

@@ -79,9 +79,23 @@
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">PLAY MATCH</button>
           <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
+          <button id="btn-server-connection" class="btn-secondary">SERVER CONNECTION</button>
           <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
           <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
         </div>
+
+        <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
+          <div id="network-menu-status" class="network-label"></div>
+          <div class="network-actions">
+            <button id="btn-network-pause" type="button" class="btn-secondary hidden">PAUSE MATCH</button>
+            <label id="network-transfer-label" class="hidden">Transfer host
+              <select id="network-transfer" class="match-input" aria-label="Transfer host"></select>
+            </label>
+            <button id="btn-network-transfer" type="button" class="btn-secondary hidden">TRANSFER</button>
+            <button id="btn-network-disconnect" type="button" class="btn-secondary">DISCONNECT</button>
+          </div>
+          <p id="network-menu-error" role="alert" class="network-error"></p>
+        </section>
 
         <div class="controls-strip">
           <div><kbd>WASD</kbd> Move / Drive / Steer</div>
@@ -294,6 +308,27 @@
     <div id="fullscreen-status" class="hidden" role="status"></div>
 
     <!-- Victory / Match End Overlay -->
+    <div id="server-connection-overlay" class="overlay hidden">
+      <div class="menu-card connection-card">
+        <h1 class="menu-title">SERVER <span>CONNECTION</span></h1>
+        <p class="menu-subtitle">Join a dedicated Toy Soldier match.</p>
+        <form id="server-connection-form" class="connection-form">
+          <label for="server-address">Server website</label>
+          <input id="server-address" class="match-input" type="url" placeholder="http://localhost:8080" required autocomplete="url">
+          <label for="server-username">Username</label>
+          <input id="server-username" class="match-input" type="text" maxlength="24" required autocomplete="nickname">
+          <label for="server-password">Server password (optional)</label>
+          <input id="server-password" class="match-input" type="password" maxlength="256" autocomplete="off">
+          <p id="server-connection-status" role="status" aria-live="polite"></p>
+          <div class="menu-actions">
+            <button id="btn-server-join" class="btn-primary" type="submit">JOIN GAME</button>
+            <button id="btn-server-back" class="btn-secondary" type="button">BACK</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div id="network-game-status" class="network-game-status hidden" aria-live="polite"></div>
+
     <div id="victory-overlay" class="overlay hidden">
       <div class="menu-card victory-card">
         <div class="menu-badge" id="victory-sub">MATCH COMPLETE</div>
