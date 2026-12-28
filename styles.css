@@ -37,12 +37,41 @@ html, body, #game-root {
 }
 
 .menu-card {
-  width: min(760px, 92vw);
+  width: min(820px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
   background: rgba(20, 30, 42, 0.94);
   border: 2px solid rgba(255, 255, 255, 0.14);
   border-radius: 18px;
-  padding: 28px 32px;
+  padding: 24px 28px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.slider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.slider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.slider-item strong {
+  color: #fbbf24;
+}
+
+.slider-item input[type="range"] {
+  accent-color: #38bdf8;
+  cursor: pointer;
 }
 
 .menu-badge {
@@ -482,7 +511,7 @@ kbd {
   border-radius: 4px;
 }
 
-/* Helicopter Stabilized Scoped Minigun Overlay */
+/* Helicopter Green-Tinted Low-Res FLIR Minigun Camera Screen */
 #heli-scope {
   position: fixed;
   inset: 0;
@@ -493,10 +522,41 @@ kbd {
   z-index: 12;
 }
 
+.flir-tint {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 185, 82, 0.24);
+  mix-blend-mode: multiply;
+  backdrop-filter: saturate(0.25) contrast(1.22) brightness(1.06);
+}
+
+.flir-scanlines {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 24, 8, 0.18) 0px,
+    rgba(0, 24, 8, 0.18) 2px,
+    transparent 2px,
+    transparent 5px
+  );
+}
+
 .heli-scope-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, rgba(16, 185, 129, 0.04) 0%, transparent 45%, rgba(4, 16, 12, 0.82) 85%);
+  background: radial-gradient(circle at center, rgba(34, 197, 94, 0.08) 0%, transparent 46%, rgba(2, 20, 8, 0.88) 92%);
+}
+
+.hs-rec {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  color: #86efac;
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
 }
 
 .heli-scope-box {
@@ -710,6 +770,34 @@ kbd {
   cursor: pointer;
 }
 
+.shield-bar-wrap {
+  position: relative;
+  height: 19px;
+  background: rgba(15, 23, 34, 0.84);
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.shield-bar-fill {
+  height: 100%;
+  width: 50%;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 0.12s ease;
+}
+
+.shield-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
 .hp-bar-wrap {
   position: relative;
   height: 26px;
@@ -805,14 +893,23 @@ kbd {
   opacity: 0.4;
 }
 
-/* Damage flash & respawn */
+/* Bold Damage Vignette (Red for HP hit, Cyan for Shield hit, Amber for Armor clank) */
 #damage-flash {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle, transparent 55%, rgba(239, 68, 68, 0.55) 100%);
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.18) 38%, rgba(220, 38, 38, 0.78) 100%);
   opacity: 0;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.12s ease;
+  z-index: 15;
+}
+
+#damage-flash.shield-hit {
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.08) 45%, rgba(14, 165, 233, 0.58) 100%);
+}
+
+#damage-flash.armor-hit {
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.1) 45%, rgba(234, 88, 12, 0.65) 100%);
 }
 
 #respawn-banner {

@@ -14,7 +14,7 @@ function dampAngle(current, target, lambda, dt) {
 }
 
 class BaseVehicle {
-  constructor({ id, type, team, spawnPos, spawnYaw, maxHp, hitRadius, seatCount, scene }) {
+  constructor({ id, type, team, spawnPos, spawnYaw, maxHp, maxArmor, hitRadius, seatCount, scene }) {
     this.id = id;
     this.type = type;
     this.team = team;
@@ -29,6 +29,8 @@ class BaseVehicle {
 
     this.maxHp = maxHp;
     this.hp = maxHp;
+    this.maxArmor = maxArmor;
+    this.armor = maxArmor;
     this.alive = true;
     this.respawnTimer = 0;
     this.hitRadius = hitRadius;
@@ -41,7 +43,7 @@ class BaseVehicle {
   }
 
   getCenter() {
-    return new THREE.Vector3(this.position.x, this.position.y + 1.5, this.position.z);
+    return new THREE.Vector3(this.position.x, this.position.y + 1.55, this.position.z);
   }
 
   hasEnemyOccupant(team) {
@@ -111,22 +113,50 @@ class BaseVehicle {
     soldier.seatIndex = -1;
     const sideAngle = this.yaw + (seat === 0 ? Math.PI / 2 : -Math.PI / 2);
     soldier.position.set(
-      this.position.x + Math.sin(sideAngle) * 3.1,
+      this.position.x + Math.sin(sideAngle) * 3.2,
       this.position.y + 1.0,
-      this.position.z + Math.cos(sideAngle) * 3.1
+      this.position.z + Math.cos(sideAngle) * 3.2
     );
-    soldier.velocity.set(0, 4.5, 0);
+    soldier.velocity.set(0, 4.0, 0);
     soldier.onGround = false;
     if (soldier.rig) soldier.rig.root.visible = true;
   }
 
-  takeDamage(amount, attacker, weaponName, engine) {
+  /**
+   * Vehicle Armor absorbs incoming fire first (with ballistic damage reduction against bullets!),
+   * and triggers metallic hull clanks + red warning flash for occupants!
+   */
+  takeDamage(amount, attacker, weaponName, engine, isExplosive = false) {
     if (!this.alive) return;
-    this.hp -= amount;
-    if (attacker && attacker.isPlayer) {
-      engine.sound.playHit(false);
-      engine.hud.showHitmarker();
+
+    let remaining = amount;
+    if (this.armor > 0) {
+      // Armor reduces bullet damage by 45%; explosives hit armor hard!
+      const effective = isExplosive ? remaining : remaining * 0.55;
+      const absorbed = Math.min(this.armor, effective);
+      this.armor -= absorbed;
+      remaining = Math.max(0, effective - absorbed);
     }
+
+    if (remaining > 0) {
+      this.hp -= remaining;
+    }
+
+    const playerInside = this.occupants.some((o) => o && o.isPlayer);
+    if (playerInside) {
+      // Unmistakable metallic hull clank when your helicopter or armored jeep takes fire!
+      engine.sound.playMetalClank(this.type === 'helicopter' ? 0.52 : 0.36);
+      engine.hud.flashDamage(this.armor > 0 ? 'armor' : 'red');
+      engine.cameraRig.addShake(this.type === 'helicopter' ? 0.16 : 0.22);
+    } else if (this.type === 'helicopter' && engine.player && this.position.distanceTo(engine.player.position) < 70) {
+      engine.sound.playMetalClank(0.24 * (1 - this.position.distanceTo(engine.player.position) / 70));
+    }
+
+    if (attacker && attacker.isPlayer) {
+      engine.sound.playHit(this.hp <= 0, this.armor > 0);
+      engine.hud.showHitmarker(this.armor > 0 ? 'shield' : 'hp');
+    }
+
     if (this.hp <= 0) {
       this.destroy(attacker, weaponName, engine);
     }
@@ -135,25 +165,27 @@ class BaseVehicle {
   destroy(attacker, weaponName, engine) {
     this.alive = false;
     this.hp = 0;
-    this.respawnTimer = this.type === 'helicopter' ? 10 : 8;
+    this.armor = 0;
+    this.respawnTimer = this.type === 'helicopter' ? 11 : 9;
     this.mesh.visible = false;
 
-    engine.effects.spawnExplosion(this.getCenter(), 8.5, 0xf97316);
-    if (engine.player && this.position.distanceTo(engine.player.position) < 110) {
-      engine.sound.playExplosion(0.45);
+    engine.effects.spawnExplosion(this.getCenter(), 9.0, 0xf97316);
+    if (engine.player && this.position.distanceTo(engine.player.position) < 130) {
+      engine.sound.playExplosion(0.55);
     }
 
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i];
       if (!occ) continue;
       this.removeOccupant(occ);
-      occ.takeDamage(65, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 9, 0), engine);
+      occ.takeDamage(70, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 9, 0), engine);
     }
   }
 
   respawn(terrain) {
     this.alive = true;
     this.hp = this.maxHp;
+    this.armor = this.maxArmor;
     this.position.copy(this.spawnPos);
     this.position.y = terrain.getHeight(this.spawnPos.x, this.spawnPos.z) + 0.35;
     this.velocity.set(0, 0, 0);
@@ -171,10 +203,10 @@ class BaseVehicle {
 }
 
 /**
- * Upgraded 3rd-Person Military Jeep:
- * - Sculpted hood, grille slats, bullbar, wheel-arch fenders, rimmed tires,
- *   steering wheel, bucket seats, roll cage, spare tire, and open rear gunner bed.
- * - Seat 0: Driver | Seats 1 & 2: Rear 360° Free-Aim Gunners.
+ * Realistic Tactical Humvee / Military Light Tactical Vehicle (Jeep):
+ * - Wide low-slung military stance, sloped louvered hood, armored doors,
+ *   brush guard, suspension axles, multi-spoke off-road wheels, full roll cage,
+ *   rear spare wheel, and open rear 360° gunner flatbed.
  */
 export class JeepVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
@@ -184,8 +216,9 @@ export class JeepVehicle extends BaseVehicle {
       team,
       spawnPos,
       spawnYaw,
-      maxHp: 340,
-      hitRadius: 2.6,
+      maxHp: 320,
+      maxArmor: 160,
+      hitRadius: 2.7,
       seatCount: 3,
       scene,
     });
@@ -197,186 +230,184 @@ export class JeepVehicle extends BaseVehicle {
     this.wheels = [];
     this.frontWheelPivots = [];
     this._seatOffsets = [
-      new THREE.Vector3(-0.54, 0.92, 0.3), // Driver (front left)
-      new THREE.Vector3(-0.56, 1.04, -1.28), // Rear gunner left
-      new THREE.Vector3(0.56, 1.04, -1.28), // Rear gunner right
+      new THREE.Vector3(-0.62, 0.94, 0.32),
+      new THREE.Vector3(-0.6, 1.08, -1.35),
+      new THREE.Vector3(0.6, 1.08, -1.35),
     ];
     this._buildMesh();
   }
 
   _buildMesh() {
-    const teamHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const bodyHex = this.team === 'blue' ? 0x365578 : 0x7a3434;
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.52, metalness: 0.18 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.44, metalness: 0.14 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.35 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.65 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x16191e, roughness: 0.9 });
-    const seatMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+    const teamHex = this.team === 'blue' ? 0x2563eb : 0xb91c1c;
+    const bodyHex = this.team === 'blue' ? 0x3b4d5e : 0x5c3734;
+    const armorMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.6, metalness: 0.22 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.48, metalness: 0.16 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b222a, roughness: 0.68, metalness: 0.35 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.35, metalness: 0.7 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.92 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x2e3640, roughness: 0.8 });
     const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xbae6fd,
+      color: 0x93c5fd,
       transparent: true,
-      opacity: 0.36,
-      roughness: 0.15,
-      metalness: 0.2,
+      opacity: 0.34,
+      roughness: 0.12,
+      metalness: 0.3,
     });
 
-    // Underbody frame + sculpted main tub
-    const underbody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.32, 4.7), trimMat);
-    underbody.position.set(0, 0.52, 0);
-    this.mesh.add(underbody);
+    // Steel ladder frame & front/rear axles
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.28, 4.9), darkMat);
+    frame.position.set(0, 0.56, 0);
+    this.mesh.add(frame);
 
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.56, 4.86), bodyMat);
-    chassis.position.set(0, 0.84, 0);
-    chassis.castShadow = true;
-    chassis.receiveShadow = true;
-    this.mesh.add(chassis);
+    for (const az of [1.62, -1.58]) {
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.7, 8).rotateZ(Math.PI / 2), darkMat);
+      axle.position.set(0, 0.58, az);
+      this.mesh.add(axle);
+    }
 
-    // Team accent side stripes
-    const stripeGeo = new THREE.BoxGeometry(2.5, 0.14, 4.4);
-    const stripe = new THREE.Mesh(stripeGeo, accentMat);
-    stripe.position.set(0, 0.94, -0.05);
+    // Wide Humvee-style lower hull & flared wheel-well sponsons
+    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.58, 5.15), armorMat);
+    lowerBody.position.set(0, 0.92, 0);
+    lowerBody.castShadow = true;
+    lowerBody.receiveShadow = true;
+    this.mesh.add(lowerBody);
+
+    // Team identification stripe
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.12, 4.7), accentMat);
+    stripe.position.set(0, 1.04, -0.05);
     this.mesh.add(stripe);
 
-    // Tapered front hood + raised power bulge
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.5, 1.62), bodyMat);
-    hood.position.set(0, 1.28, 1.54);
-    hood.castShadow = true;
-    this.mesh.add(hood);
+    // Sloped wide Humvee hood + louvered vent grille
+    const hoodMain = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.44, 1.78), armorMat);
+    hoodMain.position.set(0, 1.32, 1.62);
+    hoodMain.rotation.x = 0.08;
+    hoodMain.castShadow = true;
+    this.mesh.add(hoodMain);
 
-    const hoodCap = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.38), accentMat);
-    hoodCap.position.set(0, 1.56, 1.52);
-    this.mesh.add(hoodCap);
+    const hoodVent = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.52), darkMat);
+    hoodVent.position.set(0, 1.56, 1.65);
+    hoodVent.rotation.x = 0.08;
+    this.mesh.add(hoodVent);
 
-    // Classic slotted front grille
-    const grille = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.44, 0.12), trimMat);
-    grille.position.set(0, 1.24, 2.36);
-    this.mesh.add(grille);
-    for (let g = -3; g <= 3; g++) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.16), steelMat);
-      slat.position.set(g * 0.22, 1.24, 2.38);
-      this.mesh.add(slat);
+    // Recessed military 7-slot grille + brush guard + tow hooks
+    const grilleBack = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.48, 0.12), darkMat);
+    grilleBack.position.set(0, 1.24, 2.52);
+    this.mesh.add(grilleBack);
+    for (let s = -3; s <= 3; s++) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.16), steelMat);
+      slot.position.set(s * 0.23, 1.24, 2.55);
+      this.mesh.add(slot);
     }
 
-    // Round glowing headlights + front bullbar bumper
-    const hlGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12);
-    hlGeo.rotateX(Math.PI / 2);
     const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-    for (const sx of [-0.95, 0.95]) {
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.1, 12).rotateX(Math.PI / 2), trimMat);
-      ring.position.set(sx, 1.28, 2.35);
-      const lens = new THREE.Mesh(hlGeo, hlMat);
-      lens.position.set(sx, 1.28, 2.38);
-      this.mesh.add(ring, lens);
+    for (const sx of [-1.06, 1.06]) {
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.14), darkMat);
+      housing.position.set(sx, 1.26, 2.51);
+      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12).rotateX(Math.PI / 2), hlMat);
+      bulb.position.set(sx, 1.26, 2.55);
+      this.mesh.add(housing, bulb);
     }
 
-    const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.24, 0.28), trimMat);
-    frontBumper.position.set(0, 0.8, 2.52);
-    const bullTop = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.55, 8).rotateZ(Math.PI / 2), steelMat);
-    bullTop.position.set(0, 1.36, 2.6);
-    const bullL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.62, 8), steelMat);
-    bullL.position.set(-0.75, 1.08, 2.58);
-    const bullR = bullL.clone();
-    bullR.position.x = 0.75;
-    this.mesh.add(frontBumper, bullTop, bullL, bullR);
-
-    // Flared wheel-arch fenders
-    const fenderGeo = new THREE.BoxGeometry(0.32, 0.14, 1.28);
-    for (const sx of [-1.26, 1.26]) {
-      for (const sz of [1.52, -1.48]) {
-        const f = new THREE.Mesh(fenderGeo, trimMat);
-        f.position.set(sx, 1.28, sz);
-        this.mesh.add(f);
-      }
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.26, 0.3), darkMat);
+    bumper.position.set(0, 0.84, 2.68);
+    const guardTop = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 1.95, 8).rotateZ(Math.PI / 2), darkMat);
+    guardTop.position.set(0, 1.44, 2.75);
+    for (const sx of [-0.94, 0.94]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.64, 8), darkMat);
+      post.position.set(sx, 1.14, 2.74);
+      this.mesh.add(post);
     }
+    this.mesh.add(bumper, guardTop);
 
-    // Cab interior: dashboard, steering wheel, and 2 bucket seats
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.34, 0.42), trimMat);
-    dash.position.set(0, 1.32, 0.72);
-    this.mesh.add(dash);
-
-    const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 14), trimMat);
-    steerWheel.position.set(-0.54, 1.46, 0.56);
-    steerWheel.rotation.x = 0.45;
-    this.mesh.add(steerWheel);
-
-    for (const sx of [-0.54, 0.54]) {
-      const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.66, 0.16), seatMat);
-      seatBack.position.set(sx, 1.38, -0.02);
-      seatBack.rotation.x = -0.12;
-      this.mesh.add(seatBack);
-    }
-
-    // Sloped windshield frame & glass
+    // Sloped split armored windshield + side mirrors
     const wsGroup = new THREE.Group();
     wsGroup.position.set(0, 1.54, 0.88);
-    wsGroup.rotation.x = -0.22;
-    const wsL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.96, 8), trimMat);
-    wsL.position.set(-1.05, 0.46, 0);
-    const wsR = wsL.clone();
-    wsR.position.x = 1.05;
-    const wsTop = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.16, 8).rotateZ(Math.PI / 2), trimMat);
-    wsTop.position.set(0, 0.94, 0);
-    const wsGlass = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.86, 0.05), glassMat);
-    wsGlass.position.set(0, 0.46, 0);
-    wsGroup.add(wsL, wsR, wsTop, wsGlass);
+    wsGroup.rotation.x = -0.26;
+    const wsFrameT = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.12, 0.12), armorMat);
+    wsFrameT.position.set(0, 0.9, 0);
+    const wsPillarC = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.92, 0.1), armorMat);
+    wsPillarC.position.set(0, 0.45, 0);
+    for (const sx of [-1.18, 1.18]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 0.12), armorMat);
+      p.position.set(sx, 0.45, 0);
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.08), darkMat);
+      mirror.position.set(sx * 1.15, 0.34, 0.06);
+      wsGroup.add(p, mirror);
+    }
+    const wsGlass = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.82, 0.05), glassMat);
+    wsGlass.position.set(0, 0.45, 0);
+    wsGroup.add(wsFrameT, wsPillarC, wsGlass);
     this.mesh.add(wsGroup);
 
-    // Full tubular roll cage over front cab (open rear bed so gunners spin freely!)
-    const cageGeo = new THREE.CylinderGeometry(0.055, 0.055, 1.25, 8);
-    const rbL = new THREE.Mesh(cageGeo, trimMat);
-    rbL.position.set(-1.06, 1.82, -0.24);
-    const rbR = rbL.clone();
-    rbR.position.x = 1.06;
-    const rbTop = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.18, 8).rotateZ(Math.PI / 2), trimMat);
-    rbTop.position.set(0, 2.42, -0.24);
-    const barL = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.04, 8).rotateX(Math.PI / 2), trimMat);
-    barL.position.set(-1.06, 2.42, 0.24);
-    const barR = barL.clone();
-    barR.position.x = 1.06;
-    this.mesh.add(rbL, rbR, rbTop, barL, barR);
+    // Cab doors (low cut), dashboard, steering wheel, seats, roll cage
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.36, 0.48), darkMat);
+    dash.position.set(0, 1.32, 0.68);
+    const sw = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.035, 8, 14), darkMat);
+    sw.position.set(-0.62, 1.48, 0.5);
+    sw.rotation.x = 0.5;
+    this.mesh.add(dash, sw);
 
-    // Open rear gunner bed rails, textured floor plate & ammo crate
-    const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.08, 2.1), trimMat);
-    bedFloor.position.set(0, 1.14, -1.3);
-    const railL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, 2.2), bodyMat);
-    railL.position.set(-1.14, 1.32, -1.3);
-    const railR = railL.clone();
-    railR.position.x = 1.14;
-    const tailgate = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.52, 0.18), bodyMat);
-    tailgate.position.set(0, 1.32, -2.38);
-    const ammoBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.34, 0.42),
-      new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.75 })
-    );
-    ammoBox.position.set(0, 1.34, -0.58);
-    this.mesh.add(bedFloor, railL, railR, tailgate, ammoBox);
-
-    // Taillights + rear mounted spare tire!
-    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    for (const sx of [-0.95, 0.95]) {
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.08), tlMat);
-      tl.position.set(sx, 1.24, -2.49);
-      this.mesh.add(tl);
+    for (const sx of [-0.62, 0.62]) {
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.72, 0.16), seatMat);
+      back.position.set(sx, 1.42, -0.04);
+      back.rotation.x = -0.14;
+      this.mesh.add(back);
     }
 
-    const spare = this._createDetailedWheel(tireMat, steelMat, trimMat);
+    // Full tubular tactical roll cage over cab
+    const cageL = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 1.24, 8), darkMat);
+    cageL.position.set(-1.18, 1.82, -0.32);
+    const cageR = cageL.clone();
+    cageR.position.x = 1.18;
+    const cageTop = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 2.42, 8).rotateZ(Math.PI / 2), darkMat);
+    cageTop.position.set(0, 2.42, -0.32);
+    for (const sx of [-1.18, 1.18]) {
+      const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 1.06, 8).rotateX(Math.PI / 2), darkMat);
+      topRail.position.set(sx, 2.42, 0.18);
+      this.mesh.add(topRail);
+    }
+    this.mesh.add(cageL, cageR, cageTop);
+
+    // Open rear combat bed (roomy for 2 gunners spinning 360°!)
+    const bedDeck = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.1, 2.25), darkMat);
+    bedDeck.position.set(0, 1.22, -1.38);
+    for (const sx of [-1.25, 1.25]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 2.3), armorMat);
+      side.position.set(sx, 1.42, -1.38);
+      this.mesh.add(side);
+    }
+    const tailgate = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.54, 0.18), armorMat);
+    tailgate.position.set(0, 1.42, -2.52);
+    const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.24, 0.26), darkMat);
+    rearBumper.position.set(0, 0.84, -2.66);
+    const ammoCrate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.34, 0.44), new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.78 }));
+    ammoCrate.position.set(0, 1.42, -0.62);
+    this.mesh.add(bedDeck, tailgate, rearBumper, ammoCrate);
+
+    // Taillights & rear spare tire
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    for (const sx of [-1.06, 1.06]) {
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), tlMat);
+      tl.position.set(sx, 1.28, -2.62);
+      this.mesh.add(tl);
+    }
+    const spare = this._createOffroadWheel(tireMat, steelMat, darkMat);
     spare.rotation.y = Math.PI / 2;
     spare.scale.setScalar(0.84);
-    spare.position.set(0, 1.28, -2.65);
+    spare.position.set(0, 1.38, -2.82);
     this.mesh.add(spare);
 
-    // 4 detailed wheels with turning front pivots
+    // 4 hefty off-road wheels
     const wheelSpecs = [
-      { pos: [-1.32, 0.56, 1.52], front: true },
-      { pos: [1.32, 0.56, 1.52], front: true },
-      { pos: [-1.32, 0.56, -1.48], front: false },
-      { pos: [1.32, 0.56, -1.48], front: false },
+      { pos: [-1.42, 0.62, 1.62], front: true },
+      { pos: [1.42, 0.62, 1.62], front: true },
+      { pos: [-1.42, 0.62, -1.58], front: false },
+      { pos: [1.42, 0.62, -1.58], front: false },
     ];
     for (const spec of wheelSpecs) {
       const pivot = new THREE.Group();
       pivot.position.set(...spec.pos);
-      const wheel = this._createDetailedWheel(tireMat, steelMat, trimMat);
+      const wheel = this._createOffroadWheel(tireMat, steelMat, darkMat);
       pivot.add(wheel);
       this.mesh.add(pivot);
       this.wheels.push(wheel);
@@ -384,13 +415,16 @@ export class JeepVehicle extends BaseVehicle {
     }
   }
 
-  _createDetailedWheel(tireMat, rimMat, hubMat) {
+  _createOffroadWheel(tireMat, rimMat, hubMat) {
     const g = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.44, 16).rotateZ(Math.PI / 2), tireMat);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.48, 18).rotateZ(Math.PI / 2), tireMat);
     tire.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.47, 12).rotateZ(Math.PI / 2), rimMat);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8).rotateZ(Math.PI / 2), hubMat);
-    g.add(tire, rim, hub);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.51, 12).rotateZ(Math.PI / 2), rimMat);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.54, 8).rotateZ(Math.PI / 2), hubMat);
+    // Lug spokes so wheel rotation is clearly visible!
+    const spoke1 = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.56, 0.08), hubMat);
+    const spoke2 = new THREE.Mesh(new THREE.BoxGeometry(0.53, 0.08, 0.56), hubMat);
+    g.add(tire, rim, hub, spoke1, spoke2);
     return g;
   }
 
@@ -429,14 +463,14 @@ export class JeepVehicle extends BaseVehicle {
       this.brake = true;
     }
 
-    this.smoothSteer = damp(this.smoothSteer, this.steer, 10, dt);
+    this.smoothSteer = damp(this.smoothSteer, this.steer, 9.5, dt);
 
-    const maxForward = 28;
-    const maxReverse = -11;
-    const accel = 24;
+    const maxForward = 23;
+    const maxReverse = -10;
+    const accel = 20;
 
     if (this.brake) {
-      this.speed = damp(this.speed, 0, 6.0, dt);
+      this.speed = damp(this.speed, 0, 5.8, dt);
     } else if (Math.abs(this.throttle) > 0.05) {
       this.speed += this.throttle * accel * dt;
       this.speed = Math.max(maxReverse, Math.min(maxForward, this.speed));
@@ -447,7 +481,7 @@ export class JeepVehicle extends BaseVehicle {
     if (Math.abs(this.speed) > 0.4) {
       const turnDir = this.speed >= 0 ? 1 : -1;
       const steerFactor = Math.min(1, Math.abs(this.speed) / 8);
-      this.yaw += this.smoothSteer * turnDir * 2.15 * steerFactor * dt;
+      this.yaw += this.smoothSteer * turnDir * 2.0 * steerFactor * dt;
     }
 
     const forwardX = Math.sin(this.yaw);
@@ -460,18 +494,17 @@ export class JeepVehicle extends BaseVehicle {
 
     const beforeX = this.position.x;
     const beforeZ = this.position.z;
-    terrain.resolveObstacleCollision(this.position, 2.2, this.position.y + 1.0);
+    terrain.resolveObstacleCollision(this.position, 2.3, this.position.y + 1.0);
     if (Math.hypot(this.position.x - beforeX, this.position.z - beforeZ) > 0.05) {
       this.speed *= 0.45;
     }
 
-    // Run over enemy soldiers at speed
-    if (Math.abs(this.speed) > 12 && this.occupants[0]) {
+    if (Math.abs(this.speed) > 11 && this.occupants[0]) {
       const driver = this.occupants[0];
       for (const s of engine.soldiers) {
         if (!s.alive || s.vehicle || s.team === driver.team) continue;
-        if (s.position.distanceTo(this.position) < 2.6) {
-          const kb = new THREE.Vector3(forwardX * 14, 9, forwardZ * 14);
+        if (s.position.distanceTo(this.position) < 2.7) {
+          const kb = new THREE.Vector3(forwardX * 13, 8, forwardZ * 13);
           s.takeDamage(55, driver, 'Jeep Ram', kb, engine);
         }
       }
@@ -485,9 +518,9 @@ export class JeepVehicle extends BaseVehicle {
     const yawQuat = new THREE.Quaternion().setFromAxisAngle(UP, this.yaw);
     const tiltQuat = new THREE.Quaternion().setFromUnitVectors(UP, normal);
     const targetQuat = tiltQuat.multiply(yawQuat);
-    this.mesh.quaternion.slerp(targetQuat, 1 - Math.exp(-10 * dt));
+    this.mesh.quaternion.slerp(targetQuat, 1 - Math.exp(-9.5 * dt));
 
-    for (const w of this.wheels) w.rotation.x += this.speed * dt * 1.45;
+    for (const w of this.wheels) w.rotation.x += this.speed * dt * 1.4;
     for (const p of this.frontWheelPivots) p.rotation.y = this.smoothSteer * 0.42;
 
     this.throttle = 0;
@@ -497,13 +530,13 @@ export class JeepVehicle extends BaseVehicle {
 }
 
 /**
- * Upgraded Attack Helicopter with:
- * - Sleek aerodynamic fuselage, twin engine nacelles, shrouded tail rotor,
- *   gimbaled rotary minigun, rocket pods, and curved landing skids.
- * - Silky-smooth damped Free Flight + Spacebar Hover / Orbit autopilot modes!
- * - Press [H] to toggle Hover vs Orbit mode.
- * - Press [Space] to enter Hover (or pick Orbit target position on terrain),
- *   smoothly zooming into a gimbal-stabilized Scoped Minigun view!
+ * Realistic Attack Gunship Helicopter (Apache-inspired):
+ * - Sleek beveled fuselage, tandem cockpit canopy, dual turbine nacelles with intakes/exhausts,
+ *   swept stub wings with 7-tube missile pods, tapered tail boom with vertical swept fin & tailplane,
+ *   4-blade rotor + swashplate, FLIR sensor turret, and chin rotary cannon.
+ * - Armor layer (240 Armor + 380 Hull) + metallic clanks when damaged!
+ * - Space = Ascend, Ctrl = Descend, [V] = Engage/Exit Hover or Orbit FLIR Minigun Cam, [H] = Toggle Hover/Orbit.
+ * - Fires real 3D MISSILE rockets (not balls!) and instant HITSCAN rotary minigun!
  */
 export class HelicopterVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
@@ -514,7 +547,8 @@ export class HelicopterVehicle extends BaseVehicle {
       spawnPos,
       spawnYaw,
       maxHp: 380,
-      hitRadius: 3.4,
+      maxArmor: 240,
+      hitRadius: 3.6,
       seatCount: 1,
       scene,
     });
@@ -522,215 +556,234 @@ export class HelicopterVehicle extends BaseVehicle {
     this.rotorSpeed = 2.0;
     this.mainRotor = null;
     this.tailRotor = null;
+    this.minigunGroup = null;
     this.minigunBarrel = null;
 
     this.chaingunCooldown = 0;
     this.rocketCooldown = 0;
     this.altitudeAGL = 0;
 
-    // Smooth flight & autopilot state
     this.flightState = 'free'; // 'free' | 'select_orbit' | 'hover' | 'orbit'
-    this.gunnerModePref = 'hover'; // 'hover' | 'orbit' (toggled with H)
+    this.gunnerModePref = 'hover';
     this.targetYaw = spawnYaw;
     this.targetPitch = 0;
     this.visualPitch = 0;
     this.visualRoll = 0;
-    this.hoverAltitude = 24;
+    this.hoverAltitude = 26;
 
-    // Orbit autopilot parameters
     this.orbitCenter = new THREE.Vector3();
-    this.orbitRadius = 34;
-    this.orbitAltitude = 28;
+    this.orbitRadius = 40;
+    this.orbitAltitude = 30;
     this.orbitAngle = 0;
-    this.orbitDirection = 1; // counter-clockwise
+    this.orbitDirection = 1;
 
-    // Gimbal-stabilized Scoped Minigun aim (completely decoupled from heli bank/orbit!)
     this.turretYaw = spawnYaw;
-    this.turretPitch = -0.35;
-    this.scopeBlend = 0; // 0 = cockpit 1P, 1 = zoomed stabilized minigun scope
+    this.turretPitch = -0.32;
+    this.scopeBlend = 0;
 
     this.inputForward = 0;
     this.inputStrafe = 0;
     this.inputLift = 0;
 
-    this._cockpitLocal = new THREE.Vector3(0, 1.98, 1.42);
-    this._gunnerCamLocal = new THREE.Vector3(0, 0.85, 2.75);
+    // Cockpit eye cleanly behind windshield; FLIR camera cleanly forward/under nose (never blocked by gun!)
+    this._cockpitLocal = new THREE.Vector3(0, 2.02, 1.38);
+    this._gunnerCamLocal = new THREE.Vector3(0, 0.55, 4.1);
 
     this._buildMesh();
     this._buildOrbitMarker();
   }
 
   _buildMesh() {
-    const teamHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const bodyHex = this.team === 'blue' ? 0x2d4661 : 0x6b2c2c;
-    const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.45, metalness: 0.25 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.42, metalness: 0.2 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.4 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.7 });
+    const teamHex = this.team === 'blue' ? 0x2563eb : 0xb91c1c;
+    const hullHex = this.team === 'blue' ? 0x334658 : 0x573434;
+    const hullMat = new THREE.MeshStandardMaterial({ color: hullHex, roughness: 0.48, metalness: 0.28 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.44, metalness: 0.22 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a222b, roughness: 0.62, metalness: 0.42 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.72 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x93c5fd,
       transparent: true,
       opacity: 0.22,
-      roughness: 0.12,
-      metalness: 0.25,
+      roughness: 0.1,
+      metalness: 0.3,
       side: THREE.DoubleSide,
     });
     const mfdMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
 
-    // Sculpted rear fuselage (behind pilot so 1P cockpit is completely clear)
-    const midBody = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.28, 3.0, 12).rotateX(Math.PI / 2), bodyMat);
-    midBody.scale.set(1.02, 0.85, 1);
-    midBody.position.set(0, 1.78, -0.85);
-    midBody.castShadow = true;
-    this.mesh.add(midBody);
+    // Sculpted Apache-style central fuselage behind cockpit
+    const midHull = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.25, 3.6, 8).rotateX(Math.PI / 2), hullMat);
+    midHull.scale.set(0.92, 0.96, 1.0);
+    midHull.position.set(0, 1.78, -1.1);
+    midHull.castShadow = true;
+    this.mesh.add(midHull);
 
-    // Twin dorsal turbine engine nacelles + exhaust ports
-    for (const sx of [-0.66, 0.66]) {
-      const nacelle = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.5, 6, 10).rotateX(Math.PI / 2), darkMat);
-      nacelle.position.set(sx, 2.48, -0.75);
-      nacelle.castShadow = true;
-      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.45, 10).rotateX(Math.PI / 2), steelMat);
-      exhaust.position.set(sx, 2.46, -1.78);
-      this.mesh.add(nacelle, exhaust);
+    // Side avionics cheek sponsons (signature Apache silhouette!)
+    for (const sx of [-1.02, 1.02]) {
+      const sponson = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 3.2), accentMat);
+      sponson.position.set(sx, 1.22, 0.4);
+      sponson.castShadow = true;
+      const sponsonTip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.9, 6).rotateX(Math.PI / 2), hullMat);
+      sponsonTip.position.set(sx, 1.22, 2.42);
+      this.mesh.add(sponson, sponsonTip);
     }
 
-    // Sleek tapered nose & cockpit floor
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.42, 2.55), bodyMat);
-    floor.position.set(0, 1.0, 1.55);
-    floor.castShadow = true;
-    this.mesh.add(floor);
+    // Dual turbine engine cowlings on upper flanks + intakes & exhaust nozzles
+    for (const sx of [-0.82, 0.82]) {
+      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 2.4, 12).rotateX(Math.PI / 2), darkMat);
+      eng.position.set(sx, 2.38, -0.85);
+      eng.castShadow = true;
+      const intake = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.32, 10).rotateX(Math.PI / 2), steelMat);
+      intake.position.set(sx, 2.38, 0.46);
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.52, 10).rotateX(Math.PI / 2), steelMat);
+      exhaust.position.set(sx, 2.34, -2.22);
+      this.mesh.add(eng, intake, exhaust);
+    }
 
-    const noseCone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.65, 10).rotateX(Math.PI / 2), accentMat);
-    noseCone.scale.set(1.02, 0.52, 1);
-    noseCone.position.set(0, 1.18, 3.45);
-    noseCone.castShadow = true;
-    this.mesh.add(noseCone);
+    // Narrow aerodynamic cockpit tub + sloped nosecone + FLIR target sensor ball!
+    const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.46, 2.85), hullMat);
+    cockpitFloor.position.set(0, 1.05, 1.55);
+    cockpitFloor.castShadow = true;
+    this.mesh.add(cockpitFloor);
 
-    // Cockpit interior console + dual glowing displays + stick
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.36, 0.72), darkMat);
-    dash.position.set(0, 1.38, 2.38);
-    this.mesh.add(dash);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.84, 1.95, 8).rotateX(Math.PI / 2), hullMat);
+    nose.scale.set(0.95, 0.54, 1.0);
+    nose.position.set(0, 1.18, 3.65);
+    nose.castShadow = true;
+    this.mesh.add(nose);
 
-    const mfdL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.05), mfdMat);
-    mfdL.position.set(-0.34, 1.45, 2.01);
-    const mfdR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.05), mfdMat);
-    mfdR.position.set(0.34, 1.45, 2.01);
-    this.mesh.add(mfdL, mfdR);
+    // Front FLIR / targeting optical sensor turret (where the green FLIR cam looks out from!)
+    const flirBall = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), darkMat);
+    flirBall.position.set(0, 1.12, 4.45);
+    const flirLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    flirLens.position.set(0, 1.12, 4.7);
+    this.mesh.add(flirBall, flirLens);
 
-    // Sleek angled canopy frame + glass
-    const strutGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.45, 8);
-    for (const sx of [-0.94, 0.94]) {
+    // Cockpit dashboard & glowing MFDs (visible in 1st-person cockpit view)
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.32, 0.65), darkMat);
+    dash.position.set(0, 1.42, 2.38);
+    const mfdL = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.04), mfdMat);
+    mfdL.position.set(-0.3, 1.48, 2.04);
+    const mfdR = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.04), mfdMat);
+    mfdR.position.set(0.3, 1.48, 2.04);
+    this.mesh.add(dash, mfdL, mfdR);
+
+    // Sleek angled Apache flat-pane armored canopy struts
+    const strutGeo = new THREE.CylinderGeometry(0.038, 0.038, 1.55, 8);
+    for (const sx of [-0.78, 0.78]) {
       const pF = new THREE.Mesh(strutGeo, darkMat);
-      pF.position.set(sx, 2.05, 2.38);
-      pF.rotation.x = -0.42;
-      const pS = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.25, 8), darkMat);
-      pS.position.set(sx, 1.98, 0.85);
-      this.mesh.add(pF, pS);
+      pF.position.set(sx, 2.08, 2.35);
+      pF.rotation.x = -0.48;
+      const pM = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 1.18, 8), darkMat);
+      pM.position.set(sx, 2.06, 0.88);
+      this.mesh.add(pF, pM);
     }
-    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.92, 8).rotateZ(Math.PI / 2), darkMat);
-    topBar.position.set(0, 2.66, 2.06);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.16, 2.15), accentMat);
-    roof.position.set(0, 2.68, 0.96);
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.82, 1.26, 0.04), glassMat);
-    windshield.position.set(0, 2.05, 2.38);
-    windshield.rotation.x = -0.42;
+    const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 1.62, 8).rotateZ(Math.PI / 2), darkMat);
+    topBar.position.set(0, 2.66, 2.02);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.18, 2.25), hullMat);
+    roof.position.set(0, 2.7, 0.85);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.32, 0.04), glassMat);
+    windshield.position.set(0, 2.08, 2.35);
+    windshield.rotation.x = -0.48;
     this.mesh.add(topBar, roof, windshield);
 
-    // Under-nose gimbaled multi-barrel rotary Minigun turret
-    const turretMount = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), darkMat);
-    turretMount.position.set(0, 0.78, 2.85);
-    this.mesh.add(turretMount);
+    // Under-belly rotary chin gun (hidden automatically during FLIR gunner cam so it never blocks view!)
+    this.minigunGroup = new THREE.Group();
+    const chinMount = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), darkMat);
+    chinMount.position.set(0, 0.72, 2.25);
+    this.minigunGroup.add(chinMount);
 
     this.minigunBarrel = new THREE.Group();
-    this.minigunBarrel.position.set(0, 0.74, 3.35);
+    this.minigunBarrel.position.set(0, 0.66, 2.72);
     for (let b = 0; b < 4; b++) {
       const ang = (b / 4) * Math.PI * 2;
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.1, 6).rotateX(Math.PI / 2), steelMat);
-      barrel.position.set(Math.cos(ang) * 0.08, Math.sin(ang) * 0.08, 0.25);
-      this.minigunBarrel.add(barrel);
+      const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.05, 6).rotateX(Math.PI / 2), steelMat);
+      brl.position.set(Math.cos(ang) * 0.068, Math.sin(ang) * 0.068, 0.25);
+      this.minigunBarrel.add(brl);
     }
-    this.mesh.add(this.minigunBarrel);
+    this.minigunGroup.add(this.minigunBarrel);
+    this.mesh.add(this.minigunGroup);
 
-    // Stub attack wings + twin rocket pods + nav strobes
-    const wings = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 1.05), bodyMat);
-    wings.position.set(0, 1.48, 0.35);
-    wings.castShadow = true;
-    this.mesh.add(wings);
+    // Swept attack stub wings + 4 ordnance pylons + 7-tube missile pods!
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.14, 1.15), hullMat);
+      wing.position.set(sx * 1.88, 1.56, -0.05);
+      wing.rotation.z = -sx * 0.1; // subtle anhedral droop
+      wing.castShadow = true;
+      this.mesh.add(wing);
 
-    for (const sx of [-1.85, 1.85]) {
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 1.38, 10).rotateX(Math.PI / 2), accentMat);
-      pod.position.set(sx, 1.24, 0.55);
+      // Outer missile pod
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.55, 12).rotateX(Math.PI / 2), darkMat);
+      pod.position.set(sx * 2.42, 1.24, 0.12);
       pod.castShadow = true;
-      const podFace = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 10).rotateX(Math.PI / 2), darkMat);
-      podFace.position.set(sx, 1.24, 1.22);
+      const podRing = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.22, 12).rotateX(Math.PI / 2), accentMat);
+      podRing.position.set(sx * 2.42, 1.24, 0.52);
       const navLight = new THREE.Mesh(
-        new THREE.SphereGeometry(0.09, 8, 8),
+        new THREE.SphereGeometry(0.085, 8, 8),
         new THREE.MeshBasicMaterial({ color: sx < 0 ? 0xef4444 : 0x22c55e })
       );
-      navLight.position.set(sx * 1.22, 1.48, 0.35);
-      this.mesh.add(pod, podFace, navLight);
+      navLight.position.set(sx * 3.08, 1.46, -0.05);
+      this.mesh.add(pod, podRing, navLight);
     }
 
-    // Tapered tail boom + horizontal stabilizers + swept fin + shrouded tail rotor
-    const tailBoom = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.55, 5.2, 10).rotateX(Math.PI / 2),
-      bodyMat
-    );
-    tailBoom.position.set(0, 1.88, -4.65);
+    // Long tapered aerodynamic tail boom + horizontal stabilator + swept vertical tail fin!
+    const tailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.62, 6.2, 10).rotateX(Math.PI / 2), hullMat);
+    tailBoom.position.set(0, 1.88, -5.6);
     tailBoom.castShadow = true;
     this.mesh.add(tailBoom);
 
-    const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.1, 0.62), accentMat);
-    hStab.position.set(0, 1.92, -6.2);
+    const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.1, 0.68), accentMat);
+    hStab.position.set(0, 1.88, -7.8);
     this.mesh.add(hStab);
 
-    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 1.05), accentMat);
-    tailFin.position.set(0, 2.65, -7.05);
-    tailFin.rotation.x = 0.28;
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.25, 1.25), hullMat);
+    tailFin.position.set(0, 2.82, -8.55);
+    tailFin.rotation.x = 0.34;
     tailFin.castShadow = true;
-    this.mesh.add(tailFin);
+    const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.45, 1.15), accentMat);
+    finStripe.position.set(0, 3.2, -8.7);
+    finStripe.rotation.x = 0.34;
+    this.mesh.add(tailFin, finStripe);
 
-    const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.09, 8, 16).rotateY(Math.PI / 2), darkMat);
-    shroud.position.set(0.06, 2.38, -7.05);
-    this.mesh.add(shroud);
-
-    // Curved landing skids
-    const skidGeo = new THREE.CylinderGeometry(0.075, 0.075, 4.6, 8).rotateX(Math.PI / 2);
-    for (const sx of [-1.22, 1.22]) {
+    // Landing gear skids + crossbars
+    const skidGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.9, 8).rotateX(Math.PI / 2);
+    for (const sx of [-1.26, 1.26]) {
       const skid = new THREE.Mesh(skidGeo, darkMat);
-      skid.position.set(sx, 0.14, 0.45);
-      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.72, 8).rotateX(-0.7), darkMat);
-      tip.position.set(sx, 0.36, 2.98);
+      skid.position.set(sx, 0.14, 0.35);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.78, 8).rotateX(-0.7), darkMat);
+      tip.position.set(sx, 0.38, 3.04);
       this.mesh.add(skid, tip);
-      for (const sz of [-0.65, 1.35]) {
-        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.96, 8), steelMat);
-        strut.position.set(sx * 0.92, 0.58, sz);
-        strut.rotation.z = sx < 0 ? -0.22 : 0.22;
+      for (const sz of [-0.85, 1.35]) {
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.05, 8), steelMat);
+        strut.position.set(sx * 0.88, 0.6, sz);
+        strut.rotation.z = sx < 0 ? -0.26 : 0.26;
         this.mesh.add(strut);
       }
     }
 
-    // Main Rotor Mast + 4 Swept Blades
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.62, 10), steelMat);
-    mast.position.set(0, 2.98, 0.18);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 10), darkMat);
-    hub.position.set(0, 3.3, 0.18);
+    // Main Rotor Mast + Swashplate + 4 Sleek Tapered Blades
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 0.72, 10), steelMat);
+    mast.position.set(0, 3.08, -0.05);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.18, 12), darkMat);
+    hub.position.set(0, 3.44, -0.05);
     this.mesh.add(mast, hub);
 
     this.mainRotor = new THREE.Group();
-    this.mainRotor.position.set(0, 3.36, 0.18);
-    const bladeGeo = new THREE.BoxGeometry(9.6, 0.045, 0.34);
+    this.mainRotor.position.set(0, 3.5, -0.05);
+    const bladeGeo = new THREE.BoxGeometry(10.8, 0.04, 0.34);
     const b1 = new THREE.Mesh(bladeGeo, darkMat);
     const b2 = new THREE.Mesh(bladeGeo, darkMat);
     b2.rotation.y = Math.PI / 2;
     this.mainRotor.add(b1, b2);
     this.mesh.add(this.mainRotor);
 
-    // Tail Rotor inside shroud
+    // 4-blade Tail Rotor on side of swept fin
     this.tailRotor = new THREE.Group();
-    this.tailRotor.position.set(0.12, 2.38, -7.05);
-    const tb1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.96, 0.12), steelMat);
-    const tb2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.96), steelMat);
+    this.tailRotor.position.set(0.28, 3.05, -8.7);
+    const tb1 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.85, 0.14), darkMat);
+    const tb2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 1.85), darkMat);
     this.tailRotor.add(tb1, tb2);
     this.mesh.add(this.tailRotor);
   }
@@ -738,18 +791,18 @@ export class HelicopterVehicle extends BaseVehicle {
   _buildOrbitMarker() {
     const g = new THREE.Group();
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(4.2, 5.4, 32).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      new THREE.RingGeometry(4.8, 6.2, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
     );
     const inner = new THREE.Mesh(
-      new THREE.RingGeometry(1.1, 1.6, 24).rotateX(-Math.PI / 2),
+      new THREE.RingGeometry(1.2, 1.8, 24).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
     );
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.28, 45, 10),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 })
+      new THREE.CylinderGeometry(0.28, 0.28, 52, 10),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.22 })
     );
-    beam.position.y = 22.5;
+    beam.position.y = 26;
     g.add(ring, inner, beam);
     g.visible = false;
     this.scene.add(g);
@@ -778,7 +831,6 @@ export class HelicopterVehicle extends BaseVehicle {
     this.gunnerModePref = this.gunnerModePref === 'hover' ? 'orbit' : 'hover';
     if (engine) engine.sound.playVehicleToggle(this.gunnerModePref === 'orbit');
 
-    // If currently in hover/orbit/select_orbit, smoothly transition to the newly toggled mode!
     if (this.flightState === 'hover' && this.gunnerModePref === 'orbit') {
       this.flightState = 'select_orbit';
       this.orbitMarker.visible = true;
@@ -789,30 +841,27 @@ export class HelicopterVehicle extends BaseVehicle {
     return this.gunnerModePref;
   }
 
-  handleSpacebar(terrain, engine) {
+  handleGunnerCamToggle(terrain, engine) {
     if (this.flightState === 'free') {
       if (this.gunnerModePref === 'hover') {
         this.enterHover();
         if (engine) engine.sound.playVehicleToggle(true);
-        return 'HOVER SCOPED MINIGUN ENGAGED — [SPACE] EXIT | [H] SWITCH TO ORBIT';
+        return 'FLIR MINIGUN CAM (HOVER) — [V] EXIT | [H] SWITCH TO ORBIT';
       } else {
-        // Begin Orbit target position selection!
         this.flightState = 'select_orbit';
-        this.hoverAltitude = Math.max(16, this.altitudeAGL);
+        this.hoverAltitude = Math.max(18, this.altitudeAGL);
         this.orbitMarker.visible = true;
         if (engine) engine.sound.playVehicleToggle(true);
-        return 'SELECT ORBIT POSITION: AIM & CLICK (OR PRESS [SPACE]) TO LOCK ORBIT';
+        return 'SELECT ORBIT TARGET: AIM & CLICK (OR PRESS [V]) TO LOCK ORBIT';
       }
     }
 
     if (this.flightState === 'select_orbit') {
-      // Lock the currently aimed ground target!
       return this.confirmOrbitTarget(terrain, engine);
     }
 
-    // Currently in hover or orbit -> smoothly exit back to free flight!
     this.exitGunnerMode(engine);
-    return 'FREE FLIGHT MODE — [SPACE] ENGAGE ' + this.gunnerModePref.toUpperCase();
+    return 'FREE FLIGHT MODE — [SPC/CTRL] ALT | [V] FLIR ' + this.gunnerModePref.toUpperCase();
   }
 
   enterHover() {
@@ -825,21 +874,20 @@ export class HelicopterVehicle extends BaseVehicle {
 
   confirmOrbitTarget(terrain, engine) {
     this.orbitCenter.copy(this.orbitMarker.position);
-    this.orbitMarker.visible = true; // keep subtle target ring visible on ground while orbiting!
-    this.orbitRadius = 34;
-    this.orbitAltitude = Math.max(24, this.altitudeAGL);
+    this.orbitMarker.visible = true;
+    this.orbitRadius = 40;
+    this.orbitAltitude = Math.max(26, this.altitudeAGL);
     this.orbitAngle = Math.atan2(
       this.position.x - this.orbitCenter.x,
       this.position.z - this.orbitCenter.z
     );
     this.flightState = 'orbit';
 
-    // Point stabilized minigun turret directly at the chosen orbit target!
     const toTarget = new THREE.Vector3().subVectors(this.orbitCenter, this.position);
     this.turretYaw = Math.atan2(toTarget.x, toTarget.z);
     this.turretPitch = Math.max(-1.1, Math.min(0.2, Math.atan2(toTarget.y, Math.hypot(toTarget.x, toTarget.z))));
     if (engine) engine.sound.playVehicleToggle(true);
-    return 'ORBIT AUTOPILOT LOCKED — SCOPED MINIGUN ONLINE! [SPACE] EXIT | [H] HOVER';
+    return 'ORBIT AUTOPILOT LOCKED — FLIR MINIGUN CAM ONLINE!';
   }
 
   cancelOrbitSelect(engine) {
@@ -859,8 +907,8 @@ export class HelicopterVehicle extends BaseVehicle {
 
   updateOrbitMarkerAim(aimPoint, terrain) {
     if (this.flightState !== 'select_orbit') return;
-    const x = Math.max(-terrain.halfSize + 14, Math.min(terrain.halfSize - 14, aimPoint.x));
-    const z = Math.max(-terrain.halfSize + 14, Math.min(terrain.halfSize - 14, aimPoint.z));
+    const x = Math.max(-terrain.halfSize + 18, Math.min(terrain.halfSize - 18, aimPoint.x));
+    const z = Math.max(-terrain.halfSize + 18, Math.min(terrain.halfSize - 18, aimPoint.z));
     const y = terrain.getHeight(x, z) + 0.35;
     this.orbitMarker.position.set(x, y, z);
   }
@@ -870,6 +918,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.flightState = 'free';
     this.orbitMarker.visible = false;
     this.scopeBlend = 0;
+    if (this.minigunGroup) this.minigunGroup.visible = true;
   }
 
   positionSeatOccupant(soldier) {
@@ -883,17 +932,16 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputLift = lift;
   }
 
-  applyLook(dx, dy) {
+  applyLook(dx, dy, lookMult = 1.0, adsMult = 1.0) {
     if (this.isScopedGunnerActive()) {
-      // Silky-smooth low-sensitivity stabilized minigun aiming!
-      const sens = 0.00115;
+      const sens = 0.0011 * lookMult * adsMult;
       this.turretYaw -= dx * sens;
       this.turretPitch -= dy * sens;
       this.turretPitch = Math.max(-1.28, Math.min(0.28, this.turretPitch));
     } else {
-      // Smooth damped free-flight steering
-      this.targetYaw -= dx * 0.002;
-      this.targetPitch = Math.max(-0.55, Math.min(0.45, this.targetPitch + dy * 0.0016));
+      const sens = 0.0018 * lookMult;
+      this.targetYaw -= dx * sens;
+      this.targetPitch = Math.max(-0.52, Math.min(0.45, this.targetPitch + dy * sens * 0.85));
     }
   }
 
@@ -908,12 +956,13 @@ export class HelicopterVehicle extends BaseVehicle {
 
   fireMinigun(engine, aimPoint = null) {
     if (this.chaingunCooldown > 0 || !this.occupants[0]) return;
-    this.chaingunCooldown = this.isScopedGunnerActive() ? 0.06 : 0.085;
+    this.chaingunCooldown = this.isScopedGunnerActive() ? 0.065 : 0.09;
 
     const pilot = this.occupants[0];
     this.mesh.updateMatrixWorld(true);
 
-    const muzzle = new THREE.Vector3(0, 0.74, 3.85).applyQuaternion(this.mesh.quaternion).add(this.position);
+    // Spawn tracers slightly below FLIR lens so they look awesome streaming out from underneath
+    const muzzle = new THREE.Vector3(0, 0.32, 3.6).applyQuaternion(this.mesh.quaternion).add(this.position);
     let dir;
     if (aimPoint) {
       dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
@@ -931,30 +980,32 @@ export class HelicopterVehicle extends BaseVehicle {
 
     if (this.minigunBarrel) this.minigunBarrel.rotation.z += 0.9;
 
-    // Instant HITSCAN minigun!
     engine.projectiles.fireHitscan({
       origin: muzzle,
       direction: dir,
-      maxRange: 250,
-      damage: this.isScopedGunnerActive() ? 22 : 20,
+      maxRange: 300,
+      damage: 21,
+      falloffStart: 95,
+      falloffEnd: 240,
+      minDamageMult: 0.45,
       owner: pilot,
       weaponName: 'Heli Minigun',
-      color: 0xfde047,
+      color: 0x86efac,
       engine,
     });
-    engine.sound.playShot('minigun', 0.2);
-    engine.cameraRig.addShake(this.isScopedGunnerActive() ? 0.02 : 0.045);
+    engine.sound.playShot('minigun', 0.24);
+    engine.cameraRig.addShake(this.isScopedGunnerActive() ? 0.015 : 0.035);
   }
 
   fireRockets(engine, aimPoint = null) {
     if (this.rocketCooldown > 0 || !this.occupants[0]) return;
-    this.rocketCooldown = 2.0;
+    this.rocketCooldown = 2.1;
 
     const pilot = this.occupants[0];
     this.mesh.updateMatrixWorld(true);
 
-    for (const side of [-1.85, 1.85]) {
-      const origin = new THREE.Vector3(side, 1.24, 1.4)
+    for (const side of [-2.42, 2.42]) {
+      const origin = new THREE.Vector3(side, 1.24, 1.1)
         .applyQuaternion(this.mesh.quaternion)
         .add(this.position);
       let dir;
@@ -966,22 +1017,22 @@ export class HelicopterVehicle extends BaseVehicle {
         dir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.mesh.quaternion).normalize();
       }
 
+      // Real 3D MISSILE rockets with fins & exhaust trails!
       engine.projectiles.spawnExplosive({
         origin,
-        velocity: dir.multiplyScalar(78),
+        velocity: dir.multiplyScalar(74),
         owner: pilot,
-        weaponName: 'Heli Rocket',
-        damage: 92,
-        blastRadius: 9.0,
-        fuse: 4.0,
+        weaponName: 'Heli Missile',
+        damage: 94,
+        blastRadius: 9.5,
+        fuse: 4.5,
         explodeOnImpact: true,
-        gravity: 2.5,
-        color: 0xf97316,
-        radius: 0.28,
+        gravity: 2.0,
+        shape: 'missile',
       });
     }
-    engine.sound.playShot('rocket', 0.28);
-    engine.cameraRig.addShake(this.isScopedGunnerActive() ? 0.14 : 0.25);
+    engine.sound.playShot('rocket', 0.34);
+    engine.cameraRig.addShake(this.isScopedGunnerActive() ? 0.1 : 0.22);
   }
 
   update(dt, terrain) {
@@ -1001,109 +1052,104 @@ export class HelicopterVehicle extends BaseVehicle {
     if (this.mainRotor) this.mainRotor.rotation.y += this.rotorSpeed * dt;
     if (this.tailRotor) this.tailRotor.rotation.x += this.rotorSpeed * 1.6 * dt;
 
-    // Smooth scope blend transition
     const targetScope = piloted && this.isScopedGunnerActive() ? 1 : 0;
     this.scopeBlend = damp(this.scopeBlend, targetScope, 7.5, dt);
+
+    // Hide chin gun mesh when viewing through FLIR camera so it is NEVER in your face!
+    if (this.minigunGroup) {
+      this.minigunGroup.visible = this.scopeBlend < 0.35;
+    }
 
     const groundY = terrain.getHeight(this.position.x, this.position.z) + 0.14;
     this.altitudeAGL = Math.max(0, this.position.y - groundY);
 
     if (piloted) {
       if (this.flightState === 'orbit') {
-        // Silky-smooth autopilot orbit around selected ground position!
-        this.orbitRadius = Math.max(20, Math.min(54, this.orbitRadius - this.inputForward * 14 * dt));
-        this.orbitAltitude = Math.max(16, Math.min(48, this.orbitAltitude + this.inputLift * 14 * dt));
-        this.orbitAngle += this.orbitDirection * (19.5 / Math.max(18, this.orbitRadius)) * dt;
+        this.orbitRadius = Math.max(24, Math.min(62, this.orbitRadius - this.inputForward * 14 * dt));
+        this.orbitAltitude = Math.max(16, Math.min(58, this.orbitAltitude + this.inputLift * 14 * dt));
+        this.orbitAngle += this.orbitDirection * (15.5 / Math.max(20, this.orbitRadius)) * dt;
 
         const targetX = this.orbitCenter.x + Math.sin(this.orbitAngle) * this.orbitRadius;
         const targetZ = this.orbitCenter.z + Math.cos(this.orbitAngle) * this.orbitRadius;
         const targetGround = terrain.getHeight(targetX, targetZ);
         const targetY = Math.max(targetGround + 16, this.orbitCenter.y + this.orbitAltitude);
 
-        const desiredVx = (targetX - this.position.x) * 2.4;
-        const desiredVy = (targetY - this.position.y) * 2.4;
-        const desiredVz = (targetZ - this.position.z) * 2.4;
+        const desiredVx = (targetX - this.position.x) * 2.1;
+        const desiredVy = (targetY - this.position.y) * 2.2;
+        const desiredVz = (targetZ - this.position.z) * 2.1;
 
-        this.velocity.x = damp(this.velocity.x, Math.max(-32, Math.min(32, desiredVx)), 4.0, dt);
-        this.velocity.y = damp(this.velocity.y, Math.max(-16, Math.min(16, desiredVy)), 4.0, dt);
-        this.velocity.z = damp(this.velocity.z, Math.max(-32, Math.min(32, desiredVz)), 4.0, dt);
+        this.velocity.x = damp(this.velocity.x, Math.max(-26, Math.min(26, desiredVx)), 3.6, dt);
+        this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 3.8, dt);
+        this.velocity.z = damp(this.velocity.z, Math.max(-26, Math.min(26, desiredVz)), 3.6, dt);
 
-        // Smoothly align fuselage along flight tangent & gentle bank inward
         if (Math.hypot(this.velocity.x, this.velocity.z) > 2.0) {
           const flightHeading = Math.atan2(this.velocity.x, this.velocity.z);
-          this.yaw = dampAngle(this.yaw, flightHeading, 3.6, dt);
+          this.yaw = dampAngle(this.yaw, flightHeading, 3.2, dt);
         }
-        this.pitch = damp(this.pitch, 0.06, 4.0, dt);
-        this.visualPitch = damp(this.visualPitch, 0.08, 4.0, dt);
-        this.visualRoll = damp(this.visualRoll, -0.22 * this.orbitDirection, 3.5, dt);
-
-        // Keep orbit marker rotating softly on the ground
-        this.orbitMarker.rotation.y += dt * 1.4;
+        this.pitch = damp(this.pitch, 0.05, 4.0, dt);
+        this.visualPitch = damp(this.visualPitch, 0.07, 4.0, dt);
+        this.visualRoll = damp(this.visualRoll, -0.2 * this.orbitDirection, 3.2, dt);
+        this.orbitMarker.rotation.y += dt * 1.3;
       } else if (this.flightState === 'hover' || this.flightState === 'select_orbit') {
-        // Silky-smooth stabilized hover!
         if (this.flightState === 'select_orbit') {
-          this.yaw = dampAngle(this.yaw, this.targetYaw, 8.5, dt);
-          this.pitch = damp(this.pitch, this.targetPitch, 8.5, dt);
+          this.yaw = dampAngle(this.yaw, this.targetYaw, 8.0, dt);
+          this.pitch = damp(this.pitch, this.targetPitch, 8.0, dt);
           this.orbitMarker.rotation.y += dt * 2.2;
         } else {
-          // Gentle hover altitude / micro-reposition control while scoped
-          this.hoverAltitude = Math.max(10, Math.min(54, this.hoverAltitude + this.inputLift * 14 * dt));
-          this.yaw = dampAngle(this.yaw, this.turretYaw, 1.4, dt);
+          // Space / Ctrl adjusts hover altitude smoothly!
+          this.hoverAltitude = Math.max(10, Math.min(60, this.hoverAltitude + this.inputLift * 14 * dt));
+          this.yaw = dampAngle(this.yaw, this.turretYaw, 1.3, dt);
           this.pitch = damp(this.pitch, 0, 5.0, dt);
         }
 
         const desiredY = groundY + this.hoverAltitude;
-        const desiredVy = (desiredY - this.position.y) * 2.6;
-        // Gentle lateral drift if user taps WASD in hover
+        const desiredVy = (desiredY - this.position.y) * 2.5;
         const fwdX = Math.sin(this.yaw);
         const fwdZ = Math.cos(this.yaw);
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
-        const nudgeSpeed = this.flightState === 'hover' ? 9 : 4;
+        const nudgeSpeed = this.flightState === 'hover' ? 8 : 4;
         const dvx = (fwdX * this.inputForward + rightX * this.inputStrafe) * nudgeSpeed;
         const dvz = (fwdZ * this.inputForward + rightZ * this.inputStrafe) * nudgeSpeed;
 
-        this.velocity.x = damp(this.velocity.x, dvx, 3.8, dt);
-        this.velocity.z = damp(this.velocity.z, dvz, 3.8, dt);
-        this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.2, dt);
+        this.velocity.x = damp(this.velocity.x, dvx, 3.6, dt);
+        this.velocity.z = damp(this.velocity.z, dvz, 3.6, dt);
+        this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.0, dt);
 
         this.visualPitch = damp(this.visualPitch, this.flightState === 'select_orbit' ? this.pitch : 0.02, 5.0, dt);
         this.visualRoll = damp(this.visualRoll, 0, 5.0, dt);
       } else {
-        // Silky-smooth damped Free Flight!
-        this.yaw = dampAngle(this.yaw, this.targetYaw, 7.5, dt);
-        this.pitch = damp(this.pitch, this.targetPitch, 7.5, dt);
+        // Calmer, ultra-smooth Free Flight (Space = Up, Ctrl = Down!)
+        this.yaw = dampAngle(this.yaw, this.targetYaw, 7.0, dt);
+        this.pitch = damp(this.pitch, this.targetPitch, 7.0, dt);
 
         const fwdX = Math.sin(this.yaw);
         const fwdZ = Math.cos(this.yaw);
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
 
-        const maxHoriz = 35;
+        const maxHoriz = 27;
         const desiredVx = (fwdX * this.inputForward + rightX * this.inputStrafe) * maxHoriz;
         const desiredVz = (fwdZ * this.inputForward + rightZ * this.inputStrafe) * maxHoriz;
 
-        // Smooth lift: Q / Shift vertical + subtle forward pitch climb/dive + auto-liftoff when pressing W on pad
-        let desiredVy = this.inputLift * 19;
+        let desiredVy = this.inputLift * 16;
         if (Math.abs(this.inputForward) > 0.1) {
-          // Negative pitch = nose up = climb smoothly!
-          desiredVy += -this.pitch * this.inputForward * 18;
-          if (this.altitudeAGL < 4 && this.inputForward > 0 && desiredVy < 6) {
-            desiredVy = 7.5; // effortless takeoff from helipad
+          desiredVy += -this.pitch * this.inputForward * 14;
+          if (this.altitudeAGL < 4 && this.inputForward > 0 && desiredVy < 5) {
+            desiredVy = 6.5;
           }
         }
 
-        this.velocity.x = damp(this.velocity.x, desiredVx, 3.2, dt);
-        this.velocity.z = damp(this.velocity.z, desiredVz, 3.2, dt);
-        this.velocity.y = damp(this.velocity.y, desiredVy, 3.8, dt);
+        this.velocity.x = damp(this.velocity.x, desiredVx, 3.0, dt);
+        this.velocity.z = damp(this.velocity.z, desiredVz, 3.0, dt);
+        this.velocity.y = damp(this.velocity.y, desiredVy, 3.6, dt);
 
-        const targetVisPitch = Math.max(-0.55, Math.min(0.5, this.pitch + this.inputForward * 0.09));
-        const targetVisRoll = this.inputStrafe * 0.24;
-        this.visualPitch = damp(this.visualPitch, targetVisPitch, 5.5, dt);
-        this.visualRoll = damp(this.visualRoll, targetVisRoll, 5.5, dt);
+        const targetVisPitch = Math.max(-0.5, Math.min(0.45, this.pitch + this.inputForward * 0.08));
+        const targetVisRoll = this.inputStrafe * 0.22;
+        this.visualPitch = damp(this.visualPitch, targetVisPitch, 5.2, dt);
+        this.visualRoll = damp(this.visualRoll, targetVisRoll, 5.2, dt);
       }
     } else {
-      // Unpiloted: smoothly settle onto ground
       this.orbitMarker.visible = false;
       this.velocity.x = damp(this.velocity.x, 0, 2.8, dt);
       this.velocity.z = damp(this.velocity.z, 0, 2.8, dt);
@@ -1118,14 +1164,14 @@ export class HelicopterVehicle extends BaseVehicle {
     }
 
     this.position.addScaledVector(this.velocity, dt);
-    terrain.clampToWorld(this.position, 8);
+    terrain.clampToWorld(this.position, 10);
 
     const newGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
     if (this.position.y < newGround) {
       this.position.y = newGround;
       if (this.velocity.y < 0) this.velocity.y = 0;
     }
-    const maxAlt = newGround + 68;
+    const maxAlt = newGround + 76;
     if (this.position.y > maxAlt) {
       this.position.y = maxAlt;
       if (this.velocity.y > 0) this.velocity.y = 0;

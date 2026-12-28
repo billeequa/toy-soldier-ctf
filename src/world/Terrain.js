@@ -2,16 +2,21 @@ import * as THREE from 'three';
 import { getMap } from '../registries/maps.js';
 
 /**
- * Multi-map analytical terrain with flat team bases, cover, helipads,
- * optional lagoon water plane, and fast exact height/normal queries.
+ * Large textured rolling terrain with:
+ * - Procedural ground detail CanvasTexture + slope-aware vertex shading
+ * - Gradient sky dome
+ * - Rich cover, 100+ trees/props, sandbags, barrels, crates, bunkers, boulders
+ * - Full DESTRUCTIBLE PROPS system (crates/barrels shatter easily, trees snap,
+ *   sandbags crumble, boulders have high HP!)
  */
 export class Terrain {
   constructor(scene, mapId = 'rolling_hills') {
     this.scene = scene;
     this.mapDef = getMap(mapId);
-    this.halfSize = this.mapDef.halfSize || 130;
-    this.blueBase = new THREE.Vector3(0, 0, -92);
-    this.redBase = new THREE.Vector3(0, 0, 92);
+    this.halfSize = this.mapDef.halfSize || 200;
+    const bz = this.mapDef.baseZ || 146;
+    this.blueBase = new THREE.Vector3(0, 0, -bz);
+    this.redBase = new THREE.Vector3(0, 0, bz);
     this.obstacles = [];
     this.group = new THREE.Group();
     this.scene.add(this.group);
@@ -19,6 +24,8 @@ export class Terrain {
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
+    this._detailTexture = this._createGroundDetailTexture();
+    this._buildSkyDome();
     this._buildTerrainMesh();
     this._buildWaterPlane();
     this._buildBases();
@@ -30,7 +37,7 @@ export class Terrain {
   }
 
   getNormal(x, z, out = new THREE.Vector3()) {
-    const eps = 0.65;
+    const eps = 0.7;
     const hL = this.getHeight(x - eps, z);
     const hR = this.getHeight(x + eps, z);
     const hD = this.getHeight(x, z - eps);
@@ -39,7 +46,7 @@ export class Terrain {
     return out;
   }
 
-  clampToWorld(pos, margin = 4) {
+  clampToWorld(pos, margin = 5) {
     const limit = this.halfSize - margin;
     pos.x = Math.max(-limit, Math.min(limit, pos.x));
     pos.z = Math.max(-limit, Math.min(limit, pos.z));
@@ -48,6 +55,7 @@ export class Terrain {
   resolveObstacleCollision(pos, entityRadius, entityY = null) {
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
+      if (!ob.alive) continue;
       if (entityY !== null && entityY > ob.baseY + ob.height) continue;
       const dx = pos.x - ob.x;
       const dz = pos.z - ob.z;
@@ -62,22 +70,154 @@ export class Terrain {
     }
   }
 
-  hitsObstacle(point) {
+  findHitObstacle(point) {
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
+      if (!ob.alive) continue;
       if (point.y < ob.baseY || point.y > ob.baseY + ob.height) continue;
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
       if (dx * dx + dz * dz <= ob.radius * ob.radius) {
-        return true;
+        return ob;
       }
     }
-    return false;
+    return null;
+  }
+
+  hitsObstacle(point) {
+    return this.findHitObstacle(point) !== null;
+  }
+
+  /**
+   * Damages a destructible prop (tree, crate, barrel, sandbag, boulder).
+   * Rocks have high HP (~450), crates/barrels break fast (~70), red fuel barrels explode!
+   */
+  damageObstacle(ob, damage, hitPos, engine, attacker = null) {
+    if (!ob || !ob.alive) return;
+    ob.hp -= damage;
+
+    // Impact chips/sparks
+    const chipColor =
+      ob.kind === 'rock' || ob.kind === 'wall'
+        ? 0x94a3b8
+        : ob.kind === 'barrel'
+          ? 0xf97316
+          : ob.kind === 'tree'
+            ? 0x4d7c3f
+            : 0xc2935b;
+    if (hitPos && engine && engine.effects) {
+      engine.effects.spawnImpact(hitPos, chipColor, 4);
+    }
+
+    // Visual stress tilt/scale feedback when damaged
+    if (ob.mesh && ob.hp > 0) {
+      const dmgFrac = 1 - Math.max(0, ob.hp / ob.maxHp);
+      ob.mesh.rotation.z = Math.sin(ob.hp * 0.7) * dmgFrac * 0.14;
+    }
+
+    if (ob.hp <= 0) {
+      ob.alive = false;
+      const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
+      if (ob.mesh && ob.mesh.parent) {
+        ob.mesh.parent.remove(ob.mesh);
+      }
+
+      if (engine) {
+        if (ob.kind === 'barrel') {
+          // Explosive fuel barrel chain blast!
+          engine.effects.spawnExplosion(center, 7.5, 0xf97316);
+          if (engine.player && center.distanceTo(engine.player.position) < 95) {
+            engine.sound.playExplosion(0.42 * (1 - center.distanceTo(engine.player.position) / 95));
+          }
+          // Hurt nearby soldiers & props
+          for (const s of engine.soldiers) {
+            if (!s.alive) continue;
+            const d = s.position.distanceTo(center);
+            if (d < 8.5) {
+              const f = 1 - d / 8.5;
+              const kb = s.position.clone().sub(center).normalize().multiplyScalar(12 * f);
+              kb.y = 7 * f;
+              s.takeDamage(78 * f, attacker, 'Fuel Barrel', kb, engine);
+            }
+          }
+        } else {
+          engine.effects.spawnImpact(center, chipColor, ob.kind === 'rock' ? 16 : 12);
+          if (engine.player && center.distanceTo(engine.player.position) < 85) {
+            engine.sound.playPropBreak(
+              ob.kind,
+              0.38 * (1 - center.distanceTo(engine.player.position) / 85)
+            );
+          }
+        }
+      }
+    }
+  }
+
+  damageObstaclesInRadius(center, radius, damage, engine, attacker = null) {
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const ob = this.obstacles[i];
+      if (!ob.alive) continue;
+      const d = Math.hypot(ob.x - center.x, ob.z - center.z);
+      if (d <= radius + ob.radius) {
+        const falloff = Math.max(0.3, 1 - d / (radius + ob.radius + 1));
+        this.damageObstacle(
+          ob,
+          damage * falloff * 1.35,
+          new THREE.Vector3(ob.x, ob.baseY + 1.0, ob.z),
+          engine,
+          attacker
+        );
+      }
+    }
+  }
+
+  _createGroundDetailTexture() {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e8e8e8';
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle multi-scale organic grass/soil grain
+    for (let i = 0; i < 4200; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const shade = 212 + Math.floor((Math.random() - 0.5) * 44);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(x, y, 2 + Math.random() * 3, 2 + Math.random() * 3);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(42, 42);
+    return tex;
+  }
+
+  _buildSkyDome() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, this.mapDef.skyTop || '#2b7de9');
+    grad.addColorStop(0.52, this.mapDef.skyHorizon || '#bfe2ff');
+    grad.addColorStop(1.0, this.mapDef.skyHorizon || '#bfe2ff');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 256);
+
+    const skyTex = new THREE.CanvasTexture(canvas);
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(420, 20, 14),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
+    );
+    this.group.add(sky);
   }
 
   _buildTerrainMesh() {
     const size = this.halfSize * 2;
-    const segs = 104;
+    const segs = 144;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -87,10 +227,13 @@ export class Terrain {
     const cLow = new THREE.Color(pal.low);
     const cMid = new THREE.Color(pal.mid);
     const cHigh = new THREE.Color(pal.high);
+    const cSlope = new THREE.Color(pal.slope || '#6e7068');
     const cPath = new THREE.Color(pal.path);
-    const cBlue = new THREE.Color('#4b79b8');
-    const cRed = new THREE.Color('#b8504b');
+    const cBlue = new THREE.Color('#3b6db3');
+    const cRed = new THREE.Color('#b3423b');
     const tmp = new THREE.Color();
+    const norm = new THREE.Vector3();
+    const bz = this.mapDef.baseZ || 146;
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -98,24 +241,31 @@ export class Terrain {
       const y = this.getHeight(x, z);
       pos.setY(i, y);
 
-      const t = Math.max(0, Math.min(1, (y - 2.0) / 12.5));
+      const t = Math.max(0, Math.min(1, (y - 2.0) / 16.0));
       if (t < 0.45) {
         tmp.lerpColors(cLow, cMid, t / 0.45);
       } else {
         tmp.lerpColors(cMid, cHigh, (t - 0.45) / 0.55);
       }
 
-      // Subtle center track
-      const roadDist = Math.abs(x - Math.sin(z * 0.03) * 9);
-      if (roadDist < 5.2 && Math.abs(z) < 95) {
-        tmp.lerp(cPath, (1 - roadDist / 5.2) * 0.4);
+      // Slope-aware rock shading on steeper hillsides!
+      this.getNormal(x, z, norm);
+      const steepness = 1 - norm.y;
+      if (steepness > 0.055) {
+        tmp.lerp(cSlope, Math.min(0.75, (steepness - 0.055) * 4.5));
       }
 
-      // Team base tinting
-      const bd = Math.hypot(x, z + 92);
-      if (bd < 18) tmp.lerp(cBlue, (1 - bd / 18) * 0.42);
-      const rd = Math.hypot(x, z - 92);
-      if (rd < 18) tmp.lerp(cRed, (1 - rd / 18) * 0.42);
+      // Winding dirt supply road between bases
+      const roadDist = Math.abs(x - Math.sin(z * 0.022) * 14);
+      if (roadDist < 6.0 && Math.abs(z) < bz + 4) {
+        tmp.lerp(cPath, (1 - roadDist / 6.0) * 0.48);
+      }
+
+      // Team base pad tinting
+      const bd = Math.hypot(x, z + bz);
+      if (bd < 22) tmp.lerp(cBlue, (1 - bd / 22) * 0.38);
+      const rd = Math.hypot(x, z - bz);
+      if (rd < 22) tmp.lerp(cRed, (1 - rd / 22) * 0.38);
 
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
@@ -127,9 +277,9 @@ export class Terrain {
 
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
-      metalness: 0.03,
-      flatShading: true,
+      map: this._detailTexture,
+      roughness: 0.92,
+      metalness: 0.02,
     });
 
     const mesh = new THREE.Mesh(geo, mat);
@@ -143,11 +293,11 @@ export class Terrain {
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(size, size),
       new THREE.MeshStandardMaterial({
-        color: 0x1cb5d8,
+        color: 0x18b4d6,
         transparent: true,
-        opacity: 0.68,
-        roughness: 0.18,
-        metalness: 0.15,
+        opacity: 0.72,
+        roughness: 0.14,
+        metalness: 0.22,
       })
     );
     water.rotation.x = -Math.PI / 2;
@@ -162,102 +312,88 @@ export class Terrain {
   }
 
   _buildSingleBase(center, mainHex, glowHex, facingDir) {
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0xd6d3c9,
-      roughness: 0.85,
-      flatShading: true,
-    });
-    const teamMat = new THREE.MeshStandardMaterial({
-      color: mainHex,
-      roughness: 0.55,
-      flatShading: true,
-    });
-    const padMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.9,
-      flatShading: true,
-    });
-    const stripeMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      roughness: 0.65,
-    });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd0d6, roughness: 0.85 });
+    const teamMat = new THREE.MeshStandardMaterial({ color: mainHex, roughness: 0.5 });
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.88 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
 
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 0.55, 16), teamMat);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.3, 0.55, 20), teamMat);
     pedestal.position.set(center.x, center.y + 0.22, center.z);
     pedestal.receiveShadow = true;
     this.group.add(pedestal);
 
+    // Destructible fortified base concrete bunkers (high HP)
     const wallSpecs = [
-      { ox: -12, oz: facingDir * 10, w: 8, h: 2.6, d: 2.2 },
-      { ox: 12, oz: facingDir * 10, w: 8, h: 2.6, d: 2.2 },
-      { ox: 0, oz: -facingDir * 13, w: 12, h: 3.0, d: 2.4 },
+      { ox: -13, oz: facingDir * 11, w: 9, h: 2.8, d: 2.2 },
+      { ox: 13, oz: facingDir * 11, w: 9, h: 2.8, d: 2.2 },
+      { ox: 0, oz: -facingDir * 14, w: 14, h: 3.2, d: 2.4 },
     ];
     for (const w of wallSpecs) {
       const wx = center.x + w.ox;
       const wz = center.z + w.oz;
       const wy = this.getHeight(wx, wz);
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), baseMat);
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), concreteMat);
       wall.position.set(wx, wy + w.h / 2 - 0.1, wz);
       wall.castShadow = true;
       wall.receiveShadow = true;
       this.group.add(wall);
 
-      const steps = Math.max(1, Math.round(w.w / 3.5));
-      for (let s = 0; s < steps; s++) {
-        const frac = steps === 1 ? 0 : (s / (steps - 1) - 0.5) * (w.w - 2.4);
-        this.obstacles.push({
-          x: wx + frac,
-          z: wz,
-          radius: 1.45,
-          height: w.h,
-          baseY: wy,
-          kind: 'wall',
-        });
-      }
+      this.obstacles.push({
+        x: wx,
+        z: wz,
+        radius: Math.max(w.w, w.d) * 0.42,
+        height: w.h,
+        baseY: wy,
+        kind: 'wall',
+        hp: 360,
+        maxHp: 360,
+        mesh: wall,
+        alive: true,
+      });
     }
 
     // Helipad
-    const heliX = center.x - facingDir * 20;
+    const heliX = center.x - facingDir * 23;
     const heliZ = center.z - facingDir * 4;
     const heliY = this.getHeight(heliX, heliZ);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(6.4, 6.8, 0.35, 20), padMat);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(7.0, 7.5, 0.35, 24), padMat);
     pad.position.set(heliX, heliY + 0.12, heliZ);
     pad.receiveShadow = true;
     this.group.add(pad);
 
-    const hLeft = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 4.2), stripeMat);
-    hLeft.position.set(heliX - 1.5, heliY + 0.32, heliZ);
+    const hLeft = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 4.6), stripeMat);
+    hLeft.position.set(heliX - 1.65, heliY + 0.32, heliZ);
     const hRight = hLeft.clone();
-    hRight.position.x = heliX + 1.5;
-    const hBar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 0.6), stripeMat);
+    hRight.position.x = heliX + 1.65;
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 0.65), stripeMat);
     hBar.position.set(heliX, heliY + 0.32, heliZ);
     this.group.add(hLeft, hRight, hBar);
 
     // Jeep spawn pad
-    const jeepX = center.x + facingDir * 17;
+    const jeepX = center.x + facingDir * 20;
     const jeepZ = center.z + facingDir * 4;
     const jeepY = this.getHeight(jeepX, jeepZ);
-    const jPad = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.25, 9.8), padMat);
+    const jPad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 10.5), padMat);
     jPad.position.set(jeepX, jeepY + 0.08, jeepZ);
     jPad.receiveShadow = true;
     this.group.add(jPad);
 
-    // Tall team beacon spire
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.55, 15, 8), teamMat);
-    spire.position.set(center.x, center.y + 7.5, center.z - facingDir * 13);
+    // Tall team beacon tower
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.62, 18, 10), teamMat);
+    spire.position.set(center.x, center.y + 9.0, center.z - facingDir * 14);
     this.group.add(spire);
     const beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(1.1, 10, 10),
+      new THREE.SphereGeometry(1.25, 12, 10),
       new THREE.MeshBasicMaterial({ color: glowHex })
     );
-    beacon.position.set(center.x, center.y + 15.5, center.z - facingDir * 13);
+    beacon.position.set(center.x, center.y + 18.5, center.z - facingDir * 14);
     this.group.add(beacon);
   }
 
   getHelipadPos(team) {
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
-    const x = center.x - dir * 20;
+    const x = center.x - dir * 23;
     const z = center.z - dir * 4;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.35, z);
   }
@@ -265,13 +401,13 @@ export class Terrain {
   getJeepPadPos(team) {
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
-    const x = center.x + dir * 17;
+    const x = center.x + dir * 20;
     const z = center.z + dir * 4;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
   }
 
   _buildCoverAndProps() {
-    let seed = 1337 + this.mapDef.id.length * 97;
+    let seed = 2049 + this.mapDef.id.length * 131;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
@@ -279,138 +415,220 @@ export class Terrain {
 
     const pal = this.mapDef.colors;
     const rockMat = new THREE.MeshStandardMaterial({ color: pal.rock, roughness: 0.9, flatShading: true });
-    const crateMat = new THREE.MeshStandardMaterial({ color: pal.crate, roughness: 0.82, flatShading: true });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: pal.trunk, roughness: 0.9, flatShading: true });
-    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.82, flatShading: true });
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, flatShading: true });
+    const crateMat = new THREE.MeshStandardMaterial({ color: pal.crate, roughness: 0.8 });
+    const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x6b4724, roughness: 0.85 });
+    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xb9a882, roughness: 0.92 });
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.45, metalness: 0.35 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: pal.trunk, roughness: 0.92 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.84 });
+    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, roughness: 0.84 });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
 
-    const midCover = [
-      [0, 0, 'rock', 2.4],
-      [-18, 0, 'crate', 2.1],
-      [18, 0, 'crate', 2.1],
-      [-36, -24, 'rock', 2.7],
-      [36, 24, 'rock', 2.7],
-      [36, -24, 'rock', 2.7],
-      [-36, 24, 'rock', 2.7],
-      [-14, -46, 'crate', 2.0],
-      [14, 46, 'crate', 2.0],
-      [14, -46, 'crate', 2.0],
-      [-14, 46, 'crate', 2.0],
-      [-55, 0, 'rock', 3.2],
-      [55, 0, 'rock', 3.2],
+    const bz = this.mapDef.baseZ || 146;
+
+    // 1. Tactical midfield clusters: rocks (high HP 450), crates (75 HP), sandbags (220 HP), explosive barrels (45 HP)!
+    const tacticalSpots = [
+      [0, 0, 'bunker'],
+      [-24, 0, 'crate_cluster'],
+      [24, 0, 'crate_cluster'],
+      [-58, -32, 'rock'],
+      [58, 32, 'rock'],
+      [58, -32, 'rock'],
+      [-58, 32, 'rock'],
+      [-22, -62, 'sandbag'],
+      [22, 62, 'sandbag'],
+      [22, -62, 'sandbag'],
+      [-22, 62, 'sandbag'],
+      [-86, 0, 'rock'],
+      [86, 0, 'rock'],
+      [0, -88, 'crate_cluster'],
+      [0, 88, 'crate_cluster'],
+      [-45, -95, 'sandbag'],
+      [45, 95, 'sandbag'],
+      [45, -95, 'crate_cluster'],
+      [-45, 95, 'crate_cluster'],
+      [-105, -60, 'rock'],
+      [105, 60, 'rock'],
     ];
 
-    for (const [x, z, kind, size] of midCover) {
+    for (const [x, z, kind] of tacticalSpots) {
       const y = this.getHeight(x, z);
-      if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.3) continue;
+      if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
-      if (kind === 'crate') {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(size * 1.6, size * 1.1, size * 1.6), crateMat);
-        mesh.position.set(x, y + size * 0.52, z);
-        mesh.rotation.y = rand() * Math.PI;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.group.add(mesh);
-        this.obstacles.push({ x, z, radius: size * 1.05, height: size * 1.2, baseY: y, kind });
-      } else if (this.mapDef.propStyle === 'desert') {
-        // Desert mesa/butte rock
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.85, size * 1.35, size * 1.7, 7), rockMat);
-        mesh.position.set(x, y + size * 0.8, z);
-        mesh.rotation.y = rand() * Math.PI;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.group.add(mesh);
-        this.obstacles.push({ x, z, radius: size * 1.2, height: size * 1.7, baseY: y, kind });
+      if (kind === 'crate_cluster') {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.rotation.y = rand() * Math.PI;
+        const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.9, 2.5), crateMat);
+        c1.position.y = 0.95;
+        c1.castShadow = true;
+        c1.receiveShadow = true;
+        const band = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.24, 2.58), crateTrimMat);
+        band.position.y = 0.95;
+        g.add(c1, band);
+        this.group.add(g);
+        this.obstacles.push({ x, z, radius: 1.65, height: 2.0, baseY: y, kind: 'crate', hp: 75, maxHp: 75, mesh: g, alive: true });
+
+        // Nearby explosive red fuel barrel!
+        const bx = x + 2.4;
+        const bz2 = z + 0.8;
+        const by = this.getHeight(bx, bz2);
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.45, 12), barrelMat);
+        barrel.position.set(bx, by + 0.72, bz2);
+        barrel.castShadow = true;
+        this.group.add(barrel);
+        this.obstacles.push({ x: bx, z: bz2, radius: 0.7, height: 1.5, baseY: by, kind: 'barrel', hp: 45, maxHp: 45, mesh: barrel, alive: true });
+      } else if (kind === 'sandbag' || kind === 'bunker') {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.rotation.y = (rand() - 0.5) * 0.8;
+        for (let row = 0; row < 3; row++) {
+          for (let col = -2; col <= 2; col++) {
+            const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 4, 8).rotateZ(Math.PI / 2), sandbagMat);
+            bag.position.set(col * 0.95 + (row % 2) * 0.3, 0.3 + row * 0.5, 0);
+            bag.castShadow = true;
+            bag.receiveShadow = true;
+            g.add(bag);
+          }
+        }
+        this.group.add(g);
+        this.obstacles.push({ x, z, radius: 2.2, height: 1.9, baseY: y, kind: 'wall', hp: 220, maxHp: 220, mesh: g, alive: true });
       } else {
-        const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), rockMat);
-        mesh.scale.set(1.2, 0.82, 1.0);
-        mesh.position.set(x, y + size * 0.55, z);
-        mesh.rotation.set(rand(), rand(), rand());
+        // High-health destructible boulder / desert mesa (450 HP!)
+        const size = 2.6 + rand() * 1.3;
+        const mesh =
+          this.mapDef.propStyle === 'desert'
+            ? new THREE.Mesh(new THREE.CylinderGeometry(size * 0.85, size * 1.35, size * 1.85, 8), rockMat)
+            : new THREE.Mesh(new THREE.DodecahedronGeometry(size, 1), rockMat);
+        mesh.scale.set(1.2, 0.86, 1.05);
+        mesh.position.set(x, y + size * 0.58, z);
+        mesh.rotation.set(rand() * 0.4, rand() * Math.PI, rand() * 0.4);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.group.add(mesh);
-        this.obstacles.push({ x, z, radius: size * 1.0, height: size * 1.35, baseY: y, kind });
+        this.obstacles.push({ x, z, radius: size * 1.1, height: size * 1.6, baseY: y, kind: 'rock', hp: 450, maxHp: 450, mesh, alive: true });
       }
     }
 
-    // Map-themed flora / landmarks
-    const propCount = this.mapDef.propStyle === 'desert' ? 28 : 42;
+    // 2. Rich scatter of 105+ destructible Trees, Cacti, Rocks & Crates across the 400x400 map!
+    const propCount = this.mapDef.propStyle === 'desert' ? 78 : 112;
     for (let i = 0; i < propCount; i++) {
-      const x = (rand() * 2 - 1) * 112;
-      const z = (rand() * 2 - 1) * 108;
-      if (Math.hypot(x, z + 92) < 34 || Math.hypot(x, z - 92) < 34) continue;
-      if (Math.abs(x) < 12 && Math.abs(z) < 88) continue;
+      const x = (rand() * 2 - 1) * (this.halfSize - 24);
+      const z = (rand() * 2 - 1) * (this.halfSize - 26);
+      if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
+      if (Math.abs(x - Math.sin(z * 0.022) * 14) < 11 && Math.abs(z) < bz) continue;
 
       const y = this.getHeight(x, z);
-      if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.7) continue;
+      if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.65) continue;
 
-      const scale = 0.85 + rand() * 0.65;
+      const scale = 0.85 + rand() * 0.85;
       const prop = new THREE.Group();
       prop.position.set(x, y, z);
 
+      // Scatter extra boulders & crates among the trees
+      if (i % 9 === 0) {
+        const rs = 1.6 + rand() * 1.4;
+        const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 1), rockMat);
+        boulder.scale.set(1.25, 0.78, 1.0);
+        boulder.position.y = rs * 0.5;
+        boulder.rotation.set(rand(), rand(), rand());
+        boulder.castShadow = true;
+        boulder.receiveShadow = true;
+        prop.add(boulder);
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: rs * 1.05, height: rs * 1.3, baseY: y, kind: 'rock', hp: 420, maxHp: 420, mesh: prop, alive: true });
+        continue;
+      }
+
+      if (i % 13 === 0) {
+        const cr = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.7, 2.1), crateMat);
+        cr.position.y = 0.85;
+        cr.rotation.y = rand() * Math.PI;
+        cr.castShadow = true;
+        cr.receiveShadow = true;
+        prop.add(cr);
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: 1.4, height: 1.8, baseY: y, kind: 'crate', hp: 70, maxHp: 70, mesh: prop, alive: true });
+        continue;
+      }
+
       if (this.mapDef.propStyle === 'palm') {
-        // Curved tropical palm tree
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.34 * scale, 5.2 * scale, 7), trunkMat);
-        trunk.position.y = 2.5 * scale;
-        trunk.rotation.z = (rand() - 0.5) * 0.25;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * scale, 0.36 * scale, 6.0 * scale, 8), trunkMat);
+        trunk.position.y = 2.9 * scale;
+        trunk.rotation.z = (rand() - 0.5) * 0.28;
         trunk.castShadow = true;
         prop.add(trunk);
-        for (let f = 0; f < 5; f++) {
-          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.65 * scale, 3.0 * scale, 5), leafMat);
-          const ang = (f / 5) * Math.PI * 2;
-          frond.position.set(Math.cos(ang) * 1.1 * scale, 5.0 * scale, Math.sin(ang) * 1.1 * scale);
-          frond.rotation.z = -Math.PI * 0.38;
+        for (let f = 0; f < 6; f++) {
+          const frond = new THREE.Mesh(new THREE.ConeGeometry(0.68 * scale, 3.4 * scale, 5), f % 2 === 0 ? leafMat : leafAltMat);
+          const ang = (f / 6) * Math.PI * 2;
+          frond.position.set(Math.cos(ang) * 1.2 * scale, 5.7 * scale, Math.sin(ang) * 1.2 * scale);
+          frond.rotation.z = -Math.PI * 0.4;
           frond.rotation.y = -ang;
           frond.castShadow = true;
           prop.add(frond);
         }
-        this.obstacles.push({ x, z, radius: 0.65 * scale, height: 5.5 * scale, baseY: y, kind: 'tree' });
+        this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 120, maxHp: 120, mesh: prop, alive: true });
       } else if (this.mapDef.propStyle === 'desert') {
-        // Stylized saguaro cactus / rock pillar
         if (i % 3 === 0) {
-          const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.4 * scale, 2.2 * scale, 3.4 * scale, 6), rockMat);
-          mesa.position.y = 1.6 * scale;
+          const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * scale, 2.5 * scale, 4.0 * scale, 7), rockMat);
+          mesa.position.y = 1.9 * scale;
           mesa.castShadow = true;
           prop.add(mesa);
-          this.obstacles.push({ x, z, radius: 1.9 * scale, height: 3.4 * scale, baseY: y, kind: 'rock' });
+          this.obstacles.push({ x, z, radius: 2.1 * scale, height: 4.0 * scale, baseY: y, kind: 'rock', hp: 460, maxHp: 460, mesh: prop, alive: true });
         } else {
-          const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.32 * scale, 2.6 * scale, 4, 8), leafMat);
-          stem.position.y = 1.6 * scale;
+          const stem = new THREE.Mesh(new THREE.CapsuleGeometry(0.34 * scale, 2.8 * scale, 5, 8), leafMat);
+          stem.position.y = 1.7 * scale;
           stem.castShadow = true;
-          prop.add(stem);
-          const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 1.0 * scale, 4, 6), leafMat);
-          armL.position.set(-0.62 * scale, 1.9 * scale, 0);
+          const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 1.1 * scale, 4, 6), leafMat);
+          armL.position.set(-0.66 * scale, 2.0 * scale, 0);
           armL.rotation.z = 0.45;
-          const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 0.9 * scale, 4, 6), leafMat);
-          armR.position.set(0.6 * scale, 1.5 * scale, 0);
+          const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.22 * scale, 0.95 * scale, 4, 6), leafMat);
+          armR.position.set(0.62 * scale, 1.6 * scale, 0);
           armR.rotation.z = -0.45;
-          prop.add(armL, armR);
+          prop.add(stem, armL, armR);
           prop.rotation.y = rand() * Math.PI * 2;
-          this.obstacles.push({ x, z, radius: 0.65 * scale, height: 3.2 * scale, baseY: y, kind: 'tree' });
+          this.obstacles.push({ x, z, radius: 0.7 * scale, height: 3.4 * scale, baseY: y, kind: 'tree', hp: 90, maxHp: 90, mesh: prop, alive: true });
         }
+      } else if (this.mapDef.propStyle === 'forest' && i % 3 === 0) {
+        // Stylized Fortnite-like rounded broadleaf oak tree!
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * scale, 0.5 * scale, 3.2 * scale, 8), trunkMat);
+        trunk.position.y = 1.5 * scale;
+        trunk.castShadow = true;
+        prop.add(trunk);
+        const foliageMat = i % 2 === 0 ? leafMat : leafAltMat;
+        const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1 * scale, 1), foliageMat);
+        c1.position.set(0, 4.3 * scale, 0);
+        c1.castShadow = true;
+        const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45 * scale, 1), foliageMat);
+        c2.position.set(1.1 * scale, 3.8 * scale, 0.7 * scale);
+        const c3 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4 * scale, 1), foliageMat);
+        c3.position.set(-1.0 * scale, 3.9 * scale, -0.6 * scale);
+        prop.add(c1, c2, c3);
+        this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 140, maxHp: 140, mesh: prop, alive: true });
       } else {
-        // Pine or Snow Pine
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.44 * scale, 2.2 * scale, 6), trunkMat);
-        trunk.position.y = 1.0 * scale;
+        // Lush 3-tier conifer pine (with snow cap on Alpine Peaks)
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.46 * scale, 2.5 * scale, 7), trunkMat);
+        trunk.position.y = 1.2 * scale;
         trunk.castShadow = true;
         prop.add(trunk);
 
-        const cone1 = new THREE.Mesh(new THREE.ConeGeometry(2.2 * scale, 4.2 * scale, 7), leafMat);
-        cone1.position.y = 3.5 * scale;
-        cone1.castShadow = true;
-        prop.add(cone1);
-
-        const cone2 = new THREE.Mesh(new THREE.ConeGeometry(1.55 * scale, 3.2 * scale, 7), leafMat);
-        cone2.position.y = 5.4 * scale;
-        cone2.castShadow = true;
-        prop.add(cone2);
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.4 * scale, 4.0 * scale, 8), leafMat);
+        c1.position.y = 3.5 * scale;
+        c1.castShadow = true;
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.85 * scale, 3.5 * scale, 8), leafAltMat);
+        c2.position.y = 5.4 * scale;
+        c2.castShadow = true;
+        const c3 = new THREE.Mesh(new THREE.ConeGeometry(1.25 * scale, 2.7 * scale, 8), leafMat);
+        c3.position.y = 7.0 * scale;
+        c3.castShadow = true;
+        prop.add(c1, c2, c3);
 
         if (this.mapDef.propStyle === 'snow_pine') {
-          const snowCap = new THREE.Mesh(new THREE.ConeGeometry(1.15 * scale, 1.8 * scale, 7), snowMat);
-          snowCap.position.y = 6.25 * scale;
-          prop.add(snowCap);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(1.12 * scale, 1.9 * scale, 8), snowMat);
+          cap.position.y = 7.45 * scale;
+          prop.add(cap);
         }
-        this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.5 * scale, baseY: y, kind: 'tree' });
+        this.obstacles.push({ x, z, radius: 0.8 * scale, height: 8.2 * scale, baseY: y, kind: 'tree', hp: 135, maxHp: 135, mesh: prop, alive: true });
       }
 
       this.group.add(prop);
@@ -419,5 +637,6 @@ export class Terrain {
 
   dispose() {
     this.scene.remove(this.group);
+    if (this._detailTexture) this._detailTexture.dispose();
   }
 }

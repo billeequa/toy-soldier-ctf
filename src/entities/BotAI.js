@@ -81,15 +81,13 @@ export class BotAI {
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : 999;
 
-    // Move toward objective (with goofy wander)
     const moveTarget =
-      hasEnemy && enemyDist < 22 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos;
+      hasEnemy && enemyDist < 26 && !s.carryingFlag ? this.targetEnemy.position : this.objectivePos;
 
-    const moveInput = this._computeMoveInput(moveTarget, hasEnemy && enemyDist < 14);
+    const moveInput = this._computeMoveInput(moveTarget, hasEnemy && enemyDist < 16);
     s.update(dt, moveInput, engine.terrain, engine);
 
-    // Face & shoot enemy if within sight range
-    if (hasEnemy && enemyDist < 58) {
+    if (hasEnemy && enemyDist < 82) {
       const aimPos = this.targetEnemy.position.clone();
       aimPos.y += this.targetEnemy.modelDef.height * 0.55;
       aimPos.addScaledVector(this.aimNoise, Math.min(1.5, enemyDist / 26));
@@ -192,7 +190,7 @@ export class BotAI {
     for (const other of engine.soldiers) {
       if (!other.alive || other.team === s.team) continue;
       const d = s.position.distanceTo(other.position);
-      if (d > 75) continue;
+      if (d > 105) continue;
       // Slight bias toward flag carriers, otherwise closest
       const score = d - (other.carryingFlag ? 16 : 0);
       if (score < bestScore) {

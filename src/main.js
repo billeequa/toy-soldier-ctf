@@ -24,8 +24,15 @@ const gameModePills = document.getElementById('game-mode-pills');
 const modelPills = document.getElementById('model-pills');
 const modelDesc = document.getElementById('model-desc');
 
+const sliderLook = document.getElementById('slider-look-sens');
+const sliderAds = document.getElementById('slider-ads-sens');
+const sliderVol = document.getElementById('slider-volume');
+const valLook = document.getElementById('val-look-sens');
+const valAds = document.getElementById('val-ads-sens');
+const valVol = document.getElementById('val-volume');
+
 let selectedMapId = 'rolling_hills';
-let selectedTeamSize = 3;
+let selectedTeamSize = 5;
 let selectedModeId = 'ctf';
 let selectedModelId = 'toy_soldier';
 
@@ -51,7 +58,36 @@ const engine = new GameEngine(canvas, {
 
 window.__TOY_SOLDIER_ENGINE__ = engine;
 
-// Populate Pluggable Maps (with instant live 3D background preview when not in match!)
+// Restore & wire sensitivity & audio settings sliders
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('toy_soldier_settings') || '{}');
+    if (saved.lookSensitivity) sliderLook.value = String(saved.lookSensitivity);
+    if (saved.adsSensitivity) sliderAds.value = String(saved.adsSensitivity);
+    if (typeof saved.volume === 'number') sliderVol.value = String(Math.round(saved.volume * 100));
+  } catch (_) {}
+  syncSettings();
+}
+
+function syncSettings() {
+  const lookSensitivity = Number(sliderLook.value);
+  const adsSensitivity = Number(sliderAds.value);
+  const volume = Number(sliderVol.value) / 100;
+  valLook.textContent = `${lookSensitivity.toFixed(2)}x`;
+  valAds.textContent = `${adsSensitivity.toFixed(2)}x`;
+  valVol.textContent = `${Math.round(volume * 100)}%`;
+  engine.applySettings({ lookSensitivity, adsSensitivity, volume });
+  try {
+    localStorage.setItem('toy_soldier_settings', JSON.stringify({ lookSensitivity, adsSensitivity, volume }));
+  } catch (_) {}
+}
+
+sliderLook.addEventListener('input', syncSettings);
+sliderAds.addEventListener('input', syncSettings);
+sliderVol.addEventListener('input', syncSettings);
+loadSettings();
+
+// Populate Maps (with live 3D preview behind menu)
 function updateMapDesc() {
   const m = getMap(selectedMapId);
   mapDesc.textContent = m ? m.description : '';
@@ -75,7 +111,7 @@ for (const map of listMaps()) {
 }
 updateMapDesc();
 
-// Populate Team Size pills
+// Team Size pills (1v1, 3v3, 5v5, 10v10, 20v20)
 teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => {
     teamSizePills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
@@ -84,7 +120,7 @@ teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   });
 });
 
-// Populate Pluggable Game Modes
+// Game Modes
 for (const mode of listGameModes()) {
   const btn = document.createElement('button');
   btn.className = `pill${mode.id === selectedModeId ? ' active' : ''}`;
@@ -98,7 +134,7 @@ for (const mode of listGameModes()) {
   gameModePills.appendChild(btn);
 }
 
-// Populate Pluggable Character Models
+// Character Models
 function updateModelDesc() {
   const m = getCharacterModel(selectedModelId);
   modelDesc.textContent = m ? m.description : '';

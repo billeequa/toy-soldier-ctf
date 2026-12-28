@@ -20,13 +20,13 @@
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-card">
-        <div class="menu-badge">3RD PERSON SANDBOX</div>
+        <div class="menu-badge">3RD PERSON TACTICAL SANDBOX</div>
         <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
-        <p class="menu-subtitle">Smooth hopping troopers, hitscan guns, scoped sniper, jeeps, hover/orbit minigun choppers, and dumb bots.</p>
+        <p class="menu-subtitle">Large 400m destructible battlefields, hitscan guns with falloff, shields, loot drops, jeeps, and FLIR gunships.</p>
 
         <div class="menu-grid">
           <div class="setting-group">
-            <label>MAP <span class="hint">(Live Preview)</span></label>
+            <label>MAP <span class="hint">(400x400 Destructible &bull; Live Preview)</span></label>
             <div class="pill-row" id="map-pills"></div>
             <div class="model-desc" id="map-desc"></div>
           </div>
@@ -35,9 +35,10 @@
             <label>TEAM MODE</label>
             <div class="pill-row" id="team-size-pills">
               <button class="pill" data-size="1">1v1</button>
-              <button class="pill active" data-size="3">3v3</button>
-              <button class="pill" data-size="5">5v5</button>
+              <button class="pill" data-size="3">3v3</button>
+              <button class="pill active" data-size="5">5v5</button>
               <button class="pill" data-size="10">10v10</button>
+              <button class="pill" data-size="20">20v20</button>
             </div>
           </div>
 
@@ -47,9 +48,27 @@
           </div>
 
           <div class="setting-group">
-            <label>SOLDIER MODEL <span class="hint">(Size, Hop &amp; Jump)</span></label>
+            <label>SOLDIER MODEL <span class="hint">(Size &amp; Motion)</span></label>
             <div class="pill-row" id="model-pills"></div>
             <div class="model-desc" id="model-desc"></div>
+          </div>
+
+          <div class="setting-group settings-sliders">
+            <label>SETTINGS <span class="hint">(Saved Automatically)</span></label>
+            <div class="slider-grid">
+              <div class="slider-item">
+                <span>Look Sensitivity: <strong id="val-look-sens">1.0x</strong></span>
+                <input type="range" id="slider-look-sens" min="0.2" max="2.5" step="0.05" value="1.0" />
+              </div>
+              <div class="slider-item">
+                <span>ADS / Scope Sens: <strong id="val-ads-sens">1.0x</strong></span>
+                <input type="range" id="slider-ads-sens" min="0.2" max="1.8" step="0.05" value="1.0" />
+              </div>
+              <div class="slider-item">
+                <span>Master Volume: <strong id="val-volume">85%</strong></span>
+                <input type="range" id="slider-volume" min="0" max="100" step="5" value="85" />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -59,16 +78,16 @@
         </div>
 
         <div class="controls-strip">
-          <div><kbd>WASD</kbd> Move &amp; Hop</div>
-          <div><kbd>Space</kbd> Jump / Heli Hover-Orbit</div>
-          <div><kbd>Q / Shift</kbd> Heli Up / Down</div>
-          <div><kbd>H</kbd> Toggle Heli Hover / Orbit</div>
+          <div><kbd>WASD</kbd> Move</div>
+          <div><kbd>Ctrl / C</kbd> Crouch / Heli Down</div>
+          <div><kbd>Space</kbd> Jump / Heli Up</div>
+          <div><kbd>V</kbd> Heli FLIR Minigun Cam</div>
+          <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
           <div><kbd>LMB</kbd> Fire (Hitscan)</div>
-          <div><kbd>RMB</kbd> Aim / Sniper Scope / Rockets</div>
-          <div><kbd>G</kbd> Throw Grenade</div>
-          <div><kbd>1-5</kbd> Weapons &bull; <kbd>R</kbd> Reload</div>
+          <div><kbd>RMB</kbd> Aim / Sniper 4x / Missiles</div>
+          <div><kbd>G</kbd> Grenade &bull; <kbd>R</kbd> Reload</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
-          <div><kbd>F</kbd> Jeep Seat (Driver / Rear Gunner)</div>
+          <div><kbd>F</kbd> Jeep Driver / Rear Gunner</div>
           <div><kbd>B</kbd> Point Shop</div>
           <div><kbd>Tab</kbd> Scoreboard</div>
         </div>
@@ -127,8 +146,10 @@
         </div>
       </div>
 
-      <!-- Helicopter Scoped Minigun Overlay (Active in Hover & Orbit) -->
+      <!-- Helicopter Green-Tinted Low-Res FLIR Minigun Camera Screen -->
       <div id="heli-scope" class="hidden">
+        <div class="flir-tint"></div>
+        <div class="flir-scanlines"></div>
         <div class="heli-scope-vignette"></div>
         <div class="heli-scope-box">
           <div class="hs-corner tl"></div>
@@ -139,8 +160,9 @@
           <div class="hs-line h"></div>
           <div class="hs-line v"></div>
           <div class="hs-dot"></div>
-          <div class="hs-header" id="heli-scope-mode">STABILIZED MINIGUN &bull; HOVER</div>
-          <div class="hs-footer">LMB: MINIGUN &bull; RMB: ROCKETS &bull; [H] HOVER/ORBIT &bull; [SPACE] EXIT TO FLIGHT</div>
+          <div class="hs-rec">&bull; FLIR CAM [30MM MINIGUN]</div>
+          <div class="hs-header" id="heli-scope-mode">STABILIZED FLIR &bull; HOVER</div>
+          <div class="hs-footer">LMB: MINIGUN &bull; RMB: MISSILES &bull; [SPC/CTRL] ALT &bull; [H] HOVER/ORBIT &bull; [V] EXIT CAM</div>
         </div>
       </div>
 
@@ -163,19 +185,20 @@
           <div class="heli-readout left">
             <div>ALT <span id="heli-alt">0</span>m</div>
             <div>SPD <span id="heli-spd">0</span></div>
-            <div>MODE <span id="heli-mode-pref">HOVER</span> [H]</div>
+            <div>ARMOR <span id="heli-armor">240</span></div>
+            <div>FLIR MODE: <span id="heli-mode-pref">HOVER</span> [H]</div>
           </div>
           <div class="heli-horizon-wrap">
             <div id="heli-horizon"></div>
           </div>
           <div class="heli-readout right">
             <div>LMB: MINIGUN</div>
-            <div>RMB: ROCKETS <span id="heli-rockets">READY</span></div>
-            <div>[SPACE] SCOPED <span id="heli-space-label">HOVER</span></div>
-            <div>[Q/SHF] UP / DOWN</div>
+            <div>RMB: MISSILES <span id="heli-rockets">READY</span></div>
+            <div>[V] FLIR <span id="heli-space-label">HOVER</span> CAM</div>
+            <div>[SPACE / CTRL] UP / DOWN</div>
           </div>
           <div id="heli-orbit-prompt" class="hidden">
-            AIM AT GROUND TARGET &amp; CLICK (OR PRESS SPACE) TO LOCK ORBIT &bull; RMB CANCEL
+            AIM AT GROUND TARGET &amp; CLICK (OR PRESS [V]) TO LOCK ORBIT &bull; RMB CANCEL
           </div>
         </div>
       </div>
@@ -192,10 +215,10 @@
       <!-- Mini Radar (Top Left) -->
       <div id="minimap-wrap">
         <canvas id="minimap" width="150" height="150"></canvas>
-        <div class="minimap-hint">[B] SHOP &bull; [ESC] MENU</div>
+        <div class="minimap-hint">[B] SHOP &bull; [ESC] SETTINGS</div>
       </div>
 
-      <!-- Damage Vignette -->
+      <!-- Red / Shield Damage Screen Flash -->
       <div id="damage-flash"></div>
 
       <!-- Respawn Overlay -->
@@ -205,12 +228,16 @@
         <div class="respawn-tip">Press <kbd>B</kbd> to spend your points in the Shop!</div>
       </div>
 
-      <!-- Bottom Left: Health & Points -->
+      <!-- Bottom Left: Shield, Health & Points -->
       <div class="hud-bottom-left">
         <div class="points-box">
           <span class="pts-label">POINTS</span>
           <span class="pts-val" id="player-points">0</span>
           <button id="btn-open-shop" class="shop-chip">[B] SHOP</button>
+        </div>
+        <div class="shield-bar-wrap">
+          <div class="shield-bar-fill" id="shield-fill"></div>
+          <span class="shield-text" id="shield-text">SHIELD 50 / 100</span>
         </div>
         <div class="hp-bar-wrap">
           <div class="hp-bar-fill" id="hp-fill"></div>
@@ -221,7 +248,7 @@
       <!-- Bottom Right: Active Weapon & Slots -->
       <div class="hud-bottom-right">
         <div class="ammo-box">
-          <span id="weapon-name">CARBINE RIFLE</span>
+          <span id="weapon-name">ASSAULT RIFLE</span>
           <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
           <span class="grenade-pill">GRENADES [G]: <strong id="grenade-count">2</strong></span>
         </div>
@@ -235,14 +262,14 @@
         <div class="shop-header">
           <div>
             <h2>ARMORY SHOP</h2>
-            <p>Spend points earned from kills &amp; flag plays</p>
+            <p>Spend points earned from kills, loot &amp; flag plays</p>
           </div>
           <div class="shop-balance">
             <span id="shop-points">0</span> PTS
             <button id="btn-close-shop" class="btn-small">CLOSE [B]</button>
           </div>
         </div>
-        <div class="shop-section-title">WEAPONS &amp; GEAR</div>
+        <div class="shop-section-title">WEAPONS, SHIELDS &amp; GEAR</div>
         <div class="shop-grid" id="shop-items"></div>
         <div class="shop-section-title">CHARACTER MODEL (FREE LIVE SWAP)</div>
         <div class="shop-models" id="shop-models"></div>

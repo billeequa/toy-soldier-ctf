@@ -18,6 +18,7 @@ export class HUD {
     this.elHeliHud = document.getElementById('heli-hud');
     this.elHeliAlt = document.getElementById('heli-alt');
     this.elHeliSpd = document.getElementById('heli-spd');
+    this.elHeliArmor = document.getElementById('heli-armor');
     this.elHeliHorizon = document.getElementById('heli-horizon');
     this.elHeliRockets = document.getElementById('heli-rockets');
     this.elHeliModePref = document.getElementById('heli-mode-pref');
@@ -30,6 +31,8 @@ export class HUD {
     this.elRespawn = document.getElementById('respawn-banner');
     this.elRespawnTimer = document.getElementById('respawn-timer');
     this.elPoints = document.getElementById('player-points');
+    this.elShieldFill = document.getElementById('shield-fill');
+    this.elShieldText = document.getElementById('shield-text');
     this.elHpFill = document.getElementById('hp-fill');
     this.elHpText = document.getElementById('hp-text');
     this.elWeaponName = document.getElementById('weapon-name');
@@ -50,6 +53,7 @@ export class HUD {
     this.bannerTimer = 0;
     this.hitmarkerTimer = 0;
     this.damageFlashTimer = 0;
+    this.damageFlashDuration = 0.35;
     this.killFeedItems = [];
     this._lastSlotsKey = '';
   }
@@ -64,13 +68,22 @@ export class HUD {
     this.bannerTimer = duration;
   }
 
-  showHitmarker() {
+  showHitmarker(kind = 'hp') {
     this.elHitmarker.classList.remove('hidden');
+    const col = kind === 'shield' ? '#38bdf8' : '#ef4444';
+    this.elHitmarker.querySelectorAll('div').forEach((d) => {
+      d.style.background = col;
+      d.style.boxShadow = `0 0 6px ${col}`;
+    });
     this.hitmarkerTimer = 0.14;
   }
 
-  flashDamage() {
-    this.damageFlashTimer = 0.25;
+  flashDamage(kind = 'red') {
+    this.elDamageFlash.classList.remove('shield-hit', 'armor-hit');
+    if (kind === 'shield') this.elDamageFlash.classList.add('shield-hit');
+    else if (kind === 'armor') this.elDamageFlash.classList.add('armor-hit');
+    this.damageFlashDuration = kind === 'red' ? 0.42 : 0.28;
+    this.damageFlashTimer = this.damageFlashDuration;
     this.elDamageFlash.style.opacity = '1';
   }
 
@@ -107,7 +120,7 @@ export class HUD {
 
     if (this.damageFlashTimer > 0) {
       this.damageFlashTimer -= dt;
-      this.elDamageFlash.style.opacity = String(Math.max(0, this.damageFlashTimer / 0.25));
+      this.elDamageFlash.style.opacity = String(Math.max(0, this.damageFlashTimer / this.damageFlashDuration));
     }
 
     let kfChanged = false;
@@ -132,8 +145,13 @@ export class HUD {
       this.elRedFlag.textContent = st.redSub;
     }
 
-    // Health & Points
+    // Points, Shield, Health
     this.elPoints.textContent = String(player.points);
+
+    const shPct = Math.max(0, Math.min(100, (player.shield / player.maxShield) * 100));
+    this.elShieldFill.style.width = `${shPct}%`;
+    this.elShieldText.textContent = `SHIELD ${Math.ceil(player.shield)} / ${player.maxShield}`;
+
     const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
     this.elHpFill.style.width = `${hpPct}%`;
     this.elHpFill.style.background =
@@ -153,8 +171,11 @@ export class HUD {
 
     // Weapon & ammo bar
     const w = player.getActiveWeapon();
+    const crouchTag = player.isCrouching ? ' [CROUCH]' : '';
     this.elWeaponName.textContent =
-      player.reloadTimer > 0 ? `${w.name.toUpperCase()} (RELOADING...)` : w.name.toUpperCase();
+      player.reloadTimer > 0
+        ? `${w.name.toUpperCase()} (RELOADING...)`
+        : `${w.name.toUpperCase()}${crouchTag}`;
     this.elAmmoCur.textContent = String(player.ammo[w.id] ?? 0);
     this.elAmmoMax.textContent = String(w.magSize);
     this.elGrenades.textContent = String(player.grenades);
@@ -172,25 +193,22 @@ export class HUD {
       }
     }
 
-    // Sniper 4x Scope Overlay
     const sniperScoped = Boolean(player.alive && engine.cameraRig && engine.cameraRig.isSniperScoped);
     this.elSniperScope.classList.toggle('hidden', !sniperScoped);
 
-    // Helicopter 1st-Person Cockpit & Scoped Minigun Overlays
     const inHeli = Boolean(player.alive && player.vehicle && player.vehicle.type === 'helicopter');
     const heli = inHeli ? player.vehicle : null;
     const heliScoped = Boolean(heli && heli.scopeBlend > 0.45);
 
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
-
-    // Hide standard hipfire crosshair whenever Sniper Scope or Heli Scoped Minigun is active
     this.elCrosshair.classList.toggle('hidden', sniperScoped || heliScoped);
 
     if (heli) {
       const prefUpper = heli.gunnerModePref.toUpperCase();
       this.elHeliAlt.textContent = String(Math.round(heli.altitudeAGL));
       this.elHeliSpd.textContent = String(Math.round(heli.velocity.length()));
+      this.elHeliArmor.textContent = `${Math.ceil(heli.armor)}/${heli.maxArmor}`;
       this.elHeliModePref.textContent = prefUpper;
       this.elHeliSpaceLabel.textContent = prefUpper;
       this.elHeliRockets.textContent =
@@ -201,13 +219,12 @@ export class HUD {
       this.elHeliOrbitPrompt.classList.toggle('hidden', heli.flightState !== 'select_orbit');
 
       if (heliScoped) {
-        const stateText = heli.flightState === 'orbit' ? 'ORBIT AUTOPILOT LOCKED' : 'STABILIZED HOVER';
+        const stateText = heli.flightState === 'orbit' ? 'ORBIT LOCKED' : 'HOVER';
         const rkt = heli.rocketCooldown <= 0 ? 'READY' : `${heli.rocketCooldown.toFixed(1)}s`;
-        this.elHeliScopeMode.textContent = `SCOPED MINIGUN • ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ROCKETS: ${rkt}`;
+        this.elHeliScopeMode.textContent = `FLIR ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ARMOR ${Math.ceil(heli.armor)} • HULL ${Math.ceil(heli.hp)} • MSL: ${rkt}`;
       }
     }
 
-    // Vehicle status banner or enter prompt
     if (player.vehicle) {
       this.elInteract.classList.add('hidden');
       this.elVehicleBanner.classList.remove('hidden');
@@ -215,20 +232,20 @@ export class HUD {
       if (v.type === 'helicopter') {
         const st =
           v.flightState === 'orbit'
-            ? 'ORBITING TARGET'
+            ? 'ORBITING'
             : v.flightState === 'hover'
               ? 'HOVERING'
               : v.flightState === 'select_orbit'
-                ? 'PICKING ORBIT POS'
+                ? 'PICK ORBIT POS'
                 : 'FREE FLIGHT';
-        this.elVehicleBanner.textContent = `HELI [${st}] — HP ${Math.ceil(v.hp)}/${v.maxHp} | [SPACE] ${v.isScopedGunnerActive() ? 'EXIT SCOPE' : v.gunnerModePref.toUpperCase()} | [H] MODE: ${v.gunnerModePref.toUpperCase()} | [E] EXIT`;
+        this.elVehicleBanner.textContent = `GUNSHIP [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR CAM | [H] ${v.gunnerModePref.toUpperCase()} | [E] EXIT`;
       } else {
         const seatLabel =
           player.seatIndex === 0
-            ? 'DRIVER SEAT (3RD PERSON)'
-            : `REAR GUNNER SEAT #${player.seatIndex} (360° FREE AIM)`;
+            ? 'DRIVER (3RD PERSON)'
+            : `REAR GUNNER #${player.seatIndex} (360° AIM)`;
         const rearCount = v.occupants.slice(1).filter(Boolean).length;
-        this.elVehicleBanner.textContent = `JEEP ${seatLabel} — HP ${Math.ceil(v.hp)}/${v.maxHp} | GUNNERS: ${rearCount}/2 | [F] SWITCH SEAT | [E] EXIT`;
+        this.elVehicleBanner.textContent = `JEEP ${seatLabel} — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | GUNNERS: ${rearCount}/2 | [F] SEAT | [E] EXIT`;
       }
     } else {
       this.elVehicleBanner.classList.add('hidden');
@@ -236,13 +253,13 @@ export class HUD {
       if (nearby && player.alive) {
         this.elInteract.classList.remove('hidden');
         if (nearby.type === 'helicopter') {
-          this.elInteract.textContent = 'Press [E] to pilot Helicopter (1st Person + Hover/Orbit Minigun)';
+          this.elInteract.textContent = 'Press [E] to pilot Attack Helicopter (FLIR Minigun & Missiles)';
         } else {
           const seatHint =
             nearby.isNearRearBed(player.position) && nearby.hasOpenRearSeat()
               ? 'Jump into Jeep Rear Bed (360° Gunner)'
               : nearby.occupants[0] === null
-                ? 'Drive Jeep (3rd Person)'
+                ? 'Drive Armored Jeep (3rd Person)'
                 : 'Jump into Jeep Rear Bed (360° Gunner)';
           this.elInteract.textContent = `Press [E] to ${seatHint}`;
         }
@@ -251,7 +268,6 @@ export class HUD {
       }
     }
 
-    // Scoreboard on Tab
     const showSb = engine.input.isDown('Tab') && !engine.shopOpen && !engine.paused;
     this.elScoreboard.classList.toggle('hidden', !showSb);
     if (showSb) {
@@ -378,13 +394,13 @@ export class HUD {
     const bb = toMap(engine.terrain.blueBase.x, engine.terrain.blueBase.z);
     ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
     ctx.beginPath();
-    ctx.arc(bb.mx, bb.my, 12, 0, Math.PI * 2);
+    ctx.arc(bb.mx, bb.my, 10, 0, Math.PI * 2);
     ctx.fill();
 
     const rb = toMap(engine.terrain.redBase.x, engine.terrain.redBase.z);
     ctx.fillStyle = 'rgba(220, 38, 38, 0.45)';
     ctx.beginPath();
-    ctx.arc(rb.mx, rb.my, 12, 0, Math.PI * 2);
+    ctx.arc(rb.mx, rb.my, 10, 0, Math.PI * 2);
     ctx.fill();
 
     for (const v of engine.vehicles) {
@@ -399,7 +415,7 @@ export class HUD {
       const p = toMap(s.position.x, s.position.z);
       ctx.fillStyle = s.isPlayer ? '#fef08a' : s.team === 'blue' ? '#60a5fa' : '#f87171';
       ctx.beginPath();
-      ctx.arc(p.mx, p.my, s.isPlayer ? 4.2 : 2.6, 0, Math.PI * 2);
+      ctx.arc(p.mx, p.my, s.isPlayer ? 3.8 : 2.1, 0, Math.PI * 2);
       ctx.fill();
     }
 

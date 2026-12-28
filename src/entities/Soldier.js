@@ -3,8 +3,8 @@ import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
-  blue: { primary: 0x2563eb, dark: 0x1e3a8a, accent: 0x60a5fa },
-  red: { primary: 0xdc2626, dark: 0x7f1d1d, accent: 0xf87171 },
+  blue: { primary: 0x2563eb, dark: 0x1e3a5f, accent: 0x60a5fa },
+  red: { primary: 0xc92a2a, dark: 0x5c2020, accent: 0xf87171 },
 };
 
 function dampAngle(current, target, lambda, dt) {
@@ -29,6 +29,8 @@ export class Soldier {
     this.pitch = 0;
 
     this.onGround = true;
+    this.crouchBlend = 0;
+    this.isCrouching = false;
     this.alive = true;
     this.respawnTimer = 0;
 
@@ -45,6 +47,7 @@ export class Soldier {
     this.grenades = 2;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
+    this.reloadDuration = 1.4;
     this.grenadeCooldown = 0;
 
     this.vehicle = null;
@@ -61,10 +64,13 @@ export class Soldier {
     this.weaponMesh = null;
     this.hpBarGroup = null;
     this.hpBarFill = null;
+    this.shieldBarFill = null;
 
     this.baseHp = 100;
     this.maxHp = 100;
     this.hp = 100;
+    this.maxShield = 100;
+    this.shield = isPlayer ? 50 : 25;
 
     this.setModel(modelId);
   }
@@ -107,19 +113,26 @@ export class Soldier {
     const g = new THREE.Group();
     g.position.set(0, 2.25, 0);
     const bg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.16),
+      new THREE.PlaneGeometry(1.15, 0.2),
       new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
     );
-    const fillMat = new THREE.MeshBasicMaterial({
-      color: this.team === 'blue' ? 0x3b82f6 : 0xef4444,
-      side: THREE.DoubleSide,
-    });
-    const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 0.11), fillMat);
-    fill.position.z = 0.01;
-    g.add(bg, fill);
+    const hpFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.08, 0.08),
+      new THREE.MeshBasicMaterial({ color: this.team === 'blue' ? 0x3b82f6 : 0xef4444, side: THREE.DoubleSide })
+    );
+    hpFill.position.set(0, -0.04, 0.01);
+
+    const shFill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.08, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    shFill.position.set(0, 0.05, 0.01);
+
+    g.add(bg, hpFill, shFill);
     this.rig.visual.add(g);
     this.hpBarGroup = g;
-    this.hpBarFill = fill;
+    this.hpBarFill = hpFill;
+    this.shieldBarFill = shFill;
   }
 
   _equipWeaponMesh(weaponId) {
@@ -179,6 +192,7 @@ export class Soldier {
     const item = SHOP_CONSUMABLES.find((c) => c.id === consumableId);
     if (!item || this.points < item.cost) return false;
     if (item.id === 'medkit' && this.hp >= this.maxHp) return false;
+    if (item.id === 'shield_potion' && this.shield >= this.maxShield) return false;
     if (item.id === 'grenade_pack' && this.grenades >= 9) return false;
     this.points -= item.cost;
     item.apply(this);
@@ -188,21 +202,32 @@ export class Soldier {
   startReload(engine = null) {
     const w = this.getActiveWeapon();
     if (this.reloadTimer > 0 || this.ammo[w.id] >= w.magSize) return;
+    this.reloadDuration = w.reloadTime;
     this.reloadTimer = w.reloadTime;
     if (this.isPlayer && engine) engine.sound.playReload();
   }
 
+  getReloadProgress() {
+    if (this.reloadTimer <= 0 || this.reloadDuration <= 0) return 0;
+    return Math.max(0, Math.min(1, 1 - this.reloadTimer / this.reloadDuration));
+  }
+
+  getCurrentHeight() {
+    return this.modelDef.height * (1 - this.crouchBlend * 0.28);
+  }
+
   getEyeWorldPosition(out = new THREE.Vector3()) {
     out.copy(this.position);
-    out.y += this.modelDef.eyeHeight + (this.rig ? this.rig.visual.position.y * this.modelDef.scale * 0.35 : 0);
+    const crouchDrop = this.crouchBlend * 0.46 * this.modelDef.scale;
+    out.y += this.modelDef.eyeHeight - crouchDrop;
     return out;
   }
 
   getCameraPivot(out = new THREE.Vector3()) {
     out.copy(this.position);
-    // Keep third-person camera rock steady with just a tiny hint of bounce
-    const hopOffset = this.rig ? this.rig.visual.position.y * this.modelDef.scale * 0.14 : 0;
-    out.y += this.modelDef.eyeHeight + hopOffset;
+    const crouchDrop = this.crouchBlend * 0.44 * this.modelDef.scale;
+    const hopOffset = this.rig ? Math.max(0, this.rig.visual.position.y) * this.modelDef.scale * 0.1 : 0;
+    out.y += this.modelDef.eyeHeight - crouchDrop + hopOffset;
     return out;
   }
 
@@ -223,9 +248,12 @@ export class Soldier {
     this.visualYaw = yaw;
     this.pitch = 0;
     this.hp = this.maxHp;
+    this.shield = this.isPlayer ? 50 : 25;
     this.alive = true;
     this.respawnTimer = 0;
     this.onGround = true;
+    this.crouchBlend = 0;
+    this.isCrouching = false;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.smoothMove = 0;
@@ -261,8 +289,12 @@ export class Soldier {
       }
     }
 
+    const reloadProgress = this.getReloadProgress();
+
     // Inside a vehicle
     if (this.vehicle) {
+      this.crouchBlend = 0;
+      this.isCrouching = false;
       this.vehicle.positionSeatOccupant(this);
       this.moveRatio = 0;
       const inFirstPersonHeli = this.isPlayer && this.vehicle.type === 'helicopter';
@@ -279,12 +311,12 @@ export class Soldier {
         inVehicle: true,
         animPhase: this.animPhase,
         velY: 0,
+        crouchBlend: 0,
+        reloadProgress,
+        pitch: this.pitch,
       };
       this.modelDef.motionProfile.animate(this.rig, animState, dt);
       this.smoothMove = animState.smoothMove;
-      if (this.rig.rightArm) {
-        this.rig.rightArm.rotation.x = -Math.PI * 0.44 - this.pitch * 0.65;
-      }
       this._updateOverheadBar(engine.camera);
       return;
     }
@@ -292,10 +324,15 @@ export class Soldier {
     const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
     this.rig.root.visible = !hideForScope;
 
-    // Silky-smooth exponentially damped WASD movement
-    const baseSpeed = 12.6 * this.modelDef.moveSpeedMultiplier;
-    const sprintMul = moveInput.sprint ? 1.32 : 1.0;
-    const maxSpeed = baseSpeed * sprintMul;
+    // Smooth Ctrl Crouch
+    this.isCrouching = Boolean(moveInput.crouch && this.onGround);
+    const targetCrouch = this.isCrouching ? 1 : 0;
+    this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
+
+    // Calmer, smoother tactical movement speed (easier to track & fight!)
+    const baseSpeed = 9.4 * this.modelDef.moveSpeedMultiplier;
+    const speedMul = this.isCrouching ? 0.56 : moveInput.sprint ? 1.3 : 1.0;
+    const maxSpeed = baseSpeed * speedMul;
 
     const wishX = moveInput.x || 0;
     const wishZ = moveInput.z || 0;
@@ -303,7 +340,7 @@ export class Soldier {
     const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
-    const damping = this.onGround ? (wishLen > 0.05 ? 11.5 : 13.5) : 4.2;
+    const damping = this.onGround ? (wishLen > 0.05 ? 10.5 : 13.0) : 3.8;
     const blend = 1 - Math.exp(-damping * dt);
     this.velocity.x += (nx * maxSpeed - this.velocity.x) * blend;
     this.velocity.z += (nz * maxSpeed - this.velocity.z) * blend;
@@ -311,38 +348,34 @@ export class Soldier {
     const wasOnGround = this.onGround;
     let jumpedThisFrame = false;
 
-    // Slightly exaggerated springy jump (distinct per character model!)
     if (moveInput.jump && this.onGround) {
-      this.velocity.y = 13.8 * this.modelDef.jumpMultiplier;
+      this.velocity.y = 12.6 * this.modelDef.jumpMultiplier;
       this.onGround = false;
+      this.isCrouching = false;
       jumpedThisFrame = true;
       if (this.isPlayer) engine.sound.playHop(this.modelDef.hopSoundPitch, true);
       engine.effects.spawnHopDust(this.position);
     }
 
-    // Gravity
-    this.velocity.y -= 28.5 * dt;
+    this.velocity.y -= 28.0 * dt;
 
-    // Integrate
     this.position.x += this.velocity.x * dt;
     this.position.y += this.velocity.y * dt;
     this.position.z += this.velocity.z * dt;
 
-    terrain.clampToWorld(this.position, 5);
+    terrain.clampToWorld(this.position, 6);
     terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y);
 
-    // Smooth slope-snapping ground collision (eliminates clunkiness running down rolling hills!)
     const groundY = terrain.getHeight(this.position.x, this.position.z);
     if (this.position.y <= groundY) {
       this.position.y = groundY;
-      if (this.velocity.y < -6) {
+      if (this.velocity.y < -6.5) {
         engine.effects.spawnHopDust(this.position);
         if (this.isPlayer) engine.sound.playHop(this.modelDef.hopSoundPitch * 0.85, false);
       }
       this.velocity.y = 0;
       this.onGround = true;
-    } else if (wasOnGround && !jumpedThisFrame && this.velocity.y <= 0 && this.position.y - groundY < 0.85) {
-      // Stick smoothly to downhill slopes without flickering airborne
+    } else if (wasOnGround && !jumpedThisFrame && this.velocity.y <= 0 && this.position.y - groundY < 0.9) {
       this.position.y = groundY;
       this.velocity.y = 0;
       this.onGround = true;
@@ -350,7 +383,6 @@ export class Soldier {
       this.onGround = false;
     }
 
-    // Sync mesh & smooth vertical hop locomotion
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.moveRatio = Math.min(1.25, horizSpeed / baseSpeed);
 
@@ -361,25 +393,23 @@ export class Soldier {
       inVehicle: false,
       animPhase: this.animPhase,
       velY: this.velocity.y,
+      crouchBlend: this.crouchBlend,
+      reloadProgress,
+      pitch: this.pitch,
     };
     const landedHop = this.modelDef.motionProfile.animate(this.rig, animState, dt);
     this.animPhase = animState.animPhase;
     this.smoothMove = animState.smoothMove;
 
-    if (landedHop && this.smoothMove > 0.35) {
+    if (landedHop && this.smoothMove > 0.35 && !this.isCrouching) {
       if (this.isPlayer) {
         engine.sound.playHop(this.modelDef.hopSoundPitch, false);
-        engine.effects.spawnHopDust(this.position);
-      } else if (Math.random() < 0.2) {
+      } else if (Math.random() < 0.12) {
         engine.effects.spawnHopDust(this.position);
       }
     }
 
-    if (this.rig.rightArm) {
-      this.rig.rightArm.rotation.x = -Math.PI * 0.44 - this.pitch * 0.65;
-    }
-
-    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 22 : 12, dt);
+    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 20 : 11, dt);
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.visualYaw;
 
@@ -391,6 +421,14 @@ export class Soldier {
     const ratio = Math.max(0.001, this.hp / this.maxHp);
     this.hpBarFill.scale.x = ratio;
     this.hpBarFill.position.x = -(1 - ratio) * 0.54;
+
+    if (this.shieldBarFill) {
+      const shRatio = Math.max(0, this.shield / this.maxShield);
+      this.shieldBarFill.visible = shRatio > 0.01;
+      this.shieldBarFill.scale.x = Math.max(0.001, shRatio);
+      this.shieldBarFill.position.x = -(1 - shRatio) * 0.54;
+    }
+
     if (camera) {
       this.hpBarGroup.lookAt(camera.position);
     }
@@ -418,11 +456,11 @@ export class Soldier {
     }
 
     const muzzle = this.getMuzzleWorldPosition(new THREE.Vector3());
-    // When scoped sniper, shoot directly from eye/camera axis for pixel-perfect hitscan!
     const isScoped = this.isPlayer && w.scoped && isAiming;
     const origin = isScoped ? engine.camera.position.clone() : muzzle;
     const baseDir = new THREE.Vector3().subVectors(aimPoint, origin).normalize();
-    const spread = (isAiming ? w.adsSpread : w.spread) + extraSpread;
+    const crouchMul = 1 - this.crouchBlend * 0.35;
+    const spread = ((isAiming ? w.adsSpread : w.spread) + extraSpread) * crouchMul;
 
     if (w.kind === 'grenade_launcher') {
       const dir = baseDir.clone();
@@ -443,7 +481,6 @@ export class Soldier {
         radius: 0.24,
       });
     } else {
-      // Instant HITSCAN for all guns!
       for (let p = 0; p < w.pellets; p++) {
         const dir = baseDir.clone();
         dir.x += (Math.random() - 0.5) * spread * 2;
@@ -453,8 +490,11 @@ export class Soldier {
         engine.projectiles.fireHitscan({
           origin,
           direction: dir,
-          maxRange: w.id === 'sniper' ? 300 : 210,
+          maxRange: w.id === 'sniper' ? 350 : 240,
           damage: w.damage,
+          falloffStart: w.falloffStart,
+          falloffEnd: w.falloffEnd,
+          minDamageMult: w.minDamageMult,
           owner: this,
           weaponName: w.name,
           color: w.id === 'sniper' ? 0xfef08a : this.team === 'blue' ? 0x93c5fd : 0xfca5a5,
@@ -464,14 +504,14 @@ export class Soldier {
     }
 
     if (this.isPlayer) {
-      engine.sound.playShot(w.id, 0.28);
+      engine.sound.playShot(w.id, 0.36);
       engine.cameraRig.addShake(
-        w.id === 'sniper' ? 0.26 : w.id === 'grenade_launcher' ? 0.26 : w.id === 'shotgun' ? 0.22 : 0.05
+        w.id === 'sniper' ? 0.24 : w.id === 'grenade_launcher' ? 0.24 : w.id === 'shotgun' ? 0.2 : 0.045
       );
     } else if (engine.player) {
       const dist = this.position.distanceTo(engine.player.position);
-      if (dist < 75) {
-        engine.sound.playShot(w.id, 0.14 * (1 - dist / 75));
+      if (dist < 85) {
+        engine.sound.playShot(w.id, 0.14 * (1 - dist / 85));
       }
     }
 
@@ -497,8 +537,8 @@ export class Soldier {
       velocity: vel,
       owner: this,
       weaponName: 'Frag Grenade',
-      damage: 85,
-      blastRadius: 7.8,
+      damage: 88,
+      blastRadius: 8.2,
       fuse: 1.75,
       explodeOnImpact: false,
       color: 0x22c55e,
@@ -511,8 +551,26 @@ export class Soldier {
 
   takeDamage(amount, attacker, weaponName, knockback, engine) {
     if (!this.alive) return;
-    this.hp -= amount;
-    this.hitFlash = 0.16;
+
+    let remaining = amount;
+    let hitShield = false;
+    let shieldBroke = false;
+
+    if (this.shield > 0) {
+      hitShield = true;
+      const absorbed = Math.min(this.shield, remaining);
+      this.shield -= absorbed;
+      remaining -= absorbed;
+      if (this.shield <= 0.01) {
+        this.shield = 0;
+        shieldBroke = true;
+      }
+    }
+
+    if (remaining > 0) {
+      this.hp -= remaining;
+    }
+    this.hitFlash = 0.18;
 
     if (knockback && !this.vehicle) {
       this.velocity.add(knockback);
@@ -520,14 +578,17 @@ export class Soldier {
     }
 
     if (this.isPlayer) {
-      engine.hud.flashDamage();
-      engine.cameraRig.addShake(0.2);
+      // Bold red screen whenever taking HP damage (or shield break!), subtle blue flash when only shield hit
+      engine.hud.flashDamage(remaining > 0 || shieldBroke ? 'red' : 'shield');
+      engine.cameraRig.addShake(remaining > 0 ? 0.28 : 0.15);
+      if (hitShield) engine.sound.playShieldHit(shieldBroke);
     }
 
     const willDie = this.hp <= 0;
     if (attacker && attacker.isPlayer && attacker !== this) {
-      engine.sound.playHit(willDie);
-      engine.hud.showHitmarker();
+      engine.sound.playHit(willDie, hitShield && remaining <= 0);
+      if (shieldBroke) engine.sound.playShieldHit(true);
+      engine.hud.showHitmarker(hitShield && remaining <= 0 ? 'shield' : 'hp');
     }
 
     if (willDie) {
@@ -538,6 +599,7 @@ export class Soldier {
   die(attacker, weaponName, engine) {
     this.alive = false;
     this.hp = 0;
+    this.shield = 0;
     this.deaths++;
     this.respawnTimer = 3.0;
 
@@ -551,9 +613,14 @@ export class Soldier {
 
     engine.effects.spawnExplosion(
       this.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
-      3.5,
+      3.4,
       this.team === 'blue' ? 0x3b82f6 : 0xef4444
     );
+
+    // Spawn enemy loot drops when eliminated!
+    if (engine.loot && this.team === 'red') {
+      engine.loot.spawnEnemyDrop(this.position, engine.terrain);
+    }
 
     if (attacker && attacker !== this && attacker.team !== this.team) {
       attacker.kills++;

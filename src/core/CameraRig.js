@@ -16,7 +16,9 @@ export class CameraRig {
     this.camera = camera;
     this.yaw = 0;
     this.pitch = -0.14;
-    this.sensitivity = 0.0023;
+    this.sensitivity = 0.0022;
+    this.lookSensMult = 1.0;
+    this.adsSensMult = 1.0;
     this.adsAmount = 0;
     this.isSniperScoped = false;
     this.shake = 0;
@@ -36,10 +38,10 @@ export class CameraRig {
   }
 
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
-    // Automatically tighten sensitivity when zoomed into Sniper Scope
-    const sensMul = this.isSniperScoped ? 0.34 : 1.0 - this.adsAmount * 0.25;
-    this.yaw -= dx * this.sensitivity * sensMul;
-    this.pitch -= dy * this.sensitivity * sensMul;
+    const adsFactor = this.isSniperScoped ? 0.34 * this.adsSensMult : (1.0 - this.adsAmount * 0.25) * (this.adsAmount > 0.2 ? this.adsSensMult : 1.0);
+    const sens = this.sensitivity * this.lookSensMult * adsFactor;
+    this.yaw -= dx * sens;
+    this.pitch -= dy * sens;
     this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch));
   }
 

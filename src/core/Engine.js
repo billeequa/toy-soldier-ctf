@@ -7,18 +7,23 @@ import { EffectsManager } from '../world/Effects.js';
 import { Soldier } from '../entities/Soldier.js';
 import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
+import { LootManager } from '../entities/Loot.js';
 import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
 import { HUD } from '../ui/HUD.js';
 
 const BOT_NAMES_BLUE = [
-  'Pvt. Hopper', 'Cpl. Bouncer', 'Sgt. Sproing', 'Pvt. Wobble', 'Lt. Spring',
-  'Pvt. Tumble', 'Cpl. Pogo', 'Sgt. Zippy', 'Pvt. Noodle', 'Cpl. Flip',
+  'Alpha-1', 'Bravo-2', 'Charlie-3', 'Delta-4', 'Echo-5',
+  'Foxtrot-6', 'Golf-7', 'Hotel-8', 'India-9', 'Juliet-10',
+  'Kilo-11', 'Lima-12', 'Mike-13', 'Nov-14', 'Oscar-15',
+  'Papa-16', 'Quebec-17', 'Romeo-18', 'Sierra-19', 'Tango-20',
 ];
 const BOT_NAMES_RED = [
-  'Pvt. Blunder', 'Cpl. Goof', 'Sgt. Bonk', 'Pvt. Stumble', 'Lt. Clank',
-  'Pvt. Waddle', 'Cpl. Derp', 'Sgt. Boing', 'Pvt. Plop', 'Cpl. Fizz',
+  'Viper-1', 'Cobra-2', 'Hawk-3', 'Wolf-4', 'Bear-5',
+  'Shark-6', 'Falcon-7', 'Lynx-8', 'Raven-9', 'Tiger-10',
+  'Rhino-11', 'Jackal-12', 'Mantis-13', 'Hornet-14', 'Puma-15',
+  'Bison-16', 'Condor-17', 'Dingo-18', 'Osprey-19', 'Kestrel-20',
 ];
 
 export class GameEngine {
@@ -27,17 +32,27 @@ export class GameEngine {
     this.callbacks = callbacks;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this._currentPixelRatio = this._nativePixelRatio;
+    this.renderer.setPixelRatio(this._nativePixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.18, 440);
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.18, 560);
     this.cameraRig = new CameraRig(this.camera);
     this.input = new InputManager(canvas);
     this.sound = new SoundFX();
     this.hud = new HUD();
+
+    this.settings = {
+      lookSensitivity: 1.0,
+      adsSensitivity: 1.0,
+      volume: 0.85,
+    };
 
     this.hemiLight = null;
     this.sunLight = null;
@@ -49,13 +64,13 @@ export class GameEngine {
 
     this.effects = new EffectsManager(this.scene);
     this.projectiles = new ProjectileManager(this.scene);
+    this.loot = new LootManager(this.scene);
 
-    // Match state
     this.running = false;
     this.paused = true;
     this.shopOpen = false;
     this.matchEnded = false;
-    this.teamSize = 3;
+    this.teamSize = 5;
     this.selectedModeId = 'ctf';
     this.selectedModelId = 'toy_soldier';
 
@@ -79,17 +94,32 @@ export class GameEngine {
     requestAnimationFrame(this._loop);
   }
 
+  applySettings({ lookSensitivity, adsSensitivity, volume }) {
+    if (typeof lookSensitivity === 'number') {
+      this.settings.lookSensitivity = lookSensitivity;
+      this.cameraRig.lookSensMult = lookSensitivity;
+    }
+    if (typeof adsSensitivity === 'number') {
+      this.settings.adsSensitivity = adsSensitivity;
+      this.cameraRig.adsSensMult = adsSensitivity;
+    }
+    if (typeof volume === 'number') {
+      this.settings.volume = volume;
+      this.sound.setVolume(volume);
+    }
+  }
+
   _setupLighting() {
-    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4d7c3f, 0.9);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6b32, 0.95);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff7e6, 1.35);
-    this.sunLight.position.set(70, 120, 45);
+    this.sunLight = new THREE.DirectionalLight(0xfff5dc, 1.55);
+    this.sunLight.position.set(110, 175, 75);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 320;
-    const d = 135;
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 480;
+    const d = 210;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -97,15 +127,15 @@ export class GameEngine {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
 
-    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
     const cloudPositions = [
-      [-55, 68, -40], [45, 74, -20], [-20, 70, 55], [70, 66, 65], [-75, 72, 25], [15, 78, -85],
+      [-95, 92, -70], [80, 98, -35], [-40, 95, 95], [115, 88, 105], [-125, 96, 40], [35, 102, -135],
     ];
     for (const [cx, cy, cz] of cloudPositions) {
       const cloud = new THREE.Group();
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(16, 4.2, 9), cloudMat);
-      const b2 = new THREE.Mesh(new THREE.BoxGeometry(10, 5.2, 7), cloudMat);
-      b2.position.set(4, 2.1, 1);
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(24, 5.2, 13), cloudMat);
+      const b2 = new THREE.Mesh(new THREE.BoxGeometry(15, 6.2, 10), cloudMat);
+      b2.position.set(6, 2.5, 1.5);
       cloud.add(b1, b2);
       cloud.position.set(cx, cy, cz);
       this.scene.add(cloud);
@@ -117,7 +147,7 @@ export class GameEngine {
     const def = getMap(mapId);
     if (this.terrain) this.terrain.dispose();
 
-    this.scene.background = new THREE.Color(def.skyColor);
+    this.scene.background = new THREE.Color(def.fogColor);
     this.scene.fog = new THREE.Fog(def.fogColor, def.fogNear, def.fogFar);
     this.hemiLight.color.setHex(def.hemiSky);
     this.hemiLight.groundColor.setHex(def.hemiGround);
@@ -128,12 +158,21 @@ export class GameEngine {
   }
 
   _onResize() {
+    this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
-  startMatch({ teamSize = 3, modeId = 'ctf', modelId = 'toy_soldier', mapId = 'rolling_hills' }) {
+  _setPixelRatioIfNeeded(ratio) {
+    if (Math.abs(this._currentPixelRatio - ratio) > 0.02) {
+      this._currentPixelRatio = ratio;
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
+  }
+
+  startMatch({ teamSize = 5, modeId = 'ctf', modelId = 'toy_soldier', mapId = 'rolling_hills' }) {
     this._clearMatch();
     this.loadMap(mapId);
 
@@ -235,6 +274,8 @@ export class GameEngine {
     for (const v of this.vehicles) v.dispose();
     if (this.mode) this.mode.dispose();
     this.projectiles.clear();
+    this.loot.clear();
+    this._setPixelRatioIfNeeded(this._nativePixelRatio);
     this.soldiers = [];
     this.bots = [];
     this.vehicles = [];
@@ -245,7 +286,7 @@ export class GameEngine {
   respawnSoldier(soldier) {
     const base = soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase;
     const angle = Math.random() * Math.PI * 2;
-    const dist = 5 + Math.random() * 8;
+    const dist = 5 + Math.random() * 11;
     const x = base.x + Math.cos(angle) * dist;
     const z = base.z + Math.sin(angle) * dist;
     const y = this.terrain.getHeight(x, z);
@@ -286,6 +327,7 @@ export class GameEngine {
     this.shopOpen = false;
     this.input.pointerLockEnabled = false;
     this.input.exitPointerLock();
+    this._setPixelRatioIfNeeded(this._nativePixelRatio);
     this.sound.playChime(winnerTeam === 'blue');
     if (this.callbacks.onMatchEnd) {
       this.callbacks.onMatchEnd(winnerTeam, this);
@@ -294,7 +336,7 @@ export class GameEngine {
 
   findNearestEnterableVehicle(soldier) {
     let best = null;
-    let bestDist = 5.6;
+    let bestDist = 5.8;
     for (const v of this.vehicles) {
       if (!v.alive || !v.hasOpenSeat()) continue;
       if (v.hasEnemyOccupant(soldier.team)) continue;
@@ -319,7 +361,7 @@ export class GameEngine {
     if (this.shopOpen) return;
 
     if (!p.alive) {
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false }, this.terrain, this);
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       return;
     }
 
@@ -343,7 +385,7 @@ export class GameEngine {
             if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('HELICOPTER: [Q/SHF] ALT | [SPACE] HOVER/ORBIT SCOPED MINIGUN | [H] TOGGLE MODE', 3.4);
+              this.hud.showBanner('HELI: [SPACE/CTRL] ALTITUDE | [V] FLIR HOVER/ORBIT CAM | [H] TOGGLE MODE', 3.4);
             } else if (p.seatIndex > 0) {
               this.hud.showBanner('JEEP REAR GUNNER — SPIN 360° & SHOOT! [F] TO DRIVE', 2.4);
             } else {
@@ -373,36 +415,34 @@ export class GameEngine {
     if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     if (this.input.wasPressed('KeyR')) p.startReload(this);
 
-    // Control Branch 1: Helicopter (Smooth Free Flight + Spacebar Hover / Orbit Scoped Minigun)
+    // Control Branch 1: Helicopter (Space/Ctrl Altitude + [V] FLIR Hover/Orbit Minigun + [H] Mode Toggle)
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
-      heli.applyLook(dx, dy);
+      heli.applyLook(dx, dy, this.settings.lookSensitivity, this.settings.adsSensitivity);
 
-      // Toggle Hover vs Orbit mode anytime with [H]
       if (this.input.wasPressed('KeyH')) {
         const nextMode = heli.toggleGunnerModePref(this);
-        this.hud.showBanner(`HELI GUNNER MODE SET TO: ${nextMode.toUpperCase()} (PRESS [SPACE])`, 2.0);
+        this.hud.showBanner(`HELI FLIR MODE: ${nextMode.toUpperCase()} (PRESS [V] TO ENGAGE)`, 2.0);
       }
 
-      // Spacebar starts/exits Hover or Orbit (and confirms Orbit target when selecting!)
-      if (this.input.wasPressed('Space')) {
-        const msg = heli.handleSpacebar(this.terrain, this);
+      if (this.input.wasPressed('KeyV')) {
+        const msg = heli.handleGunnerCamToggle(this.terrain, this);
         if (msg) this.hud.showBanner(msg, 2.4);
       }
 
       const fwd = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const strafe = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
+      // Spacebar = Ascend, Ctrl (or C) = Descend!
       const lift =
-        (this.input.isDown('KeyQ') ? 1 : 0) -
-        (this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight') || this.input.isDown('KeyC') ? 1 : 0);
+        (this.input.isDown('Space') ? 1 : 0) -
+        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
       heli.setFlightInput(fwd, strafe, lift);
 
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false }, this.terrain, this);
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
 
-      // Orbit initial target selection: aim marker ring under crosshair
       if (heli.flightState === 'select_orbit') {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 240);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 300);
         heli.updateOrbitMarkerAim(aimPt, this.terrain);
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) {
           const msg = heli.confirmOrbitTarget(this.terrain, this);
@@ -412,7 +452,7 @@ export class GameEngine {
           this.hud.showBanner('ORBIT SELECTION CANCELLED', 1.4);
         }
       } else {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 260);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(this, aimPt);
         }
@@ -440,12 +480,12 @@ export class GameEngine {
         this.cameraRig.yaw += diff * (1 - Math.exp(-2.2 * dt));
       }
 
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false }, this.terrain, this);
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
       return;
     }
 
-    // Control Branch 3: Jeep Rear Gunner (360° spin & shoot!) OR On-Foot 3rd Person (with Sniper Scope!)
+    // Control Branch 3: Jeep Rear Gunner OR On-Foot 3rd Person (Ctrl = Crouch, RMB Sniper = 4x Scope!)
     this.cameraRig.applyLook(dx, dy);
     const isAiming = this.input.isMouseDown(2);
 
@@ -453,7 +493,7 @@ export class GameEngine {
     p.pitch = this.cameraRig.pitch;
 
     if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex > 0) {
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false }, this.terrain, this);
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
     } else {
       const fwd = this.cameraRig.getFlatForward();
       const right = this.cameraRig.getFlatRight();
@@ -465,6 +505,7 @@ export class GameEngine {
         z: fwd.z * moveF + right.z * moveR,
         jump: this.input.isDown('Space'),
         sprint: this.input.isDown('ShiftLeft') || this.input.isDown('ShiftRight'),
+        crouch: this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC'),
       };
       p.update(dt, moveInput, this.terrain, this);
     }
@@ -472,7 +513,7 @@ export class GameEngine {
     this.cameraRig.update(dt, p, this.terrain, isAiming);
 
     if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-      const aimPoint = this.cameraRig.getCrosshairAimPoint(this.terrain, 260);
+      const aimPoint = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
       p.fireAt(aimPoint, this, isAiming);
     }
     if (this.input.wasPressed('KeyG')) {
@@ -487,13 +528,14 @@ export class GameEngine {
     this._lastTime = now;
 
     if (!this.running) {
-      this._previewAngle += dt * 0.12;
+      this._previewAngle += dt * 0.1;
       this.camera.position.set(
-        Math.sin(this._previewAngle) * 85,
-        44,
-        Math.cos(this._previewAngle) * 85
+        Math.sin(this._previewAngle) * 125,
+        58,
+        Math.cos(this._previewAngle) * 125
       );
-      this.camera.lookAt(0, 6, 0);
+      this.camera.lookAt(0, 8, 0);
+      this._setPixelRatioIfNeeded(this._nativePixelRatio);
       this.renderer.render(this.scene, this.camera);
       this.input.endFrame();
       return;
@@ -508,7 +550,7 @@ export class GameEngine {
 
       for (const bot of this.bots) {
         if (!bot.soldier.alive) {
-          bot.soldier.update(dt, { x: 0, z: 0, jump: false, sprint: false }, this.terrain, this);
+          bot.soldier.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
         } else {
           bot.update(dt, this);
         }
@@ -532,7 +574,18 @@ export class GameEngine {
         this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
       }
 
+      // Slightly lower-res green FLIR camera monitor when in Helicopter Minigun view!
+      const inFlirCam = Boolean(
+        this.player &&
+        this.player.alive &&
+        this.player.vehicle &&
+        this.player.vehicle.type === 'helicopter' &&
+        this.player.vehicle.scopeBlend > 0.45
+      );
+      this._setPixelRatioIfNeeded(inFlirCam ? 0.42 : this._nativePixelRatio);
+
       this.projectiles.update(dt, this);
+      this.loot.update(dt, this);
       this.effects.update(dt);
       if (this.mode) this.mode.onUpdate(dt);
       this.hud.update(dt, this);
