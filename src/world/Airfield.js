@@ -1,0 +1,150 @@
+import * as THREE from 'three';
+
+const PAD_RADIUS = 8;
+const HANGAR_OFFSET = 19;
+
+export class Airfield {
+  constructor(team, map, baseZ) {
+    this.team = team;
+    this.facing = team === 'blue' ? 1 : -1;
+    this.x = map.airbaseX ?? -32;
+    this.z = -this.facing * baseZ;
+    this.y = Math.max(map.getHeight(0, this.z), (map.waterLevel ?? 0) + 3);
+    this.walls = [];
+    this.spawn = new THREE.Vector3(this.x, this.y + 0.35, this.z);
+  }
+
+  grade(x, z, height) {
+    const across = Math.abs(x - this.x);
+    const along = (z - this.z) * this.facing;
+    const deckDistance = Math.max(across - 12, -along - 28, along - 10);
+    const deck = 1 - THREE.MathUtils.smoothstep(deckDistance, 0, 11);
+    const access = Math.abs(along - 2);
+    const road = Math.abs(x) >= 6 && Math.abs(x) <= Math.abs(this.x) && x * this.x > 0
+      ? (1 - THREE.MathUtils.smoothstep(access, 3, 9)) * THREE.MathUtils.smoothstep(Math.abs(x), 6, 17)
+      : 0;
+    return THREE.MathUtils.lerp(height, this.y, Math.max(deck, road));
+  }
+
+  contains(x, z) {
+    const along = (z - this.z) * this.facing;
+    return (Math.abs(x - this.x) < 17 && along > -32 && along < 15) ||
+      (x * this.x > 0 && Math.abs(x) < Math.abs(this.x) && Math.abs(along - 2) < 7);
+  }
+
+  isServiceArea(position) {
+    const along = (position.z - this.z) * this.facing;
+    return Math.abs(position.x - this.x) <= 10 && along >= -27 && along <= 9;
+  }
+
+  isPadOccupied(position, radius = 0, height = 5) {
+    return Math.abs(position.y - this.spawn.y) < height &&
+      Math.hypot(position.x - this.x, position.z - this.z) < PAD_RADIUS + radius;
+  }
+
+  resolveAircraftCollision(helicopter, previousAltitude) {
+    const position = helicopter.position;
+    const along = (position.z - this.z) * this.facing;
+    if (Math.abs(position.x - this.x) > 13 || along < -31 || along > -7) return;
+    const rotorHeight = 3.3;
+    const rotorRadius = 3.0;
+    const underRoof = Math.abs(position.x - this.x) < 9.9 && along < -10.65 && along > -27.35;
+    const roofBottom = this.y + 7.32;
+    const roofTop = this.y + 7.78;
+    if (underRoof && position.y < roofTop && position.y + rotorHeight > roofBottom) {
+      position.y = previousAltitude >= roofTop ? roofTop : roofBottom - rotorHeight;
+      helicopter.velocity.y = 0;
+    }
+    if (position.y >= roofTop) return;
+    for (const wall of this.walls) {
+      const dx = position.x - wall.x;
+      const dz = position.z - wall.z;
+      const overlapX = wall.halfWidth + rotorRadius - Math.abs(dx);
+      const overlapZ = wall.halfDepth + rotorRadius - Math.abs(dz);
+      if (overlapX <= 0 || overlapZ <= 0) continue;
+      if (overlapX < overlapZ) {
+        position.x += (Math.sign(dx) || 1) * overlapX;
+        helicopter.velocity.x = 0;
+      } else {
+        position.z += (Math.sign(dz) || 1) * overlapZ;
+        helicopter.velocity.z = 0;
+      }
+    }
+  }
+
+  build(terrain) {
+    const group = new THREE.Group();
+    group.name = `${this.team} airbase`;
+    group.position.set(this.x, this.y, this.z);
+    terrain.group.add(group);
+
+    const asphalt = new THREE.MeshStandardMaterial({ color: 0x414953, roughness: 0.94 });
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x646d70, roughness: 0.82 });
+    const siding = new THREE.MeshStandardMaterial({ color: 0x555f62, roughness: 0.72, metalness: 0.24 });
+    const trim = new THREE.MeshStandardMaterial({ color: this.team === 'blue' ? 0x2563eb : 0xc53333, roughness: 0.65 });
+    const paint = new THREE.MeshBasicMaterial({ color: 0xffd469 });
+    const box = (w, h, d, x, y, z, mat, solid = false) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, this.facing * z);
+      mesh.castShadow = solid;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      if (solid) {
+        const obstacle = {
+          x: this.x + x, z: this.z + this.facing * z,
+          baseY: this.y + y - h / 2, height: h,
+          radius: Math.hypot(w, d) / 2, halfWidth: w / 2, halfDepth: d / 2,
+          kind: 'wall', fixed: true, alive: true,
+        };
+        terrain.obstacles.push(obstacle);
+        if (y < 7.5) this.walls.push(obstacle);
+      }
+      return mesh;
+    };
+
+    box(22, 0.14, 37, 0, 0.02, -9.5, asphalt);
+    box(19, 0.12, 16, 0, 0.09, -HANGAR_OFFSET, concrete);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 0.10, 32), concrete);
+    pad.position.y = 0.12;
+    pad.receiveShadow = true;
+    group.add(pad);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(6.6, 6.85, 40).rotateX(-Math.PI / 2), paint);
+    ring.position.y = 0.18;
+    group.add(ring);
+    box(0.65, 0.04, 4.6, -1.65, 0.18, 0, paint);
+    box(0.65, 0.04, 4.6, 1.65, 0.18, 0, paint);
+    box(3.4, 0.04, 0.65, 0, 0.18, 0, paint);
+    for (const x of [-8, 8]) {
+      box(0.26, 0.04, 10, x, 0.16, -6, paint);
+      box(0.7, 7.4, 16, x * 1.14, 3.7, -HANGAR_OFFSET, siding, true);
+      box(1.1, 7.4, 0.8, x * 1.14, 3.7, -11, trim, true);
+    }
+    box(18.7, 7.4, 0.65, 0, 3.7, -27, siding, true);
+    box(19.8, 0.45, 16.7, 0, 7.55, -HANGAR_OFFSET, siding, true);
+    box(19.8, 1.10, 0.4, 0, 7.16, -10.6, trim);
+    box(4.8, 0.12, 0.42, 0, 6.78, -10.35, paint);
+    box(4.8, 0.13, 0.42, 0, 7.42, -10.35, paint);
+    this._buildAccess(terrain, asphalt, paint);
+  }
+
+  _buildAccess(terrain, asphalt, paint) {
+    const z = this.z + this.facing * 2;
+    const from = Math.sign(this.x) * 7;
+    const to = this.x - Math.sign(this.x) * 10;
+    const buildStrip = (width, bump, material) => {
+      const geo = new THREE.PlaneGeometry(Math.abs(to - from), width, 16, 6).rotateX(-Math.PI / 2);
+      const vertices = geo.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        const x = vertices.getX(i) + (from + to) / 2;
+        const worldZ = vertices.getZ(i) + z;
+        vertices.setXYZ(i, x, terrain.getHeight(x, worldZ) + bump, worldZ);
+      }
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.receiveShadow = true;
+      terrain.group.add(mesh);
+    };
+    buildStrip(5.6, 0.20, asphalt);
+    buildStrip(0.18, 0.22, paint);
+  }
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getMap } from '../registries/maps.js';
+import { Airfield } from './Airfield.js';
 import {
   getTerrainTextures,
   getWoodCrateTexture,
@@ -18,7 +19,7 @@ import {
  *   sandbags crumble, boulders have high HP!)
  */
 export class Terrain {
-  constructor(scene, mapId = 'rolling_hills') {
+  constructor(scene, mapId = 'rolling_hills', { conquest = false } = {}) {
     this.scene = scene;
     this.mapDef = getMap(mapId);
     this.halfSize = this.mapDef.halfSize || 200;
@@ -31,6 +32,17 @@ export class Terrain {
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
+    this.airfields = Object.fromEntries(
+      ['blue', 'red'].map((team) => [team, new Airfield(team, this.mapDef, bz)])
+    );
+    this.airfieldList = Object.values(this.airfields);
+    this.conquestPoints = this.mapDef.conquestPoints || [
+      { id: 'A', name: 'Blue Approach', x: 0, z: -bz / 2 },
+      { id: 'B', name: 'Midfield', x: 0, z: -12 },
+      { id: 'C', name: 'Red Approach', x: 0, z: bz / 2 },
+    ];
+    this.conquestRoute = conquest ? [this.blueBase, ...this.conquestPoints, this.redBase] : null;
+
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
@@ -39,6 +51,7 @@ export class Terrain {
     this._buildTerrainMesh();
     this._buildWaterPlane();
     this._buildBases();
+    for (const airfield of this.airfieldList) airfield.build(this);
     this._buildCoverAndProps();
     this._buildInstancedFoliage();
     this._rebuildObstacleGrid();
@@ -84,7 +97,27 @@ export class Terrain {
   }
 
   getHeight(x, z) {
-    return this.mapDef.getHeight(x, z);
+    let height = this.mapDef.getHeight(x, z);
+    if (this.conquestRoute && this.getWaterLevel() !== null) {
+      // Keep a dry route between the three objectives without filling the river.
+      const route = this.conquestRoute;
+      for (let i = 1; i < route.length; i++) {
+        const from = route[i - 1];
+        const to = route[i];
+        if (z < from.z || z > to.z) continue;
+        const t = (z - from.z) / (to.z - from.z);
+        const distance = Math.abs(x - THREE.MathUtils.lerp(from.x, to.x, t));
+        const blend = 1 - THREE.MathUtils.smoothstep(distance, 9, 20);
+        height += Math.max(0, this.getWaterLevel() + 1.9 - height) * blend;
+        break;
+      }
+      for (const point of this.conquestPoints) {
+        const blend = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - point.x, z - point.z), 16, 23);
+        height += Math.max(0, this.getWaterLevel() + 1.9 - height) * blend;
+      }
+    }
+    for (const airfield of this.airfieldList) height = airfield.grade(x, z, height);
+    return height;
   }
 
   getNormal(x, z, out = new THREE.Vector3()) {
@@ -112,6 +145,10 @@ export class Terrain {
       const ob = bucket[i];
       if (!ob.alive) continue;
       if (entityY !== null && entityY > ob.baseY + ob.height) continue;
+      if (ob.halfWidth !== undefined) {
+        if (entityY === null || entityY >= ob.baseY - 0.25) this._resolveBoxCollision(pos, entityRadius, ob);
+        continue;
+      }
       const dx = pos.x - ob.x;
       const dz = pos.z - ob.z;
       const minDist = entityRadius + ob.radius;
@@ -125,6 +162,16 @@ export class Terrain {
     }
   }
 
+  _resolveBoxCollision(pos, entityRadius, obstacle) {
+    const dx = pos.x - obstacle.x;
+    const dz = pos.z - obstacle.z;
+    const overlapX = obstacle.halfWidth + entityRadius - Math.abs(dx);
+    const overlapZ = obstacle.halfDepth + entityRadius - Math.abs(dz);
+    if (overlapX <= 0 || overlapZ <= 0) return;
+    if (overlapX < overlapZ) pos.x += (Math.sign(dx) || 1) * overlapX;
+    else pos.z += (Math.sign(dz) || 1) * overlapZ;
+  }
+
   findHitObstacle(point) {
     const cx = Math.floor(point.x / this._cellSize);
     const cz = Math.floor(point.z / this._cellSize);
@@ -136,7 +183,9 @@ export class Terrain {
       if (point.y < ob.baseY || point.y > ob.baseY + ob.height) continue;
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
-      if (dx * dx + dz * dz <= ob.radius * ob.radius) {
+      if (ob.halfWidth !== undefined) {
+        if (Math.abs(dx) <= ob.halfWidth && Math.abs(dz) <= ob.halfDepth) return ob;
+      } else if (dx * dx + dz * dz <= ob.radius * ob.radius) {
         return ob;
       }
     }
@@ -152,7 +201,7 @@ export class Terrain {
    * Rocks have high HP (~450), crates/barrels break fast (~70), red fuel barrels explode!
    */
   damageObstacle(ob, damage, hitPos, engine, attacker = null) {
-    if (!ob || !ob.alive) return;
+    if (!ob || !ob.alive || ob.fixed) return;
     ob.hp -= damage;
 
     // Impact chips/sparks
@@ -267,6 +316,7 @@ export class Terrain {
     ctx.fillRect(0, 0, 4, 256);
 
     const skyTex = new THREE.CanvasTexture(canvas);
+    this._skyTexture = skyTex;
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(420, 20, 14),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false })
@@ -449,23 +499,6 @@ export class Terrain {
       });
     }
 
-    // Helipad
-    const heliX = center.x - facingDir * 23;
-    const heliZ = center.z - facingDir * 4;
-    const heliY = this.getHeight(heliX, heliZ);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(7.0, 7.5, 0.35, 24), padMat);
-    pad.position.set(heliX, heliY + 0.12, heliZ);
-    pad.receiveShadow = true;
-    this.group.add(pad);
-
-    const hLeft = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.08, 4.6), stripeMat);
-    hLeft.position.set(heliX - 1.65, heliY + 0.32, heliZ);
-    const hRight = hLeft.clone();
-    hRight.position.x = heliX + 1.65;
-    const hBar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 0.65), stripeMat);
-    hBar.position.set(heliX, heliY + 0.32, heliZ);
-    this.group.add(hLeft, hRight, hBar);
-
     // Jeep spawn pad
     const jeepX = center.x + facingDir * 20;
     const jeepZ = center.z + facingDir * 4;
@@ -488,11 +521,15 @@ export class Terrain {
   }
 
   getHelipadPos(team) {
-    const center = team === 'blue' ? this.blueBase : this.redBase;
-    const dir = team === 'blue' ? 1 : -1;
-    const x = center.x - dir * 23;
-    const z = center.z - dir * 4;
-    return new THREE.Vector3(x, this.getHeight(x, z) + 0.35, z);
+    return this.airfields[team].spawn.clone();
+  }
+
+  _inAirfield(x, z) {
+    return this.airfieldList.some((airfield) => airfield.contains(x, z));
+  }
+
+  _nearConquestPoint(x, z) {
+    return this.conquestRoute && this.conquestPoints.some((point) => Math.hypot(x - point.x, z - point.z) < 9);
   }
 
   getJeepPadPos(team) {
@@ -567,6 +604,7 @@ export class Terrain {
     ];
 
     for (const [x, z, kind] of tacticalSpots) {
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
@@ -630,6 +668,7 @@ export class Terrain {
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 24);
       const z = (rand() * 2 - 1) * (this.halfSize - 26);
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
       if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
       if (Math.abs(x - Math.sin(z * 0.022) * 14) < 11 && Math.abs(z) < bz) continue;
 
@@ -778,6 +817,7 @@ export class Terrain {
     for (let attempt = 0; attempt < bushCount * 2 && placed < bushCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 18);
       const z = (rand() * 2 - 1) * (this.halfSize - 18);
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
       if (Math.hypot(x, z + bz) < 28 || Math.hypot(x, z - bz) < 28) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY + 0.15) continue;
@@ -809,6 +849,7 @@ export class Terrain {
     for (let attempt = 0; attempt < stoneCount * 2 && sPlaced < stoneCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 16);
       const z = (rand() * 2 - 1) * (this.halfSize - 16);
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z)) continue;
       if (Math.hypot(x, z + bz) < 24 || Math.hypot(x, z - bz) < 24) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY - 0.3) continue;
@@ -841,5 +882,16 @@ export class Terrain {
 
   dispose() {
     this.scene.remove(this.group);
+    const geometries = new Set();
+    const materials = new Set();
+    this.group.traverse((object) => {
+      if (object.geometry) geometries.add(object.geometry);
+      if (object.material) materials.add(object.material);
+      if (object.isInstancedMesh) object.dispose();
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of materials) material.dispose();
+    this._waterMesh?.material.map.dispose();
+    this._skyTexture?.dispose();
   }
 }

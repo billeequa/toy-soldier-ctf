@@ -52,6 +52,12 @@ function carveRiver(h, x, z, riverCenterXFn, halfWidth = 17, bedDepth = 0.6) {
 export const MAPS = {
   rolling_hills: {
     id: 'rolling_hills',
+    airbaseX: -32,
+    conquestPoints: [
+      { id: 'A', name: 'Supply Road', x: -10, z: -89 },
+      { id: 'B', name: 'Hilltop', x: 2, z: -15 },
+      { id: 'C', name: 'Ridge Camp', x: -19, z: 78 },
+    ],
     name: 'Mekong Valley',
     description: '400m sunlit green hills bisected by a winding navigable river — ideal for PBR Gunboats & Alouette IIIs.',
     halfSize: 200,
@@ -98,6 +104,12 @@ export const MAPS = {
 
   alpine_peaks: {
     id: 'alpine_peaks',
+    airbaseX: 32,
+    conquestPoints: [
+      { id: 'A', name: 'Pine Pass', x: 20, z: -78 },
+      { id: 'B', name: 'Summit', x: 5, z: -16 },
+      { id: 'C', name: 'Glacier Post', x: 22, z: 77 },
+    ],
     name: 'Alpine Fjord',
     description: 'Snowy mountain ridges with a deep glacial river canyon cutting past both bases.',
     halfSize: 200,
@@ -145,6 +157,12 @@ export const MAPS = {
 
   desert_dunes: {
     id: 'desert_dunes',
+    airbaseX: -32,
+    conquestPoints: [
+      { id: 'A', name: 'Dry Crossing', x: -10, z: -83 },
+      { id: 'B', name: 'Mesa Camp', x: 2, z: -13 },
+      { id: 'C', name: 'Oasis Ridge', x: -21, z: 76 },
+    ],
     name: 'Redrock Oasis',
     description: 'Golden sand dunes, mesas, and a wide desert oasis canal for gunboat raids.',
     halfSize: 200,
@@ -189,6 +207,12 @@ export const MAPS = {
 
   lagoon_islands: {
     id: 'lagoon_islands',
+    airbaseX: -32,
+    conquestPoints: [
+      { id: 'A', name: 'Reed Causeway', x: -10, z: -82 },
+      { id: 'B', name: 'Central Island', x: -8, z: -18 },
+      { id: 'C', name: 'Palm Causeway', x: -18, z: 77 },
+    ],
     name: 'Coral Lagoon',
     description: 'Expansive tropical islands and wide turquoise waterways — paradise for River Gunboats!',
     halfSize: 200,
