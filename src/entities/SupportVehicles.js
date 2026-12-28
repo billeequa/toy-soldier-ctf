@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
+import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -63,10 +64,18 @@ export class AATruckVehicle extends BaseVehicle {
   }
 
   _buildTruckMesh() {
+    const metalTex = getMilitaryMetalTextures();
     const paintHex = this.team === 'blue' ? 0x36506c : 0x6b3835;
     const accentHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.62, metalness: 0.2 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.48 });
+    const paintMat = new THREE.MeshStandardMaterial({
+      color: paintHex,
+      map: metalTex.map,
+      bumpMap: metalTex.bump,
+      bumpScale: 0.08,
+      roughness: 0.65,
+      metalness: 0.24,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, map: metalTex.map, roughness: 0.5 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d232a, roughness: 0.72, metalness: 0.32 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x738290, roughness: 0.4, metalness: 0.65 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
@@ -533,9 +542,17 @@ export class GunboatVehicle extends BaseVehicle {
   }
 
   _buildPBRMesh() {
+    const metalTex = getMilitaryMetalTextures();
     const hullHex = this.team === 'blue' ? 0x2f4b5e : 0x5c3632;
     const accentHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const hullMat = new THREE.MeshStandardMaterial({ color: hullHex, roughness: 0.55, metalness: 0.16 });
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: hullHex,
+      map: metalTex.map,
+      bumpMap: metalTex.bump,
+      bumpScale: 0.07,
+      roughness: 0.58,
+      metalness: 0.18,
+    });
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.78 });
     const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.65, metalness: 0.4 });

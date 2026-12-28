@@ -338,19 +338,28 @@ export class BotAI {
         }
       }
 
-      // Priority 2: Team vehicles matching bot role (Enemy AND Ally bots use Helicopters, AA Trucks, Boats, Jeeps!)
+      // Priority 2: Team vehicles matching bot role
       if (v.team !== s.team) continue;
 
+      // Leave friendly (Blue) vehicles open when the player is on foot so it's easy for the player to grab them!
+      const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
+      if (s.team === 'blue' && playerOnFoot) {
+        // Only occasionally let a distant blue bot hop onto an AA trailer if enemy heli is attacking
+        if (v.type === 'aa_truck' && !v.occupants[1] && s.position.distanceTo(v.trailerPos) < 28 && this.vehicleRole === 'aa') {
+          const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.team === 'red' && h.altitudeAGL > 6);
+          if (enemyHeliUp) return { veh: v, preferDriver: false };
+        }
+        continue;
+      }
+
       if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red')) {
-        // Leave Blue heli free for the player for the first 12s or unless plenty of bots exist
-        if (s.team === 'blue' && engine.teamSize < 5) continue;
+        if (s.team === 'blue' && engine.teamSize < 10) continue;
         if (s.position.distanceTo(v.position) < 55) {
           return { veh: v, preferDriver: true };
         }
       }
 
       if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65) {
-        // Prefer jumping directly onto the AA launcher/flak gun!
         if (!v.occupants[1]) return { veh: v, preferDriver: false };
         if (!v.occupants[0]) return { veh: v, preferDriver: true };
       }

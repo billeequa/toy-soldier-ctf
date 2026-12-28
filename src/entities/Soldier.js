@@ -32,6 +32,11 @@ export class Soldier {
     this.crouchBlend = 0;
     this.isCrouching = false;
     this.parachuting = false;
+    // Timed Sprint Burst + Cooldown (4.0s sprint -> 2.8s cooldown if exhausted)
+    this.sprintStamina = 1.0; // 0..1
+    this.sprintCooldown = 0; // seconds locked out after exhausting sprint
+    this.sprintRegenDelay = 0;
+    this.isSprinting = false;
     this.alive = true;
     this.respawnTimer = 0;
 
@@ -256,6 +261,10 @@ export class Soldier {
     this.crouchBlend = 0;
     this.isCrouching = false;
     this.parachuting = false;
+    this.sprintStamina = 1.0;
+    this.sprintCooldown = 0;
+    this.sprintRegenDelay = 0;
+    this.isSprinting = false;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
     this.smoothMove = 0;
@@ -348,16 +357,49 @@ export class Soldier {
     const targetCrouch = this.isCrouching ? 1 : 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
 
-    // Realistic athletic movement speed
-    const baseSpeed = 9.0 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.parachuting ? 1.15 : this.isCrouching ? 0.56 : moveInput.sprint ? 1.32 : 1.0;
-    const maxSpeed = baseSpeed * speedMul;
-
     const wishX = moveInput.x || 0;
     const wishZ = moveInput.z || 0;
     const wishLen = Math.hypot(wishX, wishZ);
     const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
+
+    // Timed Tactical Sprint (4.0s burst + 2.8s cooldown when exhausted!)
+    if (this.sprintCooldown > 0) {
+      this.sprintCooldown = Math.max(0, this.sprintCooldown - dt);
+    }
+    const wantsSprint = Boolean(
+      moveInput.sprint &&
+      wishLen > 0.1 &&
+      !this.isCrouching &&
+      !this.parachuting &&
+      this.sprintCooldown <= 0 &&
+      this.sprintStamina > 0.02
+    );
+
+    if (wantsSprint) {
+      this.isSprinting = true;
+      this.sprintStamina = Math.max(0, this.sprintStamina - dt / 4.0); // 4 seconds of sprint
+      this.sprintRegenDelay = 0.9;
+      if (this.sprintStamina <= 0.001) {
+        this.sprintStamina = 0;
+        this.sprintCooldown = 2.8; // 2.8s cooldown before sprinting again!
+        this.isSprinting = false;
+      }
+    } else {
+      this.isSprinting = false;
+      if (this.sprintCooldown <= 0) {
+        if (this.sprintRegenDelay > 0) {
+          this.sprintRegenDelay -= dt;
+        } else {
+          this.sprintStamina = Math.min(1.0, this.sprintStamina + dt / 3.4);
+        }
+      }
+    }
+
+    // Realistic athletic movement speed
+    const baseSpeed = 8.8 * this.modelDef.moveSpeedMultiplier;
+    const speedMul = this.parachuting ? 1.15 : this.isCrouching ? 0.56 : this.isSprinting ? 1.44 : 1.0;
+    const maxSpeed = baseSpeed * speedMul;
 
     const damping = this.parachuting ? 2.6 : this.onGround ? (wishLen > 0.05 ? 10.5 : 13.0) : 3.8;
     const blend = 1 - Math.exp(-damping * dt);

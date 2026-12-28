@@ -223,7 +223,8 @@ export class CameraRig {
     // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
     //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
     const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : 48;
-    const targetFov = 68 + (zoomFov - 68) * this.adsAmount;
+    const sprintFovBoost = player.isSprinting && this.adsAmount < 0.2 ? 5.5 : 0;
+    const targetFov = 68 + sprintFovBoost + (zoomFov - 68) * this.adsAmount;
     this.camera.fov = damp(this.camera.fov, targetFov, 15, dt);
     this.camera.updateProjectionMatrix();
 

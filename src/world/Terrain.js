@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { getMap } from '../registries/maps.js';
+import {
+  getTerrainTextures,
+  getWoodCrateTexture,
+  getConcreteTexture,
+  getSandbagTexture,
+  getRockTexture,
+  getBarkTexture,
+} from './Textures.js';
 
 /**
  * Large textured rolling terrain with:
@@ -18,19 +26,49 @@ export class Terrain {
     this.blueBase = new THREE.Vector3(0, 0, -bz);
     this.redBase = new THREE.Vector3(0, 0, bz);
     this.obstacles = [];
+    this._cellSize = 18;
+    this._obstacleGrid = new Map();
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
-    this._detailTexture = this._createGroundDetailTexture();
     this._waterMesh = null;
     this._buildSkyDome();
     this._buildTerrainMesh();
     this._buildWaterPlane();
     this._buildBases();
     this._buildCoverAndProps();
+    this._rebuildObstacleGrid();
+  }
+
+  _gridKey(cx, cz) {
+    return `${cx},${cz}`;
+  }
+
+  _rebuildObstacleGrid() {
+    this._obstacleGrid.clear();
+    const cs = this._cellSize;
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const ob = this.obstacles[i];
+      if (!ob.alive) continue;
+      const minX = Math.floor((ob.x - ob.radius - 1.5) / cs);
+      const maxX = Math.floor((ob.x + ob.radius + 1.5) / cs);
+      const minZ = Math.floor((ob.z - ob.radius - 1.5) / cs);
+      const maxZ = Math.floor((ob.z + ob.radius + 1.5) / cs);
+      for (let gx = minX; gx <= maxX; gx++) {
+        for (let gz = minZ; gz <= maxZ; gz++) {
+          const key = this._gridKey(gx, gz);
+          let bucket = this._obstacleGrid.get(key);
+          if (!bucket) {
+            bucket = [];
+            this._obstacleGrid.set(key, bucket);
+          }
+          bucket.push(ob);
+        }
+      }
+    }
   }
 
   getWaterLevel() {
@@ -65,8 +103,12 @@ export class Terrain {
   }
 
   resolveObstacleCollision(pos, entityRadius, entityY = null) {
-    for (let i = 0; i < this.obstacles.length; i++) {
-      const ob = this.obstacles[i];
+    const cx = Math.floor(pos.x / this._cellSize);
+    const cz = Math.floor(pos.z / this._cellSize);
+    const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
+    if (!bucket) return;
+    for (let i = 0; i < bucket.length; i++) {
+      const ob = bucket[i];
       if (!ob.alive) continue;
       if (entityY !== null && entityY > ob.baseY + ob.height) continue;
       const dx = pos.x - ob.x;
@@ -83,8 +125,12 @@ export class Terrain {
   }
 
   findHitObstacle(point) {
-    for (let i = 0; i < this.obstacles.length; i++) {
-      const ob = this.obstacles[i];
+    const cx = Math.floor(point.x / this._cellSize);
+    const cz = Math.floor(point.z / this._cellSize);
+    const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
+    if (!bucket) return null;
+    for (let i = 0; i < bucket.length; i++) {
+      const ob = bucket[i];
       if (!ob.alive) continue;
       if (point.y < ob.baseY || point.y > ob.baseY + ob.height) continue;
       const dx = point.x - ob.x;
@@ -287,10 +333,13 @@ export class Terrain {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
+    const tTex = getTerrainTextures(54);
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: this._detailTexture,
-      roughness: 0.92,
+      map: tTex.map,
+      bumpMap: tTex.bump,
+      bumpScale: 0.45,
+      roughness: 0.94,
       metalness: 0.02,
     });
 
@@ -343,7 +392,11 @@ export class Terrain {
   }
 
   _buildSingleBase(center, mainHex, glowHex, facingDir) {
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd0d6, roughness: 0.85 });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0xd0d4d2,
+      map: getConcreteTexture(),
+      roughness: 0.88,
+    });
     const teamMat = new THREE.MeshStandardMaterial({ color: mainHex, roughness: 0.5 });
     const padMat = new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.88 });
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
@@ -463,14 +516,14 @@ export class Terrain {
     };
 
     const pal = this.mapDef.colors;
-    const rockMat = new THREE.MeshStandardMaterial({ color: pal.rock, roughness: 0.9, flatShading: true });
-    const crateMat = new THREE.MeshStandardMaterial({ color: pal.crate, roughness: 0.8 });
-    const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x6b4724, roughness: 0.85 });
-    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xb9a882, roughness: 0.92 });
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.45, metalness: 0.35 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: pal.trunk, roughness: 0.92 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.84 });
-    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, roughness: 0.84 });
+    const rockMat = new THREE.MeshStandardMaterial({ color: pal.rock, map: getRockTexture(), roughness: 0.92, flatShading: true });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0xd6b896, map: getWoodCrateTexture(), roughness: 0.84 });
+    const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x5c3c1e, roughness: 0.86 });
+    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
+    const barrelMat = new THREE.MeshStandardMaterial({ color: 0xb92626, roughness: 0.48, metalness: 0.35 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: 0.86 });
+    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, roughness: 0.86 });
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
 
     const bz = this.mapDef.baseZ || 146;

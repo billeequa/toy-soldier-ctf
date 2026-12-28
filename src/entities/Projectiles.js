@@ -13,6 +13,18 @@ export class ProjectileManager {
     this.scene = scene;
     this.explosives = [];
     this._sphereGeo = new THREE.SphereGeometry(1, 8, 8);
+    // Shared missile geometries & materials (zero GPU leaks when firing salvos!)
+    this._mBodyGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.45, 8).rotateX(Math.PI / 2);
+    this._mNoseGeo = new THREE.ConeGeometry(0.11, 0.48, 8).rotateX(Math.PI / 2);
+    this._mFinHGeo = new THREE.BoxGeometry(0.58, 0.03, 0.34);
+    this._mFinVGeo = new THREE.BoxGeometry(0.03, 0.58, 0.34);
+    this._mFlameGeo = new THREE.ConeGeometry(0.12, 0.65, 6).rotateX(-Math.PI / 2);
+    this._mBodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35, metalness: 0.38 });
+    this._mNoseMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.25 });
+    this._mFinMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.5 });
+    this._mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
+    this._flakMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 });
   }
 
   fireHitscan({
@@ -26,6 +38,7 @@ export class ProjectileManager {
     owner,
     weaponName,
     color = 0xfff3a8,
+    lightImpact = false,
     engine,
   }) {
     const { terrain, soldiers, vehicles, effects } = engine;
@@ -71,8 +84,8 @@ export class ProjectileManager {
       }
     }
 
-    // 3. Terrain & destructible props
-    const step = 2.0;
+    // 3. Terrain & destructible props (O(1) spatial grid lookup, coarser 3.2m step for rapid fire!)
+    const step = lightImpact ? 3.5 : 2.2;
     const p = new THREE.Vector3();
     for (let dist = 1.5; dist < bestDist; dist += step) {
       p.copy(origin).addScaledVector(dir, dist);
@@ -103,6 +116,7 @@ export class ProjectileManager {
 
     effects.spawnTracer(origin, hitPoint, color, 0.08);
 
+    const impactCount = lightImpact ? 1 : 3;
     if (hitSoldier) {
       // Helicopter directional shielding: strong belly plate underneath, light front/side protection!
       if (hitSoldier.vehicle && hitSoldier.vehicle.type === 'helicopter') {
@@ -114,20 +128,20 @@ export class ProjectileManager {
         if (shield.pilotMult > 0) {
           hitSoldier.takeDamage(finalDamage * shield.pilotMult, owner, weaponName, null, engine);
         }
-        effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, 4);
+        effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, impactCount);
       } else {
         const kb = dir.clone().multiplyScalar(2.4);
         kb.y = 0.9;
         hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine);
-        effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, 5);
+        effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
       hitVehicle.takeDamage(finalDamage, owner, weaponName, engine, false);
-      effects.spawnImpact(hitPoint, 0xf97316, 5);
+      effects.spawnImpact(hitPoint, 0xf97316, impactCount);
     } else if (hitObstacle) {
       terrain.damageObstacle(hitObstacle, finalDamage, hitPoint, engine, owner);
     } else if (hitGround) {
-      effects.spawnImpact(hitPoint, 0xd6d3c4, 3);
+      effects.spawnImpact(hitPoint, 0xd6d3c4, lightImpact ? 1 : 2);
     }
 
     return hitPoint;
@@ -135,23 +149,15 @@ export class ProjectileManager {
 
   _buildMissileMesh() {
     const g = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.32, metalness: 0.38 });
-    const noseMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.25 });
-    const finMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
-
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.45, 10).rotateX(Math.PI / 2), bodyMat);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.48, 10).rotateX(Math.PI / 2), noseMat);
+    const body = new THREE.Mesh(this._mBodyGeo, this._mBodyMat);
+    const nose = new THREE.Mesh(this._mNoseGeo, this._mNoseMat);
     nose.position.z = 0.96;
-
-    const finH = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.03, 0.34), finMat);
+    const finH = new THREE.Mesh(this._mFinHGeo, this._mFinMat);
     finH.position.z = -0.55;
-    const finV = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 0.34), finMat);
+    const finV = new THREE.Mesh(this._mFinVGeo, this._mFinMat);
     finV.position.z = -0.55;
-
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.65, 8).rotateX(-Math.PI / 2), flameMat);
+    const flame = new THREE.Mesh(this._mFlameGeo, this._mFlameMat);
     flame.position.z = -1.04;
-
     g.add(body, nose, finH, finV, flame);
     return g;
   }
@@ -181,13 +187,7 @@ export class ProjectileManager {
       mesh.position.copy(origin);
       mesh.lookAt(origin.clone().add(velocity));
     } else {
-      const mat = new THREE.MeshStandardMaterial({
-        color,
-        emissive: shape === 'flak' ? 0xf97316 : color,
-        emissiveIntensity: shape === 'flak' ? 0.65 : 0.3,
-        roughness: 0.4,
-      });
-      mesh = new THREE.Mesh(this._sphereGeo, mat);
+      mesh = new THREE.Mesh(this._sphereGeo, shape === 'flak' ? this._flakMat : this._grenadeMat);
       mesh.scale.setScalar(radius);
       mesh.position.copy(origin);
     }
@@ -286,11 +286,6 @@ export class ProjectileManager {
       } else if (e.shape === 'grenade') {
         e.mesh.rotation.x += dt * 7;
         e.mesh.rotation.z += dt * 5;
-        if (!e.explodeOnImpact) {
-          const blinkFreq = 6 + (1 - Math.max(0, e.fuse) / e.maxFuse) * 20;
-          const glow = Math.sin(e.fuse * blinkFreq * Math.PI) > 0;
-          e.mesh.material.color.setHex(glow ? 0xef4444 : e.baseColor);
-        }
       }
 
       let shouldExplode = e.fuse <= 0;

@@ -18,6 +18,7 @@ export class SoundFX {
     this.brownBuf = null;
     this.volume = 0.85;
     this.muted = false;
+    this._lastShotTime = 0;
   }
 
   setVolume(v) {
@@ -190,6 +191,9 @@ export class SoundFX {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    // Prevent audio node overload during intense 20v20 + 6000 RPM minigun battles!
+    if (now - this._lastShotTime < 0.032) return;
+    this._lastShotTime = now;
     const v = Math.min(0.85, volume);
 
     if (weaponId === 'sniper') {

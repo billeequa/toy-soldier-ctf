@@ -40,6 +40,8 @@ export class HUD {
     this.elShieldText = document.getElementById('shield-text');
     this.elHpFill = document.getElementById('hp-fill');
     this.elHpText = document.getElementById('hp-text');
+    this.elSprintFill = document.getElementById('sprint-fill');
+    this.elSprintText = document.getElementById('sprint-text');
     this.elWeaponName = document.getElementById('weapon-name');
     this.elAmmoCur = document.getElementById('ammo-cur');
     this.elAmmoMax = document.getElementById('ammo-max');
@@ -165,6 +167,20 @@ export class HUD {
           ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
           : 'linear-gradient(90deg, #dc2626, #f87171)';
     this.elHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+
+    // Timed Sprint Stamina & Cooldown Bar
+    const spPct = Math.round(player.sprintStamina * 100);
+    this.elSprintFill.style.width = `${spPct}%`;
+    if (player.sprintCooldown > 0) {
+      this.elSprintFill.style.background = '#ef4444';
+      this.elSprintText.textContent = `SPRINT COOLDOWN ${player.sprintCooldown.toFixed(1)}s`;
+    } else if (player.isSprinting) {
+      this.elSprintFill.style.background = 'linear-gradient(90deg, #f97316, #fde047)';
+      this.elSprintText.textContent = `SPRINTING (${spPct}%)`;
+    } else {
+      this.elSprintFill.style.background = 'linear-gradient(90deg, #f59e0b, #fde047)';
+      this.elSprintText.textContent = spPct >= 99 ? 'SPRINT [SHIFT] READY' : `RECHARGING (${spPct}%)`;
+    }
 
     if (!player.alive) {
       this.elRespawn.classList.remove('hidden');
