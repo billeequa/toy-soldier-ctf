@@ -231,8 +231,8 @@ export class CaptureTheFlagMode extends BaseMode {
 
   getMinimapMarkers() {
     return [
-      { x: this.flags.blue.position.x, z: this.flags.blue.position.z, color: '#60a5fa', shape: 'flag' },
-      { x: this.flags.red.position.x, z: this.flags.red.position.z, color: '#f87171', shape: 'flag' },
+      { x: this.flags.blue.position.x, z: this.flags.blue.position.z, color: '#60a5fa', shape: 'flag', label: 'B' },
+      { x: this.flags.red.position.x, z: this.flags.red.position.z, color: '#f87171', shape: 'flag', label: 'R' },
     ];
   }
 

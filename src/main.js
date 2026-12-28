@@ -6,7 +6,7 @@ const STORAGE_KEY = 'toy_soldier_settings_v2';
 const LEGACY_STORAGE_KEY = 'toy_soldier_settings';
 
 const DEFAULT_SETTINGS = {
-  targetFps: 0, // 0 = Unlimited / Native Monitor Refresh Rate
+  targetFps: 144, // Zero disables the additional game cap.
   renderScale: 0.9,
   shadowQuality: 'medium',
   drawDistance: 'far',
@@ -28,13 +28,17 @@ const DEFAULT_SETTINGS = {
 };
 
 const GRAPHICS_PRESETS = {
-  performance: { renderScale: 0.65, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low' },
+  performance: { targetFps: 144, renderScale: 0.65, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low' },
   balanced: { renderScale: 0.9, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high' },
   high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high' },
   ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high' },
 };
 
 const canvas = document.getElementById('game-canvas');
+const gameRoot = document.getElementById('game-root');
+const fullscreenButtons = document.querySelectorAll('[data-fullscreen]');
+const fullscreenStatus = document.getElementById('fullscreen-status');
+let fullscreenStatusTimer;
 const menuOverlay = document.getElementById('menu-overlay');
 const settingsOverlay = document.getElementById('settings-overlay');
 const victoryOverlay = document.getElementById('victory-overlay');
@@ -135,8 +139,44 @@ btnSettings.addEventListener('click', openSettings);
 btnSettingsClose.addEventListener('click', closeSettings);
 btnSettingsDone.addEventListener('click', closeSettings);
 
+function updateFullscreenButtons() {
+  const active = document.fullscreenElement === gameRoot;
+  for (const button of fullscreenButtons) {
+    button.textContent = active ? 'Exit fullscreen' : 'Fullscreen';
+    button.setAttribute('aria-pressed', String(active));
+    button.disabled = !document.fullscreenEnabled;
+  }
+}
+
+async function toggleFullscreen() {
+  if (!document.fullscreenEnabled) return;
+  try {
+    if (document.fullscreenElement === gameRoot) await document.exitFullscreen();
+    else await gameRoot.requestFullscreen();
+    fullscreenStatus.classList.add('hidden');
+  } catch (_) {
+    fullscreenStatus.textContent = 'The browser could not change fullscreen.';
+    fullscreenStatus.classList.remove('hidden');
+    clearTimeout(fullscreenStatusTimer);
+    fullscreenStatusTimer = setTimeout(() => fullscreenStatus.classList.add('hidden'), 2600);
+  }
+}
+
+for (const button of fullscreenButtons) button.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', updateFullscreenButtons);
+updateFullscreenButtons();
+
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && !settingsOverlay.classList.contains('hidden')) {
+  if (e.code === 'F10' && document.fullscreenEnabled && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    if (!e.repeat) toggleFullscreen();
+  } else if (e.code === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && engine.canToggleBattlefieldMap()) {
+    e.preventDefault();
+    if (!e.repeat) engine.setBattlefieldMapOpen(!engine.battlefieldMapOpen);
+  } else if (e.code === 'Escape' && engine.battlefieldMapOpen) {
+    e.preventDefault();
+    engine.setBattlefieldMapOpen(false);
+  } else if (e.code === 'Escape' && !settingsOverlay.classList.contains('hidden')) {
     e.preventDefault();
     closeSettings();
   }
@@ -163,6 +203,7 @@ function setActivePill(container, attr, value) {
 function detectMatchingPreset(s) {
   for (const [name, cfg] of Object.entries(GRAPHICS_PRESETS)) {
     if (
+      (cfg.targetFps === undefined || s.targetFps === cfg.targetFps) &&
       Math.abs(s.renderScale - cfg.renderScale) < 0.01 &&
       s.shadowQuality === cfg.shadowQuality &&
       s.drawDistance === cfg.drawDistance &&

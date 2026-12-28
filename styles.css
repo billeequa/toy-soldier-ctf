@@ -823,7 +823,7 @@ kbd {
 #minimap-wrap {
   position: absolute;
   top: 14px;
-  left: 14px;
+  right: 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1570,3 +1570,98 @@ tr.is-player {
 }
 
 #crosshair.muzzle-blocked { --ch-color: #ffbd59 !important; }
+
+/* Live battlefield overview */
+#battlefield-map-overlay {
+  background: rgba(10, 17, 23, 0.87);
+  backdrop-filter: none;
+}
+
+.battlefield-map-card {
+  width: min(96vw, 800px);
+  max-height: 96vh;
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #637681;
+  background: #182630;
+  box-shadow: 0 14px 55px #040a0e80;
+}
+
+.battlefield-map-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+}
+
+.battlefield-map-header h2 { font-size: clamp(1.15rem, 3vw, 1.65rem); }
+#battlefield-map-status { margin-top: 4px; color: #bed0dc; font-size: 0.80rem; }
+.battlefield-map-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.battlefield-map-actions kbd {
+  margin-left: 4px;
+  padding: 1px 4px;
+  border: 1px solid #8195a3;
+  border-radius: 3px;
+}
+
+.battlefield-map-plot {
+  width: min(100%, max(190px, calc(100dvh - 164px)), 660px);
+  aspect-ratio: 1;
+  position: relative;
+  border: 1px solid #78909a;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #28516c;
+}
+
+#battlefield-map-canvas { width: 100%; height: 100%; display: block; }
+.map-north {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #162531ed;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.battlefield-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 16px;
+  color: #d6e3eb;
+  font-size: 0.78rem;
+}
+.battlefield-map-legend i { font-style: normal; font-weight: 800; margin-right: 3px; }
+.map-key-player { color: #fff6d6; }
+.map-key-blue { color: #73b6ff; }
+.map-key-red { color: #ff8b81; }
+
+.settings-header-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; }
+#fullscreen-status {
+  position: fixed;
+  z-index: 65;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #142231;
+  color: #ffe0a0;
+}
+
+#hud:has(#minimap-wrap:not(.hidden)) #kill-feed { top: 195px; }
+
+@media (max-width: 740px) {
+  #minimap { width: 108px; height: 108px; }
+  #hud:has(#minimap-wrap:not(.hidden)) #kill-feed { top: 147px; }
+}

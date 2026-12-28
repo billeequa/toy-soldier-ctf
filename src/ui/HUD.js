@@ -1,3 +1,4 @@
+import { drawBattlefieldMap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { objectiveStatus } from './TacticalDeployment.js';
 import { WEAPON_LIST, SHOP_CONSUMABLES } from '../registries/weapons.js';
@@ -66,7 +67,8 @@ export class HUD {
     this.elSbBlue = document.getElementById('sb-blue');
     this.elSbRed = document.getElementById('sb-red');
     this.minimapCanvas = document.getElementById('minimap');
-    this.minimapCtx = this.minimapCanvas.getContext('2d');
+    this._nextRadarRefresh = 0;
+    this._nextScoreboardRefresh = 0;
 
     this.bannerTimer = 0;
     this.hitmarkerTimer = 0;
@@ -427,11 +429,19 @@ export class HUD {
       }
     }
 
-    const showSb = engine.input.isDown('Tab') && !engine.shopOpen && !engine.paused && !engine.deployment && !engine.loadoutHelicopter;
+    const now = performance.now();
+    const showSb = engine.input.isDown('KeyK') && engine.canToggleBattlefieldMap() && !engine.battlefieldMapOpen;
     this.elScoreboard.classList.toggle('hidden', !showSb);
-    if (showSb) this._renderScoreboard(engine);
+    if (!showSb) this._nextScoreboardRefresh = 0;
+    else if (now >= this._nextScoreboardRefresh) {
+      this._renderScoreboard(engine);
+      this._nextScoreboardRefresh = now + 100;
+    }
 
-    this._renderMinimap(engine);
+    if (engine.settings.showMinimap && !engine.battlefieldMapOpen && now >= this._nextRadarRefresh) {
+      drawBattlefieldMap(this.minimapCanvas, engine);
+      this._nextRadarRefresh = now + 65;
+    }
   }
 
   _renderObjectives(points) {
@@ -525,110 +535,4 @@ export class HUD {
     fill(this.elSbRed, 'red');
   }
 
-  _renderMinimap(engine) {
-    const ctx = this.minimapCtx;
-    const w = this.minimapCanvas.width;
-    const h = this.minimapCanvas.height;
-    const halfWorld = engine.terrain.halfSize;
-
-    const toMap = (x, z) => ({
-      mx: ((x + halfWorld) / (halfWorld * 2)) * w,
-      my: ((z + halfWorld) / (halfWorld * 2)) * h,
-    });
-
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle =
-      engine.terrain.mapDef.id === 'desert_dunes'
-        ? 'rgba(138, 98, 46, 0.85)'
-        : engine.terrain.mapDef.id === 'alpine_peaks'
-          ? 'rgba(71, 95, 114, 0.85)'
-          : engine.terrain.mapDef.id === 'lagoon_islands'
-            ? 'rgba(20, 108, 128, 0.85)'
-            : 'rgba(30, 56, 36, 0.85)';
-    ctx.fillRect(0, 0, w, h);
-
-    // Draw river ribbon on minimap
-    if (typeof engine.terrain.mapDef.riverCenterX === 'function') {
-      ctx.strokeStyle = 'rgba(34, 180, 214, 0.55)';
-      ctx.lineWidth = 8;
-      ctx.beginPath();
-      for (let z = -halfWorld; z <= halfWorld; z += 16) {
-        const p = toMap(engine.terrain.mapDef.riverCenterX(z), z);
-        if (z === -halfWorld) ctx.moveTo(p.mx, p.my);
-        else ctx.lineTo(p.mx, p.my);
-      }
-      ctx.stroke();
-    }
-
-    const bb = toMap(engine.terrain.blueBase.x, engine.terrain.blueBase.z);
-    ctx.fillStyle = 'rgba(37, 99, 235, 0.45)';
-    ctx.beginPath();
-    ctx.arc(bb.mx, bb.my, 10, 0, Math.PI * 2);
-    ctx.fill();
-
-    const rb = toMap(engine.terrain.redBase.x, engine.terrain.redBase.z);
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.45)';
-    ctx.beginPath();
-    ctx.arc(rb.mx, rb.my, 10, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (const v of engine.vehicles) {
-      if (!v.alive) continue;
-      const p = toMap(v.position.x, v.position.z);
-      ctx.fillStyle =
-        v.type === 'helicopter'
-          ? '#fde047'
-          : v.type === 'aa_truck'
-            ? '#fb923c'
-            : v.type === 'gunboat'
-              ? '#38bdf8'
-              : '#e2e8f0';
-      ctx.fillRect(p.mx - 3, p.my - 3, 6, 6);
-    }
-
-    for (const s of engine.soldiers) {
-      if (!s.alive) continue;
-      const p = toMap(s.position.x, s.position.z);
-      ctx.fillStyle = s.isPlayer ? '#fef08a' : s.team === 'blue' ? '#60a5fa' : '#f87171';
-      ctx.beginPath();
-      ctx.arc(p.mx, p.my, s.isPlayer ? 3.8 : 2.0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Active FPV Drones on radar
-    if (engine.drones) {
-      for (const dr of engine.drones.drones) {
-        if (!dr.alive) continue;
-        const p = toMap(dr.position.x, dr.position.z);
-        ctx.fillStyle = dr.team === 'blue' ? '#38bdf8' : '#f43f5e';
-        ctx.beginPath();
-        ctx.arc(p.mx, p.my, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    if (engine.mode) {
-      for (const m of engine.mode.getMinimapMarkers()) {
-        const p = toMap(m.x, m.z);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.5;
-        ctx.fillStyle = m.color;
-        ctx.beginPath();
-        ctx.moveTo(p.mx, p.my - 5);
-        ctx.lineTo(p.mx + 5, p.my);
-        ctx.lineTo(p.mx, p.my + 5);
-        ctx.lineTo(p.mx - 5, p.my);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        if (m.label) {
-          ctx.fillStyle = '#101826';
-          ctx.font = 'bold 9px system-ui';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(m.label, p.mx, p.my);
-        }
-      }
-    }
-  }
 }

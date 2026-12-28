@@ -52,6 +52,7 @@
           <button id="btn-play" class="btn-primary">PLAY MATCH</button>
           <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
           <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
+          <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
         </div>
 
         <div class="controls-strip">
@@ -67,7 +68,7 @@
           <div><kbd>G</kbd> Grenade &bull; <kbd>R</kbd> Reload</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
           <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
-          <div><kbd>B</kbd> Shop &bull; <kbd>Tab</kbd> Scores</div>
+          <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
         </div>
       </div>
     </div>
@@ -80,7 +81,10 @@
             <div class="menu-badge">CONFIGURATION &bull; AUTO-SAVED</div>
             <h2 class="settings-title">GAME <span>SETTINGS</span></h2>
           </div>
-          <button id="btn-settings-close" class="btn-small">BACK [ESC]</button>
+          <div class="settings-header-actions">
+            <button type="button" class="btn-small" data-fullscreen>Fullscreen</button>
+            <button id="btn-settings-close" class="btn-small">BACK [ESC]</button>
+          </div>
         </div>
 
         <div class="settings-tabs" id="settings-tabs">
@@ -94,7 +98,7 @@
           <div class="setting-group">
             <label>GRAPHICS PRESET <span class="hint">(Quick FPS Optimization)</span></label>
             <div class="pill-row" id="preset-pills">
-              <button class="pill" data-preset="performance">Performance (Max FPS)</button>
+              <button class="pill" data-preset="performance">Performance (144 FPS)</button>
               <button class="pill active" data-preset="balanced">Balanced</button>
               <button class="pill" data-preset="high">High</button>
               <button class="pill" data-preset="ultra">Ultra</button>
@@ -102,15 +106,15 @@
           </div>
 
           <div class="setting-group">
-            <label>TARGET FPS LIMIT <span class="hint">(Uncapped syncs up to your display's refresh rate: 60&ndash;240+ Hz)</span></label>
+            <label>TARGET FPS LIMIT <span class="hint">(Actual FPS depends on your display, browser, and hardware)</span></label>
             <div class="pill-row" id="fps-pills">
               <button class="pill" data-fps="30">30 FPS</button>
               <button class="pill" data-fps="60">60 FPS</button>
               <button class="pill" data-fps="90">90 FPS</button>
               <button class="pill" data-fps="120">120 FPS</button>
-              <button class="pill" data-fps="144">144 FPS</button>
+              <button class="pill active" data-fps="144">144 FPS</button>
               <button class="pill" data-fps="240">240 FPS</button>
-              <button class="pill active" data-fps="0">Unlimited</button>
+              <button class="pill" data-fps="0">Unlimited</button>
             </div>
           </div>
 
@@ -248,6 +252,7 @@
 
     <!-- Live FPS & Frame-Time Badge -->
     <div id="fps-counter">-- FPS</div>
+    <div id="fullscreen-status" class="hidden" role="status"></div>
 
     <!-- Victory / Match End Overlay -->
     <div id="victory-overlay" class="overlay hidden">
@@ -422,7 +427,7 @@
 
       <div id="minimap-wrap">
         <canvas id="minimap" width="150" height="150"></canvas>
-        <div class="minimap-hint">[B] SHOP &bull; [ESC] SETTINGS</div>
+        <div class="minimap-hint">[TAB] MAP</div>
       </div>
 
       <div id="damage-flash"></div>
@@ -482,7 +487,33 @@
       </div>
     </div>
 
-    <!-- Tab Scoreboard -->
+    <div id="battlefield-map-overlay" class="overlay hidden">
+      <section class="battlefield-map-card" role="dialog" aria-modal="true" aria-labelledby="battlefield-map-title">
+        <header class="battlefield-map-header">
+          <div>
+            <h2 id="battlefield-map-title">Battlefield map</h2>
+            <p id="battlefield-map-status"></p>
+          </div>
+          <div class="battlefield-map-actions">
+            <button type="button" class="btn-small" data-fullscreen>Fullscreen</button>
+            <button type="button" class="btn-small" id="btn-close-battlefield-map">Close map <kbd>Tab</kbd></button>
+          </div>
+        </header>
+        <div class="battlefield-map-plot">
+          <canvas id="battlefield-map-canvas" width="600" height="600" aria-label="Live battlefield terrain, players, airbases, and objectives"></canvas>
+          <span class="map-north" aria-label="North">↑ N</span>
+        </div>
+        <footer class="battlefield-map-legend" aria-label="Map legend">
+          <span><i class="map-key-player">▲</i> You</span>
+          <span><i class="map-key-blue">●</i> Blue</span>
+          <span><i class="map-key-red">●</i> Red</span>
+          <span><i>◆</i> Objective</span>
+          <span><i>H</i> Airbase</span>
+        </footer>
+      </section>
+    </div>
+
+    <!-- Hold K for the scoreboard -->
     <div id="scoreboard-overlay" class="hidden">
       <div class="scoreboard-card">
         <h3>MATCH SCOREBOARD</h3>

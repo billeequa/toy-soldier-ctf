@@ -15,6 +15,7 @@ import { AATruckVehicle, GunboatVehicle } from '../entities/SupportVehicles.js';
 import { getGameMode } from '../registries/gameModes.js';
 import { getMap } from '../registries/maps.js';
 import { HUD } from '../ui/HUD.js';
+import { BattlefieldMap } from '../ui/BattlefieldMap.js';
 import { TacticalDeployment } from '../ui/TacticalDeployment.js';
 import { HangarLoadout } from '../ui/HangarLoadout.js';
 
@@ -57,11 +58,13 @@ export class GameEngine {
     this.sound = new SoundFX();
     this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
+    this.battlefieldMap = new BattlefieldMap(this);
+    this.battlefieldMapOpen = false;
     this.deploymentUI = new TacticalDeployment(this);
     this.hangarUI = new HangarLoadout(this);
 
     this.settings = {
-      targetFps: 0, // 0 = Unlimited (native monitor refresh rate, 60/120/144/240+ Hz)
+      targetFps: 144, // Zero follows the display without an additional game cap.
       renderScale: 0.9,
       shadowQuality: 'medium', // 'off' | 'low' | 'medium' | 'high'
       drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
@@ -90,6 +93,7 @@ export class GameEngine {
     this._fpsAccumMs = 0;
     this._fpsLastReport = performance.now();
     this._lastRenderTime = performance.now();
+    this._nextRenderTime = null;
     this._setupLighting();
 
     this.selectedMapId = 'rolling_hills';
@@ -120,7 +124,7 @@ export class GameEngine {
 
     window.addEventListener('resize', () => this._onResize());
     document.addEventListener('pointerlockchange', () => {
-      if (!this.input.isPointerLocked && this.running && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.matchEnded) {
+      if (!this.input.isPointerLocked && this.running && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.battlefieldMapOpen && !this.matchEnded) {
         this.setPaused(true);
       }
     });
@@ -130,8 +134,10 @@ export class GameEngine {
   }
 
   applySettings(partial = {}) {
+    const previousCap = this.settings.targetFps;
     Object.assign(this.settings, partial);
     const s = this.settings;
+    if (s.targetFps !== previousCap) this._nextRenderTime = null;
 
     // Controls & Camera
     this.cameraRig.lookSensMult = s.lookSensitivity;
@@ -382,6 +388,7 @@ export class GameEngine {
   }
 
   _clearMatch() {
+    this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
     this.deployment = null;
     this.deploymentUI.close();
@@ -413,6 +420,7 @@ export class GameEngine {
   openDeployment(delay) {
     const state = this.mode.getDeploymentState(this.player.team);
     if (!state || this.matchEnded) return;
+    this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
     this.player.alive = false;
     this.player.rig.root.visible = false;
@@ -488,10 +496,31 @@ export class GameEngine {
     this.input.requestPointerLock();
   }
 
+  canToggleBattlefieldMap() {
+    return this.running && !this.paused && !this.matchEnded &&
+      !this.shopOpen && !this.deployment && !this.loadoutHelicopter;
+  }
+
+  setBattlefieldMapOpen(open, restoreInput = true) {
+    if (open === this.battlefieldMapOpen || (open && !this.canToggleBattlefieldMap())) return;
+    this.battlefieldMapOpen = open;
+    this.battlefieldMap.setOpen(open);
+    this.input.mouseButtons.clear();
+    this.input.endFrame();
+    if (open) {
+      this.input.pointerLockEnabled = false;
+      this.input.exitPointerLock();
+    } else if (restoreInput && this.canToggleBattlefieldMap()) {
+      this.input.pointerLockEnabled = true;
+      this.input.requestPointerLock();
+    }
+  }
+
   setPaused(paused) {
     if (!this.running || this.matchEnded) return;
     this.paused = paused;
     if (paused) {
+      this.setBattlefieldMapOpen(false, false);
       this.closeHangarLoadout(false);
       this.deploymentUI.close();
       this.shopOpen = false;
@@ -507,7 +536,7 @@ export class GameEngine {
   }
 
   toggleShop(forceState = null) {
-    if (!this.running || this.paused || this.matchEnded || this.deployment || this.loadoutHelicopter) return;
+    if (!this.running || this.paused || this.matchEnded || this.deployment || this.loadoutHelicopter || this.battlefieldMapOpen) return;
     this.shopOpen = forceState !== null ? forceState : !this.shopOpen;
     if (this.shopOpen) {
       this.input.pointerLockEnabled = false;
@@ -522,6 +551,7 @@ export class GameEngine {
 
   endMatch(winnerTeam) {
     this.matchEnded = true;
+    this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
     this.deployment = null;
     this.deploymentUI.close();
@@ -590,6 +620,11 @@ export class GameEngine {
     const p = this.player;
     this.muzzleBlocked = false;
     if (!p || this.deployment) return;
+
+    if (this.battlefieldMapOpen) {
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: p.isCrouching }, this.terrain, this);
+      return;
+    }
 
     if (this.loadoutHelicopter) {
       if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyF')) {
@@ -927,17 +962,22 @@ export class GameEngine {
     }
   }
 
+  _shouldRender(now, cap) {
+    if (cap <= 0) return true;
+    const interval = 1000 / cap;
+    this._nextRenderTime ??= now;
+    if (now + 0.2 < this._nextRenderTime) return false;
+    // Keep the deadline on the target cadence across display refresh rates.
+    const missed = Math.floor(Math.max(0, now - this._nextRenderTime) / interval);
+    this._nextRenderTime += (missed + 1) * interval;
+    return true;
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
 
-    // Optional configurable FPS cap (0 = Unlimited / Native Monitor Refresh Rate)
     const cap = this.settings.targetFps || 0;
-    if (cap > 0) {
-      const minInterval = 1000 / cap;
-      if (now - this._lastRenderTime < minInterval - 1.2) {
-        return;
-      }
-    }
+    if (!this._shouldRender(now, cap)) return;
     const frameDeltaMs = Math.max(0.5, now - this._lastRenderTime);
     this._lastRenderTime = now;
 
@@ -1030,6 +1070,7 @@ export class GameEngine {
         this.deploymentUI.update(state);
       }
       this.hud.update(dt, this);
+      if (this.battlefieldMapOpen && now >= this.battlefieldMap.nextRefresh) this.battlefieldMap.refresh(now);
     }
 
     this.renderer.render(this.scene, this.camera);

@@ -15,6 +15,76 @@ MAPS = ("rolling_hills", "alpine_peaks", "desert_dunes", "lagoon_islands")
 ENGINE = "window.__TOY_SOLDIER_ENGINE__"
 
 
+def map_and_display_controls(page):
+    menu = page.locator("#menu-overlay")
+    settings = page.locator("#settings-overlay")
+    large_map = page.locator("#battlefield-map-overlay")
+    scoreboard = page.locator("#scoreboard-overlay")
+
+    assert page.evaluate(f"{ENGINE}.settings.targetFps") == 144
+    menu.get_by_role("button", name="Fullscreen", exact=True).click()
+    page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
+    menu.get_by_role("button", name="Exit fullscreen", exact=True).click()
+    page.wait_for_function("() => !document.fullscreenElement")
+
+    menu.get_by_role("button", name="SETTINGS").click()
+    expect(settings.locator("[data-fps='144']")).to_have_class("pill active")
+    settings.get_by_role("button", name="60 FPS", exact=True).click()
+    settings.get_by_role("button", name="Performance (144 FPS)", exact=True).click()
+    assert page.evaluate(f"{ENGINE}.settings.targetFps === 144 && {ENGINE}.settings.shadowQuality === 'off'")
+    settings.get_by_role("button", name="CONTROLS & HUD", exact=True).click()
+    settings.get_by_role("button", name="MINIMAP: ON", exact=True).click()
+    settings.get_by_role("button", name="DONE", exact=True).click()
+    menu.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    expect(page.locator("#minimap-wrap")).to_be_hidden()
+
+    page.keyboard.press("Tab")
+    expect(large_map).to_be_visible()
+    expect(large_map.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
+    expect(large_map.locator("#battlefield-map-status")).to_contain_text("CAPTURE THE FLAG")
+    expect(scoreboard).to_be_hidden()
+    assert page.evaluate("""() => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const pixel = e.battlefieldMap.canvas.getContext('2d').getImageData(145, 145, 1, 1).data;
+      return pixel[3] === 255 && !e.paused;
+    }""")
+    page.wait_for_function("() => !document.pointerLockElement")
+    large_map.get_by_role("button", name="Fullscreen", exact=True).click()
+    page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
+    expect(large_map).to_be_visible()
+    large_map.get_by_role("button", name="Exit fullscreen", exact=True).click()
+    page.wait_for_function("() => !document.fullscreenElement")
+
+    page.keyboard.press("Tab")
+    expect(large_map).to_be_hidden()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    page.keyboard.down("k")
+    expect(scoreboard).to_be_visible()
+    page.keyboard.up("k")
+    expect(scoreboard).to_be_hidden()
+
+    page.keyboard.press("Tab")
+    expect(large_map).to_be_visible()
+    large_map.get_by_role("button", name="Close map", exact=False).click()
+    expect(large_map).to_be_hidden()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    assert page.evaluate("""() => {
+      const canRender = window.__TOY_SOLDIER_ENGINE__._shouldRender;
+      const frames = (displayHz, target) => {
+        const clock = { _nextRenderTime: null };
+        return Array.from({ length: displayHz * 4 }, (_, i) => i * 1000 / displayHz)
+          .filter((now) => canRender.call(clock, now, target)).length;
+      };
+      return [144, 165, 240].every((hz) => Math.abs(frames(hz, 144) - 4 * 144) <= 1) &&
+        frames(60, 144) === 240 && frames(240, 0) === 960;
+    }""")
+
+    page.evaluate("localStorage.removeItem('toy_soldier_settings_v2')")
+    page.reload()
+    print("PASS live Tab map, pointer-lock return, K scoreboard, native fullscreen, and paced 144 FPS settings")
+
+
 def interactive_controls(page):
     page.get_by_role("button", name="Conquest", exact=True).click()
     page.get_by_role("button", name="PLAY MATCH", exact=True).click()
@@ -31,6 +101,11 @@ def interactive_controls(page):
     page.get_by_role("button", name="Deploy", exact=True).click()
     expect(deployment).to_be_hidden()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+    page.keyboard.press("Tab")
+    expect(page.locator("#battlefield-map-overlay")).to_be_visible()
+    expect(page.locator("#battlefield-map-status")).to_contain_text("CONQUEST")
+    page.keyboard.press("Tab")
+    expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
 
     page.evaluate("""() => {
       const engine = window.__TOY_SOLDIER_ENGINE__;
@@ -113,7 +188,13 @@ def interactive_original_modes(page):
         expect(page.locator("#mode-name")).to_contain_text(hud_name)
         expect(page.locator("#deployment-overlay")).to_be_hidden()
         assert page.evaluate(f"{ENGINE}.player.alive")
-    print("PASS menu-driven CTF and Team Deathmatch starts")
+        page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
+        page.keyboard.press("Tab")
+        expect(page.locator("#battlefield-map-overlay")).to_be_visible()
+        expect(page.locator("#battlefield-map-status")).to_contain_text(hud_name)
+        page.keyboard.press("Tab")
+        expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
+    print("PASS menu-driven CTF and Team Deathmatch starts and live maps")
 
 
 def regression_scenarios(page):
@@ -445,6 +526,7 @@ def main():
 
         page.route("**/*", allow_local)
         page.goto(URL)
+        map_and_display_controls(page)
         interactive_controls(page)
         interactive_original_modes(page)
         regression_scenarios(page)

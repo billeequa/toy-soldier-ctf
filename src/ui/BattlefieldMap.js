@@ -1,0 +1,202 @@
+const TEAM_COLORS = { blue: '#73b6ff', red: '#ff8b81' };
+const TERRAIN_SIZE = 192;
+const terrainImages = new WeakMap();
+
+function getTerrainImage(terrain) {
+  if (terrainImages.has(terrain)) return terrainImages.get(terrain);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = TERRAIN_SIZE;
+  const ctx = canvas.getContext('2d');
+  const raster = ctx.createImageData(TERRAIN_SIZE, TERRAIN_SIZE);
+  const water = terrain.getWaterLevel() ?? -Infinity;
+  const color = Number.parseInt(terrain.mapDef.colors.mid.replace('#', ''), 16);
+  const base = [color >> 16, (color >> 8) & 255, color & 255];
+  const extent = terrain.halfSize;
+  for (let row = 0; row < TERRAIN_SIZE; row++) {
+    const z = ((row + 0.5) / TERRAIN_SIZE * 2 - 1) * extent;
+    for (let col = 0; col < TERRAIN_SIZE; col++) {
+      const x = ((col + 0.5) / TERRAIN_SIZE * 2 - 1) * extent;
+      const y = terrain.getHeight(x, z);
+      const contour = y >= 0 && y % 5 < 0.43 ? 14 : 0;
+      const height = Math.min(38, Math.max(0, y * 1.6));
+      const i = (row * TERRAIN_SIZE + col) * 4;
+      if (y < water) {
+        raster.data[i] = 27;
+        raster.data[i + 1] = y > water - 0.4 ? 104 : 76;
+        raster.data[i + 2] = y > water - 0.4 ? 122 : 107;
+      } else {
+        raster.data[i] = base[0] * 0.64 + height + contour;
+        raster.data[i + 1] = base[1] * 0.69 + height + contour;
+        raster.data[i + 2] = base[2] * 0.69 + height + contour;
+      }
+      raster.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(raster, 0, 0);
+  terrainImages.set(terrain, canvas);
+  return canvas;
+}
+
+export function drawTerrainMap(canvas, terrain) {
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(getTerrainImage(terrain), 0, 0, canvas.width, canvas.height);
+}
+
+function drawGrid(ctx, size, extent) {
+  const height = size / 6;
+  ctx.strokeStyle = 'rgba(234,244,249,0.23)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 1; i < 6; i++) {
+    const offset = i * height;
+    ctx.moveTo(offset, 0);
+    ctx.lineTo(offset, size);
+    ctx.moveTo(0, offset);
+    ctx.lineTo(size, offset);
+  }
+  ctx.stroke();
+  ctx.font = 'bold 14px system-ui';
+  ctx.fillStyle = '#e4ebef';
+  ctx.strokeStyle = '#182631';
+  ctx.lineWidth = 3;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < 6; i++) {
+    const offset = (i + 0.5) * height;
+    const letter = 'ABCDEF'[i];
+    ctx.strokeText(letter, offset, 16);
+    ctx.fillText(letter, offset, 16);
+    ctx.strokeText(String(i + 1), 16, offset);
+    ctx.fillText(String(i + 1), 16, offset);
+  }
+  const length = size * 100 / (extent * 2);
+  ctx.beginPath();
+  ctx.moveTo(size - 24 - length, size - 22);
+  ctx.lineTo(size - 24, size - 22);
+  ctx.strokeStyle = '#f0f4f7';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.strokeStyle = '#182631';
+  ctx.lineWidth = 3;
+  ctx.strokeText('100 m', size - 24 - length / 2, size - 37);
+  ctx.fillText('100 m', size - 24 - length / 2, size - 37);
+}
+
+export function drawBattlefieldMap(canvas, engine, expanded = false) {
+  const ctx = canvas.getContext('2d');
+  const size = canvas.width;
+  const { terrain, player } = engine;
+  const extent = terrain.halfSize;
+  const plot = (coordinate) => (coordinate + extent) * size / (2 * extent);
+  const circle = (position, size, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(plot(position.x), plot(position.z), size, 0, 2 * Math.PI);
+    ctx.fill();
+  };
+
+  drawTerrainMap(canvas, terrain);
+  if (expanded) drawGrid(ctx, size, extent);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = expanded ? 2 : 1;
+  for (const [team, base] of Object.entries(terrain.airfields)) {
+    const x = plot(base.x);
+    const y = plot(base.z);
+    const r = expanded ? 11 : 3.6;
+    ctx.fillStyle = '#182631';
+    ctx.strokeStyle = TEAM_COLORS[team];
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    ctx.strokeRect(x - r, y - r, r * 2, r * 2);
+    if (expanded) {
+      ctx.font = 'bold 14px system-ui';
+      ctx.fillStyle = TEAM_COLORS[team];
+      ctx.fillText('H', x, y);
+    }
+  }
+
+  for (const vehicle of engine.vehicles) {
+    if (!vehicle.alive) continue;
+    const r = expanded ? 3 : 1.4;
+    ctx.fillStyle = vehicle.type === 'helicopter' ? '#f0cd80' : '#d4dde1';
+    ctx.fillRect(plot(vehicle.position.x) - r, plot(vehicle.position.z) - r, r * 2, r * 2);
+  }
+  for (const soldier of engine.soldiers) {
+    if (!soldier.alive || soldier.isPlayer) continue;
+    circle(soldier.position, expanded ? 3.3 : 1.8, TEAM_COLORS[soldier.team]);
+  }
+  for (const drone of engine.drones.drones) {
+    if (drone.alive) circle(drone.position, expanded ? 4 : 2.4, TEAM_COLORS[drone.team]);
+  }
+
+  for (const marker of engine.mode?.getMinimapMarkers() || []) {
+    const x = plot(marker.x);
+    const y = plot(marker.z);
+    const r = expanded ? 13 : 5.2;
+    ctx.strokeStyle = '#edf3f6';
+    ctx.fillStyle = marker.color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (marker.label) {
+      ctx.fillStyle = '#102129';
+      ctx.font = expanded ? 'bold 13px system-ui' : 'bold 8px system-ui';
+      ctx.fillText(marker.label, x, y);
+    }
+  }
+
+  if (!player.alive) return;
+  const view = player.activeDrone?.alive ? player.activeDrone : player;
+  const heading = view !== player ? view.yaw : player.vehicle?.yaw ?? engine.cameraRig.yaw;
+  const r = expanded ? 12 : 6;
+  ctx.save();
+  ctx.translate(plot(view.position.x), plot(view.position.z));
+  ctx.rotate(Math.PI - heading);
+  ctx.fillStyle = '#fff6d6';
+  ctx.strokeStyle = '#122530';
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(r * 0.65, r * 0.64);
+  ctx.lineTo(0, r * 0.32);
+  ctx.lineTo(-r * 0.65, r * 0.64);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+export class BattlefieldMap {
+  constructor(engine) {
+    this.engine = engine;
+    this.overlay = document.getElementById('battlefield-map-overlay');
+    this.canvas = document.getElementById('battlefield-map-canvas');
+    this.title = document.getElementById('battlefield-map-title');
+    this.status = document.getElementById('battlefield-map-status');
+    this.closeButton = document.getElementById('btn-close-battlefield-map');
+    this.closeButton.addEventListener('click', () => engine.setBattlefieldMapOpen(false));
+  }
+
+  setOpen(open) {
+    this.overlay.classList.toggle('hidden', !open);
+    if (open) {
+      this.title.textContent = this.engine.terrain.mapDef.name;
+      this.refresh();
+      this.closeButton.focus();
+    }
+  }
+
+  refresh(now = performance.now()) {
+    const mode = this.engine.mode.getHUDStatus();
+    const text = `${mode.modeTitle} · Blue ${mode.blueScore} / Red ${mode.redScore}`;
+    if (this.status.textContent !== text) this.status.textContent = text;
+    drawBattlefieldMap(this.canvas, this.engine, true);
+    this.nextRefresh = now + 50;
+  }
+}
