@@ -83,7 +83,7 @@ function drawGrid(ctx, size, extent) {
   ctx.fillText('100 m', size - 24 - length / 2, size - 37);
 }
 
-export function drawBattlefieldMap(canvas, engine, expanded = false) {
+export function drawMinimap(canvas, engine) {
   const ctx = canvas.getContext('2d');
   const size = canvas.width;
   const { terrain, player } = engine;
@@ -97,44 +97,38 @@ export function drawBattlefieldMap(canvas, engine, expanded = false) {
   };
 
   drawTerrainMap(canvas, terrain);
-  if (expanded) drawGrid(ctx, size, extent);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = expanded ? 2 : 1;
+  ctx.lineWidth = 1;
   for (const [team, base] of Object.entries(terrain.airfields)) {
     const x = plot(base.x);
     const y = plot(base.z);
-    const r = expanded ? 11 : 3.6;
+    const r = 3.6;
     ctx.fillStyle = '#182631';
     ctx.strokeStyle = TEAM_COLORS[team];
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
     ctx.strokeRect(x - r, y - r, r * 2, r * 2);
-    if (expanded) {
-      ctx.font = 'bold 14px system-ui';
-      ctx.fillStyle = TEAM_COLORS[team];
-      ctx.fillText('H', x, y);
-    }
   }
 
   for (const vehicle of engine.vehicles) {
     if (!vehicle.alive) continue;
-    const r = expanded ? 3 : 1.4;
+    const r = 1.4;
     ctx.fillStyle = vehicle.type === 'helicopter' ? '#f0cd80' : '#d4dde1';
     ctx.fillRect(plot(vehicle.position.x) - r, plot(vehicle.position.z) - r, r * 2, r * 2);
   }
   for (const soldier of engine.soldiers) {
     if (!soldier.alive || soldier.isPlayer) continue;
-    circle(soldier.position, expanded ? 3.3 : 1.8, TEAM_COLORS[soldier.team]);
+    circle(soldier.position, 1.8, TEAM_COLORS[soldier.team]);
   }
   for (const drone of engine.drones.drones) {
-    if (drone.alive) circle(drone.position, expanded ? 4 : 2.4, TEAM_COLORS[drone.team]);
+    if (drone.alive) circle(drone.position, 2.4, TEAM_COLORS[drone.team]);
   }
 
   for (const marker of engine.mode?.getMinimapMarkers() || []) {
     const x = plot(marker.x);
     const y = plot(marker.z);
-    const r = expanded ? 13 : 5.2;
+    const r = 5.2;
     ctx.strokeStyle = '#edf3f6';
     ctx.fillStyle = marker.color;
     ctx.beginPath();
@@ -147,7 +141,7 @@ export function drawBattlefieldMap(canvas, engine, expanded = false) {
     ctx.stroke();
     if (marker.label) {
       ctx.fillStyle = '#102129';
-      ctx.font = expanded ? 'bold 13px system-ui' : 'bold 8px system-ui';
+      ctx.font = 'bold 8px system-ui';
       ctx.fillText(marker.label, x, y);
     }
   }
@@ -155,7 +149,7 @@ export function drawBattlefieldMap(canvas, engine, expanded = false) {
   if (!player.alive) return;
   const view = player.activeDrone?.alive ? player.activeDrone : player;
   const heading = view !== player ? view.yaw : player.vehicle?.yaw ?? engine.cameraRig.yaw;
-  const r = expanded ? 12 : 6;
+  const r = 6;
   ctx.save();
   ctx.translate(plot(view.position.x), plot(view.position.z));
   ctx.rotate(Math.PI - heading);
@@ -178,25 +172,20 @@ export class BattlefieldMap {
     this.overlay = document.getElementById('battlefield-map-overlay');
     this.canvas = document.getElementById('battlefield-map-canvas');
     this.title = document.getElementById('battlefield-map-title');
-    this.status = document.getElementById('battlefield-map-status');
     this.closeButton = document.getElementById('btn-close-battlefield-map');
     this.closeButton.addEventListener('click', () => engine.setBattlefieldMapOpen(false));
   }
 
   setOpen(open) {
     this.overlay.classList.toggle('hidden', !open);
-    if (open) {
-      this.title.textContent = this.engine.terrain.mapDef.name;
-      this.refresh();
-      this.closeButton.focus();
+    if (!open) return;
+    const terrain = this.engine.terrain;
+    if (terrain !== this.terrain) {
+      this.terrain = terrain;
+      this.title.textContent = terrain.mapDef.name;
+      drawTerrainMap(this.canvas, terrain);
+      drawGrid(this.canvas.getContext('2d'), this.canvas.width, terrain.halfSize);
     }
-  }
-
-  refresh(now = performance.now()) {
-    const mode = this.engine.mode.getHUDStatus();
-    const text = `${mode.modeTitle} · Blue ${mode.blueScore} / Red ${mode.redScore}`;
-    if (this.status.textContent !== text) this.status.textContent = text;
-    drawBattlefieldMap(this.canvas, this.engine, true);
-    this.nextRefresh = now + 50;
+    this.closeButton.focus();
   }
 }

@@ -1070,7 +1070,6 @@ export class GameEngine {
         this.deploymentUI.update(state);
       }
       this.hud.update(dt, this);
-      if (this.battlefieldMapOpen && now >= this.battlefieldMap.nextRefresh) this.battlefieldMap.refresh(now);
     }
 
     this.renderer.render(this.scene, this.camera);

@@ -1,4 +1,4 @@
-import { drawBattlefieldMap } from './BattlefieldMap.js';
+import { drawMinimap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { objectiveStatus } from './TacticalDeployment.js';
 import { WEAPON_LIST, SHOP_CONSUMABLES } from '../registries/weapons.js';
@@ -439,7 +439,7 @@ export class HUD {
     }
 
     if (engine.settings.showMinimap && !engine.battlefieldMapOpen && now >= this._nextRadarRefresh) {
-      drawBattlefieldMap(this.minimapCanvas, engine);
+      drawMinimap(this.minimapCanvas, engine);
       this._nextRadarRefresh = now + 65;
     }
   }

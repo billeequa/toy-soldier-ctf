@@ -490,26 +490,16 @@
     <div id="battlefield-map-overlay" class="overlay hidden">
       <section class="battlefield-map-card" role="dialog" aria-modal="true" aria-labelledby="battlefield-map-title">
         <header class="battlefield-map-header">
-          <div>
-            <h2 id="battlefield-map-title">Battlefield map</h2>
-            <p id="battlefield-map-status"></p>
-          </div>
+          <h2 id="battlefield-map-title">Battlefield map</h2>
           <div class="battlefield-map-actions">
             <button type="button" class="btn-small" data-fullscreen>Fullscreen</button>
             <button type="button" class="btn-small" id="btn-close-battlefield-map">Close map <kbd>Tab</kbd></button>
           </div>
         </header>
         <div class="battlefield-map-plot">
-          <canvas id="battlefield-map-canvas" width="600" height="600" aria-label="Live battlefield terrain, players, airbases, and objectives"></canvas>
+          <canvas id="battlefield-map-canvas" width="600" height="600" aria-label="Battlefield landscape with a coordinate grid"></canvas>
           <span class="map-north" aria-label="North">↑ N</span>
         </div>
-        <footer class="battlefield-map-legend" aria-label="Map legend">
-          <span><i class="map-key-player">▲</i> You</span>
-          <span><i class="map-key-blue">●</i> Blue</span>
-          <span><i class="map-key-red">●</i> Red</span>
-          <span><i>◆</i> Objective</span>
-          <span><i>H</i> Airbase</span>
-        </footer>
       </section>
     </div>
 

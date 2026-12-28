@@ -42,7 +42,6 @@ def map_and_display_controls(page):
     page.keyboard.press("Tab")
     expect(large_map).to_be_visible()
     expect(large_map.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
-    expect(large_map.locator("#battlefield-map-status")).to_contain_text("CAPTURE THE FLAG")
     expect(scoreboard).to_be_hidden()
     assert page.evaluate("""() => {
       const e = window.__TOY_SOLDIER_ENGINE__;
@@ -50,6 +49,15 @@ def map_and_display_controls(page):
       return pixel[3] === 255 && !e.paused;
     }""")
     page.wait_for_function("() => !document.pointerLockElement")
+    terrain_view = large_map.locator("canvas").evaluate("(canvas) => canvas.toDataURL()")
+    page.evaluate("""() => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const place = (unit, x, z) => unit.position.set(x, e.terrain.getHeight(x, z), z);
+      const opponent = e.soldiers.find((unit) => unit.team === 'red');
+      place(opponent, 47, -17);
+      place(e.player, -84, -100);
+      e.mode.flags.red.position.set(33, 10, 31);
+    }""")
     large_map.get_by_role("button", name="Fullscreen", exact=True).click()
     page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
     expect(large_map).to_be_visible()
@@ -66,6 +74,7 @@ def map_and_display_controls(page):
 
     page.keyboard.press("Tab")
     expect(large_map).to_be_visible()
+    assert large_map.locator("canvas").evaluate("(canvas) => canvas.toDataURL()") == terrain_view
     large_map.get_by_role("button", name="Close map", exact=False).click()
     expect(large_map).to_be_hidden()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
@@ -82,7 +91,7 @@ def map_and_display_controls(page):
 
     page.evaluate("localStorage.removeItem('toy_soldier_settings_v2')")
     page.reload()
-    print("PASS live Tab map, pointer-lock return, K scoreboard, native fullscreen, and paced 144 FPS settings")
+    print("PASS terrain-only Tab map, pointer-lock return, K scoreboard, native fullscreen, and paced 144 FPS settings")
 
 
 def interactive_controls(page):
@@ -103,7 +112,7 @@ def interactive_controls(page):
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.keyboard.press("Tab")
     expect(page.locator("#battlefield-map-overlay")).to_be_visible()
-    expect(page.locator("#battlefield-map-status")).to_contain_text("CONQUEST")
+    expect(page.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
     page.keyboard.press("Tab")
     expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
 
@@ -191,10 +200,10 @@ def interactive_original_modes(page):
         page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
         page.keyboard.press("Tab")
         expect(page.locator("#battlefield-map-overlay")).to_be_visible()
-        expect(page.locator("#battlefield-map-status")).to_contain_text(hud_name)
+        expect(page.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
         page.keyboard.press("Tab")
         expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
-    print("PASS menu-driven CTF and Team Deathmatch starts and live maps")
+    print("PASS menu-driven CTF and Team Deathmatch starts and terrain maps")
 
 
 def regression_scenarios(page):

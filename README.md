@@ -44,16 +44,16 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 | `E` | Enter / Exit Jeep or Helicopter |
 | `F` | Switch vehicle seat / Open the hangar loadout from outside a parked friendly helicopter |
 | `B` | Open / Close Point Shop & Live Model Swapper |
-| `Tab` | Open or close the live battlefield map |
+| `Tab` | Open or close the terrain map |
 | `K` | Hold to view the scoreboard |
-| `F10` | Toggle game fullscreen. Fullscreen buttons are also available in the menu, Settings, and the live map. |
+| `F10` | Toggle game fullscreen. Fullscreen buttons are also available in the menu, Settings, and the terrain map. |
 | `Esc` | Pause / Change Map, Mode, or Model |
 
 ## Display and FPS
 
 The game targets up to 144 FPS by default. Under **Settings → Graphics & FPS**, choose **Performance (144 FPS)** to set the cap to 144 and lower render scale, shadows, foliage, and draw distance. Select a different limit there if you prefer. Actual FPS depends on your display refresh rate, browser, and hardware.
 
-The corner minimap remains available while playing and can be disabled in **Controls & HUD**. **Tab** opens the full battlefield map in every mode. Conquest deployment continues to handle spawn selection.
+The corner minimap remains available while playing and can be disabled in **Controls & HUD**. **Tab** opens the landscape, grid, north arrow, and scale in every mode. Conquest deployment continues to handle spawn selection.
 
 ## Gameplay regression checks
 
