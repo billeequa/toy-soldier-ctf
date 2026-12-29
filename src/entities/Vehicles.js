@@ -41,6 +41,73 @@ export class BaseVehicle {
     this.mesh.position.copy(this.position);
     this.mesh.rotation.y = this.yaw;
     this.scene.add(this.mesh);
+    this._ramCooldowns = new Map();
+    this._teamColorBindings = [];
+  }
+
+  _registerTeamMaterial(material, { neutral, blue, red }) {
+    this._teamColorBindings.push({ material, neutral, blue, red });
+    return material;
+  }
+
+  getOccupiedTeam() {
+    for (let i = 0; i < this.occupants.length; i++) {
+      if (this.occupants[i]) return this.occupants[i].team;
+    }
+    return null;
+  }
+
+  syncTeamVisuals() {
+    const activeTeam = this.getOccupiedTeam();
+    for (let i = 0; i < this._teamColorBindings.length; i++) {
+      const b = this._teamColorBindings[i];
+      b.material.color.setHex(activeTeam === 'blue' ? b.blue : activeTeam === 'red' ? b.red : b.neutral);
+    }
+  }
+
+  _checkRoadkill(dt, engine, {
+    minSpeed = 5.5,
+    hitRadius = 2.6,
+    baseDamage = 55,
+    speedDamageMult = 4.5,
+    weaponName = 'Vehicle Ram',
+    extraPos = null,
+    extraRadius = 2.1,
+  } = {}) {
+    for (const [id, cd] of this._ramCooldowns) {
+      if (cd - dt <= 0) this._ramCooldowns.delete(id);
+      else this._ramCooldowns.set(id, cd - dt);
+    }
+    const driver = this.occupants[0];
+    const absSpd = Math.abs(this.speed ?? 0);
+    if (!driver || absSpd < minSpeed) return;
+
+    const sign = (this.speed ?? 0) >= 0 ? 1 : -1;
+    const fx = Math.sin(this.yaw) * sign;
+    const fz = Math.cos(this.yaw) * sign;
+
+    for (const s of engine.soldiers) {
+      if (!s.alive || s.vehicle || s.team === driver.team) continue;
+      if (this._ramCooldowns.has(s.id)) continue;
+
+      const dy = Math.abs(s.position.y - this.position.y);
+      if (dy > 3.2) continue;
+
+      const mainDist = Math.hypot(s.position.x - this.position.x, s.position.z - this.position.z);
+      const hitMain = mainDist < hitRadius;
+      const hitExtra = extraPos && Math.hypot(s.position.x - extraPos.x, s.position.z - extraPos.z) < extraRadius;
+      if (!hitMain && !hitExtra) continue;
+
+      this._ramCooldowns.set(s.id, 0.55);
+      const dmg = Math.round(baseDamage + Math.max(0, absSpd - minSpeed) * speedDamageMult);
+      const push = Math.min(20, 9 + absSpd * 0.65);
+      const kb = new THREE.Vector3(fx * push, Math.min(11, 5.5 + absSpd * 0.25), fz * push);
+      const impactPt = new THREE.Vector3(s.position.x, s.position.y + 0.95, s.position.z);
+      s.takeDamage(dmg, driver, weaponName, kb, engine, impactPt, false);
+      engine.effects.spawnImpact(impactPt, 0xd6d3c4, 6);
+      engine.sound.playWorldImpact('metal', impactPt, 0.45, 70);
+      if (driver.isPlayer) engine.cameraRig.addShake(0.18);
+    }
   }
 
   getCenter() {
@@ -87,6 +154,7 @@ export class BaseVehicle {
     soldier.seatIndex = seat;
     soldier.parachuting = false;
     soldier.velocity.set(0, 0, 0);
+    this.syncTeamVisuals();
     return true;
   }
 
@@ -122,6 +190,7 @@ export class BaseVehicle {
     soldier.velocity.set(0, 3.5, 0);
     soldier.onGround = false;
     if (soldier.rig) soldier.rig.root.visible = true;
+    this.syncTeamVisuals();
   }
 
   takeDamage(amount, attacker, weaponName, engine, isExplosive = false) {
@@ -190,6 +259,7 @@ export class BaseVehicle {
     this.mesh.visible = true;
     this.mesh.position.copy(this.position);
     this.mesh.rotation.set(0, this.yaw, 0);
+    this.syncTeamVisuals();
   }
 
   dispose() {
@@ -234,17 +304,21 @@ export class JeepVehicle extends BaseVehicle {
 
   _buildMesh() {
     const metalTex = getMilitaryMetalTextures();
-    const paintHex = this.team === 'blue' ? 0x537b97 : 0x91504a;
-    const stripeHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const paintMat = new THREE.MeshStandardMaterial({
-      color: paintHex,
-      map: metalTex.map,
-      bumpMap: metalTex.bump,
-      bumpScale: 0.08,
-      roughness: 0.62,
-      metalness: 0.22,
-    });
-    const stripeMat = new THREE.MeshStandardMaterial({ color: stripeHex, map: metalTex.map, roughness: 0.52, metalness: 0.16 });
+    const paintMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x676b62,
+        map: metalTex.map,
+        bumpMap: metalTex.bump,
+        bumpScale: 0.08,
+        roughness: 0.62,
+        metalness: 0.22,
+      }),
+      { neutral: 0x676b62, blue: 0x3f6f96, red: 0x94433d }
+    );
+    const stripeMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x949a90, map: metalTex.map, roughness: 0.52, metalness: 0.16 }),
+      { neutral: 0x949a90, blue: 0x2563eb, red: 0xdc2626 }
+    );
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.72, metalness: 0.3 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x707e8c, roughness: 0.38, metalness: 0.68 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
@@ -501,16 +575,13 @@ export class JeepVehicle extends BaseVehicle {
       this.speed *= 0.45;
     }
 
-    if (Math.abs(this.speed) > 11 && this.occupants[0]) {
-      const driver = this.occupants[0];
-      for (const s of engine.soldiers) {
-        if (!s.alive || s.vehicle || s.team === driver.team) continue;
-        if (s.position.distanceTo(this.position) < 2.5) {
-          const kb = new THREE.Vector3(forwardX * 13, 8, forwardZ * 13);
-          s.takeDamage(55, driver, 'Jeep Ram', kb, engine);
-        }
-      }
-    }
+    this._checkRoadkill(dt, engine, {
+      minSpeed: 6.2,
+      hitRadius: 2.55,
+      baseDamage: 56,
+      speedDamageMult: 5.4,
+      weaponName: 'Jeep Roadkill',
+    });
 
     const groundY = terrain.getHeight(this.position.x, this.position.z);
     this.position.y = damp(this.position.y, groundY + 0.04, 22, dt);
@@ -629,24 +700,28 @@ export class HelicopterVehicle extends BaseVehicle {
 
   _buildAlouetteIIIMesh() {
     const metalTex = getMilitaryMetalTextures();
-    const teamHex = this.team === 'blue' ? 0x1d4ed8 : 0xb91c1c;
-    const bodyHex = this.team === 'blue' ? 0x41647a : 0x7a4238;
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: bodyHex,
-      map: metalTex.map,
-      bumpMap: metalTex.bump,
-      bumpScale: 0.06,
-      roughness: 0.28,
-      metalness: 0.56,
-      envMapIntensity: 1.55,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: teamHex,
-      map: metalTex.map,
-      roughness: 0.26,
-      metalness: 0.44,
-      envMapIntensity: 1.45,
-    });
+    const bodyMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x636b70,
+        map: metalTex.map,
+        bumpMap: metalTex.bump,
+        bumpScale: 0.06,
+        roughness: 0.28,
+        metalness: 0.56,
+        envMapIntensity: 1.55,
+      }),
+      { neutral: 0x636b70, blue: 0x356185, red: 0x853b32 }
+    );
+    const accentMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x939ba2,
+        map: metalTex.map,
+        roughness: 0.26,
+        metalness: 0.44,
+        envMapIntensity: 1.45,
+      }),
+      { neutral: 0x939ba2, blue: 0x2563eb, red: 0xdc2626 }
+    );
     const steelMat = new THREE.MeshStandardMaterial({
       color: 0xbcc7d4,
       roughness: 0.16,
@@ -1196,9 +1271,9 @@ export class HelicopterVehicle extends BaseVehicle {
   }
 
   canService(soldier, terrain) {
-    const airfield = terrain.airfields[this.team];
-    return this.alive && this.hasOpenSeat() && soldier.alive && !soldier.vehicle &&
-      !soldier.parachuting && !soldier.activeDrone && this.team === soldier.team &&
+    const airfield = terrain.airfields[soldier.team];
+    return Boolean(airfield) && this.alive && this.hasOpenSeat() && !this.hasEnemyOccupant(soldier.team) &&
+      soldier.alive && !soldier.vehicle && !soldier.parachuting && !soldier.activeDrone &&
       airfield.isServiceArea(this.position) && this.altitudeAGL < 1.3 &&
       this.velocity.lengthSq() < 2.25 && this.position.distanceToSquared(soldier.position) < 7 ** 2;
   }

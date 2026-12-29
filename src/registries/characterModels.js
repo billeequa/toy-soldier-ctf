@@ -12,6 +12,8 @@ import { getCamoUniformTexture, getSoldierFaceTexture } from '../world/Textures.
 function animateRealisticSoldier(rig, state, dt) {
   const {
     moveRatio,
+    localForward = 0,
+    localRight = 0,
     onGround,
     inVehicle,
     velY = 0,
@@ -69,8 +71,8 @@ function animateRealisticSoldier(rig, state, dt) {
 
   if (!onGround) {
     rig.visual.position.y += (0 - rig.visual.position.y) * Math.min(1, dt * 12);
-    rig.visual.rotation.z *= Math.max(0, 1 - dt * 12);
-    rig.visual.rotation.x += (0.08 - rig.visual.rotation.x) * Math.min(1, dt * 8);
+    rig.visual.rotation.z += (localRight * 0.16 - rig.visual.rotation.z) * Math.min(1, dt * 10);
+    rig.visual.rotation.x += (localForward * 0.16 + 0.05 - rig.visual.rotation.x) * Math.min(1, dt * 10);
     rig.leftLeg.rotation.x += (-0.38 - rig.leftLeg.rotation.x) * Math.min(1, dt * 10);
     rig.rightLeg.rotation.x += (0.22 - rig.rightLeg.rotation.x) * Math.min(1, dt * 10);
     if (rig.leftKnee) rig.leftKnee.rotation.x += (0.65 - rig.leftKnee.rotation.x) * Math.min(1, dt * 10);
@@ -93,10 +95,11 @@ function animateRealisticSoldier(rig, state, dt) {
     const bob = Math.abs(c) * 0.032 * m * (1 - crouchBlend * 0.6) - crouchDrop;
     rig.visual.position.y += (bob - rig.visual.position.y) * Math.min(1, dt * 22);
 
-    // Clean athletic forward sprint lean, virtually zero side tilt
-    const forwardLean = 0.075 * m + crouchLean;
-    rig.visual.rotation.x += (forwardLean - rig.visual.rotation.x) * Math.min(1, dt * 14);
-    rig.visual.rotation.z += (-s * 0.025 * m - rig.visual.rotation.z) * Math.min(1, dt * 14);
+    // Lean noticeably in the exact direction the character is running/strafing!
+    const forwardLean = localForward * 0.22 + crouchLean;
+    const lateralLean = localRight * 0.20 - s * 0.02 * m;
+    rig.visual.rotation.x += (forwardLean - rig.visual.rotation.x) * Math.min(1, dt * 13);
+    rig.visual.rotation.z += (lateralLean - rig.visual.rotation.z) * Math.min(1, dt * 13);
     if (rig.upperBody) {
       rig.upperBody.rotation.y += (s * 0.07 * m - rig.upperBody.rotation.y) * Math.min(1, dt * 14);
     }

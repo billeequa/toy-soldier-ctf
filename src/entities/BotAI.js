@@ -63,7 +63,7 @@ export class BotAI {
       return;
     }
 
-    // Bots occasionally launch single-use enemy/ally FPV Strike Drones from cover!
+    // Bots occasionally launch enemy/ally Fixed-Wing Delta Kamikaze OR Quad FPV Strike Drones!
     if (
       !ordered &&
       this.droneLaunchCooldown <= 0 &&
@@ -73,7 +73,18 @@ export class BotAI {
       engine.drones &&
       engine.drones.drones.length < 3
     ) {
-      this.droneLaunchCooldown = 26 + Math.random() * 24;
+      this.droneLaunchCooldown = 28 + Math.random() * 24;
+      const airfield = engine.terrain?.airfields?.[s.team];
+      const deltaReady = Boolean(airfield && engine.drones.deltaCooldown[s.team] <= 0);
+      if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.35))) {
+        const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
+        if (launched) {
+          if (s.team === 'red' && engine.player) {
+            engine.hud.showBanner('⚠ ENEMY FIXED-WING KAMIKAZE DRONE INBOUND! SHOOT IT DOWN!', 3.0);
+          }
+          return;
+        }
+      }
       if (s.team === 'red' || Math.random() < 0.35) {
         engine.drones.launchDrone(s, s.yaw, 0.25, true);
         if (s.team === 'red' && engine.player) {
@@ -231,17 +242,19 @@ export class BotAI {
     const aa = s.vehicle;
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
-    // Find any airborne enemy helicopter!
-    let enemyHeli = null;
-    let bestD = 300;
+    // Find any airborne enemy-occupied helicopter with direct LOS!
+    let enemyAirPos = null;
+    let bestD = 310;
+    const turretOrigin = aa.getTurretEyePos(new THREE.Vector3());
     for (const v of engine.vehicles) {
       if (v.type !== 'helicopter' || !v.alive) continue;
-      const enemyOwned = (v.occupants[0] && v.occupants[0].team !== s.team) || (!v.occupants[0] && v.team !== s.team && v.altitudeAGL > 4);
-      if (!enemyOwned) continue;
-      const d = aa.trailerPos.distanceTo(v.position);
-      if (d < bestD) {
+      const occTeam = v.getOccupiedTeam();
+      if (!occTeam || occTeam === s.team || v.altitudeAGL < 4) continue;
+      const center = v.getCenter();
+      const d = turretOrigin.distanceTo(center);
+      if (d < bestD && aa.hasDirectLOS(turretOrigin, center, engine.terrain)) {
         bestD = d;
-        enemyHeli = v;
+        enemyAirPos = center;
       }
     }
 
@@ -261,30 +274,17 @@ export class BotAI {
         aa.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.4)), false);
       }
     } else {
-      // AA Trailer Operator: track enemy helicopter (or fallback ground target for Flak!)
-      const targetPos = enemyHeli
-        ? enemyHeli.getCenter()
-        : aa.aaKind === 'flak' && this.targetEnemy && this.targetEnemy.alive
-          ? this.targetEnemy.position.clone().add(new THREE.Vector3(0, 1.0, 0))
-          : null;
+      // SAM Trailer Operator: tracks enemy helicopters with direct LOS and fires once locked!
+      const targetPos = enemyAirPos;
 
       if (targetPos) {
-        const origin = aa.getTurretEyePos(new THREE.Vector3());
-        const to = new THREE.Vector3().subVectors(targetPos, origin);
+        const to = new THREE.Vector3().subVectors(targetPos, turretOrigin);
         const yaw = Math.atan2(to.x, to.z);
         const pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
         aa.setTurretAim(yaw, pitch);
 
-        if (aa.aaKind === 'sam') {
-          if (aa.lockTimer >= aa.lockRequired) {
-            aa.fireAA(engine);
-          }
-        } else {
-          // Flak fires whenever barrels are roughly aligned with target!
-          const aimDot = aa.getTurretForward().dot(to.normalize());
-          if (aimDot > 0.94 && origin.distanceTo(targetPos) < 230) {
-            aa.fireAA(engine);
-          }
+        if (aa.lockTimer >= aa.lockRequired) {
+          aa.fireAA(engine);
         }
       } else {
         // Slowly scan the skies
@@ -387,22 +387,55 @@ export class BotAI {
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
+    const side = s.id % 2 === 0 ? 1 : -1;
     let steer = 0;
     let throttle = 0;
-    if (distance > 12) {
-      const side = s.id % 2 === 0 ? 1 : -1;
-      for (const offset of [0, 0.60 * side, -0.60 * side, 1.05 * side, -1.05 * side]) {
+
+    // Automatic unstick recovery if a tank ever gets wedged against a wreck, wall, or allied vehicle!
+    this._tankReverseTimer = Math.max(0, (this._tankReverseTimer || 0) - dt);
+    if (distance > 14 && Math.abs(tank.speed) < 0.8 && this._tankReverseTimer <= 0) {
+      this._tankStuckTimer = (this._tankStuckTimer || 0) + dt;
+      if (this._tankStuckTimer > 1.0) {
+        this._tankReverseTimer = 1.15;
+        this._tankStuckTimer = 0;
+        this._tankAvoidSign = -(this._tankAvoidSign || side);
+      }
+    } else if (Math.abs(tank.speed) >= 1.5) {
+      this._tankStuckTimer = 0;
+    }
+
+    const vehicleBlocked = (px, pz) => engine.vehicles.some((v) => {
+      if (v === tank || !v.alive || Math.abs(v.position.y - tank.position.y) > 4) return false;
+      const r = v.hitRadius + 2.8;
+      if (Math.hypot(v.position.x - px, v.position.z - pz) < r) return true;
+      if (v.type === 'aa_truck' && v.trailerPos && Math.hypot(v.trailerPos.x - px, v.trailerPos.z - pz) < 4.5) return true;
+      return false;
+    });
+
+    if (this._tankReverseTimer > 0) {
+      throttle = -0.85;
+      steer = this._tankAvoidSign || side;
+    } else if (distance > 12) {
+      const sgn = this._tankAvoidSign || side;
+      let foundRoute = false;
+      for (const offset of [0, 0.45 * sgn, -0.45 * sgn, 0.9 * sgn, -0.9 * sgn, 1.35 * sgn, -1.35 * sgn, 1.85 * sgn, -1.85 * sgn]) {
         const look = targetHeading + offset;
-        const probe = tank.position.clone();
-        probe.x += Math.sin(look) * Math.min(distance, 7);
-        probe.z += Math.cos(look) * Math.min(distance, 7);
-        const floor = engine.terrain.getHeight(probe.x, probe.z);
-        probe.y = floor + 0.9;
-        if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.35)) continue;
+        const probeDist = Math.min(distance, 7.5);
+        const px = tank.position.x + Math.sin(look) * probeDist;
+        const pz = tank.position.z + Math.cos(look) * probeDist;
+        const floor = engine.terrain.getHeight(px, pz);
+        const probe = new THREE.Vector3(px, floor + 0.9, pz);
+        if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.65) || vehicleBlocked(px, pz)) continue;
         const delta = Math.atan2(Math.sin(look - tank.yaw), Math.cos(look - tank.yaw));
-        steer = THREE.MathUtils.clamp(delta * 1.9, -1, 1);
-        throttle = Math.abs(delta) < 1.05 ? Math.min(1.0, distance / 12) : 0;
+        steer = THREE.MathUtils.clamp(delta * 2.1, -1, 1);
+        throttle = Math.abs(delta) < 1.15 ? Math.min(1.0, Math.max(0.55, distance / 12)) : 0.2;
+        foundRoute = true;
         break;
+      }
+      if (!foundRoute) {
+        // Turn and back out instead of freezing dead in place!
+        throttle = -0.7;
+        steer = sgn;
       }
     }
     tank.setDriveInput(throttle, steer, distance <= 12);
@@ -480,29 +513,32 @@ export class BotAI {
         }
       }
 
-      // Priority 2: Team vehicles — BOTH teams eagerly crew Sherman tanks for big tank battles!
-      if (v.team !== s.team) continue;
+      // Priority 2: Any unoccupied neutral vehicle is up for grabs by either team!
+      // Bots can grab any neutral vehicle nearby (< 42m), or their home-side vehicles at normal base range.
+      const isHomeSide = v.team === s.team;
+      const distToVeh = s.position.distanceTo(v.position);
+      if (!isHomeSide && (v.occupants.some(Boolean) || distToVeh > 42)) continue;
 
       const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
-      if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && s.position.distanceTo(v.position) < 88) {
-        // Leave a blue tank open only if the player is standing right beside it (< 18m)
+      if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && distToVeh < (isHomeSide ? 88 : 42)) {
+        // Leave a tank open only if the player is standing right beside it (< 18m)
         const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
         if (!playerClaiming) return { veh: v, preferDriver: true };
       }
 
-      // Leave non-tank Blue vehicles open when player is on foot right near base
-      if (s.team === 'blue' && playerOnFoot) {
+      // Leave non-tank vehicles open for player when player is on foot nearby
+      if (s.team === 'blue' && playerOnFoot && isHomeSide) {
         if (v.type === 'aa_truck' && !v.occupants[1] && s.position.distanceTo(v.trailerPos) < 28 && this.vehicleRole === 'aa') {
-          const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.team === 'red' && h.altitudeAGL > 6);
+          const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() === 'red' && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
         }
         continue;
       }
 
-      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red')) {
-        if (s.team === 'blue' && engine.teamSize < 10) continue;
-        if (conquest && s.team === 'red') continue;
-        if (s.position.distanceTo(v.position) < 55) {
+      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red' || !isHomeSide)) {
+        if (s.team === 'blue' && isHomeSide && engine.teamSize < 10) continue;
+        if (conquest && s.team === 'red' && isHomeSide) continue;
+        if (distToVeh < (isHomeSide ? 55 : 42)) {
           return { veh: v, preferDriver: true };
         }
       }

@@ -14,6 +14,14 @@ export class Airfield {
     this.y = Math.max(map.getHeight(0, this.z), (map.waterLevel ?? 0) + 3);
     this.walls = [];
     this.spawn = new THREE.Vector3(this.x, this.y + 0.35, this.z);
+    // Open UAV Pilot Shack positioned in the back-right of the hangar (open to hangar bay so pilot stays vulnerable!)
+    this.shackPos = new THREE.Vector3(this.x + 6.45, this.y + 0.16, this.z + this.facing * -23.6);
+  }
+
+  isNearPilotShack(soldier) {
+    if (!soldier || !soldier.alive || soldier.vehicle || soldier.parachuting || soldier.activeDrone) return false;
+    if (soldier.team !== this.team) return false;
+    return soldier.position.distanceTo(this.shackPos) <= 4.6;
   }
 
   grade(x, z, height) {
@@ -158,7 +166,66 @@ export class Airfield {
       box(0.14, 0.015, 13.2, x, 0.165, -HANGAR_OFFSET, paint);
       box(0.22, 0.12, 6.2, x, 7.22, -HANGAR_OFFSET, fixtures);
     }
+
+    // Open UAV Pilot Shack tucked into the back-right corner of the hangar:
+    // Front & side observation bay stay WIDE OPEN to the hangar so pilots operating drones remain vulnerable!
+    this._buildPilotShack(group, terrain, box, blue, trim, insignia, paint);
+
     this._buildAccess(terrain, asphalt, paint);
+  }
+
+  _buildPilotShack(group, terrain, box, blue, trim, insignia, paint) {
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x3f4750, roughness: 0.78, metalness: 0.25 });
+    const deskMat = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.55, metalness: 0.45 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1d242c, roughness: 0.5, metalness: 0.65 });
+    const screenGreen = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const screenCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const ledRed = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const dishMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.62 });
+
+    const sx = 6.45;
+    const sz = -24.1;
+
+    // Low concrete/steel floor platform (walk right up, zero door blocking entrance!)
+    box(4.6, 0.16, 4.9, sx, 0.16, sz, deckMat);
+    // Overhead shack canopy roof (open front & open left doorway into hangar!)
+    box(4.7, 0.22, 5.1, sx, 3.15, sz, trim);
+    // Low knee-wall on left hangar-facing side with open walk-in doorway + open waist-high firing line!
+    box(0.22, 1.05, 2.3, sx - 2.25, 0.7, sz - 1.25, trim, true);
+    // Corner support posts only — leaves front & side completely open to hangar sightlines & fire!
+    box(0.2, 3.05, 0.2, sx - 2.25, 1.65, sz + 2.35, frameMat);
+    box(0.2, 3.05, 0.2, sx - 2.25, 1.65, sz - 2.35, frameMat);
+    box(0.2, 3.05, 0.2, sx + 2.2, 1.65, sz + 2.35, frameMat);
+
+    // UAV Ground Control Station (GCS) desk against back hangar wall
+    box(3.2, 0.92, 0.95, sx, 0.68, sz - 1.85, deskMat, true);
+    // Dual tactical FLIR/radar monitors + rugged flight stick & keyboard
+    box(1.15, 0.68, 0.09, sx - 0.75, 1.52, sz - 2.08, frameMat);
+    box(1.02, 0.56, 0.04, sx - 0.75, 1.52, sz - 2.02, screenGreen);
+    box(1.15, 0.68, 0.09, sx + 0.62, 1.52, sz - 2.08, frameMat);
+    box(1.02, 0.56, 0.04, sx + 0.62, 1.52, sz - 2.02, screenCyan);
+    box(0.12, 0.34, 0.12, sx + 0.22, 1.28, sz - 1.55, frameMat); // flight joystick
+    box(0.58, 0.06, 0.26, sx - 0.42, 1.17, sz - 1.55, frameMat); // keyboard
+    // Radio telemetry tower rack beside desk
+    box(0.75, 2.1, 0.78, sx + 1.75, 1.28, sz - 1.85, frameMat);
+    box(0.12, 0.12, 0.06, sx + 1.6, 2.05, sz - 1.44, ledRed);
+    box(0.12, 0.12, 0.06, sx + 1.82, 2.05, sz - 1.44, screenGreen);
+    // Team accent stripe on shack header
+    box(4.5, 0.14, 0.16, sx, 3.02, sz + 2.48, insignia);
+
+    // Overhead UAV Pilot Shack sign facing right down the open hangar bay!
+    const shackSign = fieldSign('UAV PILOT SHACK', '[E] Delta-Wing Kamikaze Drone', blue ? '#7dd3fc' : '#fca5a5', 3.4);
+    shackSign.position.set(sx, 3.48, this.facing * (sz + 2.58));
+    shackSign.rotation.y = blue ? 0 : Math.PI;
+    group.add(shackSign);
+
+    // Satellite uplink antenna dish mounted on the hangar roof directly above the pilot shack!
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.45, 8), frameMat);
+    mast.position.set(sx, 8.45, this.facing * sz);
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.28, 0.34, 16), dishMat);
+    dish.position.set(sx, 9.25, this.facing * sz);
+    dish.rotation.x = this.facing * 0.55;
+    group.add(mast, dish);
   }
 
   _buildAccess(terrain, asphalt, paint) {

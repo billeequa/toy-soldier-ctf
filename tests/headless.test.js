@@ -47,7 +47,7 @@ for (const mapId of MAPS) {
       assert.equal(sim.renderer, undefined);
       assert.equal(sim.soldiers.length, 10);
       assert.equal(sim.bots.length, 9);
-      assert.equal(sim.vehicles.length, 12);
+      assert.equal(sim.vehicles.length, 10);
       assert.equal(sim.terrain.obstacles.length > 50, true);
       if (modeId === 'conquest') {
         assert.equal(sim.deployment.choice, 'blue-base');
@@ -174,7 +174,7 @@ test('full 20v20 battle at 30 Hz and vehicle waves', t => {
   advance(sim, 1050);
   assert.equal(sim.soldiers.length, 40);
   assert.equal(sim.tick, 1050);
-  assert.ok(sim.vehicles.length >= 12);
+  assert.ok(sim.vehicles.length >= 10);
   for (const group of sim.fleet.classes) {
     assert.ok(sim.vehicles.filter(v => v.fleetClass === group.kind && v.alive).length <= 5);
   }

@@ -5,6 +5,7 @@ const MAX_PARTICLES = 640;
 const MAX_FLASHES = 24;
 const MAX_CONTACT_SHADOWS = 48;
 const MAX_PUFFS = 128;
+const MAX_PRECIP = 520;
 const SURFACE_DUST = {
   concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
 };
@@ -150,8 +151,34 @@ export class EffectsManager {
     this._quality = 'full';
     this._air = AIR.loam;
     this._weatherClock = 0;
+    this._weatherPhase = 0;
+    this._weatherKind = 'rain';
+    this._weatherIntensity = 0.8;
+    this._dynamicWeather = true;
     this._weatherPosition = new THREE.Vector3();
     scene.add(this._puffMesh);
+
+    // 4. Single LineSegments draw call for intense 3D Rain / Blizzard / Sandstorm streaks!
+    this._precipPos = new Float32Array(MAX_PRECIP * 6);
+    this._precipState = new Float32Array(MAX_PRECIP * 3); // x, y, z offsets relative to camera volume
+    for (let i = 0; i < MAX_PRECIP; i++) {
+      this._precipState[i * 3] = (Math.random() - 0.5) * 68;
+      this._precipState[i * 3 + 1] = Math.random() * 34;
+      this._precipState[i * 3 + 2] = (Math.random() - 0.5) * 68;
+    }
+    const prGeo = new THREE.BufferGeometry();
+    prGeo.setAttribute('position', new THREE.BufferAttribute(this._precipPos, 3));
+    prGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 600);
+    this._precipMat = new THREE.LineBasicMaterial({
+      color: 0xd6ecff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this._precipLines = new THREE.LineSegments(prGeo, this._precipMat);
+    this._precipLines.frustumCulled = false;
+    this._precipLines.visible = false;
+    scene.add(this._precipLines);
   }
 
   clear() {
@@ -181,14 +208,25 @@ export class EffectsManager {
     if (quality === 'off') {
       for (const puff of this._puffs) puff.life = 0;
       this._puffMesh.count = 0;
+      this._precipLines.visible = false;
     }
   }
 
   setAtmosphere(terrain) {
     this._air = AIR[terrain.mapDef.groundStyle] ?? AIR.loam;
+    const atmo = terrain.atmosphere;
+    this._weatherKind = atmo?.weatherKind ?? 'rain';
+    this._weatherIntensity = atmo?.weatherIntensity ?? 0.8;
+    this._dynamicWeather = Boolean(atmo?.dynamicPulse);
     this._weatherClock = 0;
     for (const puff of this._puffs) puff.life = 0;
     this._puffMesh.count = 0;
+    if (this._precipMat) {
+      const col = this._weatherKind === 'sand' ? 0xd9a872 : this._weatherKind === 'snow' ? 0xf0f8ff : (atmo?.isNight ? 0x7ea2c9 : 0xcbe4f7);
+      this._precipMat.color.setHex(col);
+      this._precipMat.opacity = this._weatherKind === 'sand' ? 0.34 : this._weatherKind === 'snow' ? 0.62 : 0.44;
+    }
+    this._precipLines.visible = this._quality !== 'off' && this._weatherIntensity > 0.05 && this._weatherKind !== 'clear';
   }
 
   _spawnPuff(pos, color, size, time, opacity, lift, drift = 1) {
@@ -207,22 +245,100 @@ export class EffectsManager {
   }
 
   updateWeather(dt, terrain, camera) {
-    if (this._quality !== 'full' || !this._air.drift) return;
-    this._weatherClock += dt;
-    if (this._weatherClock < .18) return;
-    this._weatherClock = 0;
+    if (this._quality === 'off' || this._weatherKind === 'clear' || this._weatherIntensity <= 0.02) {
+      this._precipLines.visible = false;
+      return;
+    }
+
+    this._weatherPhase += dt * 0.14;
+    const pulse = this._dynamicWeather ? (0.72 + 0.45 * Math.sin(this._weatherPhase)) : 1.0;
+    const intensity = Math.max(0.15, this._weatherIntensity * pulse);
     const near = camera.position;
-    if (terrain.isSheltered(near) || near.y - terrain.getHeight(near.x, near.z) > 15) return;
-    const snow = this._air.drift === 1;
-    const count = snow ? 3 : 1;
+    const sheltered = terrain.isSheltered(near);
+
+    // 1. Pooled 3D Diagonal Rain / Blizzard / Sandstorm Streaks around the camera!
+    this._precipLines.visible = !sheltered;
+    if (!sheltered) {
+      const qualityCap = this._quality === 'reduced' ? 0.42 : 1.0;
+      const activeCount = Math.min(MAX_PRECIP, Math.round(MAX_PRECIP * Math.min(1, intensity * 0.72) * qualityCap));
+      const isRain = this._weatherKind === 'rain';
+      const isSnow = this._weatherKind === 'snow';
+      const isSand = this._weatherKind === 'sand';
+
+      const fallSpeed = isRain ? 46 * (0.85 + intensity * 0.25) : isSnow ? 11.5 * (0.8 + intensity * 0.3) : 4.2;
+      const windX = (isSand ? 28 : isSnow ? 12 : 8.5) * intensity;
+      const windZ = (isSand ? 10 : 4.2) * intensity;
+      const lenScale = isRain ? 0.042 : isSnow ? 0.032 : 0.068;
+      const posArr = this._precipPos;
+      const st = this._precipState;
+      const halfBox = 34;
+      const heightBox = 32;
+
+      for (let i = 0; i < MAX_PRECIP; i++) {
+        const p6 = i * 6;
+        if (i >= activeCount) {
+          posArr[p6 + 1] = posArr[p6 + 4] = -9999;
+          continue;
+        }
+        const s3 = i * 3;
+        let ox = st[s3] + windX * dt;
+        let oy = st[s3 + 1] - fallSpeed * dt;
+        let oz = st[s3 + 2] + windZ * dt;
+
+        if (oy < -6) oy += heightBox;
+        if (ox > halfBox) ox -= halfBox * 2;
+        if (ox < -halfBox) ox += halfBox * 2;
+        if (oz > halfBox) oz -= halfBox * 2;
+        if (oz < -halfBox) oz += halfBox * 2;
+        st[s3] = ox;
+        st[s3 + 1] = oy;
+        st[s3 + 2] = oz;
+
+        const wx = near.x + ox;
+        const wy = near.y + oy - 8;
+        const wz = near.z + oz;
+
+        posArr[p6] = wx;
+        posArr[p6 + 1] = wy;
+        posArr[p6 + 2] = wz;
+        posArr[p6 + 3] = wx - windX * lenScale;
+        posArr[p6 + 4] = wy + fallSpeed * lenScale;
+        posArr[p6 + 5] = wz - windZ * lenScale;
+      }
+      this._precipLines.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // 2. Blowing storm mist / snow squall / sandstorm ground gusts!
+    if (this._quality !== 'full') return;
+    this._weatherClock += dt;
+    const interval = Math.max(0.075, 0.19 / Math.max(0.5, intensity));
+    if (this._weatherClock < interval) return;
+    this._weatherClock = 0;
+    if (sheltered || near.y - terrain.getHeight(near.x, near.z) > 22) return;
+
+    const snow = this._weatherKind === 'snow';
+    const sand = this._weatherKind === 'sand';
+    const count = snow ? 3 : sand ? 2 : intensity >= 1.1 ? 2 : 1;
+    const puffColor = snow ? 0xe6f3fc : sand ? 0xd9a874 : 0xb8cbd9;
     for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2, distance = 3 + Math.random() * 15;
-      const x = near.x + Math.sin(angle) * distance, z = near.z + Math.cos(angle) * distance;
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 4 + Math.random() * 19;
+      const x = near.x + Math.sin(angle) * distance;
+      const z = near.z + Math.cos(angle) * distance;
       const floor = terrain.getHeight(x, z);
-      if (floor < (terrain.getWaterLevel() ?? -Infinity) || terrain.isSheltered(this._weatherPosition.set(x, floor + 1, z))) continue;
-      this._weatherPosition.y = snow ? Math.max(near.y + 1, floor + 2) + Math.random() * 7 : floor + .35;
-      this._spawnPuff(this._weatherPosition, this._air.dust, snow ? .085 : 1.1, snow ? 1.9 : 1.5,
-        snow ? .67 : .13, snow ? -1.25 : .12, snow ? .56 : 1.45);
+      if (terrain.isSheltered(this._weatherPosition.set(x, floor + 1, z))) continue;
+      this._weatherPosition.y = snow
+        ? Math.max(near.y + 1, floor + 2) + Math.random() * 7
+        : floor + (sand ? 0.65 : 0.45);
+      this._spawnPuff(
+        this._weatherPosition,
+        puffColor,
+        snow ? 0.14 : sand ? 2.1 : 1.7,
+        snow ? 1.8 : 1.45,
+        snow ? 0.68 : sand ? 0.24 : 0.15,
+        snow ? -1.4 : sand ? 0.25 : 0.35,
+        (sand ? 2.4 : 1.6) * intensity
+      );
     }
   }
 

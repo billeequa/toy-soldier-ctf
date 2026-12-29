@@ -60,6 +60,7 @@ const btnRematch = document.getElementById('btn-rematch');
 const btnBackMenu = document.getElementById('btn-back-menu');
 const btnOpenShop = document.getElementById('btn-open-shop');
 const btnCloseShop = document.getElementById('btn-close-shop');
+const btnShopDeploy = document.getElementById('btn-shop-deploy');
 
 const mapPills = document.getElementById('map-pills');
 const mapDesc = document.getElementById('map-desc');
@@ -69,6 +70,8 @@ const difficultyInput = document.getElementById('match-difficulty');
 const ticketInput = document.getElementById('match-tickets');
 const vehicleInputs = [...document.querySelectorAll('#match-vehicles input')];
 const gameModePills = document.getElementById('game-mode-pills');
+const timeOfDayPills = document.getElementById('time-of-day-pills');
+const weatherPills = document.getElementById('weather-pills');
 
 // Settings controls
 const settingsTabs = document.getElementById('settings-tabs');
@@ -106,6 +109,8 @@ const toggleMute = document.getElementById('toggle-mute');
 
 let selectedMapId = 'rolling_hills';
 let selectedModeId = 'ctf';
+let selectedTimeOfDay = 'auto';
+let selectedWeather = 'dynamic';
 let currentSettings = { ...DEFAULT_SETTINGS };
 
 const engine = new GameEngine(canvas, {
@@ -180,7 +185,14 @@ document.addEventListener('fullscreenchange', updateFullscreenButtons);
 updateFullscreenButtons();
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'F10' && document.fullscreenEnabled && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if (e.code === 'Space' && engine.shopOpen && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) {
+      document.activeElement?.blur?.();
+      engine.deployFromShop();
+    }
+  } else if (e.code === 'F10' && document.fullscreenEnabled && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     if (!e.repeat) toggleFullscreen();
   } else if (e.code === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && engine.canToggleBattlefieldMap()) {
@@ -402,7 +414,7 @@ for (const map of listMaps()) {
     btn.classList.add('active');
     selectedMapId = map.id;
     updateMapDesc();
-    if (!engine.running) engine.loadMap(selectedMapId);
+    if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
   });
   mapPills.appendChild(btn);
 }
@@ -413,6 +425,10 @@ function renderMatchOptions(options) {
   setActivePill(teamSizePills, 'size', options.teamSize);
   difficultyInput.value = options.difficulty;
   ticketInput.value = options.tickets ?? '';
+  selectedTimeOfDay = options.timeOfDay || 'auto';
+  selectedWeather = options.weather || 'dynamic';
+  if (timeOfDayPills) setActivePill(timeOfDayPills, 'time', selectedTimeOfDay);
+  if (weatherPills) setActivePill(weatherPills, 'weather', selectedWeather);
   for (const input of vehicleInputs) input.checked = options.vehicles[input.value];
 }
 
@@ -421,6 +437,8 @@ function readMatchOptions() {
     teamSize: teamSizeInput.value,
     difficulty: difficultyInput.value,
     tickets: ticketInput.value,
+    timeOfDay: selectedTimeOfDay,
+    weather: selectedWeather,
     vehicles: Object.fromEntries(vehicleInputs.map((input) => [input.value, input.checked])),
   });
 }
@@ -438,6 +456,9 @@ try {
 } catch (_) {
   renderMatchOptions(normalizeMatchOptions());
 }
+if (!engine.running && (selectedTimeOfDay !== 'auto' || selectedWeather !== 'dynamic')) {
+  engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+}
 
 teamSizePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -445,6 +466,24 @@ teamSizePills.querySelectorAll('.pill').forEach((btn) => {
     saveMatchOptions();
   });
 });
+if (timeOfDayPills) {
+  timeOfDayPills.querySelectorAll('.pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedTimeOfDay = btn.dataset.time;
+      saveMatchOptions();
+      if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+    });
+  });
+}
+if (weatherPills) {
+  weatherPills.querySelectorAll('.pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedWeather = btn.dataset.weather;
+      saveMatchOptions();
+      if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+    });
+  });
+}
 for (const input of [teamSizeInput, difficultyInput, ticketInput, ...vehicleInputs]) {
   input.addEventListener('change', () => saveMatchOptions());
 }
@@ -508,6 +547,7 @@ btnBackMenu.addEventListener('click', () => {
 
 btnOpenShop.addEventListener('click', () => engine.toggleShop(true));
 btnCloseShop.addEventListener('click', () => engine.toggleShop(false));
+btnShopDeploy?.addEventListener('click', () => engine.deployFromShop());
 
 // Server connection tab and same-origin website login share one client.
 const serverOverlay = document.getElementById('server-connection-overlay');

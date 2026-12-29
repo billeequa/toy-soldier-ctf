@@ -25,7 +25,7 @@ def match_and_squad_controls(page):
     assert page.evaluate(f"""() => {{
       const e = {ENGINE};
       return e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
-        e.fleet.classes.length === 4 && !e.vehicles.some(v => ['tank', 'heli'].includes(v.fleetClass)) &&
+        e.fleet.classes.length === 3 && !e.vehicles.some(v => ['tank', 'heli'].includes(v.fleetClass)) &&
         e.settings.targetFps === 144;
     }}""")
     for key, text, order in (
@@ -55,7 +55,7 @@ def layouts_and_interiors(page):
       const results = [];
       for (const mapId of maps) {
         e.startMatch({ mapId, teamSize: 2, modeId: 'tdm', vehicles: {
-          jeep: false, heli: false, sam: false, flak: false, tank: false, boat: false,
+          jeep: false, heli: false, sam: false, tank: false, boat: false,
         } });
         const { terrain, player, bots } = e;
         check(terrain.structureSites.length === 4, mapId + ' has four indoor sites');
@@ -175,7 +175,7 @@ def balance_and_large_match(page):
       check(drone.botTarget === ally, 'NPC drone picks closer teammate even when player is within the old bias');
 
       const invalid = { teamSize: 999, modeId: 'conquest', mapId: 'lagoon_islands',
-        difficulty: 'unknown', tickets: -9, vehicles: { heli: false, sam: false, flak: false, boat: false } };
+        difficulty: 'unknown', tickets: -9, vehicles: { heli: false, sam: false, boat: false } };
       e.startMatch(invalid);
       check(e.teamSize === 20 && e.soldiers.length === 40 && e.bots.length === 39, '20v20 engine startup');
       check(e.matchOptions.difficulty === 'standard' && e.mode.scores.red === 25, 'match options validated');

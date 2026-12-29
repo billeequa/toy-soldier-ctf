@@ -48,6 +48,7 @@ export class MatchSimulation {
     this.battlefieldMapOpen = false;
     this.deployment = null;
     this.loadoutHelicopter = null;
+    this.pilotShackOpen = false;
 
     this.settings = {
       targetFps: 144, // Zero follows the display without an additional game cap.
@@ -73,6 +74,8 @@ export class MatchSimulation {
     };
 
     this.selectedMapId = 'rolling_hills';
+    this.selectedTimeOfDay = 'auto';
+    this.selectedWeather = 'dynamic';
     this.terrain = null;
     this.projectiles = new ProjectileManager(this.scene);
     this.loot = new LootManager(this.scene);
@@ -98,12 +101,16 @@ export class MatchSimulation {
     this.winnerTeam = null;
   }
 
-  loadMap(mapId, modeId) {
+  loadMap(mapId, modeId, { timeOfDay = this.selectedTimeOfDay, weather = this.selectedWeather } = {}) {
     this.selectedMapId = mapId;
+    this.selectedTimeOfDay = timeOfDay;
+    this.selectedWeather = weather;
     if (this.terrain) this.terrain.dispose();
     this.terrain = new Terrain(this.scene, mapId, {
       conquest: modeId === 'conquest',
       headless: this.headless,
+      timeOfDay,
+      weather,
     });
   }
 
@@ -113,10 +120,10 @@ export class MatchSimulation {
 
   startMatch({ modeId = 'ctf', mapId = 'rolling_hills', ...options } = {}) {
     this.matchOptions = normalizeMatchOptions(options);
-    const { teamSize, difficulty } = this.matchOptions;
+    const { teamSize, difficulty, timeOfDay, weather } = this.matchOptions;
     this.botDifficulty = BOT_DIFFICULTIES[difficulty];
     this._clearMatch();
-    this.loadMap(mapId, modeId);
+    this.loadMap(mapId, modeId, { timeOfDay, weather });
 
     this.teamSize = teamSize;
     this.selectedModeId = modeId;
@@ -200,6 +207,7 @@ export class MatchSimulation {
   _clearMatch() {
     this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
+    this.closePilotShack(false);
     this.deployment = null;
     this.deploymentUI.close();
     for (const s of this.soldiers) s.dispose();
@@ -250,9 +258,15 @@ export class MatchSimulation {
     if (soldier === this.player) this.openDeployment(soldier.respawnTimer);
   }
 
-  reportDamageFeedback(victim, attacker, { remaining, hitShield, shieldBroke, willDie }) {
+  reportDamageFeedback(victim, attacker, { amount = 0, remaining, hitShield, shieldBroke, willDie, impactPos = null, isHeadshot = false }) {
     if (victim.isPlayer) this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
-    if (attacker?.isPlayer && attacker !== victim) this.showAttackerDamage(willDie, hitShield, remaining, shieldBroke);
+    if (attacker?.isPlayer && attacker !== victim) {
+      this.showAttackerDamage(willDie, hitShield, remaining, shieldBroke);
+      if (amount >= 1 && impactPos) {
+        const kind = isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
+        this.hud.spawnDamageNumber(impactPos, Math.round(amount), kind, willDie);
+      }
+    }
   }
 
   showVictimDamage(victim, remaining, hitShield, shieldBroke) {
@@ -274,6 +288,7 @@ export class MatchSimulation {
     if (!state || this.matchEnded) return;
     this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
+    this.closePilotShack(false);
     this.player.alive = false;
     this.player.rig.root.visible = false;
     if (this.shopOpen) {
@@ -353,7 +368,7 @@ export class MatchSimulation {
 
   canToggleBattlefieldMap() {
     return this.running && !this.paused && !this.matchEnded &&
-      !this.shopOpen && !this.deployment && !this.loadoutHelicopter;
+      !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.pilotShackOpen;
   }
 
   setBattlefieldMapOpen(open, restoreInput = true) {
@@ -378,6 +393,7 @@ export class MatchSimulation {
     if (paused) {
       this.setBattlefieldMapOpen(false, false);
       this.closeHangarLoadout(false);
+      this.closePilotShack(false);
       this.deploymentUI.close();
       this.shopOpen = false;
       this.input.pointerLockEnabled = false;
@@ -398,7 +414,7 @@ export class MatchSimulation {
   }
 
   toggleShop(forceState = null) {
-    if (!this.running || this.paused || this.matchEnded || this.loadoutHelicopter || this.battlefieldMapOpen) return;
+    if (!this.running || this.paused || this.matchEnded || this.loadoutHelicopter || this.pilotShackOpen || this.battlefieldMapOpen) return;
     const nextOpen = forceState !== null ? forceState : !this.shopOpen;
     if (nextOpen && !this.canUseShop(this.player)) {
       this.hud.showBanner('ARMORY ONLY AVAILABLE IN SPAWN BUNKER OR AFTER DEATH', 2.4);
@@ -411,10 +427,22 @@ export class MatchSimulation {
       this.input.exitPointerLock();
       this.hud.renderShop(this);
     } else if (!this.deployment) {
+      this.input.keys.delete('Space');
+      this.input.justPressed.delete('Space');
       this.input.pointerLockEnabled = true;
       this.input.requestPointerLock();
     }
     if (this.callbacks.onShopChange) this.callbacks.onShopChange(this.shopOpen);
+  }
+
+  deployFromShop() {
+    if (!this.shopOpen || !this.running || this.paused || this.matchEnded) return;
+    if (this.deployment) {
+      if (this.deployment.remaining > 0) return;
+      this.deployPlayer();
+    } else {
+      this.toggleShop(false);
+    }
   }
 
   endMatch(winnerTeam) {
@@ -423,6 +451,7 @@ export class MatchSimulation {
     this.music.setState('menu');
     this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
+    this.closePilotShack(false);
     this.deployment = null;
     this.deploymentUI.close();
     if (this.shopOpen) this.callbacks.onShopChange?.(false);
@@ -458,6 +487,49 @@ export class MatchSimulation {
     return this.vehicles.find((vehicle) =>
       vehicle.type === 'helicopter' && vehicle.canService(soldier, this.terrain)
     );
+  }
+
+  findNearestPilotShack(soldier) {
+    const field = this.terrain?.airfields?.[soldier?.team];
+    return field && field.isNearPilotShack(soldier) ? field : null;
+  }
+
+  openPilotShack() {
+    if (this.shopOpen || this.deployment || this.loadoutHelicopter || !this.findNearestPilotShack(this.player)) return;
+    this.pilotShackOpen = true;
+    this.input.pointerLockEnabled = false;
+    this.input.exitPointerLock();
+    this.pilotShackUI.open(this.player.team);
+  }
+
+  closePilotShack(restoreInput = true) {
+    if (!this.pilotShackOpen) return;
+    this.pilotShackOpen = false;
+    this.pilotShackUI.close();
+    if (restoreInput && !this.paused && !this.deployment) {
+      this.input.mouseButtons.clear();
+      this.input.pointerLockEnabled = true;
+      this.input.requestPointerLock();
+    }
+  }
+
+  launchFromPilotShack(kind) {
+    const field = this.findNearestPilotShack(this.player);
+    if (!field || !this.player?.alive) {
+      this.closePilotShack();
+      return;
+    }
+    let drone = null;
+    if (kind === 'delta_kamikaze') {
+      drone = this.drones.launchDeltaKamikaze(this.player, field);
+      if (drone) {
+        this.sound.playVehicleToggle(true);
+        this.hud.showBanner('DELTA-WING KAMIKAZE LAUNCHED! W/S SPEED · MOUSE STEER · LMB DETONATE (YOUR BODY STAYS IN SHACK!)', 3.4);
+      }
+    }
+    if (drone) {
+      this.closePilotShack(true);
+    }
   }
 
   openHangarLoadout(helicopter) {
@@ -496,6 +568,18 @@ export class MatchSimulation {
       return;
     }
 
+    if (this.pilotShackOpen) {
+      if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyE')) {
+        this.closePilotShack();
+      } else if (!this.findNearestPilotShack(p)) {
+        this.closePilotShack();
+      } else {
+        // Player remains physically standing & vulnerable inside the open Pilot Shack!
+        p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      }
+      return;
+    }
+
     if (this.loadoutHelicopter) {
       if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyF')) {
         this.closeHangarLoadout();
@@ -527,7 +611,7 @@ export class MatchSimulation {
     const { dx, dy } = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
 
-    // Branch 0: Piloting 1st-Person FPV Strike Drone (character stays right in place!)
+    // Branch 0: Piloting Remote Strike Drones (Delta-Wing Kamikaze or Quad FPV — body stays vulnerable!)
     if (p.activeDrone && p.activeDrone.alive) {
       const dr = p.activeDrone;
       this.drones.applyPlayerLook(dr, dx, dy, this.settings.lookSensitivity);
@@ -538,7 +622,7 @@ export class MatchSimulation {
         (this.input.isDown('Space') ? 1 : 0) -
         (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
 
-      // Character stands stationary while operating the FPV goggles!
+      // Character stays physically standing/vulnerable at the Pilot Shack (or launch spot)!
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: p.isCrouching }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
 
@@ -569,7 +653,7 @@ export class MatchSimulation {
       }
     }
 
-    // Vehicle Enter / Exit (`E`) and Seat Switch (`F`)
+    // Vehicle Enter / Exit (`E`), Open Pilot Shack (`E`), and Seat Switch (`F`)
     if (this.input.wasPressed('KeyE')) {
       if (p.vehicle) {
         const oldVeh = p.vehicle;
@@ -578,7 +662,12 @@ export class MatchSimulation {
         this.cameraRig.pitch = -0.12;
         this.sound.playVehicleToggle(false);
       } else {
+        const shack = this.findNearestPilotShack(p);
         const v = this.findNearestEnterableVehicle(p);
+        if (shack && (!v || p.position.distanceTo(shack.shackPos) < p.position.distanceTo(v.position))) {
+          this.openPilotShack();
+          return;
+        }
         if (v) {
           let preferDriver = true;
           if (v.type === 'jeep') preferDriver = !v.isNearRearBed(p.position);
@@ -600,14 +689,12 @@ export class MatchSimulation {
                 this.cameraRig.yaw = v.turretYaw;
                 this.cameraRig.pitch = v.turretPitch;
                 this.hud.showBanner(
-                  v.aaKind === 'sam'
-                    ? 'SAM LAUNCHER: AIM AT ENEMY HELI FOR 4s TO LOCK, THEN [LMB] FIRE! [F] DRIVE TRUCK'
-                    : 'TWIN FLAK GUN (SLOW TRAVERSE): TRACK AIRCRAFT & [LMB] AIRBURST! [F] DRIVE TRUCK',
+                  'SAM LAUNCHER: MAINTAIN DIRECT LOS ON ENEMY HELI FOR 4s TO LOCK, THEN [LMB] FIRE! [F] DRIVE TRUCK',
                   3.2
                 );
               } else {
                 this.cameraRig.yaw = v.yaw;
-                this.hud.showBanner('AA TOW TRUCK DRIVER — [F] HOP ONTO TOWED AA GUN!', 2.4);
+                this.hud.showBanner('SAM TOW TRUCK DRIVER — [F] HOP ONTO TOWED SAM LAUNCHER!', 2.4);
               }
             } else if (v.type === 'gunboat') {
               this.cameraRig.yaw = v.yaw;
@@ -633,7 +720,7 @@ export class MatchSimulation {
         this.sound.playVehicleToggle(p.seatIndex > 0);
         if (p.vehicle.type === 'aa_truck') {
           this.hud.showBanner(
-            p.seatIndex === 0 ? 'SWITCHED TO AA TRUCK DRIVER' : `SWITCHED TO TOWED ${p.vehicle.aaKind.toUpperCase()} GUNNER`,
+            p.seatIndex === 0 ? 'SWITCHED TO SAM TRUCK DRIVER' : 'SWITCHED TO TOWED SAM LAUNCHER',
             1.8
           );
         } else if (p.vehicle.type === 'gunboat') {

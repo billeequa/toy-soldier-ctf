@@ -39,20 +39,26 @@ export class TankVehicle extends BaseVehicle {
 
   _buildMesh() {
     const surface = getMilitaryMetalTextures();
-    // Cast-steel military Sherman armor with metallic specular shine & reflections!
-    const paint = new THREE.MeshStandardMaterial({
-      color: this.team === 'blue' ? 0x566448 : 0x76543c,
-      map: surface.map,
-      bumpMap: surface.bump,
-      bumpScale: 0.12,
-      roughness: 0.42,
-      metalness: 0.44,
-      envMapIntensity: 1.35,
-    });
+    // Cast-steel military Sherman armor (neutral drab when unoccupied, team-colored when crewed!)
+    const paint = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x626660,
+        map: surface.map,
+        bumpMap: surface.bump,
+        bumpScale: 0.12,
+        roughness: 0.42,
+        metalness: 0.44,
+        envMapIntensity: 1.35,
+      }),
+      { neutral: 0x626660, blue: 0x3b6380, red: 0x874a3c }
+    );
     const fittings = new THREE.MeshStandardMaterial({ color: 0x2e332c, map: surface.map, roughness: 0.48, metalness: 0.58, envMapIntensity: 1.25 });
     const tread = new THREE.MeshStandardMaterial({ color: 0x262824, roughness: 0.82, metalness: 0.35 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x1d2228, roughness: 0.28, metalness: 0.84, envMapIntensity: 1.5 });
-    const marking = new THREE.MeshStandardMaterial({ color: this.team === 'blue' ? 0x38bdf8 : 0xf97316, roughness: 0.38, metalness: 0.3 });
+    const marking = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x9ca3a8, roughness: 0.38, metalness: 0.3 }),
+      { neutral: 0x9ca3a8, blue: 0x38bdf8, red: 0xf97316 }
+    );
     const starPaint = new THREE.MeshStandardMaterial({ color: 0xeae5cf, roughness: 0.65 });
     const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
     const mesh = (parent, geo, material, x, y, z) => {
@@ -354,6 +360,13 @@ export class TankVehicle extends BaseVehicle {
     const z = oldZ + Math.cos(this.yaw) * this.speed * dt;
     this.position.set(x, this.position.y, z);
     terrain.clampToWorld(this.position, 6);
+    // Sherman tanks smash right through light destructible props (crates, barrels, small trees) when rolling!
+    if (Math.abs(this.speed) > 3.2) {
+      const hitOb = terrain.findHitObstacle(new THREE.Vector3(this.position.x, this.position.y + 1.0, this.position.z), 2.3);
+      if (hitOb && !hitOb.fixed && (hitOb.kind === 'crate' || hitOb.kind === 'barrel' || hitOb.kind === 'tree')) {
+        terrain.damageObstacle(hitOb, hitOb.hp + 10, this.position, engine, this.occupants[0]);
+      }
+    }
     terrain.resolveObstacleCollision(this.position, 2.4, this.position.y + 1.0);
     const water = terrain.getWaterLevel() ?? -Infinity;
     const ground = terrain.getHeight(this.position.x, this.position.z);
@@ -373,6 +386,13 @@ export class TankVehicle extends BaseVehicle {
 
     const floor = terrain.getHeight(this.position.x, this.position.z);
     this.position.y = damp(this.position.y, floor + 0.05, 21, dt);
+    this._checkRoadkill(dt, engine, {
+      minSpeed: 2.2,
+      hitRadius: 3.35,
+      baseDamage: 145,
+      speedDamageMult: 6.0,
+      weaponName: 'Tank Crush',
+    });
     const deltaX = this.position.x - oldX;
     const deltaZ = this.position.z - oldZ;
     this.velocity.set(deltaX / dt, 0, deltaZ / dt);
@@ -382,15 +402,15 @@ export class TankVehicle extends BaseVehicle {
     this.mesh.quaternion.slerp(this._hullTilt.multiply(this._hullYaw), 1 - Math.exp(-13 * dt));
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
-      // Loud rhythmic steel track clanking & diesel rumble while rolling or pivoting!
-      const moveIntensity = Math.min(1.5, Math.abs(this.speed) / 9 + Math.abs(turn) * 16);
-      this.treadSoundTimer -= dt * (0.75 + moveIntensity);
-      if (this.treadSoundTimer <= 0 && moveIntensity > 0.08) {
+      // Metallic steel track-link clanking, sprocket rattle & diesel rumble while rolling or pivoting
+      const moveIntensity = Math.min(1.4, Math.abs(this.speed) / 8 + Math.abs(turn) * 16);
+      this.treadSoundTimer -= dt * (0.8 + moveIntensity);
+      if (this.treadSoundTimer <= 0 && moveIntensity > 0.06) {
         this.treadSoundTimer = 0.24;
         if (this.occupants[0]?.isPlayer) {
-          engine.sound.playTankTread(0.55 + Math.min(0.3, moveIntensity * 0.2));
+          engine.sound.playTankTread(0.45 + Math.min(0.18, moveIntensity * 0.12));
         } else {
-          engine.sound.playWorldTankTread(this.position, 0.74);
+          engine.sound.playWorldTankTread(this.position, 0.42);
         }
       }
       // Heavy billowing tread dust kicked up behind moving tank tracks!

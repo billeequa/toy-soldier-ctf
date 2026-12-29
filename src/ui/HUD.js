@@ -38,8 +38,11 @@ export class HUD {
     this.elHeliOrbitPrompt = document.getElementById('heli-orbit-prompt');
     this.elHeliWarning = document.getElementById('heli-warning');
     this.elFlirThreats = document.getElementById('flir-threat-boxes');
+    this.elDamageNumbers = document.getElementById('damage-numbers');
     this.elShopChip = document.getElementById('btn-open-shop');
     this._flirProj = new THREE.Vector3();
+    this._dmgProj = new THREE.Vector3();
+    this._damageNumbers = [];
     this.elAAHud = document.getElementById('aa-hud');
     this.elAATitle = document.getElementById('aa-title');
     this.elAALockFill = document.getElementById('aa-lock-fill');
@@ -71,6 +74,7 @@ export class HUD {
     this.elShopOverlay = document.getElementById('shop-overlay');
     this.elShopPoints = document.getElementById('shop-points');
     this.elShopItems = document.getElementById('shop-items');
+    this.elShopDeployBtn = document.getElementById('btn-shop-deploy');
     this.elScoreboard = document.getElementById('scoreboard-overlay');
     this.elSbBlue = document.getElementById('sb-blue');
     this.elSbRed = document.getElementById('sb-red');
@@ -132,6 +136,63 @@ export class HUD {
     this.hitmarkerTimer = 0.14;
   }
 
+  spawnDamageNumber(worldPos, amount, kind = 'hp', isKill = false) {
+    if (!this.elDamageNumbers || !worldPos || amount <= 0) return;
+    if (this._damageNumbers.length >= 28) {
+      const oldest = this._damageNumbers.shift();
+      oldest?.el?.remove();
+    }
+    const el = document.createElement('div');
+    el.className = `dmg-pop ${kind}${isKill ? ' kill' : ''}`;
+    el.textContent = kind === 'headshot' ? `${amount}!` : String(amount);
+    this.elDamageNumbers.appendChild(el);
+    this._damageNumbers.push({
+      worldPos: worldPos.clone(),
+      velX: (Math.random() - 0.5) * 1.4,
+      velY: 2.3 + Math.random() * 0.85,
+      velZ: (Math.random() - 0.5) * 1.4,
+      life: 0.82,
+      maxLife: 0.82,
+      el,
+    });
+  }
+
+  _updateDamageNumbers(dt, camera) {
+    if (!this._damageNumbers.length || !camera) return;
+    camera.updateMatrixWorld();
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    for (let i = this._damageNumbers.length - 1; i >= 0; i--) {
+      const d = this._damageNumbers[i];
+      d.life -= dt;
+      if (d.life <= 0) {
+        d.el.remove();
+        this._damageNumbers.splice(i, 1);
+        continue;
+      }
+      d.worldPos.x += d.velX * dt;
+      d.worldPos.y += d.velY * dt;
+      d.worldPos.z += d.velZ * dt;
+      d.velY -= 4.2 * dt;
+
+      this._dmgProj.copy(d.worldPos).project(camera);
+      if (this._dmgProj.z < -1 || this._dmgProj.z > 1) {
+        d.el.style.display = 'none';
+        continue;
+      }
+      const sx = (this._dmgProj.x * 0.5 + 0.5) * w;
+      const sy = (-this._dmgProj.y * 0.5 + 0.5) * h;
+      const age = 1 - d.life / d.maxLife;
+      const scale = age < 0.14 ? 0.72 + (age / 0.14) * 0.52 : Math.max(0.88, 1.24 - (age - 0.14) * 0.4);
+      const alpha = age > 0.6 ? Math.max(0, 1 - (age - 0.6) / 0.4) : 1;
+      d.el.style.display = 'block';
+      d.el.style.left = `${Math.round(sx)}px`;
+      d.el.style.top = `${Math.round(sy)}px`;
+      d.el.style.opacity = alpha.toFixed(2);
+      d.el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(2)})`;
+    }
+  }
+
   flashDamage(kind = 'red') {
     this.elDamageFlash.classList.remove('shield-hit', 'armor-hit');
     if (kind === 'shield') this.elDamageFlash.classList.add('shield-hit');
@@ -176,6 +237,8 @@ export class HUD {
       this.damageFlashTimer -= dt;
       this.elDamageFlash.style.opacity = String(Math.max(0, this.damageFlashTimer / this.damageFlashDuration));
     }
+
+    this._updateDamageNumbers(dt, engine.camera);
 
     let kfChanged = false;
     for (let i = this.killFeedItems.length - 1; i >= 0; i--) {
@@ -286,38 +349,43 @@ export class HUD {
       }
     }
 
-    const inFpv = Boolean(player.alive && player.activeDrone && player.activeDrone.alive);
+    const activeDrone = player.alive && player.activeDrone && player.activeDrone.alive ? player.activeDrone : null;
+    const inFpv = Boolean(activeDrone);
+
     this.elFpvHud.classList.toggle('hidden', !inFpv);
     if (inFpv) {
-      const dr = player.activeDrone;
+      const dr = activeDrone;
       const dist = Math.round(dr.position.distanceTo(player.position));
       const spd = Math.round(dr.velocity.length());
-      this.elFpvStats.textContent = `BAT ${dr.battery.toFixed(1)}s • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+      const topEl = this.elFpvHud.querySelector('.fpv-top');
+      const botEl = this.elFpvHud.querySelector('.fpv-bottom');
+      if (dr.kind === 'delta_kamikaze') {
+        if (topEl) topEl.textContent = '● DELTA-WING PUSHER-PROP KAMIKAZE DRONE — LIVE LINK';
+        if (botEl) botEl.textContent = 'W/S SPEED • MOUSE STEER • LMB OR IMPACT: HEAVY ANTI-ARMOR WARHEAD • [E / Q] DETONATE';
+        this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${dr.battery.toFixed(1)}s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+      } else {
+        if (topEl) topEl.textContent = '● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE';
+        if (botEl) botEl.textContent = 'WASD / SPACE / CTRL FLY • LMB OR IMPACT: DETONATE WARHEAD • [E / Q] ABORT';
+        this.elFpvStats.textContent = `BAT ${dr.battery.toFixed(1)}s • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+      }
     }
 
-    const sniperScoped = Boolean(player.alive && !inFpv && engine.cameraRig && engine.cameraRig.isSniperScoped);
+    const sniperScoped = Boolean(player.alive && !activeDrone && engine.cameraRig && engine.cameraRig.isSniperScoped);
     this.elSniperScope.classList.toggle('hidden', !sniperScoped);
 
-    const inHeli = Boolean(player.alive && !inFpv && player.vehicle && player.vehicle.type === 'helicopter');
+    const inHeli = Boolean(player.alive && !activeDrone && player.vehicle && player.vehicle.type === 'helicopter');
     const heli = inHeli ? player.vehicle : null;
     const heliScoped = Boolean(heli && heli.isScopedGunnerActive());
 
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
     this.elCrosshair.classList.toggle('hidden', sniperScoped || heliScoped || inFpv);
-    const blocked = player.alive && !player.vehicle && !inFpv && engine.muzzleBlocked;
+    const blocked = player.alive && !player.vehicle && !activeDrone && engine.muzzleBlocked;
     this.elCrosshair.classList.toggle('muzzle-blocked', blocked);
     this.elMuzzleWarning.classList.toggle('hidden', !blocked);
 
     if (heli) {
-      const prefUpper = heli.gunnerModePref.toUpperCase();
       const flareTxt = heli.flareCooldown <= 0 ? 'READY [R]' : `${heli.flareCooldown.toFixed(1)}s`;
-      this.elHeliAlt.textContent = String(Math.round(heli.altitudeAGL));
-      this.elHeliSpd.textContent = String(Math.round(heli.velocity.length()));
-      this.elHeliArmor.textContent = `${Math.ceil(heli.armor)}/${heli.maxArmor}`;
-      this.elHeliFlares.textContent = flareTxt;
-      this.elHeliModePref.textContent = prefUpper;
-      this.elHeliSpaceLabel.textContent = prefUpper;
       const stores = heli.stores;
       const selected = stores.selected;
       const ammo = stores.ammo[selected] ?? 0;
@@ -325,23 +393,43 @@ export class HUD {
       const selectedLabel = selected
         ? `[${stores.activeSlot + 1}] ${HELI_STORES[selected].name.toUpperCase()} ${ammo}${cooldown}`
         : 'NO STORES FITTED';
+
+      const prefUpper = heli.gunnerModePref.toUpperCase();
+      this.elHeliAlt.textContent = String(Math.round(heli.altitudeAGL));
+      this.elHeliSpd.textContent = String(Math.round(heli.velocity.length()));
+      this.elHeliArmor.textContent = `${Math.ceil(heli.armor)}/${heli.maxArmor}`;
+      this.elHeliFlares.textContent = flareTxt;
+      this.elHeliModePref.textContent = prefUpper;
+      this.elHeliSpaceLabel.textContent = prefUpper;
       this.elHeliMinigunAmmo.textContent = String(heli.minigunAmmo);
       this.elHeliStore.textContent = `RMB · ${selectedLabel}`;
       this.elHeliScopeStores.textContent = `LMB MINIGUN ${heli.minigunAmmo} · RMB ${selectedLabel} · [1/2] SELECT`;
+      this.elHeliHorizon.style.transform = `translateY(${Math.round(heli.visualPitch * 90)}px) rotate(${Math.round(
+        -heli.visualRoll * 57
+      )}deg)`;
+      this.elHeliOrbitPrompt.classList.toggle('hidden', heli.flightState !== 'select_orbit');
+
       this.elHeliScope.dataset.marker = stores.marker.visible ? 'locked' : 'none';
       let markerStatus = '';
       if (selected === 'missiles') {
         markerStatus = !ammo ? 'MISSILES EMPTY' : stores.marker.visible
           ? 'GROUND MARKER LOCKED · RMB LAUNCH · [T] CLEAR'
           : stores.markerCandidate ? '[T] LOCK GROUND MARKER' : 'AIM FLIR AT GROUND WITHIN RANGE';
+      } else if (selected === 'harm') {
+        const radar = stores.findHarmTarget(engine, player);
+        markerStatus = !ammo ? 'HARM EMPTY' : radar
+          ? `HARM RADAR LOCK: ENEMY ${radar.aaKind.toUpperCase()} — RMB LAUNCH`
+          : 'HARM READY — SCANNING FOR ENEMY AA RADAR';
+      } else if (selected === 'aam') {
+        const airTarget = stores.findAirTarget(engine, player);
+        const airName = !airTarget ? '' : airTarget.type === 'helicopter' ? 'HELICOPTER' : 'DRONE';
+        markerStatus = !ammo ? 'AAM EMPTY' : airTarget
+          ? `AAM IR LOCK: ENEMY ${airName} — RMB FOX-2`
+          : 'AAM READY — SCANNING FOR ENEMY AIRCRAFT';
       } else if ((selected === 'bombs' || selected === 'napalm') && heli.altitudeAGL < 7) {
         markerStatus = 'CLIMB ABOVE 7m TO DROP';
       }
       this.elHeliMarkerStatus.textContent = markerStatus;
-      this.elHeliHorizon.style.transform = `translateY(${Math.round(heli.visualPitch * 90)}px) rotate(${Math.round(
-        -heli.visualRoll * 57
-      )}deg)`;
-      this.elHeliOrbitPrompt.classList.toggle('hidden', heli.flightState !== 'select_orbit');
 
       if (heli.incomingMissile) {
         this.elHeliWarning.classList.remove('hidden');
@@ -358,6 +446,8 @@ export class HUD {
       }
 
       if (heliScoped) {
+        const recEl = this.elHeliScope.querySelector('.hs-rec');
+        if (recEl) recEl.textContent = '● FLIR CAM [M134 1000 RPM]';
         const stateText = heli.flightState === 'orbit' ? 'ORBIT LOCKED' : 'HOVER';
         this.elHeliScopeMode.textContent = `FLIR ${stateText} • ALT ${Math.round(heli.altitudeAGL)}m • ARMOR ${Math.ceil(heli.armor)} • FLARES ${flareTxt}`;
         this._updateFlirThreatBoxes(engine, heli);
@@ -372,36 +462,27 @@ export class HUD {
       }
     }
 
-    // Mobile AA Trailer HUD (SAM 4s Lock Bar OR Flak Traverse Status!)
+    // Mobile SAM Trailer HUD (4s Direct-LOS Heat-Seeking Lock Bar)
     const inAAGunner = Boolean(
       player.alive && player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1
     );
     this.elAAHud.classList.toggle('hidden', !inAAGunner);
     if (inAAGunner) {
       const aa = player.vehicle;
-      if (aa.aaKind === 'sam') {
-        this.elAATitle.textContent = `HEAT-SEEKING SAM LAUNCHER (${aa.samAmmo}/4)`;
-        const pct = Math.min(100, (aa.lockTimer / aa.lockRequired) * 100);
-        this.elAALockFill.style.width = `${pct}%`;
-        this.elAALockFill.style.background = pct >= 100 ? '#ef4444' : '#fbbf24';
-        if (aa.samReloadTimer > 0) {
-          this.elAAStatus.textContent = `RELOADING SAM POD (${aa.samReloadTimer.toFixed(1)}s)...`;
-        } else if (pct >= 100) {
-          this.elAAStatus.textContent = 'LOCK ACQUIRED! PRESS [LMB] TO LAUNCH SAM!';
-        } else if (aa.lockTimer > 0.05) {
-          this.elAAStatus.textContent = `LOCKING ENEMY HELI: ${aa.lockTimer.toFixed(1)}s / 4.0s — KEEP AIMED!`;
-        } else {
-          this.elAAStatus.textContent = 'AIM AT ENEMY HELICOPTER FOR 4.0s TO LOCK';
-        }
+      this.elAATitle.textContent = `HEAT-SEEKING SAM LAUNCHER (${aa.samAmmo}/4)`;
+      const pct = Math.min(100, (aa.lockTimer / aa.lockRequired) * 100);
+      this.elAALockFill.style.width = `${pct}%`;
+      this.elAALockFill.style.background = pct >= 100 ? '#ef4444' : aa.losBlocked ? '#94a3b8' : '#fbbf24';
+      if (aa.samReloadTimer > 0) {
+        this.elAAStatus.textContent = `RELOADING SAM POD (${aa.samReloadTimer.toFixed(1)}s)...`;
+      } else if (pct >= 100) {
+        this.elAAStatus.textContent = 'LOCK ACQUIRED! PRESS [LMB] TO LAUNCH SAM!';
+      } else if (aa.losBlocked) {
+        this.elAAStatus.textContent = 'NO DIRECT LINE OF SIGHT — TERRAIN / COVER BLOCKING RADAR';
+      } else if (aa.lockTimer > 0.05) {
+        this.elAAStatus.textContent = `LOCKING ENEMY HELI: ${aa.lockTimer.toFixed(1)}s / 4.2s — KEEP DIRECT LOS!`;
       } else {
-        this.elAATitle.textContent = 'TWIN FLAK AUTOCANNON (SLOW HEAVY TRAVERSE)';
-        let yawErr = Math.abs(aa.desiredTurretYaw - aa.turretYaw);
-        while (yawErr > Math.PI) yawErr = Math.abs(yawErr - Math.PI * 2);
-        const aligned = Math.max(0, 100 - yawErr * 120);
-        this.elAALockFill.style.width = `${aligned}%`;
-        this.elAALockFill.style.background = aligned > 85 ? '#4ade80' : '#f59e0b';
-        this.elAAStatus.textContent =
-          aligned > 85 ? 'BARRELS ON TARGET — [LMB] FIRE AIRBURST FLAK!' : 'SLEWING HEAVY FLAK TURRET...';
+        this.elAAStatus.textContent = 'KEEP DIRECT LOS ON ENEMY HELICOPTER FOR 4.2s TO LOCK';
       }
     }
 
@@ -441,9 +522,13 @@ export class HUD {
       this.elVehicleBanner.textContent = 'PARACHUTE DEPLOYED — WASD TO STEER LANDING | [SPACE] CUT CHUTE';
     } else {
       this.elVehicleBanner.classList.add('hidden');
+      const shack = engine.findNearestPilotShack?.(player);
       const service = engine.findServiceableHelicopter(player);
       const nearby = engine.findNearestEnterableVehicle(player);
-      if (service) {
+      if (shack && (!nearby || player.position.distanceTo(shack.shackPos) < player.position.distanceTo(nearby.position))) {
+        this.elInteract.classList.remove('hidden');
+        this.elInteract.textContent = '[E] UAV PILOT SHACK — Launch Delta-Wing Kamikaze Drone';
+      } else if (service) {
         this.elInteract.classList.remove('hidden');
         this.elInteract.textContent = '[F] HANGAR LOADOUT · [E] BOARD HELICOPTER';
       } else if (nearby && player.alive) {
@@ -454,10 +539,9 @@ export class HUD {
           this.elInteract.textContent = 'Press [E] to pilot Alouette III Helicopter (1000 RPM Minigun & [R] Flares)';
         } else if (nearby.type === 'aa_truck') {
           const onTrailer = nearby.isNearTrailer(player.position);
-          const label = nearby.aaKind === 'sam' ? 'Heat-Seeking SAM Launcher' : 'Twin Flak Gun';
           this.elInteract.textContent = onTrailer
-            ? `Press [E] to operate Towed ${label}`
-            : `Press [E] to drive AA Tow Truck (${label})`;
+            ? 'Press [E] to operate Towed Heat-Seeking SAM Launcher'
+            : 'Press [E] to drive SAM AA Tow Truck';
         } else if (nearby.type === 'gunboat') {
           const aft = nearby.isNearAftGun(player.position);
           this.elInteract.textContent = aft
@@ -477,6 +561,14 @@ export class HUD {
       }
     }
 
+    // Update Shop Deploy shortcut button countdown live while shop is open
+    if (engine.shopOpen && this.elShopDeployBtn) {
+      const rem = engine.deployment ? engine.deployment.remaining : 0;
+      const ready = rem <= 0;
+      this.elShopDeployBtn.disabled = !ready;
+      this.elShopDeployBtn.textContent = ready ? 'DEPLOY [SPACE]' : `DEPLOY IN ${Math.ceil(rem)}s`;
+    }
+
     const now = performance.now();
     const showSb = engine.input.isDown('KeyK') && engine.canToggleBattlefieldMap() && !engine.battlefieldMapOpen;
     this.elScoreboard.classList.toggle('hidden', !showSb);
@@ -494,6 +586,7 @@ export class HUD {
 
   _updateFlirThreatBoxes(engine, heli) {
     if (!this.elFlirThreats || !engine.camera) return;
+    engine.camera.updateMatrixWorld();
     const targets = [];
     const camPos = engine.camera.position;
 
@@ -512,6 +605,21 @@ export class HUD {
       for (const e of engine.projectiles.explosives) {
         if (e.homingTarget === heli) {
           targets.push({ pos: e.pos.clone(), label: 'MISSILE!', isMissile: true });
+        }
+      }
+    }
+
+    // 3. When Air-to-Air Missiles are selected, highlight enemy helicopters & drones in FLIR!
+    if (heli.stores?.selected === 'aam') {
+      for (const v of engine.vehicles) {
+        if (!v.alive || v.type !== 'helicopter' || v === heli) continue;
+        if ((v.occupants[0]?.team ?? v.team) === engine.player.team) continue;
+        targets.push({ pos: v.getCenter(), label: 'ENEMY HELI', isMissile: false });
+      }
+      if (engine.drones) {
+        for (const dr of engine.drones.drones) {
+          if (!dr.alive || dr === heli || dr.team === engine.player.team) continue;
+          targets.push({ pos: dr.position.clone(), label: 'ENEMY DRONE', isMissile: false });
         }
       }
     }
@@ -560,9 +668,14 @@ export class HUD {
     const player = engine.player;
     if (!player) return;
     this.elShopPoints.textContent = String(player.points);
+    if (this.elShopDeployBtn) {
+      const rem = engine.deployment ? engine.deployment.remaining : 0;
+      const ready = rem <= 0;
+      this.elShopDeployBtn.disabled = !ready;
+      this.elShopDeployBtn.textContent = ready ? 'DEPLOY [SPACE]' : `DEPLOY IN ${Math.ceil(rem)}s`;
+    }
 
-    this.elShopItems.innerHTML = '';
-    for (const w of WEAPON_LIST) {
+    const buildWeaponCard = (w) => {
       const owned = player.unlockedWeapons.has(w.id);
       const equipped = player.activeWeaponId === w.id;
       const canAfford = player.points >= w.cost;
@@ -577,6 +690,7 @@ export class HUD {
         <div class="shop-desc">${w.description}</div>
       `;
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = `shop-buy-btn${equipped ? ' equipped' : ''}`;
       btn.textContent = equipped ? 'EQUIPPED' : owned ? 'EQUIP' : `BUY (${w.cost} PTS)`;
       btn.disabled = !owned && !canAfford;
@@ -588,10 +702,10 @@ export class HUD {
         }
       };
       card.appendChild(btn);
-      this.elShopItems.appendChild(card);
-    }
+      return card;
+    };
 
-    for (const item of SHOP_CONSUMABLES) {
+    const buildConsumableCard = (item) => {
       const canAfford = player.points >= item.cost;
       const card = document.createElement('div');
       card.className = 'shop-item';
@@ -603,6 +717,7 @@ export class HUD {
         <div class="shop-desc">${item.description}</div>
       `;
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'shop-buy-btn';
       btn.textContent = `BUY (${item.cost} PTS)`;
       const stocked = item.canBuy && !item.canBuy(player);
@@ -616,7 +731,53 @@ export class HUD {
         }
       };
       card.appendChild(btn);
-      this.elShopItems.appendChild(card);
+      return card;
+    };
+
+    const HEAVY_IDS = new Set(['grenade_launcher', 'anti_tank_rifle', 'bazooka']);
+    const SURVIVAL_IDS = new Set(['shield_potion', 'medkit']);
+
+    const sections = [
+      {
+        id: 'primary',
+        title: 'PRIMARY FIREARMS',
+        sub: 'Infantry rifles, CQB & long-range precision',
+        cards: WEAPON_LIST.filter((w) => !HEAVY_IDS.has(w.id)).map(buildWeaponCard),
+      },
+      {
+        id: 'heavy',
+        title: 'HEAVY & ANTI-ARMOR',
+        sub: 'Explosive launchers & vehicle-busting ordnance',
+        cards: WEAPON_LIST.filter((w) => HEAVY_IDS.has(w.id)).map(buildWeaponCard),
+      },
+      {
+        id: 'ordnance',
+        title: 'TACTICAL ORDNANCE & DRONES',
+        sub: 'Grenades, FPV strike drones & portable anti-air',
+        cards: SHOP_CONSUMABLES.filter((c) => !SURVIVAL_IDS.has(c.id)).map(buildConsumableCard),
+      },
+      {
+        id: 'survival',
+        title: 'SURVIVAL & ARMOR',
+        sub: 'Shields & instant battlefield medical kits',
+        cards: SHOP_CONSUMABLES.filter((c) => SURVIVAL_IDS.has(c.id)).map(buildConsumableCard),
+      },
+    ];
+
+    this.elShopItems.innerHTML = '';
+    for (const sec of sections) {
+      if (!sec.cards.length) continue;
+      const wrap = document.createElement('section');
+      wrap.className = `shop-section ${sec.id}`;
+      wrap.dataset.section = sec.id;
+      const head = document.createElement('div');
+      head.className = 'shop-section-header';
+      head.innerHTML = `<h3 class="shop-section-title">${sec.title}</h3><span class="shop-section-sub">${sec.sub}</span>`;
+      const grid = document.createElement('div');
+      grid.className = 'shop-grid';
+      for (const card of sec.cards) grid.appendChild(card);
+      wrap.append(head, grid);
+      this.elShopItems.appendChild(wrap);
     }
   }
 

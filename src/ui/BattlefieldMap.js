@@ -113,8 +113,11 @@ export function drawMinimap(canvas, engine) {
 
   for (const vehicle of engine.vehicles) {
     if (!vehicle.alive) continue;
-    const r = 1.4;
-    ctx.fillStyle = vehicle.type === 'helicopter' ? '#f0cd80' : '#d4dde1';
+    const r = 1.6;
+    const occTeam = vehicle.getOccupiedTeam?.() ?? null;
+    ctx.fillStyle = occTeam
+      ? TEAM_COLORS[occTeam]
+      : (vehicle.type === 'helicopter' ? '#f0cd80' : '#d4dde1');
     ctx.fillRect(plot(vehicle.position.x) - r, plot(vehicle.position.z) - r, r * 2, r * 2);
   }
   for (const soldier of engine.soldiers) {

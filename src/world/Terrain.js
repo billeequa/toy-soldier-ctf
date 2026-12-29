@@ -1,5 +1,6 @@
 import * as THREE from '#three';
 import { getMap } from '../registries/maps.js';
+import { resolveAtmosphere } from './Atmosphere.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
@@ -25,9 +26,10 @@ const TERRAIN_SEGMENTS = 168;
  *   sandbags crumble, boulders have high HP!)
  */
 export class Terrain {
-  constructor(scene, mapId = 'rolling_hills', { conquest = false, headless = false } = {}) {
+  constructor(scene, mapId = 'rolling_hills', { conquest = false, headless = false, timeOfDay = 'auto', weather = 'dynamic' } = {}) {
     this.scene = scene;
     this.mapDef = getMap(mapId);
+    this.atmosphere = resolveAtmosphere(this.mapDef, timeOfDay, weather);
     this.halfSize = this.mapDef.halfSize || 200;
     const bz = this.mapDef.baseZ || 146;
     this.blueBase = new THREE.Vector3(0, 0, -bz);
@@ -386,7 +388,8 @@ export class Terrain {
     // Visual stress tilt/scale feedback when damaged
     if (ob.mesh && ob.hp > 0) {
       const dmgFrac = 1 - Math.max(0, ob.hp / ob.maxHp);
-      ob.mesh.rotation.z = Math.sin(ob.hp * 0.7) * dmgFrac * 0.14;
+      const wobble = ob.kind === 'rock' || ob.kind === 'wall' ? 0.045 : 0.12;
+      ob.mesh.rotation.z = Math.sin(ob.hp * 0.7) * dmgFrac * wobble;
       if (ob.treeParts) this._updateTreeInstances(ob);
     }
 
@@ -443,17 +446,18 @@ export class Terrain {
 
   _buildSkyDome() {
     const def = this.mapDef;
+    const atmo = this.atmosphere;
     this._skyTexture = finishCanvas(1024, 512, (ctx, width, height) => {
       const gradient = ctx.createLinearGradient(0, 0, 0, height);
-      gradient.addColorStop(0, def.skyTop || '#3889bd');
-      gradient.addColorStop(0.35, def.skyTop || '#3889bd');
-      gradient.addColorStop(0.53, def.skyHorizon || '#c6e1e9');
-      gradient.addColorStop(1, def.skyHorizon || '#c6e1e9');
+      gradient.addColorStop(0, atmo.skyTop);
+      gradient.addColorStop(0.36, atmo.skyTop);
+      gradient.addColorStop(0.54, atmo.skyHorizon);
+      gradient.addColorStop(1, atmo.skyHorizon);
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
 
       const random = finishRandom(109 + (def.groundStyle || 'loam').charCodeAt(1));
-      const sun = new THREE.Vector3(...(def.light?.position ?? [115, 130, 75])).normalize();
+      const sun = new THREE.Vector3(...atmo.sunPosition).normalize();
       const sunX = (Math.atan2(sun.z, -sun.x) / (Math.PI * 2) + 1) % 1 * width;
       const sunY = Math.acos(sun.y) / Math.PI * height;
       const glow = (x, y, rx, ry, center, mid) => {
@@ -470,20 +474,39 @@ export class Terrain {
           ctx.restore();
         }
       };
-      glow(sunX, sunY, 165, 95, '#fff3cbbc', '#fff3cb4a');
-      const density = def.light?.cloud ?? 0.6;
-      for (let i = 0; i < 23; i++) {
-        const x = random() * width, y = 98 + random() * 151;
-        const spread = 15 + random() * 56;
-        for (let puff = 0; puff < 7; puff++) {
-          const peak = (0.2 + random() * 0.45) * density;
-          const px = x + (random() - 0.5) * spread * 3;
-          const py = y + (random() - 0.5) * 15;
-          glow(px, py, spread * (0.35 + random()), 3 + random() * 9,
-            `rgba(246,250,255,${peak})`, `rgba(246,250,255,${peak * 0.61})`);
+
+      // Starfield during Night Ops!
+      if (atmo.isNight) {
+        for (let s = 0; s < 220; s++) {
+          const sx = random() * width;
+          const sy = random() * height * 0.48;
+          const alpha = (0.25 + random() * 0.65) * Math.max(0.15, 1 - atmo.weatherIntensity * 0.55);
+          ctx.fillStyle = `rgba(220,235,255,${alpha.toFixed(2)})`;
+          ctx.fillRect(sx, sy, 1.5, 1.5);
         }
       }
-      glow(sunX, sunY, 13, 13, '#fffcee', '#fffbe5df');
+
+      const sunCore = atmo.isNight ? '#dbeafeaa' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff9d5ccc' : '#fff3cbbc';
+      const sunHalo = atmo.isNight ? '#60a5fa33' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff7b3b44' : '#fff3cb4a';
+      glow(sunX, sunY, 165, 95, sunCore, sunHalo);
+
+      const density = atmo.cloudDensity;
+      const cloudCount = atmo.weatherIntensity >= 1.0 ? 38 : 26;
+      const cloudRgb = atmo.isNight ? '36,48,68' : atmo.weatherIntensity >= 1.0 ? '112,124,136' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '235,176,145' : '246,250,255';
+      for (let i = 0; i < cloudCount; i++) {
+        const x = random() * width, y = 78 + random() * 175;
+        const spread = 18 + random() * 68;
+        for (let puff = 0; puff < 7; puff++) {
+          const peak = Math.min(0.82, (0.22 + random() * 0.44) * density);
+          const px = x + (random() - 0.5) * spread * 3;
+          const py = y + (random() - 0.5) * 18;
+          glow(px, py, spread * (0.38 + random()), 4 + random() * 11,
+            `rgba(${cloudRgb},${peak.toFixed(2)})`, `rgba(${cloudRgb},${(peak * 0.6).toFixed(2)})`);
+        }
+      }
+      if (!atmo.isNight || atmo.weatherIntensity < 1.2) {
+        glow(sunX, sunY, atmo.isNight ? 10 : 13, atmo.isNight ? 10 : 13, atmo.isNight ? '#e0f2fe' : '#fffcee', atmo.isNight ? '#93c5fd88' : '#fffbe5df');
+      }
     });
     this._skyTexture.wrapT = THREE.ClampToEdgeWrapping;
     const material = new THREE.MeshBasicMaterial({
@@ -792,16 +815,18 @@ export class Terrain {
   getAASpawnPos(team, kind = 'sam') {
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
-    // Park SAM truck on one flank of base and Flak truck on the other!
-    const ox = kind === 'sam' ? -dir * 12 : dir * 10;
-    const oz = dir * 22;
+    // Park SAM & Flak trucks cleanly off the central tank exit corridor so tanks roll straight out!
+    const ox = kind === 'sam' ? -dir * 20 : dir * 20;
+    const oz = dir * 18;
     const x = center.x + ox;
     const z = center.z + oz;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
   }
 
   getBoatSpawnPos(team) {
-    const z = team === 'blue' ? -112 : 112;
+    const bz = this.mapDef.baseZ || 146;
+    const zOffset = Math.min(112, bz - 22);
+    const z = team === 'blue' ? -zOffset : zOffset;
     const rx = typeof this.mapDef.riverCenterX === 'function' ? this.mapDef.riverCenterX(z) : 44;
     const wy = this.getWaterLevel() ?? 2.3;
     return new THREE.Vector3(rx, wy - 0.15, z);
@@ -846,28 +871,96 @@ export class Terrain {
 
     const bz = this.mapDef.baseZ || 146;
 
-    // 1. Tactical midfield clusters: rocks (high HP 450), crates (75 HP), sandbags (220 HP), explosive barrels (45 HP)!
+    // Shared reusable geometries for abundant, high-durability tactical cover (fast GPU instancing/sharing!)
+    const jerseyBaseGeo = new THREE.BoxGeometry(4.6, 0.52, 1.05);
+    const jerseyWallGeo = new THREE.BoxGeometry(4.5, 1.48, 0.62);
+    const jerseyCapGeo = new THREE.BoxGeometry(4.65, 0.22, 0.72);
+    const jerseyPillarGeo = new THREE.BoxGeometry(0.95, 2.25, 0.96);
+    const sandbagGeo = new THREE.CapsuleGeometry(0.32, 0.72, 4, 8).rotateZ(Math.PI / 2);
+    const timberGeo = new THREE.BoxGeometry(0.24, 1.75, 0.24);
+    const crateMainGeo = new THREE.BoxGeometry(2.5, 1.9, 2.5);
+    const crateBandGeo = new THREE.BoxGeometry(2.58, 0.24, 2.58);
+    const crateSmallGeo = new THREE.BoxGeometry(1.45, 1.2, 1.45);
+    const hedgehogBeamGeo = new THREE.BoxGeometry(0.26, 3.1, 0.26);
+    const barrelGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.45, 12);
+
+    const buildConcreteBarricade = (group) => {
+      const base = new THREE.Mesh(jerseyBaseGeo, concreteMat);
+      base.position.y = 0.26;
+      const wall = new THREE.Mesh(jerseyWallGeo, concreteMat);
+      wall.position.y = 1.08;
+      const cap = new THREE.Mesh(jerseyCapGeo, concreteMat);
+      cap.position.y = 1.88;
+      const pL = new THREE.Mesh(jerseyPillarGeo, concreteMat);
+      pL.position.set(-2.05, 1.12, 0);
+      const pR = new THREE.Mesh(jerseyPillarGeo, concreteMat);
+      pR.position.set(2.05, 1.12, 0);
+      for (const m of [base, wall, cap, pL, pR]) {
+        m.castShadow = m.receiveShadow = true;
+        group.add(m);
+      }
+    };
+
+    const buildSandbagFort = (group, fortified = false) => {
+      const cols = fortified ? 3 : 2;
+      for (let row = 0; row < 3; row++) {
+        for (let col = -cols; col <= cols; col++) {
+          const bag = new THREE.Mesh(sandbagGeo, sandbagMat);
+          bag.position.set(col * 0.92 + (row % 2) * 0.26, 0.3 + row * 0.52, 0);
+          bag.castShadow = bag.receiveShadow = true;
+          group.add(bag);
+        }
+      }
+      if (fortified) {
+        // Protective side wings & timber brace posts so soldiers have wrap-around cover!
+        for (const side of [-1, 1]) {
+          const post = new THREE.Mesh(timberGeo, crateTrimMat);
+          post.position.set(side * 2.85, 0.88, -0.35);
+          post.castShadow = true;
+          group.add(post);
+          for (let row = 0; row < 3; row++) {
+            const wingBag = new THREE.Mesh(sandbagGeo, sandbagMat);
+            wingBag.rotation.y = Math.PI / 2;
+            wingBag.position.set(side * 2.85, 0.3 + row * 0.52, -0.95);
+            wingBag.castShadow = wingBag.receiveShadow = true;
+            group.add(wingBag);
+          }
+        }
+      }
+    };
+
+    const buildHedgehog = (group) => {
+      for (const [rx, ry, rz] of [[0.65, 0, 0.55], [-0.65, 2.1, 0.55], [0.55, 4.2, -0.65]]) {
+        const beam = new THREE.Mesh(hedgehogBeamGeo, steelRustMat);
+        beam.position.y = 1.08;
+        beam.rotation.set(rx, ry, rz);
+        beam.castShadow = beam.receiveShadow = true;
+        group.add(beam);
+      }
+    };
+
+    // 1. Strategic midfield fortifications (very durable: boulders 2000 HP, concrete 1500 HP, hedgehogs 1500 HP, sandbag bunkers 1100 HP!)
     const tacticalSpots = this.battlefield?.cover.map(([x, z, kind]) =>
       [x, z, kind === 'crate' ? 'crate_cluster' : kind]) || [
       [0, 0, 'bunker'],
-      [-24, 0, 'crate_cluster'],
-      [24, 0, 'crate_cluster'],
+      [-24, 0, 'concrete'],
+      [24, 0, 'concrete'],
       [-58, -32, 'rock'],
       [58, 32, 'rock'],
       [58, -32, 'rock'],
       [-58, 32, 'rock'],
-      [-22, -62, 'sandbag'],
-      [22, 62, 'sandbag'],
-      [22, -62, 'sandbag'],
-      [-22, 62, 'sandbag'],
+      [-22, -62, 'bunker'],
+      [22, 62, 'bunker'],
+      [22, -62, 'concrete'],
+      [-22, 62, 'concrete'],
       [-86, 0, 'rock'],
       [86, 0, 'rock'],
-      [0, -88, 'crate_cluster'],
-      [0, 88, 'crate_cluster'],
-      [-45, -95, 'sandbag'],
-      [45, 95, 'sandbag'],
-      [45, -95, 'crate_cluster'],
-      [-45, 95, 'crate_cluster'],
+      [0, -88, 'concrete'],
+      [0, 88, 'concrete'],
+      [-45, -95, 'bunker'],
+      [45, 95, 'bunker'],
+      [45, -95, 'concrete'],
+      [-45, 95, 'concrete'],
       [-105, -60, 'rock'],
       [105, 60, 'rock'],
     ];
@@ -881,68 +974,79 @@ export class Terrain {
         const g = new THREE.Group();
         g.position.set(x, y, z);
         g.rotation.y = rand() * Math.PI;
-        const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.9, 2.5), crateMat);
+        const c1 = new THREE.Mesh(crateMainGeo, crateMat);
         c1.position.y = 0.95;
-        c1.castShadow = true;
-        c1.receiveShadow = true;
-        const band = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.24, 2.58), crateTrimMat);
+        c1.castShadow = c1.receiveShadow = true;
+        const band = new THREE.Mesh(crateBandGeo, crateTrimMat);
         band.position.y = 0.95;
-        g.add(c1, band);
+        const c2 = new THREE.Mesh(crateSmallGeo, crateMat);
+        c2.position.set(0.35, 2.45, -0.2);
+        c2.rotation.y = 0.4;
+        c2.castShadow = true;
+        g.add(c1, band, c2);
         this.group.add(g);
-        this.obstacles.push({ x, z, radius: 1.65, height: 2.0, baseY: y, kind: 'crate', hp: 75, maxHp: 75, mesh: g, alive: true });
+        this.obstacles.push({ x, z, radius: 1.75, height: 2.8, baseY: y, kind: 'crate', hp: 420, maxHp: 420, mesh: g, alive: true });
 
-        // Nearby explosive red fuel barrel!
-        const bx = x + 2.4;
-        const bz2 = z + 0.8;
+        // Offset explosive red fuel barrel
+        const bx = x + 3.0;
+        const bz2 = z + 1.2;
         const by = this.getHeight(bx, bz2);
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.45, 12), barrelMat);
+        const barrel = new THREE.Mesh(barrelGeo, barrelMat);
         barrel.position.set(bx, by + 0.72, bz2);
         barrel.castShadow = true;
         this.group.add(barrel);
-        this.obstacles.push({ x: bx, z: bz2, radius: 0.7, height: 1.5, baseY: by, kind: 'barrel', hp: 45, maxHp: 45, mesh: barrel, alive: true });
+        this.obstacles.push({ x: bx, z: bz2, radius: 0.7, height: 1.5, baseY: by, kind: 'barrel', hp: 85, maxHp: 85, mesh: barrel, alive: true });
+      } else if (kind === 'concrete') {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.rotation.y = (rand() - 0.5) * 0.7;
+        buildConcreteBarricade(g);
+        this.group.add(g);
+        this.obstacles.push({ x, z, radius: 2.35, height: 2.25, baseY: y, kind: 'wall', surface: 'concrete', hp: 1500, maxHp: 1500, mesh: g, alive: true });
+      } else if (kind === 'hedgehog') {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        g.rotation.y = rand() * Math.PI;
+        buildHedgehog(g);
+        this.group.add(g);
+        this.obstacles.push({ x, z, radius: 1.45, height: 2.15, baseY: y, kind: 'wall', surface: 'metal', hp: 1500, maxHp: 1500, mesh: g, alive: true });
       } else if (kind === 'sandbag' || kind === 'bunker') {
         const g = new THREE.Group();
         g.position.set(x, y, z);
         g.rotation.y = (rand() - 0.5) * 0.8;
-        for (let row = 0; row < 3; row++) {
-          for (let col = -2; col <= 2; col++) {
-            const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 4, 8).rotateZ(Math.PI / 2), sandbagMat);
-            bag.position.set(col * 0.95 + (row % 2) * 0.3, 0.3 + row * 0.5, 0);
-            bag.castShadow = true;
-            bag.receiveShadow = true;
-            g.add(bag);
-          }
-        }
+        const fortified = kind === 'bunker';
+        buildSandbagFort(g, fortified);
         this.group.add(g);
-        this.obstacles.push({ x, z, radius: 2.2, height: 1.9, baseY: y, kind: 'wall', hp: 220, maxHp: 220, mesh: g, alive: true });
+        const hp = fortified ? 1150 : 950;
+        this.obstacles.push({ x, z, radius: fortified ? 2.65 : 2.3, height: 1.95, baseY: y, kind: 'wall', surface: 'dirt', hp, maxHp: hp, mesh: g, alive: true });
       } else {
-        // High-health destructible boulder / desert mesa (450 HP!)
-        const size = 2.6 + rand() * 1.3;
+        // Massive high-durability granite boulder / desert mesa (2000 HP!)
+        const size = 2.8 + rand() * 1.4;
         const mesh =
           this.mapDef.propStyle === 'desert'
-            ? new THREE.Mesh(new THREE.CylinderGeometry(size * 0.85, size * 1.35, size * 1.85, 8), rockMat)
+            ? new THREE.Mesh(new THREE.CylinderGeometry(size * 0.85, size * 1.35, size * 1.95, 8), rockMat)
             : new THREE.Mesh(new THREE.DodecahedronGeometry(size, 1), rockMat);
-        mesh.scale.set(1.2, 0.86, 1.05);
-        mesh.position.set(x, y + size * 0.58, z);
-        mesh.rotation.set(rand() * 0.4, rand() * Math.PI, rand() * 0.4);
+        mesh.scale.set(1.22, 0.88, 1.08);
+        mesh.position.set(x, y + size * 0.6, z);
+        mesh.rotation.set(rand() * 0.35, rand() * Math.PI, rand() * 0.35);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         this.group.add(mesh);
-        this.obstacles.push({ x, z, radius: size * 1.1, height: size * 1.6, baseY: y, kind: 'rock', hp: 450, maxHp: 450, mesh, alive: true });
+        this.obstacles.push({ x, z, radius: size * 1.12, height: size * 1.7, baseY: y, kind: 'rock', hp: 2000, maxHp: 2000, mesh, alive: true });
       }
     }
 
-    // 2. Rich scatter of 105+ destructible Trees, Cacti, Rocks & Crates across the 400x400 map!
-    const propCount = this.mapDef.propStyle === 'desert' ? 78 : 112;
-    this._buildFightCover(sandbagMat, crateTrimMat);
+    // 2. Dense battlefield scatter of durable concrete barriers, sandbag walls, boulders, hedgehogs, crates & trees!
+    const propCount = this.mapDef.propStyle === 'desert' ? 175 : 235;
+    this._buildFightCover(sandbagMat, crateTrimMat, concreteMat);
     for (let i = 0; i < propCount; i++) {
-      const x = (rand() * 2 - 1) * (this.halfSize - 24);
-      const z = (rand() * 2 - 1) * (this.halfSize - 26);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
-      if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5)) continue;
-      if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) continue;
+      const x = (rand() * 2 - 1) * (this.halfSize - 22);
+      const z = (rand() * 2 - 1) * (this.halfSize - 24);
+      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4.5)) continue;
+      if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5.5)) continue;
+      if (Math.hypot(x, z + bz) < 35 || Math.hypot(x, z - bz) < 35) continue;
       const lane = this.groundLaneX(z);
-      if (lane !== null && Math.abs(x - lane) < 6.5) continue;
+      if (lane !== null && Math.abs(x - lane) < 7.5) continue;
 
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.65) continue;
@@ -951,70 +1055,64 @@ export class Terrain {
       const prop = new THREE.Group();
       prop.position.set(x, y, z);
 
-      // Scatter extra boulders & crates among the trees
-      if (i % 9 === 0) {
-        const rs = 1.6 + rand() * 1.4;
+      // Abundant heavy cover boulders (~1 in 6)
+      if (i % 6 === 0) {
+        const rs = 2.0 + rand() * 1.45;
         const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 1), rockMat);
-        boulder.scale.set(1.25, 0.78, 1.0);
-        boulder.position.y = rs * 0.5;
+        boulder.scale.set(1.28, 0.82, 1.05);
+        boulder.position.y = rs * 0.54;
         boulder.rotation.set(rand(), rand(), rand());
         boulder.castShadow = true;
         boulder.receiveShadow = true;
         prop.add(boulder);
         this.group.add(prop);
-        this.obstacles.push({ x, z, radius: rs * 1.05, height: rs * 1.3, baseY: y, kind: 'rock', hp: 420, maxHp: 420, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: rs * 1.08, height: rs * 1.45, baseY: y, kind: 'rock', hp: 1850, maxHp: 1850, mesh: prop, alive: true });
         continue;
       }
 
-      if (i % 13 === 0) {
-        // Stacked wooden supply crates + explosive red fuel barrel
-        const cr = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.7, 2.1), crateMat);
-        cr.position.y = 0.85;
+      // Reinforced Concrete Jersey Barricades (~1 in 7)
+      if (i % 7 === 1) {
+        buildConcreteBarricade(prop);
+        prop.rotation.y = rand() * Math.PI;
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: 2.3, height: 2.25, baseY: y, kind: 'wall', surface: 'concrete', hp: 1450, maxHp: 1450, mesh: prop, alive: true });
+        continue;
+      }
+
+      // Fortified Sandbag Breastworks (~1 in 8)
+      if (i % 8 === 2) {
+        const fortified = i % 16 === 2;
+        buildSandbagFort(prop, fortified);
+        prop.rotation.y = rand() * Math.PI;
+        this.group.add(prop);
+        const hp = fortified ? 1100 : 900;
+        this.obstacles.push({ x, z, radius: fortified ? 2.55 : 2.25, height: 1.9, baseY: y, kind: 'wall', surface: 'dirt', hp, maxHp: hp, mesh: prop, alive: true });
+        continue;
+      }
+
+      // Heavy Steel Anti-Tank Czech Hedgehogs
+      if (i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
+        buildHedgehog(prop);
+        prop.rotation.y = rand() * Math.PI;
+        this.group.add(prop);
+        this.obstacles.push({ x, z, radius: 1.4, height: 2.1, baseY: y, kind: 'wall', surface: 'metal', hp: 1500, maxHp: 1500, mesh: prop, alive: true });
+        continue;
+      }
+
+      // Stacked heavy military supply crates (~1 in 11)
+      if (i % 11 === 4) {
+        const cr = new THREE.Mesh(crateMainGeo, crateMat);
+        cr.position.y = 0.95;
         cr.rotation.y = rand() * Math.PI;
         cr.castShadow = true;
         cr.receiveShadow = true;
-        const cr2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.15, 1.4), crateMat);
-        cr2.position.set(0.2, 2.25, -0.15);
+        const cr2 = new THREE.Mesh(crateSmallGeo, crateMat);
+        cr2.position.set(0.25, 2.45, -0.15);
         cr2.rotation.y = rand() * Math.PI;
         cr2.castShadow = true;
         prop.add(cr, cr2);
         this.group.add(prop);
-        this.obstacles.push({ x, z, radius: 1.45, height: 2.7, baseY: y, kind: 'crate', hp: 85, maxHp: 85, mesh: prop, alive: true });
-        continue;
-      }
-
-      if (i % 11 === 0) {
-        // Steel Anti-Tank Czech Hedgehog (3 crossed heavy weathered steel I-beams!)
-        for (const [rx, ry, rz] of [[0.65, 0, 0.55], [-0.65, 2.1, 0.55], [0.55, 4.2, -0.65]]) {
-          const beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.0, 0.24), steelRustMat);
-          beam.position.y = 1.05;
-          beam.rotation.set(rx, ry, rz);
-          beam.castShadow = true;
-          beam.receiveShadow = true;
-          prop.add(beam);
-        }
-        prop.rotation.y = rand() * Math.PI;
-        this.group.add(prop);
-        this.obstacles.push({ x, z, radius: 1.35, height: 2.0, baseY: y, kind: 'wall', hp: 360, maxHp: 360, mesh: prop, alive: true });
-        continue;
-      }
-
-      if (i % 15 === 0) {
-        // War-torn ruined concrete barricade wall with blast notches & explosive fuel barrel
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.75, 0.72), concreteMat);
-        wall.position.y = 0.88;
-        wall.castShadow = true;
-        wall.receiveShadow = true;
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, 0.92), concreteMat);
-        pillar.position.set(-1.75, 1.18, 0);
-        pillar.castShadow = true;
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.38, 12), barrelMat);
-        barrel.position.set(1.65, 0.69, 0.9);
-        barrel.castShadow = true;
-        prop.add(wall, pillar, barrel);
-        prop.rotation.y = rand() * Math.PI;
-        this.group.add(prop);
-        this.obstacles.push({ x, z, radius: 2.15, height: 2.2, baseY: y, kind: 'wall', hp: 290, maxHp: 290, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: 1.65, height: 2.8, baseY: y, kind: 'crate', hp: 380, maxHp: 380, mesh: prop, alive: true });
         continue;
       }
 
@@ -1035,14 +1133,15 @@ export class Terrain {
           frond.castShadow = true;
           prop.add(frond);
         }
-        this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 120, maxHp: 120, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 340, maxHp: 340, mesh: prop, alive: true });
       } else if (this.mapDef.propStyle === 'desert') {
-        if (i % 3 === 0) {
-          const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * scale, 2.5 * scale, 4.0 * scale, 7), rockMat);
-          mesa.position.y = 1.9 * scale;
+        if (i % 2 === 0) {
+          const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.7 * scale, 2.6 * scale, 4.2 * scale, 7), rockMat);
+          mesa.position.y = 2.0 * scale;
           mesa.castShadow = true;
+          mesa.receiveShadow = true;
           prop.add(mesa);
-          this.obstacles.push({ x, z, radius: 2.1 * scale, height: 4.0 * scale, baseY: y, kind: 'rock', hp: 460, maxHp: 460, mesh: prop, alive: true });
+          this.obstacles.push({ x, z, radius: 2.2 * scale, height: 4.2 * scale, baseY: y, kind: 'rock', hp: 2100, maxHp: 2100, mesh: prop, alive: true });
         } else {
           const stem = new THREE.Mesh(treeShape('cactus stem', () => new THREE.CapsuleGeometry(0.34, 2.8, 5, 8)), leafMat);
           stem.scale.setScalar(scale);
@@ -1058,7 +1157,7 @@ export class Terrain {
           armR.rotation.z = -0.45;
           prop.add(stem, armL, armR);
           prop.rotation.y = rand() * Math.PI * 2;
-          this.obstacles.push({ x, z, radius: 0.7 * scale, height: 3.4 * scale, baseY: y, kind: 'tree', hp: 90, maxHp: 90, mesh: prop, alive: true });
+          this.obstacles.push({ x, z, radius: 0.7 * scale, height: 3.4 * scale, baseY: y, kind: 'tree', hp: 260, maxHp: 260, mesh: prop, alive: true });
         }
       } else if (this.mapDef.propStyle === 'forest' && i % 3 === 0) {
         const trunk = new THREE.Mesh(treeShape('broadleaf trunk', () => new THREE.CylinderGeometry(0.32, 0.5, 3.2, 8)), trunkMat);
@@ -1081,7 +1180,7 @@ export class Terrain {
         c3.scale.set(0.98, 0.79, 1.22).multiplyScalar(1.4 * scale);
         c2.castShadow = c3.castShadow = true;
         prop.add(c1, c2, c3);
-        this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 140, maxHp: 140, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 400, maxHp: 400, mesh: prop, alive: true });
       } else {
         const trunk = new THREE.Mesh(treeShape('pine', () => new THREE.CylinderGeometry(0.21, 0.41, 4.8, 7)), trunkMat);
         trunk.scale.setScalar(scale);
@@ -1105,7 +1204,7 @@ export class Terrain {
             prop.add(snow);
           }
         }
-        this.obstacles.push({ x, z, radius: 0.8 * scale, height: 8.2 * scale, baseY: y, kind: 'tree', hp: 135, maxHp: 135, mesh: prop, alive: true });
+        this.obstacles.push({ x, z, radius: 0.8 * scale, height: 8.2 * scale, baseY: y, kind: 'tree', hp: 380, maxHp: 380, mesh: prop, alive: true });
       }
 
       this.group.add(prop);
@@ -1156,39 +1255,41 @@ export class Terrain {
     }
   }
 
-  _buildFightCover(sandbagMat, trimMat) {
+  _buildFightCover(sandbagMat, trimMat, concreteMat = sandbagMat) {
     this.fightCover = [];
-    const shell = new THREE.BoxGeometry(4.8, 1.25, 0.95);
-    const cap = new THREE.CapsuleGeometry(0.27, 4.17, 4, 8).rotateZ(Math.PI / 2);
-    const toe = new THREE.BoxGeometry(5.0, 0.24, 1.25);
+    const shell = new THREE.BoxGeometry(5.2, 1.48, 1.05);
+    const cap = new THREE.CapsuleGeometry(0.3, 4.5, 4, 8).rotateZ(Math.PI / 2);
+    const toe = new THREE.BoxGeometry(5.45, 0.28, 1.35);
     for (const point of this.conquestPoints) {
       for (const approach of [-1, 1]) {
         for (const flank of [-approach, approach]) {
-          const x = point.x + flank * 11;
-          const z = point.z + approach * 13;
+          const x = point.x + flank * 11.5;
+          const z = point.z + approach * 13.5;
           const y = this.getHeight(x, z);
           if (this._inAirfield(x, z) || this._structureAt(x, z, 4) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
-              this.getNormal(x, z).y < 0.94 ||
-              this.obstacles.some((obstacle) => Math.hypot(obstacle.x - x, obstacle.z - z) < obstacle.radius + 3.9)) continue;
+              this.getNormal(x, z).y < 0.85 ||
+              this.obstacles.some((obstacle) => Math.hypot(obstacle.x - x, obstacle.z - z) < obstacle.radius + 3.8)) continue;
+          const isConcrete = flank > 0;
+          const wallMat = isConcrete ? concreteMat : sandbagMat;
           const group = new THREE.Group();
           group.name = 'infantry cover';
           group.position.set(x, y, z);
-          const face = new THREE.Mesh(shell, sandbagMat);
-          face.position.y = 0.56;
-          const top = new THREE.Mesh(cap, sandbagMat);
-          top.position.y = 1.12;
+          const face = new THREE.Mesh(shell, wallMat);
+          face.position.y = 0.68;
+          const top = new THREE.Mesh(cap, wallMat);
+          top.position.y = 1.38;
           const base = new THREE.Mesh(toe, trimMat);
-          base.position.y = 0.06;
+          base.position.y = 0.08;
           for (const mesh of [face, top, base]) {
             mesh.castShadow = mesh.receiveShadow = true;
             group.add(mesh);
           }
           this.group.add(group);
-          const obstacle = { x, z, baseY: y - 0.1, height: 1.48, radius: 2.5, halfWidth: 2.45, halfDepth: 0.55,
-            kind: 'wall', surface: 'dirt', hp: 210, maxHp: 210, mesh: group, alive: true };
+          const hp = isConcrete ? 1400 : 1050;
+          const obstacle = { x, z, baseY: y - 0.1, height: 1.72, radius: 2.7, halfWidth: 2.65, halfDepth: 0.6,
+            kind: 'wall', surface: isConcrete ? 'concrete' : 'dirt', hp, maxHp: hp, mesh: group, alive: true };
           this.obstacles.push(obstacle);
           this.fightCover.push(obstacle);
-          break;
         }
       }
     }

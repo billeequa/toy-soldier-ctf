@@ -40,7 +40,7 @@ export class AATruckVehicle extends BaseVehicle {
     this.turretYawGroup = new THREE.Group();
     this.turretPitchGroup = new THREE.Group();
 
-    // Turret rotation state (Flak has deliberately slow, heavy rotation speed!)
+    // Turret rotation state
     this.turretYaw = spawnYaw;
     this.turretPitch = 0.25;
     this.desiredTurretYaw = spawnYaw;
@@ -52,7 +52,8 @@ export class AATruckVehicle extends BaseVehicle {
     this.samReloadTimer = 0;
     this.lockTarget = null;
     this.lockTimer = 0;
-    this.lockRequired = 4.2; // 4.2-second heat-seeking lock!
+    this.lockRequired = 4.2; // 4.2-second heat-seeking lock (requires direct LOS)!
+    this.losBlocked = false;
 
     this.truckWheels = [];
     this.trailerWheels = [];
@@ -65,17 +66,21 @@ export class AATruckVehicle extends BaseVehicle {
 
   _buildTruckMesh() {
     const metalTex = getMilitaryMetalTextures();
-    const paintHex = this.team === 'blue' ? 0x36506c : 0x6b3835;
-    const accentHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const paintMat = new THREE.MeshStandardMaterial({
-      color: paintHex,
-      map: metalTex.map,
-      bumpMap: metalTex.bump,
-      bumpScale: 0.08,
-      roughness: 0.65,
-      metalness: 0.24,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, map: metalTex.map, roughness: 0.5 });
+    const paintMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x5d6468,
+        map: metalTex.map,
+        bumpMap: metalTex.bump,
+        bumpScale: 0.08,
+        roughness: 0.65,
+        metalness: 0.24,
+      }),
+      { neutral: 0x5d6468, blue: 0x36506c, red: 0x6b3835 }
+    );
+    const accentMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x8c959c, map: metalTex.map, roughness: 0.5 }),
+      { neutral: 0x8c959c, blue: 0x2563eb, red: 0xdc2626 }
+    );
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d232a, roughness: 0.72, metalness: 0.32 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x738290, roughness: 0.4, metalness: 0.65 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
@@ -125,10 +130,14 @@ export class AATruckVehicle extends BaseVehicle {
   }
 
   _buildTrailerMesh() {
-    const paintHex = this.team === 'blue' ? 0x3b5878 : 0x6e3a36;
-    const accentHex = this.team === 'blue' ? 0x3b82f6 : 0xef4444;
-    const paintMat = new THREE.MeshStandardMaterial({ color: paintHex, roughness: 0.58, metalness: 0.25 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45 });
+    const paintMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x626a70, roughness: 0.58, metalness: 0.25 }),
+      { neutral: 0x626a70, blue: 0x3b5878, red: 0x6e3a36 }
+    );
+    const accentMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x919aa2, roughness: 0.45 }),
+      { neutral: 0x919aa2, blue: 0x3b82f6, red: 0xef4444 }
+    );
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.68, metalness: 0.4 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8795a2, roughness: 0.32, metalness: 0.75 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
@@ -168,108 +177,31 @@ export class AATruckVehicle extends BaseVehicle {
     this.turretPitchGroup.position.set(0, 0.65, 0);
     this.turretYawGroup.add(this.turretPitchGroup);
 
-    if (this.aaKind === 'sam') {
-      // 4-Tube Heat-Seeking SAM Missile Launcher Box + Tracking Radar Dish!
-      const podMat = new THREE.MeshStandardMaterial({ color: 0x3f5e36, roughness: 0.55, metalness: 0.25 });
-      const rack = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.95, 2.15), podMat);
-      rack.position.set(0, 0.22, 0.15);
-      rack.castShadow = true;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.95), accentMat);
-      stripe.position.set(0, 0.22, 0.15);
-      this.turretPitchGroup.add(rack, stripe);
+    // 4-Tube Heat-Seeking SAM Missile Launcher Box + Tracking Radar Dish!
+    const podMat = new THREE.MeshStandardMaterial({ color: 0x3f5e36, roughness: 0.55, metalness: 0.25 });
+    const rack = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.95, 2.15), podMat);
+    rack.position.set(0, 0.22, 0.15);
+    rack.castShadow = true;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.95), accentMat);
+    stripe.position.set(0, 0.22, 0.15);
+    this.turretPitchGroup.add(rack, stripe);
 
-      // 4 visible missile tube mouths + warhead tips
-      const noseMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
-      for (const tx of [-0.36, 0.36]) {
-        for (const ty of [0.0, 0.44]) {
-          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 2.25, 10).rotateX(Math.PI / 2), darkMat);
-          tube.position.set(tx, ty, 0.18);
-          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.32, 8).rotateX(Math.PI / 2), noseMat);
-          tip.position.set(tx, ty, 1.32);
-          this.turretPitchGroup.add(tube, tip);
-        }
+    // 4 visible missile tube mouths + warhead tips
+    const noseMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+    for (const tx of [-0.36, 0.36]) {
+      for (const ty of [0.0, 0.44]) {
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 2.25, 10).rotateX(Math.PI / 2), darkMat);
+        tube.position.set(tx, ty, 0.18);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.32, 8).rotateX(Math.PI / 2), noseMat);
+        tip.position.set(tx, ty, 1.32);
+        this.turretPitchGroup.add(tube, tip);
       }
-
-      // Tracking radar dish atop SAM turret
-      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.12, 0.18, 12).rotateX(Math.PI / 2), steelMat);
-      dish.position.set(0, 0.96, -0.35);
-      this.turretPitchGroup.add(dish);
-    } else {
-      // Serious Military Twin 40mm Bofors / ZSU-Style Armored AA Carriage!
-      const shieldMat = new THREE.MeshStandardMaterial({
-        color: paintHex,
-        map: getMilitaryMetalTextures().map,
-        bumpMap: getMilitaryMetalTextures().bump,
-        bumpScale: 0.09,
-        roughness: 0.44,
-        metalness: 0.48,
-        envMapIntensity: 1.3,
-      });
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xb5913b, roughness: 0.35, metalness: 0.8 });
-
-      // Cruciform heavy steel outrigger stabilizer legs bolted to carriage base
-      for (const ang of [Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 1.45), darkMat);
-        leg.position.set(Math.sin(ang) * 1.15, 0.38, Math.cos(ang) * 1.15);
-        leg.rotation.y = ang;
-        leg.rotation.x = 0.28;
-        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.1, 8), darkMat);
-        pad.position.set(Math.sin(ang) * 1.65, 0.16, Math.cos(ang) * 1.65);
-        this.trailerGroup.add(leg, pad);
-      }
-
-      // Faceted welded-steel armored gun shield (center + angled left & right flank wings!)
-      const shieldCenter = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.24, 0.12), shieldMat);
-      shieldCenter.position.set(0, 0.28, 0.62);
-      shieldCenter.rotation.x = -0.26;
-      shieldCenter.castShadow = true;
-      this.turretPitchGroup.add(shieldCenter);
-
-      for (const side of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.18, 0.12), shieldMat);
-        wing.position.set(side * 0.78, 0.26, 0.48);
-        wing.rotation.set(-0.22, side * -0.45, 0);
-        wing.castShadow = true;
-        // Side geared elevation drum + traverse handwheel
-        const gearDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12).rotateZ(Math.PI / 2), darkMat);
-        gearDrum.position.set(side * 0.62, 0.05, -0.05);
-        const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 6, 12).rotateY(Math.PI / 2), steelMat);
-        wheel.position.set(side * 0.72, -0.05, -0.35);
-        this.turretPitchGroup.add(wing, gearDrum, wheel);
-      }
-
-      const band = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.14, 0.14), accentMat);
-      band.position.set(0, 0.68, 0.52);
-      band.rotation.x = -0.26;
-      this.turretPitchGroup.add(band);
-
-      // Twin heavy 40mm autocannon receivers, recoil jackets, fluted barrels, overhead ammo hoppers & conical flash suppressors!
-      for (const bx of [-0.26, 0.26]) {
-        const breech = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 1.22), darkMat);
-        breech.position.set(bx, 0.22, -0.02);
-        breech.castShadow = true;
-        const jacket = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.13, 1.15, 12).rotateX(Math.PI / 2), darkMat);
-        jacket.position.set(bx, 0.26, 1.02);
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.088, 3.05, 12).rotateX(Math.PI / 2), steelMat);
-        barrel.position.set(bx, 0.26, 2.08);
-        barrel.castShadow = true;
-        const flashHider = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.068, 0.36, 10).rotateX(Math.PI / 2), darkMat);
-        flashHider.position.set(bx, 0.26, 3.68);
-        // Overhead clip-fed ammo hopper with visible brass 40mm shell clip!
-        const hopper = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.36), shieldMat);
-        hopper.position.set(bx, 0.6, 0.06);
-        const clip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.28), brassMat);
-        clip.position.set(bx, 0.84, 0.06);
-        this.turretPitchGroup.add(breech, jacket, barrel, flashHider, hopper, clip);
-      }
-
-      // Reflex spider-web AA iron ring sight mounted above center breech
-      const sightPost = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.38, 6), steelMat);
-      sightPost.position.set(0, 0.68, 0.22);
-      const sightRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 6, 16), steelMat);
-      sightRing.position.set(0, 0.92, 0.22);
-      this.turretPitchGroup.add(sightPost, sightRing);
     }
+
+    // Tracking radar dish atop SAM turret
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.12, 0.18, 12).rotateX(Math.PI / 2), steelMat);
+    dish.position.set(0, 0.96, -0.35);
+    this.turretPitchGroup.add(dish);
   }
 
   isNearTrailer(worldPos) {
@@ -302,6 +234,40 @@ export class AATruckVehicle extends BaseVehicle {
     this.desiredTurretPitch = Math.max(-0.18, Math.min(1.25, pitch));
   }
 
+  /**
+   * Verifies uninterrupted direct Line-Of-Sight from the SAM radar/launcher to an airborne target.
+   * Hills, ridges, buildings/hangars, and heavy cover obstacles block radar lock!
+   */
+  hasDirectLOS(origin, targetPos, terrain) {
+    if (!terrain) return true;
+    const dx = targetPos.x - origin.x;
+    const dy = targetPos.y - origin.y;
+    const dz = targetPos.z - origin.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 4) return true;
+
+    // 1. Buildings, bunkers, and hangars block radar LOS
+    if (terrain.structureBetween(origin, targetPos, 0.15)) return false;
+
+    // 2. Raymarch terrain height & heavy obstacles (hills/ridges/boulders/concrete walls block LOS!)
+    const inv = 1 / dist;
+    const ux = dx * inv;
+    const uy = dy * inv;
+    const uz = dz * inv;
+    const samplePt = new THREE.Vector3();
+    const maxAlong = Math.max(4.5, dist - 4.0);
+    for (let along = 4.0; along < maxAlong; along += 3.0) {
+      const px = origin.x + ux * along;
+      const py = origin.y + uy * along;
+      const pz = origin.z + uz * along;
+      if (py <= terrain.getHeight(px, pz) + 0.35) return false;
+      samplePt.set(px, py, pz);
+      const ob = terrain.findHitObstacle(samplePt);
+      if (ob && ob.kind !== 'tree' && ob.kind !== 'barrel') return false;
+    }
+    return true;
+  }
+
   positionSeatOccupant(soldier) {
     if (soldier.seatIndex === 0) {
       const offset = new THREE.Vector3(-0.55, 1.15, 0.72);
@@ -320,84 +286,54 @@ export class AATruckVehicle extends BaseVehicle {
     const gunner = this.occupants[1];
     if (!gunner || !gunner.alive) return false;
 
-    if (this.aaKind === 'sam') {
-      if (this.samReloadTimer > 0 || this.fireCooldown > 0) return false;
-      if (!this.lockTarget || !this.lockTarget.alive || this.lockTimer < this.lockRequired) {
-        return false;
-      }
-
-      this.samAmmo--;
-      this.fireCooldown = 5.5;
-      if (this.samAmmo <= 0) {
-        this.samReloadTimer = 11.0;
-      }
-
-      const origin = this.getTurretEyePos(new THREE.Vector3()).addScaledVector(this.getTurretForward(), 1.6);
-      const dir = this.getTurretForward();
-
-      // Launch active Heat-Seeking SAM Missile!
-      engine.projectiles.spawnExplosive({
-        origin,
-        velocity: dir.multiplyScalar(28),
-        acceleration: 82,
-        maxSpeed: 138,
-        homingTarget: this.lockTarget,
-        turnRate: 3.4,
-        owner: gunner,
-        weaponName: 'SAM Missile',
-        damage: 195,
-        blastRadius: 11.0,
-        fuse: 8.0,
-        explodeOnImpact: true,
-        gravity: 0.4,
-        shape: 'missile',
-      });
-
-      this.lockTimer = 0; // require fresh lock for next missile
-      if (gunner.isPlayer) {
-        engine.sound.playShot('rocket', 0.42);
-        engine.cameraRig.addShake(0.28);
-        engine.hud.showBanner('SAM LAUNCHED! TRACKING TARGET', 1.8);
-      } else {
-        engine.sound.playWorldShot('rocket', 0.29, this.trailerPos, 160);
-      }
-      return true;
-    } else {
-      // Heavy Twin Flak Autocannon firing proximity-airburst flak shells!
-      if (this.fireCooldown > 0) return false;
-      this.fireCooldown = 0.24;
-
-      const dir = this.getTurretForward();
-      dir.x += (Math.random() - 0.5) * 0.018;
-      dir.y += (Math.random() - 0.5) * 0.018;
-      dir.z += (Math.random() - 0.5) * 0.018;
-      dir.normalize();
-
-      const origin = this.getTurretEyePos(new THREE.Vector3()).addScaledVector(dir, 3.3);
-      engine.projectiles.spawnExplosive({
-        origin,
-        velocity: dir.multiplyScalar(148),
-        owner: gunner,
-        weaponName: 'Flak Cannon',
-        damage: 58,
-        blastRadius: 10.5,
-        proximityRadius: 9.0, // Airburst flak explodes near helicopters!
-        fuse: 2.8,
-        explodeOnImpact: true,
-        gravity: 3.2,
-        color: 0x1e293b,
-        radius: 0.22,
-        shape: 'flak',
-      });
-
-      if (gunner.isPlayer) {
-        engine.sound.playShot('grenade_launcher', 0.36);
-        engine.cameraRig.addShake(0.14);
-      } else {
-        engine.sound.playWorldShot('grenade_launcher', 0.25, this.trailerPos, 150);
-      }
-      return true;
+    if (this.samReloadTimer > 0 || this.fireCooldown > 0) return false;
+    if (!this.lockTarget || !this.lockTarget.alive || this.lockTimer < this.lockRequired) {
+      return false;
     }
+    const turretOrigin = this.getTurretEyePos(new THREE.Vector3());
+    if (!this.hasDirectLOS(turretOrigin, this.lockTarget.getCenter(), engine.terrain)) {
+      this.lockTimer = 0;
+      this.lockTarget = null;
+      this.losBlocked = true;
+      return false;
+    }
+
+    this.samAmmo--;
+    this.fireCooldown = 5.5;
+    if (this.samAmmo <= 0) {
+      this.samReloadTimer = 11.0;
+    }
+
+    const dir = this.getTurretForward();
+    const origin = turretOrigin.addScaledVector(dir, 1.6);
+
+    // Launch active Heat-Seeking SAM Missile!
+    engine.projectiles.spawnExplosive({
+      origin,
+      velocity: dir.multiplyScalar(28),
+      acceleration: 82,
+      maxSpeed: 138,
+      homingTarget: this.lockTarget,
+      turnRate: 3.4,
+      owner: gunner,
+      weaponName: 'SAM Missile',
+      damage: 195,
+      blastRadius: 11.0,
+      fuse: 8.0,
+      explodeOnImpact: true,
+      gravity: 0.4,
+      shape: 'missile',
+    });
+
+    this.lockTimer = 0; // require fresh lock for next missile
+    if (gunner.isPlayer) {
+      engine.sound.playShot('rocket', 0.42);
+      engine.cameraRig.addShake(0.28);
+      engine.hud.showBanner('SAM LAUNCHED! TRACKING TARGET', 1.8);
+    } else {
+      engine.sound.playWorldShot('rocket', 0.29, this.trailerPos, 160);
+    }
+    return true;
   }
 
   _syncTrailerTransform(terrain) {
@@ -468,6 +404,15 @@ export class AATruckVehicle extends BaseVehicle {
     this.mesh.quaternion.slerp(tiltQuat.multiply(yawQuat), 1 - Math.exp(-8 * dt));
 
     this._syncTrailerTransform(terrain);
+    this._checkRoadkill(dt, engine, {
+      minSpeed: 5.0,
+      hitRadius: 2.85,
+      baseDamage: 74,
+      speedDamageMult: 5.2,
+      weaponName: 'AA Truck Roadkill',
+      extraPos: this.trailerPos,
+      extraRadius: 2.2,
+    });
 
     for (const w of this.truckWheels) w.rotation.x += this.speed * dt * 1.25;
     for (const w of this.trailerWheels) w.rotation.x += this.speed * dt * 1.35;
@@ -492,47 +437,44 @@ export class AATruckVehicle extends BaseVehicle {
       }
     }
 
-    // 2. AA Turret Rotation (Flak has deliberately slow, heavy traverse speed!)
-    if (this.aaKind === 'flak') {
-      const maxYawStep = 0.82 * dt; // deliberately slow heavy flak traverse!
-      const maxPitchStep = 0.72 * dt;
-      let yDiff = this.desiredTurretYaw - this.turretYaw;
-      while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-      while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-      this.turretYaw += Math.max(-maxYawStep, Math.min(maxYawStep, yDiff));
-      const pDiff = this.desiredTurretPitch - this.turretPitch;
-      this.turretPitch += Math.max(-maxPitchStep, Math.min(maxPitchStep, pDiff));
-    } else {
-      this.turretYaw = dampAngle(this.turretYaw, this.desiredTurretYaw, 5.5, dt);
-      this.turretPitch = damp(this.turretPitch, this.desiredTurretPitch, 5.5, dt);
-    }
+    // 2. SAM Turret Rotation
+    this.turretYaw = dampAngle(this.turretYaw, this.desiredTurretYaw, 5.5, dt);
+    this.turretPitch = damp(this.turretPitch, this.desiredTurretPitch, 5.5, dt);
 
     this.turretYawGroup.rotation.y = this.turretYaw - this.trailerYaw;
     this.turretPitchGroup.rotation.x = -this.turretPitch;
 
-    // 3. SAM 4.2-Second Heat-Seeking Lock Logic (only locks when ready to fire — no perpetual SAM spam!)
+    // 3. SAM 4.2-Second Heat-Seeking Lock Logic (STRICTLY requires direct Line-Of-Sight!)
     const gunner = this.occupants[1];
-    if (this.aaKind === 'sam' && gunner && gunner.alive && this.samReloadTimer <= 0 && this.fireCooldown <= 0) {
+    this.losBlocked = false;
+    if (gunner && gunner.alive && this.samReloadTimer <= 0 && this.fireCooldown <= 0) {
       const aimDir = this.getTurretForward();
       const turretOrigin = this.getTurretEyePos(new THREE.Vector3());
       let bestHeli = null;
       let bestDot = 0.945; // ~19° seeker cone
+      let blockedInCone = false;
 
       for (const v of engine.vehicles) {
         if (v.type !== 'helicopter' || !v.alive) continue;
-        const occupiedByEnemy = v.occupants[0] && v.occupants[0].team !== gunner.team;
-        const enemyBaseHeli = v.team !== gunner.team && !v.occupants[0];
-        if (!occupiedByEnemy && !enemyBaseHeli) continue;
+        const occTeam = v.getOccupiedTeam();
+        if (!occTeam || occTeam === gunner.team) continue;
 
-        const toHeli = new THREE.Vector3().subVectors(v.getCenter(), turretOrigin);
+        const center = v.getCenter();
+        const toHeli = new THREE.Vector3().subVectors(center, turretOrigin);
         const dist = toHeli.length();
         if (dist > 310 || dist < 10) continue;
         const dot = toHeli.normalize().dot(aimDir);
         if (dot > bestDot) {
+          if (!this.hasDirectLOS(turretOrigin, center, terrain)) {
+            blockedInCone = true;
+            continue;
+          }
           bestDot = dot;
           bestHeli = v;
         }
       }
+
+      this.losBlocked = !bestHeli && blockedInCone;
 
       if (bestHeli) {
         if (this.lockTarget !== bestHeli) {
@@ -550,7 +492,8 @@ export class AATruckVehicle extends BaseVehicle {
           engine.sound.playVehicleToggle(this.lockTimer >= this.lockRequired);
         }
       } else {
-        this.lockTimer = Math.max(0, this.lockTimer - dt * 1.8);
+        // Lose lock immediately if LOS is broken by a hill/building, or decay if aimed away
+        this.lockTimer = this.losBlocked ? 0 : Math.max(0, this.lockTimer - dt * 1.8);
         if (this.lockTimer <= 0.01) this.lockTarget = null;
       }
     } else {
@@ -619,18 +562,22 @@ export class GunboatVehicle extends BaseVehicle {
 
   _buildPBRMesh() {
     const metalTex = getMilitaryMetalTextures();
-    const hullHex = this.team === 'blue' ? 0x2f4b5e : 0x5c3632;
-    const accentHex = this.team === 'blue' ? 0x2563eb : 0xdc2626;
-    const hullMat = new THREE.MeshStandardMaterial({
-      color: hullHex,
-      map: metalTex.map,
-      bumpMap: metalTex.bump,
-      bumpScale: 0.07,
-      roughness: 0.58,
-      metalness: 0.18,
-    });
+    const hullMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x5b6368,
+        map: metalTex.map,
+        bumpMap: metalTex.bump,
+        bumpScale: 0.07,
+        roughness: 0.58,
+        metalness: 0.18,
+      }),
+      { neutral: 0x5b6368, blue: 0x2f4b5e, red: 0x5c3632 }
+    );
     const deckMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.78 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.45 });
+    const accentMat = this._registerTeamMaterial(
+      new THREE.MeshStandardMaterial({ color: 0x8c969e, roughness: 0.45 }),
+      { neutral: 0x8c969e, blue: 0x2563eb, red: 0xdc2626 }
+    );
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.65, metalness: 0.4 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8594a3, roughness: 0.35, metalness: 0.72 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.35 });
@@ -857,6 +804,14 @@ export class GunboatVehicle extends BaseVehicle {
     // Slight bow planing lift at speed + gentle water roll
     this.mesh.rotation.x = -Math.max(0, this.speed) * 0.008;
     this.mesh.rotation.z = this.smoothSteer * Math.min(1, Math.abs(this.speed) / 10) * 0.12 + Math.sin(this.bobPhase * 0.8) * 0.03;
+
+    this._checkRoadkill(dt, engine, {
+      minSpeed: 5.0,
+      hitRadius: 2.95,
+      baseDamage: 68,
+      speedDamageMult: 4.8,
+      weaponName: 'Gunboat Ram',
+    });
 
     // Foaming twin V-wake & spray behind river gunboat!
     if (Math.abs(this.speed) > 2.2) {

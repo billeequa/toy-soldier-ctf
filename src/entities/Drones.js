@@ -1,23 +1,32 @@
 import * as THREE from '#three';
+import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
+function dampAngle(current, target, lambda, dt) {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * (1 - Math.exp(-lambda * dt));
+}
+
 /**
- * SINGLE-USE 1ST-PERSON FPV STRIKE DRONES
- * =======================================
- * - Purchasable in the Point Shop (275 PTS, single-use)
- * - Operator stays in place while piloting in 1st-person FPV goggle view
- * - Shootable mid-air (35 HP, awards +75 PTS on intercept!)
- * - Used by both the player ([Q]) and enemy/ally bots!
+ * UNIFIED REMOTE AIR VEHICLES & FPV DRONE MANAGER
+ * ===============================================
+ * Supports shootable, remote-piloted strike drones (operator stays physically
+ * in place — e.g. inside the open hangar Pilot Shack — and remains vulnerable!):
+ *  1. `quad_fpv`: Single-use handheld quadcopter FPV strike drone ([Q] from shop)
+ *  2. `delta_kamikaze`: Shahed/Geran-style FPV delta-wing pusher-prop kamikaze drone (Pilot Shack)
  */
 export class DroneManager {
   constructor(scene) {
     this.scene = scene;
     this.drones = [];
+    this.deltaCooldown = { blue: 0, red: 0 };
 
-    // Shared drone geometries & materials (zero GPU leaks!)
+    // Shared quadcopter geometries & materials (zero GPU leaks!)
     this._armGeo = new THREE.BoxGeometry(0.92, 0.04, 0.07);
     this._bodyGeo = new THREE.BoxGeometry(0.28, 0.14, 0.36);
     this._warheadGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.38, 8).rotateX(Math.PI / 2);
@@ -63,6 +72,7 @@ export class DroneManager {
     this.scene.add(group);
 
     const drone = {
+      kind: 'quad_fpv',
       operator,
       team: operator.team,
       isBotControlled,
@@ -73,12 +83,13 @@ export class DroneManager {
       roll: 0,
       hp: 35,
       maxHp: 35,
-      hitRadius: 0.95, // generous shootable sphere so players can shoot enemy drones down!
+      hitRadius: 0.95,
       battery: 26.0,
       maxBattery: 26.0,
       alive: true,
       mesh: group,
       rotors,
+      propeller: null,
       inputForward: 0,
       inputStrafe: 0,
       inputLift: 0,
@@ -90,9 +101,135 @@ export class DroneManager {
     return drone;
   }
 
+  /**
+   * Launches an FPV Delta-Wing Pusher-Prop Kamikaze Drone (Shahed/Geran style) from the hangar airbase!
+   * - 45s team cooldown, slower controllable/shootable flight speed, tail-top camera mount!
+   */
+  launchDeltaKamikaze(operator, airfield, isBotControlled = false) {
+    if (!operator || !operator.alive || operator.activeDrone || !airfield) return null;
+    const team = operator.team;
+    if (this.deltaCooldown[team] > 0) return null;
+
+    const facingYaw = team === 'blue' ? 0 : Math.PI;
+    const startPos = new THREE.Vector3(
+      airfield.x,
+      airfield.y + 14.5,
+      airfield.z + airfield.facing * 8
+    );
+
+    const metalTex = getMilitaryMetalTextures();
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: team === 'blue' ? 0x4b5d6c : 0x62443a,
+      map: metalTex.map,
+      roughness: 0.42,
+      metalness: 0.42,
+      envMapIntensity: 1.35,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: team === 'blue' ? 0x2563eb : 0xdc2626,
+      roughness: 0.36,
+      metalness: 0.35,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b222a, roughness: 0.48, metalness: 0.62 });
+
+    const group = new THREE.Group();
+
+    // True triangular swept delta-wing airfoil using ExtrudeGeometry!
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 1.55);      // sharp nose apex (+Z after rotation)
+    wingShape.lineTo(1.75, -1.15);  // right wingtip
+    wingShape.lineTo(1.32, -1.35);  // trailing right edge
+    wingShape.lineTo(-1.32, -1.35); // trailing left edge
+    wingShape.lineTo(-1.75, -1.15); // left wingtip
+    wingShape.closePath();
+
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.12,
+      bevelEnabled: true,
+      bevelThickness: 0.03,
+      bevelSize: 0.04,
+      bevelSegments: 2,
+    });
+    wingGeo.rotateX(Math.PI / 2);
+    const deltaWing = new THREE.Mesh(wingGeo, hullMat);
+    deltaWing.position.set(0, 0.06, 0);
+    deltaWing.castShadow = true;
+    group.add(deltaWing);
+
+    // Central blended fuselage spine & nose warhead fairing
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 2.7, 10).rotateX(Math.PI / 2), hullMat);
+    spine.position.set(0, 0.08, 0.08);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 10).rotateX(Math.PI / 2), darkMat);
+    nose.position.set(0, 0.08, 1.72);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 0.24), accentMat);
+    stripe.position.set(0, 0.04, -0.58);
+    group.add(spine, nose, stripe);
+
+    // Wingtip vertical endplate stabilizers (iconic Shahed delta-wing silhouette!)
+    for (const sx of [-1.62, 1.62]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.65), hullMat);
+      fin.position.set(sx, 0.12, -1.02);
+      const finTrim = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.14, 0.56), accentMat);
+      finTrim.position.set(sx, 0.34, -1.04);
+      group.add(fin, finTrim);
+    }
+
+    // Rear 2-Stroke Engine Housing + Tail-Top FPV Camera Pod + Spinning Pusher Propeller!
+    const enginePod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.42, 10).rotateX(Math.PI / 2), darkMat);
+    enginePod.position.set(0, 0.08, -1.36);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.42), hullMat);
+    tailFin.position.set(0, 0.34, -1.28);
+    const camPod = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.18), darkMat);
+    camPod.position.set(0, 0.56, -1.24);
+    group.add(enginePod, tailFin, camPod);
+
+    const propeller = new THREE.Group();
+    propeller.position.set(0, 0.08, -1.62);
+    const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 8).rotateX(-Math.PI / 2), darkMat);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.085, 0.03), darkMat);
+    propeller.add(spinner, blade);
+    group.add(propeller);
+
+    group.position.copy(startPos);
+    this.scene.add(group);
+
+    this.deltaCooldown[team] = 45.0;
+
+    const drone = {
+      kind: 'delta_kamikaze',
+      operator,
+      team,
+      isBotControlled,
+      position: startPos,
+      velocity: new THREE.Vector3(Math.sin(facingYaw) * 26, 2.0, Math.cos(facingYaw) * 26),
+      yaw: facingYaw,
+      pitch: 0.02,
+      roll: 0,
+      hp: 65,
+      maxHp: 65,
+      hitRadius: 1.6,
+      battery: 58.0,
+      maxBattery: 58.0,
+      speed: isBotControlled ? 25 : 28,
+      alive: true,
+      mesh: group,
+      rotors: [],
+      propeller,
+      inputForward: 0,
+      inputStrafe: 0,
+      inputLift: 0,
+      altitudeAGL: 14.5,
+      botTarget: null,
+    };
+
+    operator.activeDrone = drone;
+    this.drones.push(drone);
+    return drone;
+  }
+
   applyPlayerLook(drone, dx, dy, lookMult = 1.0) {
     if (!drone || !drone.alive) return;
-    const sens = 0.0022 * lookMult;
+    const sens = (drone.kind === 'delta_kamikaze' ? 0.0018 : 0.0022) * lookMult;
     drone.yaw -= dx * sens;
     drone.pitch -= dy * sens;
     drone.pitch = Math.max(-1.25, Math.min(1.15, drone.pitch));
@@ -121,7 +258,8 @@ export class DroneManager {
 
   detonateDrone(drone, engine) {
     if (!drone || !drone.alive) return;
-    this._destroyDrone(drone, engine, true, drone.operator, 'FPV Drone');
+    const label = drone.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone';
+    this._destroyDrone(drone, engine, true, drone.operator, label);
   }
 
   _destroyDrone(drone, engine, warheadDetonated, killer, weaponName) {
@@ -129,10 +267,11 @@ export class DroneManager {
     drone.alive = false;
 
     if (drone.operator && drone.operator.activeDrone === drone) {
-      drone.operator.activeDrone = null;
-      if (drone.operator.isPlayer) {
-        const rig = engine.cameraFor(drone.operator);
-        rig.yaw = drone.operator.yaw;
+      const op = drone.operator;
+      op.activeDrone = null;
+      if (op.isPlayer) {
+        const rig = engine.cameraFor(op);
+        rig.yaw = op.yaw;
         rig.pitch = -0.1;
       }
     }
@@ -142,14 +281,17 @@ export class DroneManager {
     }
 
     if (warheadDetonated) {
-      // Massive FPV warhead detonation!
-      const blastRadius = 10.5;
-      const blastDamage = 122;
+      const isDelta = drone.kind === 'delta_kamikaze';
+      const blastRadius = isDelta ? 13.5 : 10.5;
+      const blastDamage = isDelta ? 165 : 122;
+      const vehDamage = isDelta ? 340 : blastDamage * 1.35;
+      const label = isDelta ? 'Delta Kamikaze Drone' : 'FPV Strike Drone';
+
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
-      engine.sound.playWorldExplosion(drone.position, 0.55, 145);
+      engine.sound.playWorldExplosion(drone.position, isDelta ? 0.78 : 0.55, 195);
       if (engine.player) {
         const dist = drone.position.distanceTo(engine.player.position);
-        if (dist < 26) engine.cameraRig.addShake(0.65 * (1 - dist / 26));
+        if (dist < 32) engine.cameraRig.addShake((isDelta ? 0.85 : 0.65) * (1 - dist / 32));
       }
 
       engine.terrain.damageObstaclesInRadius(drone.position, blastRadius, blastDamage, engine, drone.operator);
@@ -165,7 +307,7 @@ export class DroneManager {
           const falloff = 1 - (dist / blastRadius) * 0.7;
           const kb = center.sub(drone.position).normalize().multiplyScalar(14 * falloff);
           kb.y = Math.max(kb.y, 8 * falloff);
-          s.takeDamage(blastDamage * falloff * (isSelf ? 0.35 : 1.0), drone.operator, 'FPV Strike Drone', kb, engine);
+          s.takeDamage(blastDamage * falloff * (isSelf ? 0.35 : 1.0), drone.operator, label, kb, engine);
         }
       }
 
@@ -176,24 +318,28 @@ export class DroneManager {
         if (dist <= blastRadius + v.hitRadius) {
           if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
-          v.takeDamage(blastDamage * 1.35 * falloff, drone.operator, 'FPV Strike Drone', engine, true);
+          v.takeDamage(vehDamage * falloff, drone.operator, label, engine, true, isDelta);
         }
       }
     } else {
-      // Shot down mid-air!
-      engine.effects.spawnExplosion(drone.position, 3.6, 0xfacc15);
-      engine.sound.playWorldExplosion(drone.position, 0.28, 94);
+      engine.effects.spawnExplosion(drone.position, 4.2, 0xfacc15);
+      engine.sound.playWorldExplosion(drone.position, 0.32, 165);
       if (killer && killer.team !== drone.team) {
-        killer.points += 75;
+        const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
+        const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : 'FPV Drone';
+        killer.points += pts;
         if (killer.isPlayer) {
-          engine.hud.showBanner('SHOT DOWN ENEMY FPV DRONE! (+75 PTS)', 2.0);
+          engine.hud.showBanner(`SHOT DOWN ENEMY ${targetLabel.toUpperCase()}! (+${pts} PTS)`, 2.2);
         }
-        engine.hud.addKillFeed(killer.name, killer.team, `${drone.team.toUpperCase()} FPV Drone`, drone.team, weaponName || 'Intercept');
+        engine.hud.addKillFeed(killer.name, killer.team, `${drone.team.toUpperCase()} ${targetLabel}`, drone.team, weaponName || 'Intercept');
       }
     }
   }
 
   update(dt, engine) {
+    this.deltaCooldown.blue = Math.max(0, this.deltaCooldown.blue - dt);
+    this.deltaCooldown.red = Math.max(0, this.deltaCooldown.red - dt);
+
     const { terrain, soldiers, vehicles } = engine;
     const fwd = new THREE.Vector3();
     const right = new THREE.Vector3();
@@ -206,8 +352,8 @@ export class DroneManager {
         continue;
       }
 
-      // If operator died while flying FPV drone, lose link immediately!
-      if (!d.operator || !d.operator.alive) {
+      // If operator is killed while sitting in the open Pilot Shack (or field), link drops!
+      if (d.operator && !d.operator.alive) {
         this._destroyDrone(d, engine, false, null, 'Lost Link');
         this.drones.splice(i, 1);
         continue;
@@ -215,28 +361,42 @@ export class DroneManager {
 
       d.battery -= dt;
       if (d.battery <= 0) {
-        this._destroyDrone(d, engine, true, d.operator, 'FPV Drone');
+        this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone');
         this.drones.splice(i, 1);
         continue;
       }
 
-      // Bot FPV Drone guidance!
       if (d.isBotControlled) {
         this._steerBotDrone(d, dt, engine);
       }
 
-      // Smooth responsive 3D quadcopter flight physics
       this.getForward(d, fwd);
       right.set(-Math.cos(d.yaw), 0, Math.sin(d.yaw)).normalize();
 
-      const cruiseSpeed = d.isBotControlled ? 24 : 30;
-      const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
-      const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
-      const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * 16;
-
-      d.velocity.x = damp(d.velocity.x, desiredVx, 5.2, dt);
-      d.velocity.y = damp(d.velocity.y, desiredVy, 5.2, dt);
-      d.velocity.z = damp(d.velocity.z, desiredVz, 5.2, dt);
+      if (d.kind === 'delta_kamikaze') {
+        // Fixed-wing pusher-prop kamikaze drone: slower, controllable, shootable flight with throttle & bank!
+        const targetSpeed = d.isBotControlled
+          ? 25
+          : (d.inputForward > 0.1 ? 37 : d.inputForward < -0.1 ? 18 : 28);
+        d.speed = damp(d.speed, targetSpeed, 3.0, dt);
+        d.yaw -= d.inputStrafe * 1.25 * dt;
+        const desiredVx = fwd.x * d.speed;
+        const desiredVy = fwd.y * d.speed + d.inputLift * 6.5;
+        const desiredVz = fwd.z * d.speed;
+        d.velocity.x = damp(d.velocity.x, desiredVx, 4.2, dt);
+        d.velocity.y = damp(d.velocity.y, desiredVy, 4.2, dt);
+        d.velocity.z = damp(d.velocity.z, desiredVz, 4.2, dt);
+        d.roll = damp(d.roll, d.inputStrafe * 0.48, 5.5, dt);
+      } else {
+        const cruiseSpeed = d.isBotControlled ? 24 : 30;
+        const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
+        const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
+        const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * 16;
+        d.velocity.x = damp(d.velocity.x, desiredVx, 5.2, dt);
+        d.velocity.y = damp(d.velocity.y, desiredVy, 5.2, dt);
+        d.velocity.z = damp(d.velocity.z, desiredVz, 5.2, dt);
+        d.roll = damp(d.roll, d.inputStrafe * 0.35, 8, dt);
+      }
 
       previous.copy(d.position);
       d.position.addScaledVector(d.velocity, dt);
@@ -247,36 +407,34 @@ export class DroneManager {
         delta.setLength(Math.max(0, structure.distance - 0.05)).add(previous);
       }
 
-      // Visual mesh (hide own mesh when player is viewing 1st-person FPV camera!)
-      const isPlayerView = Boolean(d.operator.isPlayer);
-      d.mesh.visible = !isPlayerView;
+      const isPlayerView = Boolean(d.operator?.isPlayer);
+      // Keep the Delta-Wing visible in player view since the FPV camera sits on top of its tail!
+      d.mesh.visible = d.kind === 'delta_kamikaze' ? true : !isPlayerView;
       d.mesh.position.copy(d.position);
       d.mesh.rotation.order = 'YXZ';
       d.mesh.rotation.y = d.yaw;
-      d.mesh.rotation.x = -d.pitch * 0.5 + d.inputForward * 0.25;
-      d.roll = damp(d.roll, d.inputStrafe * 0.35, 8, dt);
+      d.mesh.rotation.x = d.kind === 'delta_kamikaze' ? -d.pitch : -d.pitch * 0.5 + d.inputForward * 0.25;
       d.mesh.rotation.z = d.roll;
 
       for (const r of d.rotors) r.rotation.y += dt * 48;
+      if (d.propeller) d.propeller.rotation.z += dt * 65;
 
-      // Audible FPV drone buzz when flying near the player (so you can hear enemy drones diving at you!)
-      if (engine.player) {
-        if (isPlayerView) engine.sound.playDroneBuzz(0.08);
-        else engine.sound.playWorldDrone(d.position, 0.18);
-      }
-
-      // Impact detection (terrain, obstacles, enemy soldiers, enemy vehicles!)
-      let impacted = false;
       const groundY = terrain.getHeight(d.position.x, d.position.z) + 0.35;
-      if (structure || d.position.y <= groundY || terrain.hitsObstacle(d.position)) {
-        impacted = true;
+      d.altitudeAGL = Math.max(0, d.position.y - groundY);
+
+      if (engine.player) {
+        if (isPlayerView) engine.sound.playDroneBuzz(d.kind === 'delta_kamikaze' ? 0.12 : 0.08);
+        else engine.sound.playWorldDrone(d.position, d.kind === 'delta_kamikaze' ? 0.28 : 0.18);
       }
+
+      // Impact detection
+      let impacted = Boolean(structure || d.position.y <= groundY || terrain.hitsObstacle(d.position));
 
       if (!impacted) {
         for (const s of soldiers) {
           if (!s.alive || s === d.operator || s.team === d.team) continue;
           const sc = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
-          if (d.position.distanceTo(sc) < s.modelDef.radius + 1.1) {
+          if (d.position.distanceTo(sc) < s.modelDef.radius + d.hitRadius * 0.9) {
             impacted = true;
             break;
           }
@@ -288,7 +446,9 @@ export class DroneManager {
           if (!v.alive) continue;
           if (v.occupants.some((o) => o && o.team === d.team)) continue;
           if (!v.occupants.some(Boolean) && v.team === d.team) continue;
-          if (d.position.distanceTo(v.getCenter()) < v.hitRadius + 0.9) {
+          const hitMain = d.position.distanceTo(v.getCenter()) < v.hitRadius + d.hitRadius * 0.7;
+          const hitTrailer = v.type === 'aa_truck' && v.trailerPos && d.position.distanceTo(v.trailerPos) < 3.4;
+          if (hitMain || hitTrailer) {
             impacted = true;
             break;
           }
@@ -300,17 +460,30 @@ export class DroneManager {
       d.inputLift = 0;
 
       if (impacted) {
-        this._destroyDrone(d, engine, true, d.operator, 'FPV Strike Drone');
+        this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Strike Drone');
         this.drones.splice(i, 1);
       }
     }
   }
 
   _steerBotDrone(d, dt, engine) {
-    // Pick the nearest living enemy.
+    const isDelta = d.kind === 'delta_kamikaze';
     if (!d.botTarget || !d.botTarget.alive) {
       let best = null;
-      let bestDist = 260;
+      let bestDist = isDelta ? 380 : 260;
+      // Delta-wing kamikaze bots prioritize enemy-occupied armor/vehicles first, then enemy infantry!
+      if (isDelta && engine.vehicles) {
+        for (const v of engine.vehicles) {
+          if (!v.alive) continue;
+          const occTeam = v.getOccupiedTeam?.();
+          if (!occTeam || occTeam === d.team) continue;
+          const dist = d.position.distanceTo(v.position) * 0.72;
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = v;
+          }
+        }
+      }
       for (const s of engine.soldiers) {
         if (!s.alive || s.team === d.team) continue;
         const dist = d.position.distanceTo(s.position);
@@ -327,11 +500,14 @@ export class DroneManager {
       return;
     }
 
-    const targetPos = d.botTarget.position.clone();
+    const targetPos = typeof d.botTarget.getCenter === 'function'
+      ? d.botTarget.getCenter()
+      : d.botTarget.position.clone();
     const horizDist = Math.hypot(targetPos.x - d.position.x, targetPos.z - d.position.z);
-    // Cruise high at 14m above ground until close, then dive aggressively onto the target!
     const groundY = engine.terrain.getHeight(d.position.x, d.position.z);
-    targetPos.y = horizDist > 26 ? Math.max(targetPos.y + 12, groundY + 14) : targetPos.y + 0.9;
+    const cruiseClearance = isDelta ? 22 : 14;
+    const diveDist = isDelta ? 42 : 26;
+    targetPos.y = horizDist > diveDist ? Math.max(targetPos.y + cruiseClearance - 2, groundY + cruiseClearance) : targetPos.y + 0.9;
 
     const to = new THREE.Vector3().subVectors(targetPos, d.position);
     const desiredYaw = Math.atan2(to.x, to.z);
@@ -340,8 +516,10 @@ export class DroneManager {
     let yDiff = desiredYaw - d.yaw;
     while (yDiff > Math.PI) yDiff -= Math.PI * 2;
     while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-    d.yaw += yDiff * Math.min(1, dt * 4.2);
-    d.pitch += (desiredPitch - d.pitch) * Math.min(1, dt * 4.2);
+    const turnRate = isDelta ? 2.6 : 4.2;
+    d.yaw += yDiff * Math.min(1, dt * turnRate);
+    d.pitch += (desiredPitch - d.pitch) * Math.min(1, dt * turnRate);
+    if (isDelta) d.roll = damp(d.roll, Math.max(-0.55, Math.min(0.55, -yDiff * 0.9)), 4.0, dt);
     d.inputForward = 1.0;
   }
 
@@ -351,5 +529,6 @@ export class DroneManager {
       if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
     }
     this.drones.length = 0;
+    this.deltaCooldown.blue = this.deltaCooldown.red = 0;
   }
 }

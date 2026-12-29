@@ -146,13 +146,20 @@ export class MusicPlayer {
     return buf;
   }
 
+  _effectiveBusGain() {
+    // Perceptual quadratic curve + output trim: ~5x quieter (-14 dB) at default 30%
+    // with ultra-fine control across the quiet 1%–40% background range!
+    const v = Math.max(0, Math.min(1, this.volume));
+    return v * v * 0.65;
+  }
+
   async start() {
     if (this._starting) return this._starting;
     this._starting = (async () => {
       const ctx = await this.sound.unlock();
       if (!ctx || this.tracks.combat) return;
       this.bus = ctx.createGain();
-      this.bus.gain.value = this.volume;
+      this.bus.gain.value = this._effectiveBusGain();
       this.bus.connect(this.sound.output);
 
       const entries = Object.entries(CORE_SPECS);
@@ -255,7 +262,7 @@ export class MusicPlayer {
     if (!ctx || !this.bus) return;
     const now = ctx.currentTime;
     const timeConstant = Math.max(0.02, fade / 3);
-    this.bus.gain.setTargetAtTime(this.volume, now, 0.025);
+    this.bus.gain.setTargetAtTime(this._effectiveBusGain(), now, 0.025);
     const hasExtra = Boolean(this._activeExtra);
     for (const [name, track] of Object.entries(this.tracks)) {
       const target = !hasExtra && name === this.state ? 1 : 0;

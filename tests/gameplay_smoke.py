@@ -373,7 +373,7 @@ def regression_scenarios(page):
           start(map, modeId);
           const helis = e.vehicles.filter((v) => v.type === 'helicopter');
           check(helis.length === 2 && helis[0].team !== helis[1].team, map + ': one helicopter per team');
-          check(e.vehicles.length === 12, map + ': full motor pool including team tanks');
+          check(e.vehicles.length === 10, map + ': full motor pool including team tanks');
           for (let z = -135; z <= 135; z += 18) {
             const lane = e.terrain.groundLaneX(z);
             check(e.terrain.getHeight(lane - 2.35, z) > e.terrain.getWaterLevel() &&
@@ -708,7 +708,7 @@ def fleet_and_fpv_scenarios(page):
         check(blue === 2 || blue === 3, 'extra vehicles alternate between teams');
       }
       e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 1 });
-      check(e.fleet.capPerClass === 2 && e.vehicles.length === 12, 'small rematch resets the caps and fleet');
+      check(e.fleet.capPerClass === 2 && e.vehicles.length === 10, 'small rematch resets the caps and fleet');
       const baseRatio = e.renderer.getPixelRatio();
       e.drones.launchDrone(e.player, 0, 0, false);
       e._updateRenderScale();

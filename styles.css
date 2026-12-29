@@ -20,7 +20,11 @@ html, body, #game-root {
   height: 100%;
 }
 
-#game-canvas.fpv-render { image-rendering: pixelated; }
+#game-canvas.fpv-render {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: contrast(1.14) saturate(0.84);
+}
 
 .hidden {
   display: none !important;
@@ -531,6 +535,81 @@ kbd {
   filter: grayscale(0.5);
 }
 
+.pilot-shack-card {
+  max-width: 780px;
+}
+
+.shack-grid {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.shack-panel {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.shack-panel h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.shack-sub {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+/* 3D-Projected Floating Damage Numbers */
+#damage-numbers {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 22;
+}
+
+.dmg-pop {
+  position: absolute;
+  font-family: 'Segoe UI', Impact, system-ui, sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4px;
+  color: #ffffff;
+  text-shadow:
+    -1.5px -1.5px 0 #090d14,
+     1.5px -1.5px 0 #090d14,
+    -1.5px  1.5px 0 #090d14,
+     1.5px  1.5px 0 #090d14,
+     0 3px 8px rgba(0, 0, 0, 0.75);
+  will-change: transform, opacity;
+  user-select: none;
+}
+
+.dmg-pop.shield {
+  color: #38bdf8;
+}
+
+.dmg-pop.crack {
+  color: #7dd3fc;
+  font-size: 23px;
+}
+
+.dmg-pop.headshot {
+  color: #facc15;
+  font-size: 24px;
+}
+
+.dmg-pop.kill {
+  color: #ff4d4f;
+  font-size: 26px;
+}
+
 #aa-hud {
   position: absolute;
   bottom: 162px;
@@ -718,14 +797,22 @@ kbd {
 .fpv-scanlines {
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.16) 0px,
-    rgba(0, 0, 0, 0.16) 1px,
-    transparent 1px,
-    transparent 4px
-  );
-  box-shadow: inset 0 0 110px rgba(0, 0, 0, 0.75);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0.28) 0px,
+      rgba(0, 0, 0, 0.28) 2px,
+      transparent 2px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  box-shadow: inset 0 0 130px rgba(0, 0, 0, 0.82);
 }
 
 .fpv-frame {
@@ -1233,23 +1320,70 @@ kbd {
 .shop-balance {
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 20px;
+  gap: 10px;
+  font-size: 18px;
   font-weight: 900;
   color: #fde68a;
+  flex-wrap: wrap;
+}
+
+.shop-pts-badge {
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.shop-deploy-btn {
+  padding: 8px 16px;
+  font-size: 13px;
+  letter-spacing: 0.6px;
+}
+
+.shop-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.shop-section {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  padding: 12px 14px 14px;
+}
+
+.shop-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .shop-section-title {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 900;
   letter-spacing: 1.4px;
   color: #7dd3fc;
-  margin: 14px 0 8px;
+  margin: 0;
+}
+
+.shop-section.heavy .shop-section-title { color: #fb923c; }
+.shop-section.ordnance .shop-section-title { color: #facc15; }
+.shop-section.survival .shop-section-title { color: #4ade80; }
+
+.shop-section-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
 }
 
 .shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
   gap: 10px;
 }
 

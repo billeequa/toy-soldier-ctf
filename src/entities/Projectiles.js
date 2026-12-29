@@ -58,6 +58,7 @@ export class ProjectileManager {
     const dir = direction.clone().normalize();
     let bestDist = maxRange;
     let hitSoldier = null;
+    let hitHeadshot = false;
     let hitVehicle = null;
     let hitDrone = null;
     let hitObstacle = null;
@@ -94,6 +95,7 @@ export class ProjectileManager {
       if (d !== null && d < bestDist) {
         bestDist = d;
         hitSoldier = s;
+        hitHeadshot = dHead !== null && (dTorso === null || dHead <= dTorso + 0.08);
         hitVehicle = null;
         hitDrone = null;
       }
@@ -142,13 +144,13 @@ export class ProjectileManager {
           heli.takeDamage(finalDamage * shield.deflectedToHull, owner, weaponName, engine, false);
         }
         if (shield.pilotMult > 0) {
-          hitSoldier.takeDamage(finalDamage * shield.pilotMult, owner, weaponName, null, engine);
+          hitSoldier.takeDamage(finalDamage * shield.pilotMult, owner, weaponName, null, engine, hitPoint, hitHeadshot);
         }
         effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, impactCount);
       } else {
         const kb = dir.clone().multiplyScalar(2.4);
         kb.y = 0.9;
-        hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine);
+        hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine, hitPoint, hitHeadshot);
         effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
@@ -320,16 +322,24 @@ export class ProjectileManager {
         continue;
       }
 
-      // Safe Active Heat-Seeking SAM Guidance (guarded against zero-length / NaN vectors!)
+      // Safe Active Heat-Seeking SAM & Anti-Radiation HARM Guidance!
       if (e.homingTarget && e.homingTarget.alive) {
-        e.homingTarget.incomingMissile = true;
-        if (e.homingTarget.flaresActiveTimer > 0) {
+        if (e.homingTarget.type === 'helicopter') {
+          e.homingTarget.incomingMissile = true;
+        }
+        if ((e.homingTarget.flaresActiveTimer || 0) > 0) {
           e.decoyPos = e.homingTarget.activeFlarePos.clone();
           e.homingTarget = null;
           e.fuse = Math.min(e.fuse, 1.2);
         } else {
           const speed = Math.max(22, e.vel.length());
-          const toTarget = new THREE.Vector3().subVectors(e.homingTarget.getCenter(), e.pos);
+          const targetPt =
+            e.homingTarget.type === 'aa_truck' && e.homingTarget.trailerPos
+              ? e.homingTarget.trailerPos.clone().add(new THREE.Vector3(0, 1.8, 0))
+              : typeof e.homingTarget.getCenter === 'function'
+                ? e.homingTarget.getCenter()
+                : e.homingTarget.position;
+          const toTarget = new THREE.Vector3().subVectors(targetPt, e.pos);
           if (toTarget.lengthSq() > 0.25 && e.vel.lengthSq() > 0.25) {
             const desiredDir = toTarget.normalize();
             const curDir = e.vel.clone().normalize();
@@ -396,7 +406,7 @@ export class ProjectileManager {
 
       if (!shouldExplode && structure && e.explodeOnImpact) shouldExplode = true;
 
-      // Flak proximity airburst near enemy helicopters!
+      // Flak proximity airburst near enemy helicopters & airborne UAV drones!
       if (!shouldExplode && e.proximityRadius > 0) {
         for (const v of vehicles) {
           if (v.type !== 'helicopter' || !v.alive) continue;
@@ -407,9 +417,28 @@ export class ProjectileManager {
             break;
           }
         }
+        if (!shouldExplode && engine.drones) {
+          for (const dr of engine.drones.drones) {
+            if (!dr.alive || (e.owner && dr.team === e.owner.team)) continue;
+            if (e.pos.distanceTo(dr.position) <= e.proximityRadius + dr.hitRadius) {
+              shouldExplode = true;
+              break;
+            }
+          }
+        }
       }
 
       if (!shouldExplode && e.explodeOnImpact) {
+        if (e.homingTarget && e.homingTarget.alive && (e.homingTarget.kind === 'delta_kamikaze' || e.homingTarget.kind === 'quad_fpv')) {
+          if (e.pos.distanceTo(e.homingTarget.position) < e.homingTarget.hitRadius + 1.8) {
+            shouldExplode = true;
+          }
+        }
+        if (!shouldExplode && e.homingTarget?.type === 'aa_truck' && e.homingTarget.trailerPos) {
+          if (e.pos.distanceTo(e.homingTarget.trailerPos) < 3.6) {
+            shouldExplode = true;
+          }
+        }
         for (const s of soldiers) {
           if (!s.alive || s === e.owner || s.vehicle?.type === 'tank') continue;
           if (e.owner && s.team === e.owner.team) continue;
@@ -425,7 +454,9 @@ export class ProjectileManager {
           for (const v of vehicles) {
             if (!v.alive || v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
             if (e.antiArmor && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
-            if (e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.85) {
+            const hitCenter = e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.85;
+            const hitTrailer = v.type === 'aa_truck' && v.trailerPos && e.pos.distanceTo(v.trailerPos) < 3.0;
+            if (hitCenter || hitTrailer) {
               shouldExplode = true;
               break;
             }
@@ -598,12 +629,12 @@ export class ProjectileManager {
       }
     }
 
-    // Also damage shootable FPV drones caught in blast!
+    // Also damage shootable enemy drones caught in blast!
     if (engine.drones) {
       for (const dr of engine.drones.drones) {
-        if (!dr.alive) continue;
+        if (!dr.alive || (e.owner && dr.team === e.owner.team)) continue;
         if (dr.position.distanceTo(e.pos) <= e.blastRadius + dr.hitRadius) {
-          engine.drones.damageDrone(dr, e.damage, e.owner, e.weaponName, engine);
+          engine.drones.damageDrone(dr, e.vehicleDamage ?? e.damage, e.owner, e.weaponName, engine);
         }
       }
     }

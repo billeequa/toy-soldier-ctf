@@ -8,9 +8,10 @@ import { HUD } from '../ui/HUD.js';
 import { BattlefieldMap } from '../ui/BattlefieldMap.js';
 import { TacticalDeployment } from '../ui/TacticalDeployment.js';
 import { HangarLoadout } from '../ui/HangarLoadout.js';
+import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { MatchSimulation } from './MatchSimulation.js';
 
-const FPV_RENDER_SCALE = 0.55;
+const FPV_RENDER_SCALE = 0.22;
 
 export class GameEngine extends MatchSimulation {
   constructor(canvas, callbacks = {}) {
@@ -44,11 +45,19 @@ export class GameEngine extends MatchSimulation {
     this.battlefieldMapOpen = false;
     this.deploymentUI = new TacticalDeployment(this);
     this.hangarUI = new HangarLoadout(this);
+    this.pilotShackUI = new PilotShackUI(this);
 
     this.hemiLight = null;
     this.sunLight = null;
     this._pmrem = new THREE.PMREMGenerator(this.renderer);
     this._envTarget = null;
+    this._lightningFlash = 0;
+    this._nextLightning = 9;
+    this._pendingThunder = -1;
+    this._baseSunIntensity = 1.65;
+    this._baseHemiIntensity = 0.98;
+    this._baseFogColor = new THREE.Color(0xbfdde1);
+    this._lightningColor = new THREE.Color(0xdbeeff);
     this._shadowFrameSkip = 1;
     this._frameCounter = 0;
     this._fpsFrames = 0;
@@ -67,7 +76,7 @@ export class GameEngine extends MatchSimulation {
 
     window.addEventListener('resize', () => this._onResize());
     document.addEventListener('pointerlockchange', () => {
-      if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.battlefieldMapOpen && !this.matchEnded) {
+      if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.pilotShackOpen && !this.battlefieldMapOpen && !this.matchEnded) {
         this.setPaused(true);
       }
     });
@@ -234,6 +243,7 @@ export class GameEngine extends MatchSimulation {
   }
 
   _applyDrawDistance(level) {
+    const atmo = this.terrain?.atmosphere;
     const def = getMap(this.selectedMapId);
     const mult = level === 'short' ? 0.58 : level === 'medium' ? 0.78 : level === 'ultra' ? 1.32 : 1.0;
     const newFar = Math.round(580 * mult);
@@ -241,9 +251,11 @@ export class GameEngine extends MatchSimulation {
       this.camera.far = newFar;
       this.camera.updateProjectionMatrix();
     }
-    if (this.scene.fog && def) {
-      this.scene.fog.near = Math.round(def.fogNear * mult);
-      this.scene.fog.far = Math.round(def.fogFar * mult);
+    const baseNear = atmo?.fogNear ?? def?.fogNear ?? 155;
+    const baseFar = atmo?.fogFar ?? def?.fogFar ?? 415;
+    if (this.scene.fog) {
+      this.scene.fog.near = Math.round(baseNear * mult);
+      this.scene.fog.far = Math.round(baseFar * mult);
     }
   }
 
@@ -270,28 +282,37 @@ export class GameEngine extends MatchSimulation {
     this.scene.add(this.fillLight);
   }
 
-  loadMap(mapId, modeId) {
+  loadMap(mapId, modeId, atmoOptions) {
+    super.loadMap(mapId, modeId, atmoOptions);
     const def = getMap(mapId);
+    const atmo = this.terrain.atmosphere;
 
-    this.scene.background = new THREE.Color(def.fogColor);
-    this.scene.fog = new THREE.Fog(def.fogColor, def.fogNear, def.fogFar);
-    this.hemiLight.color.setHex(def.hemiSky);
-    this.hemiLight.groundColor.setHex(def.hemiGround);
-    this.sunLight.color.setHex(def.sunColor);
-    this.sunLight.intensity = def.sunIntensity;
-    this.hemiLight.intensity = def.light?.fill ?? 0.82;
-    this.sunLight.position.fromArray(def.light?.position ?? [115, 130, 75]);
+    this._baseFogColor.setHex(atmo.fogColor);
+    this.scene.background = new THREE.Color(atmo.fogColor);
+    this.scene.fog = new THREE.Fog(atmo.fogColor, atmo.fogNear, atmo.fogFar);
+    this.hemiLight.color.setHex(atmo.hemiSky);
+    this.hemiLight.groundColor.setHex(atmo.hemiGround);
+    this.sunLight.color.setHex(atmo.sunColor);
+    this._baseSunIntensity = atmo.sunIntensity;
+    this._baseHemiIntensity = atmo.hemiIntensity;
+    this.sunLight.intensity = atmo.sunIntensity;
+    this.hemiLight.intensity = atmo.hemiIntensity;
+    this.sunLight.position.fromArray(atmo.sunPosition);
     this.fillLight.position.copy(this.sunLight.position).multiplyScalar(-0.85);
     this.fillLight.position.y = 94;
-    this.fillLight.color.setHex(def.hemiSky);
-    this.fillLight.intensity = def.light?.rim ?? 0.36;
+    this.fillLight.color.setHex(atmo.hemiSky);
+    this.fillLight.intensity = atmo.rimIntensity;
+    this.renderer.toneMappingExposure = atmo.exposure;
     this.sunLight.shadow.camera.far = 560;
     this.sunLight.shadow.normalBias = 0.22;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.renderer.shadowMap.needsUpdate = true;
 
-    super.loadMap(mapId, modeId);
-    this._updateEnvironmentMap(def);
+    this._lightningFlash = 0;
+    this._pendingThunder = -1;
+    this._nextLightning = atmo.weather === 'extreme' ? 4.5 : atmo.weather === 'storm' ? 8.5 : 15;
+
+    this._updateEnvironmentMap(def, atmo);
     this.sound.ambience.select(def.groundStyle);
     this.effects?.setAtmosphere(this.terrain);
     if (this.settings) {
@@ -300,29 +321,73 @@ export class GameEngine extends MatchSimulation {
     }
   }
 
-  _updateEnvironmentMap(def) {
+  _updateStormLightning(dt, allowAudio) {
+    const atmo = this.terrain?.atmosphere;
+    if (!atmo || !atmo.hasLightning || this.settings.effectQuality === 'off') {
+      if (this._lightningFlash > 0) {
+        this._lightningFlash = 0;
+        this.sunLight.intensity = this._baseSunIntensity;
+        this.hemiLight.intensity = this._baseHemiIntensity;
+        if (this.scene.fog) this.scene.fog.color.copy(this._baseFogColor);
+      }
+      return;
+    }
+
+    this._nextLightning -= dt;
+    if (this._nextLightning <= 0) {
+      const freq = atmo.weather === 'extreme' ? 5.5 : atmo.weather === 'storm' ? 11.0 : 20.0;
+      this._nextLightning = freq * (0.55 + Math.random() * 0.9);
+      this._lightningFlash = atmo.weather === 'extreme' ? 1.0 : 0.78;
+      if (allowAudio) {
+        this._pendingThunder = 0.35 + Math.random() * 0.85;
+      }
+    }
+
+    if (this._pendingThunder > 0) {
+      this._pendingThunder -= dt;
+      if (this._pendingThunder <= 0 && allowAudio) {
+        this.sound.playThunder(atmo.weather === 'extreme' ? 0.92 : 0.68);
+      }
+    }
+
+    if (this._lightningFlash > 0.005) {
+      this._lightningFlash = Math.max(0, this._lightningFlash - dt * 3.6);
+      // Realistic double-flicker bolt profile!
+      const flicker = this._lightningFlash * (0.65 + 0.35 * Math.sin(this._lightningFlash * 28));
+      this.sunLight.intensity = this._baseSunIntensity + flicker * 2.4;
+      this.hemiLight.intensity = this._baseHemiIntensity + flicker * 1.45;
+      if (this.scene.fog) {
+        this.scene.fog.color.copy(this._baseFogColor).lerp(this._lightningColor, flicker * 0.55);
+      }
+    } else if (this._lightningFlash > 0) {
+      this._lightningFlash = 0;
+      this.sunLight.intensity = this._baseSunIntensity;
+      this.hemiLight.intensity = this._baseHemiIntensity;
+      if (this.scene.fog) this.scene.fog.color.copy(this._baseFogColor);
+    }
+  }
+
+  _updateEnvironmentMap(def, atmo = this.terrain?.atmosphere) {
     if (!this._pmrem) return;
-    // Build a fast procedural sky+sun+horizon reflection cubemap so helicopter canopies,
-    // tank cast steel, and gunmetal barrels get crisp metallic shine & reflections!
     const envScene = new THREE.Scene();
     const skyGeo = new THREE.SphereGeometry(20, 16, 12);
     const skyMat = new THREE.MeshBasicMaterial({
       map: this.terrain?._skyTexture ?? null,
-      color: this.terrain?._skyTexture ? 0xffffff : (def.hemiSky || 0x9ec5fe),
+      color: this.terrain?._skyTexture ? 0xffffff : (atmo?.hemiSky || def.hemiSky || 0x9ec5fe),
       side: THREE.BackSide,
     });
     envScene.add(new THREE.Mesh(skyGeo, skyMat));
     const groundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: def.hemiGround || 0x5c6848 })
+      new THREE.MeshBasicMaterial({ color: atmo?.hemiGround || def.hemiGround || 0x5c6848 })
     );
     groundMesh.position.y = -3;
     envScene.add(groundMesh);
     const sunSpot = new THREE.Mesh(
       new THREE.SphereGeometry(2.6, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xfff8dc })
+      new THREE.MeshBasicMaterial({ color: atmo?.sunColor || 0xfff8dc })
     );
-    sunSpot.position.set(...(def.light?.position ?? [115, 130, 75])).normalize().multiplyScalar(14);
+    sunSpot.position.set(...(atmo?.sunPosition ?? def.light?.position ?? [115, 130, 75])).normalize().multiplyScalar(14);
     envScene.add(sunSpot);
 
     const nextEnv = this._pmrem.fromScene(envScene, 0.04);
@@ -353,7 +418,7 @@ export class GameEngine extends MatchSimulation {
   _viewPixelRatio(fpv = this._isFpvView()) {
     if (this.matchEnded) return this._nativePixelRatio;
     const normal = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (this.settings.renderScale || 1)));
-    return fpv ? Math.min(0.72, Math.max(0.26, normal * FPV_RENDER_SCALE)) : normal;
+    return fpv ? Math.min(0.32, Math.max(0.16, normal * FPV_RENDER_SCALE)) : normal;
   }
 
   _updateRenderScale() {
@@ -430,6 +495,7 @@ export class GameEngine extends MatchSimulation {
     }
 
     if (this.terrain) this.terrain.update(dt);
+    this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 
     this.sound.ambience.update(this.terrain, this.camera.position, this.running && !this.paused && !this.matchEnded);
 
@@ -441,6 +507,8 @@ export class GameEngine extends MatchSimulation {
         Math.cos(this._previewAngle) * 125
       );
       this.camera.lookAt(0, 8, 0);
+      this.effects.updateWeather(dt, this.terrain, this.camera);
+      this.effects.update(dt);
       this.renderer.render(this.scene, this.camera);
       this.input.endFrame();
       return;

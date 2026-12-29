@@ -17,6 +17,7 @@ const SAMPLE_FILES = {
   clank2: './assets/sfx/clank2.wav',
   clank3: './assets/sfx/clank3.wav',
   tread_clank: './assets/sfx/tread_clank.wav',
+  tread_metal: './assets/sfx/tread_metal.wav',
   grunt1: './assets/sfx/grunt1.wav',
   grunt2: './assets/sfx/grunt2.wav',
   grunt3: './assets/sfx/grunt3.wav',
@@ -121,16 +122,51 @@ export class SoundFX {
     return this.ctx;
   }
 
+  _trimAttack(ctx, decoded, threshold = 0.16) {
+    const ch0 = decoded.getChannelData(0);
+    let peak = 0;
+    for (let i = 0; i < ch0.length; i++) {
+      const a = Math.abs(ch0[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < 1e-4) return decoded;
+    const cut = peak * threshold;
+    let first = 0;
+    while (first < ch0.length && Math.abs(ch0[first]) < cut) first++;
+    const pre = Math.floor(decoded.sampleRate * 0.002);
+    const start = Math.max(0, first - pre);
+    if (start < Math.floor(decoded.sampleRate * 0.004)) return decoded;
+    const newLen = decoded.length - start;
+    if (newLen < 128) return decoded;
+    const out = ctx.createBuffer(decoded.numberOfChannels, newLen, decoded.sampleRate);
+    const fade = Math.min(Math.floor(decoded.sampleRate * 0.001), newLen);
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+      const src = decoded.getChannelData(c);
+      const dst = out.getChannelData(c);
+      for (let i = 0; i < newLen; i++) {
+        dst[i] = src[start + i] * (i < fade ? i / fade : 1);
+      }
+    }
+    return out;
+  }
+
   _preloadSamples() {
     if (this._samplesLoading || typeof fetch !== 'function' || !this.ctx) return;
     this._samplesLoading = true;
     const ctx = this.ctx;
+    const INSTANT_KEYS = new Set([
+      'rifle', 'rifle_snap', 'sniper', 'shotgun', 'smg', 'minigun',
+      'cannon', 'cannon_alt', 'explosion_close', 'grenade_blast', 'flak_blast',
+      'clank1', 'clank2', 'clank3', 'tread_clank', 'tread_metal',
+    ]);
     for (const [key, url] of Object.entries(SAMPLE_FILES)) {
       fetch(url)
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
         .then((decoded) => {
-          if (decoded) this.samples[key] = decoded;
+          if (decoded) {
+            this.samples[key] = INSTANT_KEYS.has(key) ? this._trimAttack(ctx, decoded) : decoded;
+          }
         })
         .catch(() => {});
     }
@@ -357,8 +393,8 @@ export class SoundFX {
     this._spatial(point, 95, (falloff, pan) => this.playPropBreak(kind, volume * falloff, pan));
   }
 
-  playWorldTankTread(point, volume = 0.65) {
-    this._spatial(point, 95, (falloff, pan) => this.playTankTread(volume * falloff, pan));
+  playWorldTankTread(point, volume = 0.42) {
+    this._spatial(point, 115, (falloff, pan) => this.playTankTread(volume * falloff, pan));
   }
 
   playWorldPainGrunt(point, isDeath = false) {
@@ -408,36 +444,100 @@ export class SoundFX {
     }
   }
 
-  playTankTread(volume = 0.62, pan = null) {
+  playTankTread(volume = 0.45, pan = null) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this._lastTreadTime < 0.15) return;
+    if (now - this._lastTreadTime < 0.16) return;
     this._lastTreadTime = now;
 
-    const v = Math.min(0.95, volume);
-    // Real metallic steel track-link clank + heavy low diesel throb
-    const clankKey = Math.random() < 0.55 ? 'tread_clank' : (Math.random() < 0.5 ? 'clank1' : 'clank2');
-    const played = this._playSample(clankKey, {
-      gain: v * (clankKey === 'tread_clank' ? 0.85 : 0.52),
-      rate: clankKey === 'tread_clank' ? 0.72 : 0.58,
+    const v = Math.min(0.65, volume * 0.52);
+    // 1. Heavy cast-iron steel track-link clank
+    const played = this._playSample('tread_clank', {
+      gain: v * 0.78,
+      rate: 0.88,
       rateJitter: 0.14,
-      lowpass: 2400,
-      distort: true,
+      lowpass: 3400,
+      distort: false,
       reverb: 0.24,
-      dur: 0.18,
+      dur: 0.24,
       pan,
     });
-    // Heavy sub-bass diesel/hull rumble underneath the steel clank
-    this._punch(ctx, { start: now, dur: 0.17, f0: 62, f1: 34, gain: v * 0.44, type: 'sawtooth', distort: true, pan });
+    // 2. Subtle ringing steel track-pin & sprocket clatter
+    this._playSample('tread_metal', {
+      gain: v * 0.44,
+      rate: 0.92 + Math.random() * 0.22,
+      rateJitter: 0.12,
+      highpass: 450,
+      lowpass: 3800,
+      distort: false,
+      reverb: 0.24,
+      dur: 0.24,
+      delay: 0.015,
+      pan,
+    });
+    // 3. Layered iron suspension clang
+    const ringPool = ['clank1', 'clank2', 'clank3'];
+    const ringKey = ringPool[Math.floor(Math.random() * ringPool.length)];
+    this._playSample(ringKey, {
+      gain: v * 0.34,
+      rate: 0.72 + Math.random() * 0.34,
+      rateJitter: 0.1,
+      highpass: 240,
+      lowpass: 3600,
+      distort: false,
+      reverb: 0.26,
+      dur: 0.22,
+      delay: 0.025,
+      pan,
+    });
+    // 4. Occasional subtle metallic track-pin squeal
+    if (Math.random() < 0.45) {
+      const sqFreq = 1850 + Math.random() * 1200;
+      this._burst(ctx, this.whiteBuf, {
+        start: now + 0.01,
+        dur: 0.085,
+        gain: v * 0.14,
+        filterType: 'bandpass',
+        f0: sqFreq,
+        f1: sqFreq * 0.82,
+        q: 8.0,
+        distort: false,
+        reverb: 0.18,
+        pan,
+      });
+    }
+    // 5. Low diesel engine & armored hull rumble underneath
+    this._punch(ctx, { start: now, dur: 0.16, f0: 66, f1: 30, gain: v * 0.36, type: 'sawtooth', distort: false, pan });
     if (!played) {
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.05, gain: v * 0.55, filterType: 'bandpass', f0: 1850, f1: 620, q: 2.0, distort: true, pan });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: v * 0.45, filterType: 'bandpass', f0: 1900, f1: 540, q: 2.2, pan });
     }
   }
 
   playAmbientCall(frequency, start, pan) {
     const ctx = this.activeContext;
     if (ctx) this._punch(ctx, { start, dur: .12, f0: frequency, f1: frequency * .81, gain: .014, pan });
+  }
+
+  playThunder(intensity = 0.72) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = Math.min(1.0, Math.max(0.25, intensity));
+    const pan = (Math.random() - 0.5) * 1.1;
+    // Deep, rolling thunder rumble pitched from real outdoor distant blast sample + sub-bass boom
+    const ok = this._playSample('explosion_far', {
+      gain: v * 0.92,
+      rate: 0.44 + Math.random() * 0.14,
+      rateJitter: 0.05,
+      lowpass: 420,
+      reverb: 0.95,
+      pan,
+    });
+    this._punch(ctx, { start: now, dur: 0.95, f0: 66, f1: 20, gain: v * 0.45, pan });
+    if (!ok) {
+      this._burst(ctx, this.brownBuf, { start: now, dur: 1.4, gain: v * 0.65, filterType: 'lowpass', f0: 260, f1: 55, reverb: 0.9, pan });
+    }
   }
 
   playShot(weaponId = 'rifle', volume = 0.52, pan = null, distance = 0) {
@@ -457,8 +557,9 @@ export class SoundFX {
       const ok = this._playSample(key, { gain: v * 1.25, rate: 0.88, rateJitter: 0.07, lowpass: lpRemote, distort: true, reverb: 0.72, pan });
       this._punch(ctx, { start: now, dur: 0.48, f0: 105, f1: 20, gain: v * 0.95, distort: true, pan });
       if (!isRemote) {
-        // Real heavy steel breech slam clank right after the cannon fires!
-        this._playSample('clank2', { gain: v * 0.48, rate: 0.78, rateJitter: 0.08, dur: 0.24, delay: 0.14, distort: true });
+        // Steel breech recoil slam + brass shell casing clang (balanced underneath cannon boom)
+        this._playSample('clank2', { gain: v * 0.38, rate: 0.76, rateJitter: 0.08, dur: 0.26, delay: 0.14, reverb: 0.25 });
+        this._playSample('clank3', { gain: v * 0.26, rate: 1.25, rateJitter: 0.1, dur: 0.26, delay: 0.34, reverb: 0.22 });
       }
       if (!ok) {
         this._burst(ctx, this.pinkBuf, { start: now, dur: 0.32, gain: v * 0.95, filterType: 'lowpass', f0: 1150, f1: 180, distort: true, reverb: 0.65, pan });
@@ -574,27 +675,29 @@ export class SoundFX {
     }
   }
 
-  playMetalClank(volume = 0.72, pan = null) {
+  playMetalClank(volume = 0.45, pan = null) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this._lastClankTime < 0.06) return;
+    if (now - this._lastClankTime < 0.075) return;
     this._lastClankTime = now;
 
-    const v = Math.min(1.1, volume * 1.3);
+    const v = Math.min(0.68, volume * 0.68);
     const pool = ['clank1', 'clank2', 'clank3'];
     const key = pool[Math.floor(Math.random() * pool.length)];
     const ok = this._playSample(key, {
-      gain: v * 1.05,
-      rate: 0.95,
-      rateJitter: 0.14,
-      distort: true,
-      reverb: 0.42,
+      gain: v * 0.72,
+      rate: 0.92,
+      rateJitter: 0.16,
+      distort: false,
+      reverb: 0.32,
       pan,
     });
+    // Subtle metallic ricochet ping on armor hits
+    this._playSample('tread_clank', { gain: v * 0.32, rate: 1.35, rateJitter: 0.18, highpass: 900, dur: 0.12, pan });
     if (!ok) {
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.95, filterType: 'bandpass', f0: 2900, f1: 880, q: 2.0, distort: true, pan });
-      this._punch(ctx, { start: now, dur: 0.18, f0: 460, f1: 380, gain: v * 0.45, type: 'triangle', distort: true, pan });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.55, filterType: 'bandpass', f0: 2900, f1: 880, q: 2.0, pan });
+      this._punch(ctx, { start: now, dur: 0.16, f0: 460, f1: 380, gain: v * 0.24, type: 'triangle', pan });
     }
   }
 

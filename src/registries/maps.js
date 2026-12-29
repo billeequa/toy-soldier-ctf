@@ -142,13 +142,13 @@ export const MAPS = {
     propStyle: 'forest',
     getHeight(x, z) {
       let h =
-        Math.sin(x * 0.022) * Math.cos(z * 0.02) * 7.2 +
-        Math.sin((x + z) * 0.017) * 3.1 +
-        fbm2D(x * 0.016 + 3.1, z * 0.016 - 1.7, 4) * 5.8 +
-        ridged2D(x * 0.028 - 4.2, z * 0.028 + 2.5, 3) * 2.8 +
-        fbm2D(x * 0.068, z * 0.068, 2) * 0.75;
-      h += Math.exp(-(x * x + z * z) / 2800) * 6.0;
-      h = bowlRim(h, x, z, 200, 18);
+        Math.sin(x * 0.024) * Math.cos(z * 0.022) * 11.4 +
+        Math.sin((x + z) * 0.019) * 4.8 +
+        fbm2D(x * 0.018 + 3.1, z * 0.018 - 1.7, 4) * 8.8 +
+        ridged2D(x * 0.031 - 4.2, z * 0.031 + 2.5, 3) * 5.6 +
+        fbm2D(x * 0.072, z * 0.072, 2) * 1.15;
+      h += Math.exp(-(x * x + z * z) / 2600) * 9.2;
+      h = bowlRim(h, x, z, 200, 22);
       h = flattenBases(h, x, z, 146, 4.4);
       h = h + 2.6;
       h = carveRiver(h, x, z, (zz) => 44 + Math.sin(zz * 0.022) * 20, 17, 0.7);
@@ -194,14 +194,14 @@ export const MAPS = {
     },
     propStyle: 'snow_pine',
     getHeight(x, z) {
-      const passFactor = 1 - Math.exp(-(x * x) / 1100) * 0.58;
+      const passFactor = 1 - Math.exp(-(x * x) / 1100) * 0.52;
       let h =
-        (Math.abs(Math.sin(x * 0.019)) * 11.2 +
-          ridged2D(x * 0.018 + 7.4, z * 0.018 - 3.1, 4) * 9.5 +
-          fbm2D(x * 0.045, z * 0.045, 3) * 2.6) *
+        (Math.abs(Math.sin(x * 0.021)) * 16.5 +
+          ridged2D(x * 0.021 + 7.4, z * 0.021 - 3.1, 4) * 14.2 +
+          fbm2D(x * 0.048, z * 0.048, 3) * 3.8) *
         passFactor;
-      h += Math.exp(-((x * x + z * z) / 1600)) * 6.5;
-      h = bowlRim(h, x, z, 200, 22);
+      h += Math.exp(-((x * x + z * z) / 1500)) * 10.5;
+      h = bowlRim(h, x, z, 200, 26);
       h = flattenBases(h, x, z, 146, 4.6);
       h = h + 2.4;
       h = carveRiver(h, x, z, (zz) => -46 + Math.cos(zz * 0.02) * 18, 17, 0.7);
@@ -247,12 +247,12 @@ export const MAPS = {
     },
     propStyle: 'desert',
     getHeight(x, z) {
-      const warp = fbm2D(x * 0.012, z * 0.012, 2) * 22;
+      const warp = fbm2D(x * 0.014, z * 0.014, 2) * 24;
       let h =
-        Math.sin((x + warp) * 0.021) * 5.8 +
-        ridged2D(x * 0.022 + 2.3, z * 0.022 + 5.7, 3) * 4.6 +
-        fbm2D(x * 0.052, z * 0.052, 3) * 1.45;
-      h = bowlRim(h, x, z, 200, 17);
+        Math.sin((x + warp) * 0.024) * 9.6 +
+        ridged2D(x * 0.026 + 2.3, z * 0.026 + 5.7, 3) * 8.4 +
+        fbm2D(x * 0.056, z * 0.056, 3) * 2.1;
+      h = bowlRim(h, x, z, 200, 22);
       h = flattenBases(h, x, z, 146, 4.4);
       h = h + 3.6;
       h = carveRiver(h, x, z, (zz) => 46 + Math.sin(zz * 0.018) * 16, 17, 0.7);
@@ -298,13 +298,14 @@ export const MAPS = {
     },
     propStyle: 'palm',
     getHeight(x, z) {
-      const islandBlue = Math.exp(-((x * x) / 3400 + ((z + 138) * (z + 138)) / 2400)) * 8.5;
-      const islandRed = Math.exp(-((x * x) / 3400 + ((z - 138) * (z - 138)) / 2400)) * 8.5;
-      const centerIsle = Math.exp(-((x * x + z * z) / 3000)) * 10.0;
-      const flankL = Math.exp(-(((x + 92) * (x + 92)) / 1800 + (z * z) / 5800)) * 6.4;
-      const flankR = Math.exp(-(((x - 92) * (x - 92)) / 1800 + (z * z) / 5800)) * 6.4;
+      const islandBlue = Math.exp(-((x * x) / 3400 + ((z + 138) * (z + 138)) / 2400)) * 9.2;
+      const islandRed = Math.exp(-((x * x) / 3400 + ((z - 138) * (z - 138)) / 2400)) * 9.2;
+      const centerIsle = Math.exp(-((x * x + z * z) / 2600)) * 15.2;
+      const flankL = Math.exp(-(((x + 92) * (x + 92)) / 1600 + (z * z) / 5200)) * 11.2;
+      const flankR = Math.exp(-(((x - 92) * (x - 92)) / 1600 + (z * z) / 5200)) * 11.2;
       const bridgeCenter = Math.exp(-(x * x) / 420) * 3.1;
 
+      const landMask = Math.min(1, (islandBlue + islandRed + centerIsle + flankL + flankR) / 4.2);
       let h =
         0.8 +
         islandBlue +
@@ -313,10 +314,76 @@ export const MAPS = {
         flankL +
         flankR +
         bridgeCenter +
-        Math.sin(x * 0.04) * Math.cos(z * 0.036) * 1.4;
+        (ridged2D(x * 0.032, z * 0.032, 3) * 4.4 + Math.sin(x * 0.044) * Math.cos(z * 0.038) * 2.4) * landMask;
 
-      h = bowlRim(h, x, z, 200, 10);
+      h = bowlRim(h, x, z, 200, 14);
       h = flattenBases(h, x, z, 146, 5.2);
+      h = carveRiver(h, x, z, (zz) => 36 + Math.sin(zz * 0.02) * 10, 15, 0.7);
+      return h;
+    },
+  },
+
+  pacific_island: {
+    id: 'pacific_island',
+    airbaseX: -30,
+    battlefield: BATTLEFIELDS.pacific_island,
+    name: 'Pacific Island (WW2)',
+    description: 'Compact WW2 volcanic island assault — coral beaches, concrete pillboxes, Czech hedgehogs, Suribachi ridge & coastal surf.',
+    halfSize: 165,
+    baseZ: 106,
+    ww2Beach: true,
+    light: { position: [122, 102, -78], fill: 1.06, rim: 0.52, cloud: 0.78 },
+    skyTop: '#24669c',
+    skyHorizon: '#d9c7a7',
+    fogColor: 0xc9c3b5,
+    fogNear: 135,
+    fogFar: 360,
+    hemiSky: 0xd9e8f5,
+    hemiGround: 0x6f7554,
+    sunColor: 0xffe2b0,
+    sunIntensity: 1.78,
+    waterLevel: 2.6,
+    waterColor: 0x0d5c82,
+    waterShallow: 0x4ecdc4,
+    riverCenterX: (z) => 62 + Math.sin(z * 0.025) * 10,
+    groundStyle: 'coral',
+    colors: {
+      wet: '#7d6e58',
+      low: '#d8c39b',
+      mid: '#5a733b',
+      high: '#737d4a',
+      slope: '#5b5852',
+      path: '#b59d78',
+      rock: 0x5c5b58,
+      crate: 0x8f673c,
+      leaf: 0x3b6e33,
+      leafAlt: 0x62853a,
+      trunk: 0x63452c,
+    },
+    propStyle: 'palm',
+    getHeight(x, z) {
+      // Compact WW2 Pacific volcanic island with steep Mount Suribachi & jagged jungle ridges!
+      const islandCore = Math.exp(-(((x + 14) * (x + 14)) / 3400 + (z * z) / 10200)) * 13.8;
+      const suribachiPeak = Math.exp(-(((x + 54) * (x + 54)) / 980 + ((z - 4) * (z - 4)) / 1500)) * 20.5;
+      const southBeach = Math.exp(-(((x + 6) * (x + 6)) / 2400 + ((z + 104) * (z + 104)) / 1600)) * 6.8;
+      const northFort = Math.exp(-(((x + 6) * (x + 6)) / 2400 + ((z - 104) * (z - 104)) / 1600)) * 6.8;
+      const relief =
+        fbm2D(x * 0.028 + 5.1, z * 0.028 - 2.3, 4) * 5.4 +
+        ridged2D(x * 0.041 - 1.4, z * 0.041 + 3.2, 3) * 3.8;
+
+      let h = 0.25 + islandCore + suribachiPeak + southBeach + northFort + relief;
+
+      // Carve deep navigable coastal ocean channel along the eastern shore for gunboats!
+      h = carveRiver(h, x, z, (zz) => 62 + Math.sin(zz * 0.025) * 10, 22, 0.35);
+
+      // Gentle island shelf tapering into Pacific ocean near map borders
+      const edgeDist = Math.max(Math.abs(x), Math.abs(z));
+      if (edgeDist > 136) {
+        const t = smoothstep(136, 165, edgeDist);
+        h = h * (1 - t) + 0.3 * t;
+      }
+
+      h = flattenBases(h, x, z, 106, 5.4);
       return h;
     },
   },

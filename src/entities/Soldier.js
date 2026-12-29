@@ -493,8 +493,17 @@ export class Soldier {
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     this.moveRatio = Math.min(1.25, horizSpeed / baseSpeed);
 
+    const fwdX = Math.sin(this.visualYaw);
+    const fwdZ = Math.cos(this.visualYaw);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    const localForward = Math.max(-1.25, Math.min(1.35, (this.velocity.x * fwdX + this.velocity.z * fwdZ) / baseSpeed));
+    const localRight = Math.max(-1.25, Math.min(1.25, (this.velocity.x * rightX + this.velocity.z * rightZ) / baseSpeed));
+
     const animState = {
       moveRatio: this.moveRatio,
+      localForward,
+      localRight,
       smoothMove: this.smoothMove,
       onGround: this.onGround,
       inVehicle: false,
@@ -571,9 +580,11 @@ export class Soldier {
     if (w.kind === 'grenade_launcher' || w.kind === 'rocket') {
       const rocket = w.kind === 'rocket';
       const dir = baseDir.clone();
-      if (!rocket) dir.y += 0.16;
-      dir.x += (Math.random() - 0.5) * spread;
-      dir.z += (Math.random() - 0.5) * spread;
+      if (!rocket) {
+        dir.y += 0.16;
+        dir.x += (Math.random() - 0.5) * spread;
+        dir.z += (Math.random() - 0.5) * spread;
+      }
       dir.normalize();
       engine.projectiles.spawnExplosive({
         origin: muzzle,
@@ -584,10 +595,10 @@ export class Soldier {
         vehicleDamage: w.vehicleDamage,
         antiArmor: w.antiArmor,
         blastRadius: w.blastRadius,
-        fuse: rocket ? 3.8 : 3.0,
-        acceleration: rocket ? 28 : 0,
-        maxSpeed: rocket ? 93 : 160,
-        gravity: rocket ? 2.0 : 26,
+        fuse: rocket ? 4.5 : 3.0,
+        acceleration: rocket ? 72 : 0,
+        maxSpeed: rocket ? 140 : 160,
+        gravity: rocket ? 0 : 26,
         shape: rocket ? 'missile' : 'grenade',
         explodeOnImpact: true,
         color: 0xf59e0b,
@@ -715,7 +726,7 @@ export class Soldier {
     return true;
   }
 
-  takeDamage(amount, attacker, weaponName, knockback, engine) {
+  takeDamage(amount, attacker, weaponName, knockback, engine, impactPos = null, isHeadshot = false) {
     // Crew riding inside an enclosed armored Sherman tank take ZERO personal damage!
     if (!this.alive || this.vehicle?.type === 'tank') return;
 
@@ -765,7 +776,18 @@ export class Soldier {
         engine.sound.playWorldPainGrunt(this.position, willDie, willDie ? 0.68 : 0.42);
       }
     }
-    engine.reportDamageFeedback(this, attacker, { remaining, hitShield, shieldBroke, willDie });
+    const popPos = impactPos
+      ? impactPos.clone()
+      : new THREE.Vector3(this.position.x, this.position.y + this.getCurrentHeight() * 0.72, this.position.z);
+    engine.reportDamageFeedback(this, attacker, {
+      amount: incoming,
+      remaining,
+      hitShield,
+      shieldBroke,
+      willDie,
+      impactPos: popPos,
+      isHeadshot,
+    });
 
     if (willDie) {
       this.die(attacker, weaponName, engine);

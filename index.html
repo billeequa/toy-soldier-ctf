@@ -23,7 +23,7 @@
       <div class="menu-card">
         <div class="menu-badge">COMBINED-ARMS 3RD PERSON SANDBOX</div>
         <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
-        <p class="menu-subtitle">Alouette III helicopters, SAM &amp; Flak AA trucks, Vietnam PBR gunboats, jeeps, parachutes &amp; destructible hills.</p>
+        <p class="menu-subtitle">Alouette III helicopters, SAM AA trucks, Vietnam PBR gunboats, jeeps, parachutes &amp; destructible hills.</p>
 
         <div class="menu-grid">
           <div class="setting-group">
@@ -48,6 +48,27 @@
             <label>GAME MODE <span class="hint">(Pluggable)</span></label>
             <div class="pill-row" id="game-mode-pills"></div>
           </div>
+
+          <div class="setting-group">
+            <label>TIME OF DAY <span class="hint">(Live Sky &amp; Lighting)</span></label>
+            <div class="pill-row" id="time-of-day-pills">
+              <button class="pill active" data-time="auto">Auto</button>
+              <button class="pill" data-time="dawn">Dawn</button>
+              <button class="pill" data-time="day">Day</button>
+              <button class="pill" data-time="dusk">Dusk</button>
+              <button class="pill" data-time="night">Night Ops</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>WEATHER <span class="hint">(Storms, Lightning &amp; Thunder)</span></label>
+            <div class="pill-row" id="weather-pills">
+              <button class="pill active" data-weather="dynamic">Dynamic Storm</button>
+              <button class="pill" data-weather="clear">Clear</button>
+              <button class="pill" data-weather="storm">Heavy Storm</button>
+              <button class="pill" data-weather="extreme">Extreme Squall</button>
+            </div>
+          </div>
         </div>
 
         <details class="match-options">
@@ -70,7 +91,6 @@
               <label><input type="checkbox" value="heli" checked> Helicopters</label>
               <label><input type="checkbox" value="boat" checked> Gunboats</label>
               <label><input type="checkbox" value="sam" checked> SAM trucks</label>
-              <label><input type="checkbox" value="flak" checked> Flak trucks</label>
             </fieldset>
             <button id="match-reset" type="button" class="btn-small">Reset match options</button>
           </div>
@@ -287,11 +307,11 @@
           <div class="slider-grid">
             <div class="slider-item">
               <label for="slider-volume">Effects &amp; ambience <strong id="val-volume">75%</strong></label>
-              <input type="range" id="slider-volume" min="0" max="100" step="5" value="75" />
+              <input type="range" id="slider-volume" min="0" max="100" step="1" value="75" />
             </div>
             <div class="slider-item">
               <label for="slider-music">Music <strong id="val-music">30%</strong></label>
-              <input type="range" id="slider-music" min="0" max="100" step="5" value="30" />
+              <input type="range" id="slider-music" min="0" max="100" step="1" value="30" />
             </div>
           </div>
           <div class="setting-group">
@@ -363,6 +383,29 @@
       </section>
     </div>
 
+    <!-- Open Hangar Pilot Shack UAV Control Terminal -->
+    <div id="pilot-shack-overlay" class="overlay hidden">
+      <section class="menu-card hangar-card pilot-shack-card" role="dialog" aria-modal="true" aria-labelledby="pilot-shack-title">
+        <header>
+          <div class="menu-badge">OPEN HANGAR UAV TERMINAL &bull; PILOT REMAINS VULNERABLE</div>
+          <h2 id="pilot-shack-title">UAV PILOT SHACK</h2>
+          <p>Launch remote strike drones from the open hangar shack. Enemy infantry can still attack you while linked!</p>
+        </header>
+
+        <div class="shack-grid">
+          <div class="shack-panel">
+            <h3>FPV Delta-Wing Kamikaze Drone</h3>
+            <p class="shack-sub" id="delta-shack-status">Pusher-prop fixed-wing kamikaze &bull; Heavy anti-armor warhead</p>
+            <button id="btn-launch-delta" type="button" class="btn-primary">LAUNCH DELTA-WING DRONE</button>
+          </div>
+        </div>
+
+        <footer class="menu-actions">
+          <button id="btn-close-pilot-shack" type="button" class="btn-secondary">EXIT CONSOLE [E / ESC]</button>
+        </footer>
+      </section>
+    </div>
+
     <div id="deployment-overlay" class="overlay hidden">
       <section class="menu-card deployment-card" role="dialog" aria-modal="true" aria-labelledby="deployment-title">
         <header class="deployment-header">
@@ -422,7 +465,7 @@
         </div>
       </div>
 
-      <!-- Mobile AA (SAM 4s Lock / Flak Traverse) HUD -->
+      <!-- Mobile SAM AA Launcher (4s Direct-LOS Lock) HUD -->
       <div id="aa-hud" class="hidden">
         <div class="aa-title" id="aa-title">SAM LAUNCHER</div>
         <div class="aa-bar-bg"><div class="aa-bar-fill" id="aa-lock-fill"></div></div>
@@ -515,6 +558,7 @@
         <div class="minimap-hint">[TAB] MAP</div>
       </div>
 
+      <div id="damage-numbers"></div>
       <div id="damage-flash"></div>
 
       <div id="respawn-banner" class="hidden">
@@ -563,15 +607,15 @@
         <div class="shop-header">
           <div>
             <h2>ARMORY SHOP</h2>
-            <p>Spend points earned from kills, loot &amp; flag plays</p>
+            <p>Spend points earned from kills, loot &amp; flag plays &bull; Press <strong>[SPACE]</strong> to deploy</p>
           </div>
           <div class="shop-balance">
-            <span id="shop-points">0</span> PTS
-            <button id="btn-close-shop" class="btn-small">CLOSE [B]</button>
+            <span class="shop-pts-badge"><span id="shop-points">0</span> PTS</span>
+            <button id="btn-shop-deploy" type="button" class="btn-primary shop-deploy-btn">DEPLOY [SPACE]</button>
+            <button id="btn-close-shop" type="button" class="btn-small">CLOSE [B]</button>
           </div>
         </div>
-        <div class="shop-section-title">WEAPONS, SHIELDS &amp; GEAR</div>
-        <div class="shop-grid" id="shop-items"></div>
+        <div id="shop-items" class="shop-sections"></div>
       </div>
     </div>
 

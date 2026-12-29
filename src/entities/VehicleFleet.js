@@ -9,7 +9,6 @@ const CLASSES = [
   { kind: 'jeep', Vehicle: JeepVehicle, pad: (terrain, team) => terrain.getJeepPadPos(team), radius: 2.6 },
   { kind: 'heli', Vehicle: HelicopterVehicle, pad: (terrain, team) => terrain.getHelipadPos(team), radius: 7.5 },
   { kind: 'sam', Vehicle: AATruckVehicle, pad: (terrain, team) => terrain.getAASpawnPos(team, 'sam'), radius: 3.1 },
-  { kind: 'flak', Vehicle: AATruckVehicle, pad: (terrain, team) => terrain.getAASpawnPos(team, 'flak'), radius: 3.1 },
   { kind: 'tank', Vehicle: TankVehicle, pad: (terrain, team) => terrain.getTankPadPos(team), radius: 3.0 },
   { kind: 'boat', Vehicle: GunboatVehicle, pad: (terrain, team) => terrain.getBoatSpawnPos(team), radius: 3.1 },
 ];

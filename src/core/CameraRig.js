@@ -98,22 +98,34 @@ export class CameraRig {
       return;
     }
 
-    // 0. 1st-Person FPV Strike Drone Goggle View!
+    // 0. Remote Strike Drones (Delta-Wing Tail-Top Camera & Quad FPV Nose Camera)
     if (player.activeDrone && player.activeDrone.alive) {
       this.isSniperScoped = false;
       const dr = player.activeDrone;
-      this.camera.fov = damp(this.camera.fov, Math.min(112, this.baseFov + 12), 12, dt);
+      this.camera.fov = damp(this.camera.fov, Math.min(112, this.baseFov + (dr.kind === 'delta_kamikaze' ? 10 : 12)), 12, dt);
       this.camera.updateProjectionMatrix();
 
-      this.camera.position.copy(dr.position);
       const lookDir = new THREE.Vector3(
         Math.sin(dr.yaw) * Math.cos(dr.pitch),
         Math.sin(dr.pitch),
         Math.cos(dr.yaw) * Math.cos(dr.pitch)
       ).normalize();
-      this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(dr.position.clone().add(lookDir));
-      this.camera.rotateZ(-dr.roll * 0.45);
+
+      if (dr.kind === 'delta_kamikaze') {
+        // Mount camera right on top of the fixed-wing's tail looking forward over the delta wing!
+        const tailEuler = new THREE.Euler(-dr.pitch, dr.yaw, dr.roll, 'YXZ');
+        const tailOffset = new THREE.Vector3(0, 0.84, -1.62).applyEuler(tailEuler);
+        this.camera.position.copy(dr.position).add(tailOffset);
+        this._clampToTerrain(this.camera.position, terrain, 0.55);
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(dr.position.clone().addScaledVector(lookDir, 45));
+        this.camera.rotateZ(-dr.roll * 0.45);
+      } else {
+        this.camera.position.copy(dr.position);
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(dr.position.clone().add(lookDir));
+        this.camera.rotateZ(-dr.roll * 0.45);
+      }
       this._smoothPos.copy(this.camera.position);
       this._initialized = true;
       return;
