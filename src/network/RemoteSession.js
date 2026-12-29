@@ -37,7 +37,7 @@ export class RemoteSession {
   }
   attach(socket, password) {
     this.socket = socket;
-    this.timeout = setTimeout(() => this.close(this.isQuick ? 'Quick Host timed out. Check the invite or try another network.' : 'Connection timed out.'), this.isQuick ? 25000 : 8000);
+    this.timeout = setTimeout(() => this.close(this.isQuick ? 'Quick Host timed out. Check the room code or try another network.' : 'Connection timed out.'), this.isQuick ? 25000 : 8000);
     this.socket.addEventListener('open', () => this.send({ type: 'join', protocol: PROTOCOL_VERSION,
       username: this.username, password, controls: controls(this.engine.settings) }));
     this.socket.addEventListener('message', event => {

@@ -1,3 +1,4 @@
+import { parseRoomCode, roomCode } from './network/RoomCode.js';
 import { bindTabs } from './ui/Tabs.js';
 import { validName } from './network/Protocol.js';
 import { RemoteSession } from './network/RemoteSession.js';
@@ -587,9 +588,9 @@ let rosterSignature = '';
 const playerName = document.getElementById('player-name');
 const profileRow = document.getElementById('profile-row');
 const notice = document.getElementById('quick-notice');
-const joinLink = document.getElementById('join-link');
+const codeInput = document.getElementById('join-code');
 const invite = document.getElementById('quick-invite');
-const inviteLink = document.getElementById('invite-link');
+const codeDisplay = document.getElementById('room-code');
 const inviteNote = document.getElementById('invite-note');
 const passwordLabel = document.querySelector('label[for="server-password"]');
 const nameHelp = 'Use 1–24 letters, numbers, spaces, periods, hyphens or underscores.';
@@ -609,22 +610,14 @@ function checkName(input) {
   return input.reportValidity();
 }
 playerName.addEventListener('change', () => rememberName(playerName.value));
-for (const input of [playerName, usernameInput, joinLink]) {
+for (const input of [playerName, usernameInput, codeInput]) {
   input.addEventListener('input', () => input.setCustomValidity(''));
-}
-function inviteId(value) {
-  const token = value.trim().split('#join=').at(-1);
-  return /^ts3-[a-f0-9]{32}$/.test(token) ? token : null;
-}
-function invitation(id) {
-  // A localhost or LAN launcher address would point a friend at the wrong machine.
-  return 'https://billeequa.github.io/toy-soldier-ctf/#join=' + id;
 }
 function showNotice(message) {
   notice.textContent = message;
   notice.classList.toggle('hidden', !message);
 }
-function openConnection(type = 'server', link = '') {
+function openConnection(type = 'server') {
   if (engine.remote || connecting) return;
   connectionType = type;
   showNotice('');
@@ -638,18 +631,18 @@ function openConnection(type = 'server', link = '') {
   document.getElementById('connect-hint').textContent = dedicated ? 'Join a dedicated Toy Soldier match.' :
     hosting ? getMap(selectedMapId).name + ' · ' + mode.name + ' · ' + size + 'v' + size +
       ' · Up to ' + Math.min(8, size * 2) + ' people, with bots filling open slots.' :
-      'Open a friend’s invitation and choose the name they’ll see.';
+      'Paste the code from your friend’s game to join from this computer.';
   document.getElementById('quick-hint').classList.toggle('hidden', dedicated);
   passwordLabel.textContent = dedicated ? 'Server password (optional)' :
     hosting ? 'Match password (optional)' : 'Match password (if required)';
-  for (const [field, visible] of [[serverAddressInput, dedicated], [joinLink, type === 'join']]) {
+  for (const [field, visible] of [[serverAddressInput, dedicated], [codeInput, type === 'join']]) {
     field.required = visible;
     field.disabled = !visible;
     field.classList.toggle('hidden', !visible);
     field.labels[0].classList.toggle('hidden', !visible);
     field.setCustomValidity('');
   }
-  joinLink.value = link;
+  codeInput.value = '';
   joinButton.textContent = hosting ? 'CREATE MATCH' : 'JOIN GAME';
   menuOverlay.classList.add('hidden'); victoryOverlay.classList.add('hidden');
   settingsOverlay.classList.add('hidden'); serverOverlay.classList.remove('hidden');
@@ -664,7 +657,7 @@ function openConnection(type = 'server', link = '') {
   usernameInput.value = playerName.value;
   usernameInput.setCustomValidity('');
   passwordInput.value = '';
-  if (type === 'join' && !link) joinLink.focus();
+  if (type === 'join') codeInput.focus();
   else { usernameInput.focus(); usernameInput.select(); }
 }
 function backFromConnection() {
@@ -679,9 +672,9 @@ function disconnected(reason, session) {
   networkControls.classList.add('hidden'); networkStatus.classList.add('hidden');
   profileRow.classList.remove('hidden');
   invite.classList.add('hidden');
-  inviteLink.value = '';
+  codeDisplay.value = '';
   btnResume.classList.remove('quick-start');
-  serverButton.before(btnResume);
+  btnPlay.after(btnResume);
   serverButton.classList.remove('hidden'); btnPlay.disabled = false; btnRematch.disabled = false;
   btnBackMenu.textContent = 'CHANGE MODE'; btnResume.textContent = 'RESUME';
   victoryOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
@@ -701,11 +694,11 @@ function disconnected(reason, session) {
 document.getElementById('copy-invite').addEventListener('click', async () => {
   const session = connecting;
   try {
-    await navigator.clipboard.writeText(inviteLink.value);
-    inviteNote.textContent = 'Invite copied. Keep this tab open while you play.';
+    await navigator.clipboard.writeText(codeDisplay.value);
+    inviteNote.textContent = 'Room code copied. Keep this tab open while you play.';
   } catch {
-    inviteLink.select();
-    inviteNote.textContent = 'Link selected. Press Ctrl+C or ⌘C to copy.';
+    codeDisplay.select();
+    inviteNote.textContent = 'Code selected. Press Ctrl+C or ⌘C to copy.';
   }
   setTimeout(() => { if (session === connecting) inviteNote.textContent = session.hint; }, 3500);
 });
@@ -721,10 +714,10 @@ function updateConnected(session, packet, changed) {
   if (session.isQuick) {
     btnResume.textContent = isHost && packet.world.paused ? 'START / RESUME' : 'ENTER MATCH';
     if (changed) {
-      session.hint = session.creator ? 'Keep this tab open. Transferring controls does not move the match.' :
+      session.hint = session.creator ? 'Share this code with friends. Keep your game open until the match ends.' :
         'The match ends when the creator leaves.';
       inviteNote.textContent = session.hint;
-      inviteLink.value = invitation(session.socket.roomId);
+      codeDisplay.value = roomCode(session.socket.roomId);
       invite.classList.remove('hidden');
       document.querySelector('#network-menu-controls .network-actions').prepend(btnResume);
       btnResume.classList.add('quick-start');
@@ -781,10 +774,10 @@ document.getElementById('btn-server-back').addEventListener('click', backFromCon
 connectionForm.addEventListener('submit', event => {
   event.preventDefault();
   if (connecting || !checkName(usernameInput)) return;
-  const roomId = connectionType === 'join' ? inviteId(joinLink.value) : null;
+  const roomId = connectionType === 'join' ? parseRoomCode(codeInput.value) : null;
   if (connectionType === 'join' && !roomId) {
-    joinLink.setCustomValidity('Paste a Quick Host invite link.');
-    joinLink.reportValidity();
+    codeInput.setCustomValidity('Enter the 12-character code shown in the host’s game.');
+    codeInput.reportValidity();
     return;
   }
   if (engine.running) engine.returnToMenu();
@@ -818,12 +811,4 @@ connectionForm.addEventListener('submit', event => {
 document.getElementById('btn-network-disconnect').addEventListener('click', () => engine.remote?.close());
 hostPause.addEventListener('click', () => engine.remote?.hostAction('pause', { paused: !engine.remote.lastState.world.paused }));
 hostTransfer.addEventListener('click', () => { if (transferSelect.value) engine.remote?.hostAction('transfer', { id: transferSelect.value }); });
-function acceptInvitation() {
-  if (!location.hash.startsWith('#join=') || connecting || engine.remote) return false;
-  const url = location.href;
-  history.replaceState(null, '', location.pathname + location.search);
-  openConnection('join', url);
-  return true;
-}
-window.addEventListener('hashchange', acceptInvitation);
-if (!acceptInvitation() && hostedWebsite) openConnection();
+if (hostedWebsite) openConnection();

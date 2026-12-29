@@ -19,6 +19,7 @@ def connect(page, name, direct):
     # rasterization dominating the network/browser test in a CPU-only runner.
     page.evaluate(f"{E}.renderer.render = () => {{}}")
     if not direct:
+        page.locator("#options-panel-tab").click()
         page.locator("#btn-server-connection").click()
         page.locator("#server-address").fill(SERVER)
     else:
@@ -150,3 +151,10 @@ if __name__ == "__main__":
     from quick_host_browser import main as quick_host
     main()
     quick_host()
+    # The standalone ZIP has no HTTP server. Exercise file:// in both clients too.
+    import subprocess
+    from pathlib import Path
+    subprocess.run(["npm", "run", "build"], check=True)
+    standalone = Path("dist/Toy-Soldier-CTF.html").resolve().as_uri()
+    subprocess.run([os.sys.executable, "tests/quick_host_browser.py"], check=True,
+                   env={**os.environ, "TOY_SOLDIER_URL": standalone, "TOY_SOLDIER_GUEST_URL": standalone})

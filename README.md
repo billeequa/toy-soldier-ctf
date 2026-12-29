@@ -1,26 +1,30 @@
 # Toy Soldier CTF
 
-A lightweight, modular 3rd-person WebGL sandbox game (Fortnite-style over-the-shoulder view) built with Three.js ES Modules and zero build tools.
+A lightweight, modular 3rd-person WebGL sandbox game (Fortnite-style over-the-shoulder view) built with Three.js ES modules.
 
 ## Quick Start
 
-Double-click **`play.bat`** or run from a terminal:
+**Downloaded game** — Extract the ZIP. On Windows double-click **play.bat**. On other systems open **Toy-Soldier-CTF.html** in a desktop browser. This runs entirely from your computer. Solo games work offline. Internet access is needed for room codes.
+
+**Source checkout** — Double-click **play.bat** or run the local launcher with Python 3.
 
 ```bash
 python play.py
 ```
 
-This starts a local server at `http://127.0.0.1:8080/` and opens the game in your browser. Everything (including Three.js) is bundled locally so it works completely offline. You can also [play on GitHub Pages](https://billeequa.github.io/toy-soldier-ctf/). The main menu remembers your username for solo and multiplayer games. The **Play** tab selects the map, mode and team size. **Match options** contains weather, time of day, bots, tickets and vehicle settings.
+This starts a local server at `http://127.0.0.1:8080/` and opens the game in your browser. Everything (including Three.js) is bundled locally so it works completely offline. The main menu remembers your username for solo and multiplayer games. The **Play** tab selects the map, mode and team size. **Match options** contains weather, time of day, bots, tickets and vehicle settings.
+
+To build the portable HTML yourself, run `npm ci` followed by `npm run build`. The file in `dist/` contains the game, Three.js, PeerJS, effects and all existing music.
 
 ## Quick Host (MP3)
 
-1. Open the game over HTTPS or on localhost. Choose your name and match settings, then select **Host Game** and **Create Match**. Optionally set a password just for this room.
-2. Select **Copy Invite** and share the link privately. Friends open the link or paste it into **Join Game**, choose their names and enter the password if required.
+1. Each player opens their own copy of the game. Choose your name and match settings, then select **Host Game** and **Create Match**. Optionally set a password just for this room.
+2. Select **Copy Code**. Friends select **Join Game** in their local copies, paste the code, choose their names and enter the password if required.
 3. Select **Start / Resume** when ready. Guests select **Enter Match**. Friends can join during play. Up to eight humans can play within the selected team sizes, with bots taking the other slots.
 
-The creator's tab runs the simulation. Keep it open and active. Transferring match controls lets a friend pause or restart. Closing or reloading the creator's tab ends the room. The invite contains a random room ID. Share passwords separately.
+The creator's tab runs the simulation. Keep it open and active. Transferring match controls lets a friend pause or restart. Closing or reloading the creator's tab ends the room. Room codes are random and last for one session. Share passwords separately.
 
-PeerJS Cloud handles signaling and STUN helps establish direct WebRTC connections. No port forwarding or dedicated game server is needed. Some networks block direct connections. The public build has no TURN account. A self-hosted build can set a `toy-soldier-ice` meta tag whose content is an HTTPS endpoint returning a JSON array of RTCIceServer entries with short-lived relay credentials. Never put permanent relay secrets in this project. The dedicated server remains available.
+PeerJS Cloud handles signaling and STUN helps establish direct WebRTC connections. No port forwarding or dedicated game server is needed. Some networks block direct connections. The local build has no TURN account. A self-hosted build can set a `toy-soldier-ice` meta tag whose content is an HTTPS endpoint returning a JSON array of RTCIceServer entries with short-lived relay credentials. Never put permanent relay secrets in this project. The dedicated server remains available.
 
 Run `python tests/quick_host_browser.py` with the offline launcher running, npm dependencies installed and Playwright Chromium available. It runs two WebRTC clients with local signaling. Set `TOY_SOLDIER_LIVE_SIGNAL=1` to use PeerJS Cloud.
 
@@ -145,7 +149,7 @@ npm ci
 npm run server
 ```
 
-Visit `http://127.0.0.1:8080/` in a browser, enter a username (and the shared password if configured), join, then click **Enter Match**. Open another browser/profile with a different username to join the same game. From a downloaded copy running via `play.py`, choose **Server Connection**, enter the same server address and credentials, then join. Offline play does not require Node.js, an internet connection, or an account.
+Visit `http://127.0.0.1:8080/` in a browser, enter a username (and the shared password if configured), join, then click **Enter Match**. Open another browser/profile with a different username to join the same game. From a downloaded copy running via `play.py`, choose **Match options → Dedicated server**, enter the same server address and credentials, then join. Offline play does not require Node.js, an internet connection, or an account.
 
 The first connected human is the match host. From the pause/menu screen, the host can change the map, game mode and match options (restart), pause/resume the whole battle, or transfer host to another connected player. Everyone else can open their own local menu without freezing the match. When the host leaves, the next connected human becomes host. Humans replace bot slots on balanced teams; departing humans are replaced by bots. An empty server releases the match.
 
@@ -174,7 +178,7 @@ Copy the example configuration for local customization; keep any password outsid
 TOY_SOLDIER_SERVER_URL=http://127.0.0.1:8080 TOY_SOLDIER_URL=http://127.0.0.1:8081 python tests/multiplayer_browser.py
 ```
 
-The browser test requires Python Playwright/Chromium and uses the same `TOY_SOLDIER_PASSWORD` as the server. The Pages workflow tests and deploys the browser game on pushes to main. Multiplayer hosting is separate. The larger maps require protocol v2, so update the server and clients together.
+The browser test requires Python Playwright/Chromium and uses the same `TOY_SOLDIER_PASSWORD` as the server.
 
 ## Gameplay regression checks
 

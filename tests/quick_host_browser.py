@@ -1,4 +1,5 @@
 """Run two real WebRTC clients with only the external signaling service stubbed."""
+import re
 import subprocess
 import os
 from pathlib import Path
@@ -69,10 +70,16 @@ def run_clients(port):
             }}""", timeout=32000)
 
         connected(a)
-        invite = a.input_value("#invite-link")
-        assert "#join=ts3-" in invite and "abc123" not in invite
+        invite = a.input_value("#room-code")
+        assert re.fullmatch(r"[A-Z1-9]{4}(-[A-Z1-9]{4}){2}", invite)
         print("PASS remembered username, created room", flush=True)
-        b.goto(URL + "#" + invite.split("#")[1])
+        b.goto(os.getenv("TOY_SOLDIER_GUEST_URL", URL))
+        b.click("#quick-join")
+        expect(b.locator("#server-address")).to_be_hidden()
+        b.fill("#join-code", "wrong")
+        b.click("#btn-server-join")
+        assert b.locator("#join-code").evaluate("(el) => !el.validity.valid")
+        b.fill("#join-code", invite.lower())
         b.fill("#server-username", "Fir")
         b.click("#btn-server-join")
         expect(b.locator("#server-connection-status")).to_contain_text("Incorrect", timeout=26000)

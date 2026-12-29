@@ -1949,17 +1949,18 @@ tr.is-player {
 #profile-row label { color: #bdcddd; font-size: 12px; letter-spacing: 1px; font-weight: 800; }
 #profile-row button, .network-actions button { font-size: 12px; padding: 11px 14px; }
 #quick-host { background: #185ab9; border-color: #60a5fa; }
-#player-name, #invite-link, .connection-form input {
+#player-name, #room-code, .connection-form input {
   user-select: text;
   max-width: none;
   min-width: 0;
 }
-#player-name, #invite-link {
+#player-name, #room-code {
   flex: 1 1 145px;
   font-size: 14px;
   padding: 9px 11px;
 }
-#invite-link { font-family: monospace; color: #bfe9ff; }
+#room-code, #join-code { font: 700 17px monospace; letter-spacing: 1.5px; color: #bfe9ff; text-transform: uppercase; }
+.invite-row label { font-size: 12px; letter-spacing: 1px; font-weight: 800; color: #bdcddd; }
 #quick-invite { margin: 10px 0; }
 #quick-notice { margin: -6px 0 12px; }
 .quick-note { font-size: 13px; line-height: 1.45; color: #b3c7dc; margin: 7px 0; }

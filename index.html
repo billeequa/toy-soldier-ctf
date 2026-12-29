@@ -34,8 +34,9 @@
           <div id="network-menu-status" class="network-label"></div>
           <div id="quick-invite" class="hidden">
             <div class="invite-row">
-              <input id="invite-link" class="match-input" readonly aria-label="Invite link">
-              <button type="button" class="btn-small" id="copy-invite">COPY INVITE</button>
+              <label for="room-code">ROOM CODE</label>
+              <input id="room-code" class="match-input" readonly aria-label="Room code">
+              <button type="button" class="btn-small" id="copy-invite">COPY CODE</button>
             </div>
             <p class="quick-note" id="invite-note" role="status"></p>
           </div>
@@ -123,6 +124,7 @@
               <label><input type="checkbox" value="sam" checked> SAM pickups</label>
             </fieldset>
             <button id="match-reset" type="button" class="btn-small">Reset match options</button>
+            <button type="button" id="btn-server-connection" class="btn-small">Dedicated server</button>
           </div>
         </div>
 
@@ -147,7 +149,6 @@
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">PLAY MATCH</button>
           <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
-          <button id="btn-server-connection" class="btn-secondary">SERVER</button>
           <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
           <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
         </div>
@@ -358,15 +359,15 @@
         <h1 id="connect-title" class="menu-title">SERVER <span>CONNECTION</span></h1>
         <p class="menu-subtitle" id="connect-hint">Join a dedicated Toy Soldier match.</p>
         <form id="server-connection-form" class="connection-form">
-          <label for="server-address">Server website</label>
+          <label for="server-address">Server address</label>
           <input id="server-address" class="match-input" type="url" placeholder="http://localhost:8080" required autocomplete="url">
-          <label class="hidden" for="join-link">Invite link</label>
-          <input id="join-link" type="text" class="match-input hidden" placeholder="Paste your invitation" autocomplete="off" spellcheck="false">
+          <label class="hidden" for="join-code">Room code</label>
+          <input id="join-code" type="text" class="match-input hidden" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false">
           <label for="server-username">Username</label>
           <input id="server-username" class="match-input" type="text" maxlength="24" required autocomplete="nickname">
           <label for="server-password">Server password (optional)</label>
           <input id="server-password" class="match-input" type="password" maxlength="256" autocomplete="off">
-          <p id="quick-hint" class="quick-note hidden">Use a match-only password. Friends connect directly to the creator’s browser. The room ends when that tab closes.</p>
+          <p id="quick-hint" class="quick-note hidden">Each player runs their own copy. Internet is required to pair. Use a match-only password. Closing the creator’s game ends the room.</p>
           <p id="server-connection-status" role="status" aria-live="polite"></p>
           <div class="menu-actions">
             <button id="btn-server-join" class="btn-primary" type="submit">JOIN GAME</button>

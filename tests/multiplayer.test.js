@@ -207,3 +207,19 @@ test('bounded lag compensation hits historical infantry pose, never old life or 
   owner.isPlayer=false;
   assert.equal(sim.rewindInfantry(owner,target),null);
 });
+
+test('local room codes round-trip with or without grouping, and reject URLs', async () => {
+  const { newPeerId, roomCode, parseRoomCode, validRoom } = await import('../src/network/RoomCode.js');
+  for (let i = 0; i < 100; i++) {
+    const id = newPeerId();
+    assert.ok(validRoom(id));
+    const code = roomCode(id);
+    assert.match(code, /^[A-Z1-9]{4}(-[A-Z1-9]{4}){2}$/);
+    assert.equal(parseRoomCode(code), id);
+    assert.equal(parseRoomCode(code.toLowerCase().replaceAll('-', ' ')), id);
+    assert.equal(parseRoomCode(code.replaceAll('-', '')), id);
+    assert.equal(parseRoomCode('https://example.com/#join=' + id), null);
+  }
+  assert.equal(parseRoomCode('ABCD'), null);
+  assert.equal(parseRoomCode('0000-0000-0000'), null);
+});

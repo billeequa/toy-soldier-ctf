@@ -1,10 +1,8 @@
 import { createMatchRoom } from './MatchRoom.js';
 import '../../vendor/peerjs.min.js';
 
-// An invite contains a random PeerServer address only. Usernames and room
-// passwords are sent after WebRTC establishes its encrypted data channel.
-export const validRoom = id => /^ts3-[a-f0-9]{32}$/.test(id);
-const newId = () => 'ts3-' + crypto.randomUUID().replaceAll('-', '');
+import { newPeerId, validRoom } from './RoomCode.js';
+
 const maxPacket = 1024 * 1024;
 
 async function iceServers() {
@@ -109,13 +107,13 @@ export class QuickMatch extends EventTarget {
     this.start(roomId, options, password).catch(error => this.stop(error.message));
   }
   async start(roomId, options, password) {
-    if (!window.RTCPeerConnection || !crypto.randomUUID) {
-      throw Error('Open this game over HTTPS in a browser with WebRTC support.');
+    if (!window.RTCPeerConnection || !window.crypto?.randomUUID) {
+      throw Error('Use a current browser with WebRTC or start the local launcher.');
     }
-    if (!this.creator && !validRoom(roomId)) throw Error('Invalid invite. Ask for a fresh link.');
+    if (!this.creator && !validRoom(roomId)) throw Error('Invalid room code. Ask the host to copy it again.');
     const servers = await iceServers();
     if (this.readyState === 3) return;
-    const peer = this.peer = new window.Peer(newId(), {
+    const peer = this.peer = new window.Peer(newPeerId(), {
       secure: true, config: { iceServers: servers },
     });
     this.roomId = roomId || peer.id;
@@ -141,7 +139,7 @@ export class QuickMatch extends EventTarget {
     });
     peer.on('disconnected', () => {
       if (this.readyState !== 1 || !this.creator) return;
-      this.onStatus('Invite service disconnected. Retrying…');
+      this.onStatus('Room service disconnected. Retrying…');
       clearInterval(this.retry);
       this.retry = setInterval(() => {
         if (peer.disconnected && !peer.destroyed) peer.reconnect();

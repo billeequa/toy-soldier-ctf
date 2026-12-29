@@ -8,9 +8,13 @@
   "scripts": {
     "test": "node --test tests/headless.test.js tests/multiplayer.test.js",
     "simulate": "node scripts/simulate.js",
-    "server": "node server/server.js"
+    "server": "node server/server.js",
+    "build": "node scripts/build-local.js"
   },
   "dependencies": {
     "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }
