@@ -1,7 +1,7 @@
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
-import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
+import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
   blue: { primary: 0x5289bc, dark: 0x435467, accent: 0x38bdf8 },
@@ -60,8 +60,12 @@ export class Soldier {
     this.grenades = 2;
     this.stickyGrenades = isPlayer ? 1 : 0;
     this.fpvDrones = 0;
-    this.skyPulses = 0;
-    this.skyPulseCooldown = 0;
+    this.manpadsAmmo = 0;
+    this.manpadsCooldown = 0;
+    this.manpadsRaised = false;
+    this.manpadsLock = 0;
+    this.manpadsTarget = null;
+    this.manpadsFired = false;
     this.activeDrone = null;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
@@ -159,7 +163,7 @@ export class Soldier {
     if (this.weaponMesh) {
       disposeModel(this.weaponMesh);
     }
-    this.weaponMesh = buildWeaponMesh(weaponId);
+    this.weaponMesh = buildWeaponMesh(this.manpadsRaised ? 'manpads' : weaponId);
     this.rig.weaponMount.add(this.weaponMesh);
   }
 
@@ -272,6 +276,7 @@ export class Soldier {
   }
 
   spawnAt(pos, yaw = 0) {
+    this.lowerManpads();
     this.spawnGeneration++;
     if (this.rig) this.rig.gait = null;
     this.jumpBuffer = this.groundGrace = 0;
@@ -332,7 +337,7 @@ export class Soldier {
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.grenadeCooldown = Math.max(0, this.grenadeCooldown - dt);
-    this.skyPulseCooldown = Math.max(0, this.skyPulseCooldown - dt);
+    this.manpadsCooldown = Math.max(0, this.manpadsCooldown - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     if (this.reloadTimer > 0) {
@@ -719,40 +724,65 @@ export class Soldier {
     return true;
   }
 
-  fireSkyPulse(direction, engine) {
-    if (!this.alive || this.parachuting || this.vehicle || this.activeDrone || this.skyPulseCooldown > 0) return false;
-    if (!this.skyPulses) {
-      engine.hud.showBanner('SKY PULSE · NO CHARGES', 1.5);
-      return false;
-    }
+  setLauncherRaised(raised) {
+    if (this.manpadsRaised === raised) return;
+    this.manpadsRaised = raised;
+    this._equipWeaponMesh(this.activeWeaponId);
+  }
 
+  lowerManpads() {
+    this.manpadsTarget = null;
+    this.manpadsLock = 0;
+    this.manpadsFired = false;
+    this.setLauncherRaised(false);
+  }
+
+  trackManpads(dt, direction, engine) {
+    if (!this.alive || this.parachuting || this.vehicle || this.activeDrone ||
+        !this.manpadsAmmo || this.manpadsCooldown > 0 || this.manpadsFired) return false;
+    this.setLauncherRaised(true);
     const origin = this.getEyeWorldPosition();
-    let selected = null;
-    let best = 0.991;
+    let target = null, best = 0.992;
     for (const vehicle of engine.vehicles) {
       if (!vehicle.alive || vehicle.type !== 'helicopter' || vehicle.altitudeAGL < 5 ||
           (vehicle.occupants[0]?.team ?? vehicle.team) === this.team) continue;
-      const point = vehicle.getCenter();
-      const delta = point.clone().sub(origin);
+      const delta = vehicle.getCenter().sub(origin);
       const distance = delta.length();
-      if (distance < 1 || distance > SKY_PULSE.range) continue;
+      if (distance < 1 || distance > MANPADS.range) continue;
       const aim = delta.divideScalar(distance).dot(direction);
       if (aim <= best || engine.terrain.traceCover(origin, delta, distance)) continue;
-      selected = { vehicle, point };
-      best = aim;
+      let clear = true;
+      for (let along = 2; along < distance; along += 2) {
+        if (origin.y + delta.y * along < engine.terrain.getHeight(origin.x + delta.x * along, origin.z + delta.z * along)) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) { target = vehicle; best = aim; }
     }
-    if (!selected) {
-      engine.hud.showBanner('SKY PULSE · AIM AT AN AIRBORNE ENEMY WITHIN 115M', 1.8);
-      return false;
-    }
+    if (target !== this.manpadsTarget) this.manpadsLock = 0;
+    this.manpadsTarget = target;
+    if (!target) return false;
+    this.manpadsLock = Math.min(1, this.manpadsLock + dt / MANPADS.lockTime);
+    target.isBeingLocked = true;
+    target.samLockProgress = Math.max(target.samLockProgress, this.manpadsLock);
+    if (this.manpadsLock < 1) return false;
 
-    this.skyPulses--;
-    this.skyPulseCooldown = SKY_PULSE.cooldown;
-    engine.effects.spawnTracer(origin, selected.point, 0x67e8f9, 0.2);
-    engine.effects.spawnImpact(selected.point, 0x67e8f9, 10);
+    const dir = target.getCenter().sub(origin).normalize();
+    engine.projectiles.spawnExplosive({
+      origin: origin.addScaledVector(dir, 1.05), velocity: dir.multiplyScalar(32),
+      acceleration: 75, maxSpeed: 126, turnRate: 4, homingTarget: target,
+      owner: this, weaponName: 'MANPADS', shape: 'missile', fuse: 5,
+      vehicleDamage: MANPADS.damage, antiArmor: true, damage: 60, blastRadius: 6, proximityRadius: 2.5,
+      explodeOnImpact: true, gravity: 0,
+    });
+    this.manpadsAmmo--;
+    this.manpadsCooldown = MANPADS.cooldown;
+    this.lowerManpads();
+    this.manpadsFired = true;
+    engine.sound.playShot('rocket', 0.42);
     engine.cameraRig.addShotRecoil(0.035);
-    selected.vehicle.takeDamage(SKY_PULSE.damage, this, 'Sky Pulse', engine, true);
-    engine.hud.showBanner('SKY PULSE · HIT', 1.2);
+    engine.hud.showBanner('MANPADS · MISSILE AWAY', 1.2);
     return true;
   }
 
@@ -847,6 +877,7 @@ export class Soldier {
     this.alive = false;
     this.hp = 0;
     this.shield = 0;
+    this.lowerManpads();
     this.deaths++;
     this.respawnTimer = 3.0;
 

@@ -22,13 +22,42 @@
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-card">
-        <div class="menu-badge">COMBINED-ARMS 3RD PERSON SANDBOX</div>
         <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
-        <p class="menu-subtitle">AH-1 Cobras, M60 Pattons, armed pickups, river gunboats, parachutes &amp; destructible cover.</p>
+        <div id="profile-row">
+          <label for="player-name">USERNAME</label>
+          <input id="player-name" maxlength="24" class="match-input" autocomplete="nickname" required spellcheck="false" placeholder="Choose a name">
+          <button class="btn-secondary" id="quick-host" type="button">HOST GAME</button>
+          <button class="btn-secondary" id="quick-join" type="button">JOIN GAME</button>
+        </div>
+        <p id="quick-notice" class="network-error hidden" role="status"></p>
+        <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
+          <div id="network-menu-status" class="network-label"></div>
+          <div id="quick-invite" class="hidden">
+            <div class="invite-row">
+              <input id="invite-link" class="match-input" readonly aria-label="Invite link">
+              <button type="button" class="btn-small" id="copy-invite">COPY INVITE</button>
+            </div>
+            <p class="quick-note" id="invite-note" role="status"></p>
+          </div>
+          <div class="network-actions">
+            <button id="btn-network-pause" type="button" class="btn-secondary hidden">PAUSE MATCH</button>
+            <label id="network-transfer-label" class="hidden">Transfer host
+              <select id="network-transfer" class="match-input" aria-label="Transfer host"></select>
+            </label>
+            <button id="btn-network-transfer" type="button" class="btn-secondary hidden">TRANSFER</button>
+            <button id="btn-network-disconnect" type="button" class="btn-secondary">DISCONNECT</button>
+          </div>
+          <p id="network-menu-error" role="alert" class="network-error"></p>
+        </section>
 
-        <div class="menu-grid">
+        <div class="game-tabs" role="tablist" aria-label="Match setup" id="menu-tabs">
+          <button type="button" role="tab" aria-controls="setup-panel" aria-selected="true">Play</button>
+          <button type="button" role="tab" aria-controls="options-panel">Match options</button>
+          <button type="button" role="tab" aria-controls="controls-panel">Controls</button>
+        </div>
+        <div class="menu-grid" role="tabpanel" id="setup-panel">
           <div class="setting-group">
-            <label>MAP <span class="hint">(400x400 Destructible + Rivers &bull; Live Preview)</span></label>
+            <label>MAP</label>
             <div class="pill-row" id="map-pills"></div>
             <div class="model-desc" id="map-desc"></div>
           </div>
@@ -46,12 +75,14 @@
           </div>
 
           <div class="setting-group">
-            <label>GAME MODE <span class="hint">(Pluggable)</span></label>
+            <label>GAME MODE</label>
             <div class="pill-row" id="game-mode-pills"></div>
           </div>
-
+        </div>
+        <div role="tabpanel" id="options-panel" hidden>
+          <div class="menu-grid">
           <div class="setting-group">
-            <label>TIME OF DAY <span class="hint">(Live Sky &amp; Lighting)</span></label>
+            <label>TIME OF DAY</label>
             <div class="pill-row" id="time-of-day-pills">
               <button class="pill active" data-time="auto">Auto</button>
               <button class="pill" data-time="dawn">Dawn</button>
@@ -62,7 +93,7 @@
           </div>
 
           <div class="setting-group">
-            <label>WEATHER <span class="hint">(Storms, Lightning &amp; Thunder)</span></label>
+            <label>WEATHER</label>
             <div class="pill-row" id="weather-pills">
               <button class="pill active" data-weather="dynamic">Dynamic Storm</button>
               <button class="pill" data-weather="clear">Clear</button>
@@ -72,8 +103,6 @@
           </div>
         </div>
 
-        <details class="match-options">
-          <summary>Match options</summary>
           <div class="match-fields">
             <label>Bot difficulty
               <select id="match-difficulty" class="match-input">
@@ -95,30 +124,9 @@
             </fieldset>
             <button id="match-reset" type="button" class="btn-small">Reset match options</button>
           </div>
-        </details>
-
-        <div class="menu-actions">
-          <button id="btn-play" class="btn-primary">PLAY MATCH</button>
-          <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
-          <button id="btn-server-connection" class="btn-secondary">SERVER CONNECTION</button>
-          <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
-          <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
         </div>
 
-        <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
-          <div id="network-menu-status" class="network-label"></div>
-          <div class="network-actions">
-            <button id="btn-network-pause" type="button" class="btn-secondary hidden">PAUSE MATCH</button>
-            <label id="network-transfer-label" class="hidden">Transfer host
-              <select id="network-transfer" class="match-input" aria-label="Transfer host"></select>
-            </label>
-            <button id="btn-network-transfer" type="button" class="btn-secondary hidden">TRANSFER</button>
-            <button id="btn-network-disconnect" type="button" class="btn-secondary">DISCONNECT</button>
-          </div>
-          <p id="network-menu-error" role="alert" class="network-error"></p>
-        </section>
-
-        <div class="controls-strip">
+        <div class="controls-strip" role="tabpanel" id="controls-panel" hidden>
           <div><kbd>WASD</kbd> Move / Drive / Steer</div>
           <div><kbd>Ctrl / C</kbd> Crouch / Slide During Sprint / Heli Down</div>
           <div><kbd>N</kbd> Thermal Goggles (Night)</div>
@@ -131,11 +139,19 @@
           <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
           <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
           <div><kbd>8</kbd> Follow &bull; <kbd>9</kbd> Defend &bull; <kbd>0</kbd> Capture</div>
-          <div><kbd>Y</kbd> Sky Pulse (hold aim on airborne enemy)</div>
+          <div><kbd>Y</kbd> Hold to lock &amp; launch MANPADS</div>
           <div><kbd>E</kbd> Enter / Exit Vehicle</div>
           <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
           <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
         </div>
+        <div class="menu-actions">
+          <button id="btn-play" class="btn-primary">PLAY MATCH</button>
+          <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
+          <button id="btn-server-connection" class="btn-secondary">SERVER</button>
+          <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
+          <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
+        </div>
+
       </div>
     </div>
 
@@ -317,9 +333,9 @@
             </div>
           </div>
           <div class="setting-group">
-            <label>ROCK &amp; METAL SOUNDTRACK <span class="hint">(7 Tracks &bull; Auto-Rotates &bull; Press [ ] ] to Skip)</span></label>
+            <label>ROCK &amp; METAL SOUNDTRACK <span class="hint">(14 Tracks &bull; Auto-Rotates &bull; Press [ ] ] to Skip)</span></label>
             <div class="pill-row">
-              <span id="music-now-playing" class="model-desc" style="margin:0;align-self:center;">Heavy Dungeon (Hard Rock) (1/7)</span>
+              <span id="music-now-playing" class="model-desc" style="margin:0;align-self:center;">Heavy Dungeon (Hard Rock) (1/14)</span>
               <button type="button" class="btn-small" id="btn-next-track">NEXT TRACK &raquo;</button>
             </div>
           </div>
@@ -339,15 +355,18 @@
     <!-- Victory / Match End Overlay -->
     <div id="server-connection-overlay" class="overlay hidden">
       <div class="menu-card connection-card">
-        <h1 class="menu-title">SERVER <span>CONNECTION</span></h1>
-        <p class="menu-subtitle">Join a dedicated Toy Soldier match.</p>
+        <h1 id="connect-title" class="menu-title">SERVER <span>CONNECTION</span></h1>
+        <p class="menu-subtitle" id="connect-hint">Join a dedicated Toy Soldier match.</p>
         <form id="server-connection-form" class="connection-form">
           <label for="server-address">Server website</label>
           <input id="server-address" class="match-input" type="url" placeholder="http://localhost:8080" required autocomplete="url">
+          <label class="hidden" for="join-link">Invite link</label>
+          <input id="join-link" type="text" class="match-input hidden" placeholder="Paste your invitation" autocomplete="off" spellcheck="false">
           <label for="server-username">Username</label>
           <input id="server-username" class="match-input" type="text" maxlength="24" required autocomplete="nickname">
           <label for="server-password">Server password (optional)</label>
           <input id="server-password" class="match-input" type="password" maxlength="256" autocomplete="off">
+          <p id="quick-hint" class="quick-note hidden">Use a match-only password. Friends connect directly to the creator’s browser. The room ends when that tab closes.</p>
           <p id="server-connection-status" role="status" aria-live="polite"></p>
           <div class="menu-actions">
             <button id="btn-server-join" class="btn-primary" type="submit">JOIN GAME</button>
@@ -591,7 +610,7 @@
 
       <div class="hud-bottom-right">
         <div class="match-hud hidden" id="squad-status"></div>
-        <div class="match-hud hidden" id="sky-pulse-status"></div>
+        <div class="match-hud hidden" id="manpads-status"></div>
         <div class="ammo-box">
           <span id="weapon-name">ASSAULT RIFLE</span>
           <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
@@ -608,14 +627,20 @@
       <div class="shop-card">
         <div class="shop-header">
           <div>
-            <h2>ARMORY SHOP</h2>
-            <p>Spend points earned from kills, loot &amp; flag plays &bull; Press <strong>[SPACE]</strong> to deploy</p>
+            <h2>ARMORY</h2>
+            <p>Buy supplies and equip weapons</p>
           </div>
           <div class="shop-balance">
             <span class="shop-pts-badge"><span id="shop-points">0</span> PTS</span>
             <button id="btn-shop-deploy" type="button" class="btn-primary shop-deploy-btn">DEPLOY [SPACE]</button>
             <button id="btn-close-shop" type="button" class="btn-small">CLOSE [B]</button>
           </div>
+        </div>
+        <div class="game-tabs" id="shop-tabs" role="tablist" aria-label="Armory">
+          <button type="button" role="tab" aria-controls="shop-primary" aria-selected="true">Firearms</button>
+          <button type="button" role="tab" aria-controls="shop-heavy">Heavy</button>
+          <button type="button" role="tab" aria-controls="shop-ordnance">Ordnance</button>
+          <button type="button" role="tab" aria-controls="shop-survival">Survival</button>
         </div>
         <div id="shop-items" class="shop-sections"></div>
       </div>

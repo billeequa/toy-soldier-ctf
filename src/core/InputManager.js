@@ -6,6 +6,7 @@ export class InputManager extends SimulationInput {
     this.canvas = canvas;
 
     this._onKeyDown = (e) => {
+      if (e.target?.matches?.('input, select, textarea, [contenteditable]')) return;
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         if (this.pointerLockEnabled) e.preventDefault();
       }

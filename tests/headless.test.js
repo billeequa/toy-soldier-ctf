@@ -483,3 +483,43 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
   }
   assert.equal(names.size, MAPS.length);
 });
+
+test('MANPADS needs continuous aim, launches a physical missile and reacts to flares', t => {
+  const sim = newMatch(t, { username: 'Falcon' });
+  const p = sim.player;
+  assert.equal(p.name, 'Falcon');
+  p.points = 350;
+  assert.equal(p.buyConsumable('manpads'), true);
+  assert.equal(p.manpadsAmmo, 2);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== p.team);
+  const field = sim.terrain.airfields.blue;
+  p.spawnAt(p.position.clone().set(field.x, field.y, field.z));
+  const eye = p.getEyeWorldPosition();
+  heli.position.copy(eye).add(eye.clone().set(0, 40, 21));
+  const aim = heli.getCenter().sub(eye).normalize();
+  const track = () => p.trackManpads(DT, aim, sim);
+  heli.altitudeAGL = 0;
+  for (let i = 0; i < 40; i++) assert.equal(track(), false);
+  heli.altitudeAGL = 40;
+  for (let i = 0; i < 20; i++) assert.equal(track(), false);
+  assert.ok(p.manpadsLock > 0);
+  p.trackManpads(DT, aim.clone().negate(), sim);
+  assert.equal(p.manpadsLock, 0);
+  const armor = heli.armor;
+  for (let i = 0; i < 34; i++) assert.equal(track(), false);
+  assert.equal(track(), true);
+  assert.equal(p.manpadsAmmo, 1);
+  assert.equal(heli.armor, armor);
+  const missile = sim.projectiles.explosives.at(-1);
+  assert.equal(missile.shape, 'missile');
+  assert.equal(missile.homingTarget, heli);
+  sim.projectiles.decoyMissilesTargeting(heli, heli.position);
+  assert.ok(missile.decoyPos && !missile.homingTarget);
+  p.lowerManpads();
+  p.manpadsCooldown = 0;
+  sim.projectiles.clear();
+  for (let i = 0; i < 35; i++) track();
+  for (let i = 0; i < 45; i++) sim.projectiles.update(DT, sim);
+  assert.ok(heli.armor < armor);
+  assert.equal(p.manpadsAmmo, 0);
+});

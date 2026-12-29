@@ -12,12 +12,13 @@ from gameplay_smoke import ENGINE, MAPS, URL
 
 
 def match_and_squad_controls(page):
-    page.get_by_text("Match options", exact=True).click()
     page.get_by_label("Players per team").fill("7")
+    page.get_by_role("tab", name="Match options").click()
     page.get_by_label("Bot difficulty").select_option("veteran")
     page.get_by_label("Conquest tickets per team").fill("65")
     page.get_by_label("Helicopters", exact=True).uncheck()
     page.get_by_label("Tanks", exact=True).uncheck()
+    page.get_by_role("tab", name="Play", exact=True).click()
     page.get_by_role("button", name="Conquest", exact=True).click()
     page.get_by_role("button", name="PLAY MATCH", exact=True).click()
     page.get_by_role("button", name="Deploy", exact=True).click()
@@ -38,6 +39,7 @@ def match_and_squad_controls(page):
         assert page.evaluate(f"{ENGINE}.squad.order") == order
     page.evaluate("document.exitPointerLock()")
     expect(page.locator("#menu-overlay")).to_be_visible()
+    page.get_by_role("tab", name="Match options").click()
     page.get_by_role("button", name="Reset match options").click()
     assert page.get_by_label("Players per team").input_value() == "5"
     assert page.get_by_label("Bot difficulty").input_value() == "standard"
@@ -132,7 +134,7 @@ def balance_and_large_match(page):
     results = page.evaluate("""async () => {
       const e = window.__TOY_SOLDIER_ENGINE__;
       const check = (value, message) => { if (!value) throw new Error(message); };
-      const { WEAPONS, SKY_PULSE, damageAtRange } = await import('/src/registries/weapons.js');
+      const { WEAPONS, MANPADS, damageAtRange } = await import('/src/registries/weapons.js');
       const at = (weapon, distance) => damageAtRange(weapon.damage, distance, weapon.falloffStart,
         weapon.falloffEnd, weapon.minDamageMult, weapon.falloffExponent);
       for (const def of ['rifle', 'smg', 'shotgun', 'sniper'].map(key => WEAPONS[key])) {
@@ -146,7 +148,7 @@ def balance_and_large_match(page):
       e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 3 });
       const { player, terrain } = e;
       player.points = 365;
-      check(player.buyConsumable('sky_pulse') && player.skyPulses === 2, 'buy portable AA');
+      check(player.buyConsumable('manpads') && player.manpadsAmmo === 2, 'buy portable AA');
       const hostile = e.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
       const friendly = e.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
       player.spawnAt(player.position.clone().set(160, terrain.getHeight(160, 120), 120));
@@ -155,16 +157,24 @@ def balance_and_large_match(page):
       friendly.position.copy(eye).addScalar(12);
       friendly.altitudeAGL = 12;
       const armor = hostile.armor;
-      hostile.position.copy(eye).addScalar(80);
+      hostile.position.copy(eye).addScalar(130);
       hostile.altitudeAGL = 12;
-      check(!player.fireSkyPulse(aim(hostile), e), 'reject distant aircraft');
+      const lock = vehicle => player.trackManpads(1/30, aim(vehicle), e);
+      const reject = (vehicle, message) => {
+        for (let i = 0; i < 40; i++) check(!lock(vehicle) && !player.manpadsLock, message);
+      };
+      reject(hostile, 'reject distant aircraft');
       hostile.position.copy(eye).addScalar(-12).add(player.position.clone().set(0, 25, 0));
       hostile.altitudeAGL = 0;
-      check(!player.fireSkyPulse(aim(hostile), e), 'reject landed enemy aircraft');
-      check(!player.fireSkyPulse(aim(friendly), e), 'reject friendly aircraft');
+      reject(hostile, 'reject landed aircraft');
+      reject(friendly, 'reject friendly aircraft');
       hostile.altitudeAGL = 12;
-      check(player.fireSkyPulse(aim(hostile), e) && hostile.armor === armor - SKY_PULSE.damage, 'damage airborne hostile');
-      check(player.skyPulses === 1 && !player.fireSkyPulse(aim(hostile), e), 'pulse charge and cooldown');
+      for (let i = 0; i < Math.ceil(MANPADS.lockTime * 30); i++) lock(hostile);
+      const missile = e.projectiles.explosives.at(-1);
+      check(missile?.homingTarget === hostile && hostile.armor === armor, 'guided launch without instant damage');
+      check(player.manpadsAmmo === 1 && !lock(hostile), 'missile ammo and cooldown');
+      for (let i = 0; i < 35; i++) e.projectiles.update(1/30, e);
+      check(hostile.armor < armor, 'missile hit');
 
       const ally = e.bots.find(bot => bot.soldier.team === 'blue').soldier;
       const drone = { team: 'red', position: player.position.clone(), yaw: 0, pitch: 0 };
@@ -198,7 +208,7 @@ def balance_and_large_match(page):
       check(e.vehicles.every(v => ['tank', 'jeep'].includes(v.fleetClass)), 'disabled vehicle classes never replenish');
       return { moved, simulatedSeconds: 16, elapsedMs: Math.round(performance.now() - started) };
     }""")
-    print("PASS range curves, pulse purchase/damage/cooldown, friendly fire guard, and unbiased drone target")
+    print("PASS range curves, MANPADS lock/flight/cooldown, friendly fire guard, and unbiased drone target")
     print("PASS 20v20 Conquest simulation", results)
 
 

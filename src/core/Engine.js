@@ -117,7 +117,7 @@ export class GameEngine extends MatchSimulation {
     const wasShop = this.shopOpen;
     this.shopOpen = state.shopOpen;
     if (this.shopOpen && !this.paused) {
-      const signature = JSON.stringify([this.player.points, this.player.activeWeaponId, [...this.player.unlockedWeapons], this.player.hp, this.player.shield, this.player.grenades, this.player.fpvDrones, this.player.skyPulses, this.player.hasThermalGoggles]);
+      const signature = JSON.stringify([this.player.points, this.player.activeWeaponId, [...this.player.unlockedWeapons], this.player.hp, this.player.shield, this.player.grenades, this.player.fpvDrones, this.player.manpadsAmmo, this.player.hasThermalGoggles]);
       if (signature !== this._remoteShopSignature || !wasShop) { this.hud.renderShop(this); this._remoteShopSignature = signature; }
       this.input.pointerLockEnabled = false; this.input.exitPointerLock();
     }

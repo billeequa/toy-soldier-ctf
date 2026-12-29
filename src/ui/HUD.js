@@ -1,3 +1,4 @@
+import { bindTabs } from './Tabs.js';
 import * as THREE from '#three';
 import { drawMinimap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
@@ -67,12 +68,13 @@ export class HUD {
     this.elAmmoMax = document.getElementById('ammo-max');
     this.elInfantryLoadout = document.querySelector('.hud-bottom-right');
     this.elSquad = document.getElementById('squad-status');
-    this.elSkyPulse = document.getElementById('sky-pulse-status');
+    this.elManpads = document.getElementById('manpads-status');
     this.elStickyGrenades = document.getElementById('sticky-grenade-count');
     this.elGrenades = document.getElementById('grenade-count');
     this.elSlots = document.getElementById('weapon-slots');
     this.elShopOverlay = document.getElementById('shop-overlay');
     this.elShopPoints = document.getElementById('shop-points');
+    this.selectShopTab = bindTabs(document.getElementById('shop-tabs'));
     this.elShopItems = document.getElementById('shop-items');
     this.elShopDeployBtn = document.getElementById('btn-shop-deploy');
     this.elScoreboard = document.getElementById('scoreboard-overlay');
@@ -326,12 +328,14 @@ export class HUD {
       const status = 'SQUAD ' + active + '/' + squad.members.length + ' · ' + squad.label;
       if (this.elSquad.textContent !== status) this.elSquad.textContent = status;
     }
-    const showPulse = !player.vehicle && (player.skyPulses > 0 || player.skyPulseCooldown > 0);
-    this.elSkyPulse.classList.toggle('hidden', !showPulse);
-    if (showPulse) {
-      const cooldown = player.skyPulseCooldown > 0 ? ' · ' + Math.ceil(player.skyPulseCooldown) + 's' : ' · READY';
-      const status = 'SKY PULSE [Y] · ' + player.skyPulses + cooldown;
-      if (this.elSkyPulse.textContent !== status) this.elSkyPulse.textContent = status;
+    const showManpads = !player.vehicle && (player.manpadsAmmo > 0 || player.manpadsCooldown > 0);
+    this.elManpads.classList.toggle('hidden', !showManpads);
+    if (showManpads) {
+      const state = player.manpadsCooldown > 0 ? Math.ceil(player.manpadsCooldown) + 's' :
+        player.manpadsLock > 0 ? 'LOCK ' + Math.round(player.manpadsLock * 100) + '%' :
+        player.manpadsRaised ? 'SEARCHING · 190 m' : 'HOLD Y';
+      const status = 'MANPADS · ' + player.manpadsAmmo + ' · ' + state;
+      if (this.elManpads.textContent !== status) this.elManpads.textContent = status;
     }
     this.elInfantryLoadout.classList.toggle('hidden', player.vehicle?.type === 'tank');
     this.elGrenades.textContent = String(player.grenades);
@@ -777,6 +781,8 @@ export class HUD {
       const wrap = document.createElement('section');
       wrap.className = `shop-section ${sec.id}`;
       wrap.dataset.section = sec.id;
+      wrap.id = 'shop-' + sec.id;
+      wrap.setAttribute('role', 'tabpanel');
       const head = document.createElement('div');
       head.className = 'shop-section-header';
       head.innerHTML = `<h3 class="shop-section-title">${sec.title}</h3><span class="shop-section-sub">${sec.sub}</span>`;
@@ -786,6 +792,7 @@ export class HUD {
       wrap.append(head, grid);
       this.elShopItems.appendChild(wrap);
     }
+    this.selectShopTab();
   }
 
   _renderScoreboard(engine) {

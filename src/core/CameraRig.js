@@ -181,7 +181,7 @@ export class CameraRig {
       return;
     }
 
-    const weapon = player.getActiveWeapon();
+    const weapon = player.manpadsRaised ? null : player.getActiveWeapon();
     const canAimPersonalWeapon = !player.vehicle;
     this.isSniperScoped = Boolean(
       canAimPersonalWeapon && weapon && weapon.scoped && isAiming && this.adsAmount > 0.42

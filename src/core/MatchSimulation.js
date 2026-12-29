@@ -139,7 +139,7 @@ export class MatchSimulation {
     let nextId = 1;
     this.player = new Soldier({
       id: nextId++,
-      name: 'YOU',
+      name: options.username || 'YOU',
       team: 'blue',
       isPlayer: true,
       modelId: 'soldier',
@@ -557,6 +557,9 @@ export class MatchSimulation {
   _updatePlayer(dt) {
     const p = this.player;
     this.muzzleBlocked = false;
+    if (p && (!this.input.isDown('KeyY') || this.deployment || this.battlefieldMapOpen ||
+        this.shopOpen || this.pilotShackOpen || p.vehicle || p.activeDrone || !p.alive ||
+        this.input.wasPressed('KeyB') || this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ'))) p.lowerManpads();
     if (!p || this.deployment) return;
 
     if (this.battlefieldMapOpen) {
@@ -910,7 +913,9 @@ export class MatchSimulation {
 
     // On-foot infantry controls.
     this.cameraRig.applyLook(dx, dy);
-    const isAiming = this.input.isMouseDown(2);
+    const tracking = this.input.isDown('KeyY') && !p.parachuting && p.manpadsAmmo > 0 &&
+      p.manpadsCooldown <= 0 && !p.manpadsFired;
+    const isAiming = this.input.isMouseDown(2) || tracking;
 
     p.yaw = this.cameraRig.yaw;
     p.pitch = this.cameraRig.pitch;
@@ -931,6 +936,11 @@ export class MatchSimulation {
       const distance = direction.length();
       this.muzzleBlocked = distance > 0 && Boolean(this.terrain.traceCover(eye, direction.divideScalar(distance), distance));
     }
+    if (tracking) {
+      p.trackManpads(dt, this.cameraRig.getForwardVector(), this);
+      return;
+    }
+    if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
     if (this.input.isMouseDown(0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
       const aimPoint = this.cameraRig.getInfantryAimPoint(this.terrain);
       const target = p.getActiveWeapon().antiArmor
@@ -945,7 +955,6 @@ export class MatchSimulation {
     if (this.input.wasPressed('KeyX')) {
       p.throwStickyGrenade(this.cameraRig.getForwardVector(), this);
     }
-    if (this.input.wasPressed('KeyY')) p.fireSkyPulse(this.cameraRig.getForwardVector(), this);
   }
 
   _updateControlledPlayers(dt) {

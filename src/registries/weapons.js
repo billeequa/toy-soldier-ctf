@@ -191,7 +191,7 @@ export function damageAtRange(damage, distance, start, end, minimum, exponent = 
 }
 
 export const MAX_STICKY_GRENADES = 4;
-export const SKY_PULSE = Object.freeze({ range: 115, cooldown: 7, damage: 138, capacity: 4 });
+export const MANPADS = Object.freeze({ range: 190, lockTime: 1.15, cooldown: 7, damage: 155, capacity: 4 });
 
 export const SHOP_CONSUMABLES = [
   {
@@ -207,13 +207,13 @@ export const SHOP_CONSUMABLES = [
     },
   },
   {
-    id: 'sky_pulse',
-    name: 'Sky Pulse (+2)',
-    description: 'Portable arcade pulse for airborne enemy helicopters within 115m. Aim at the aircraft and press [Y].',
+    id: 'manpads',
+    name: 'MANPADS (+2 missiles)',
+    description: 'Hold [Y] on an airborne enemy helicopter within 190 m to lock and launch. Flares can divert the missile.',
     cost: 175,
-    canBuy: (soldier) => soldier.skyPulses < SKY_PULSE.capacity,
+    canBuy: (soldier) => soldier.manpadsAmmo < MANPADS.capacity,
     apply(soldier) {
-      soldier.skyPulses = Math.min(SKY_PULSE.capacity, soldier.skyPulses + 2);
+      soldier.manpadsAmmo = Math.min(MANPADS.capacity, soldier.manpadsAmmo + 2);
     },
   },
   {
@@ -272,7 +272,25 @@ export function buildWeaponMesh(weaponId) {
   const polymerMat = new THREE.MeshStandardMaterial({ color: 0x2a2d32, roughness: 0.72, metalness: 0.15 });
   const lensMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.8, emissive: 0x0369a1, emissiveIntensity: 0.4 });
 
-  if (weaponId === 'bazooka') {
+  if (weaponId === 'manpads') {
+    bodyMat.color.setHex(0x627142);
+    const cylinder = (radius, length, z, material) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 16).rotateX(Math.PI / 2), material);
+      mesh.position.set(0, 0.135, z);
+      g.add(mesh);
+    };
+    cylinder(0.082, 1.53, 0.27, bodyMat);
+    cylinder(0.087, 0.06, 0.78, new THREE.MeshStandardMaterial({ color: 0xe9bf45 }));
+    for (const z of [-0.46, -0.21, 0.49, 1.01]) cylinder(0.096, 0.075, z, polymerMat);
+    cylinder(0.065, 0.02, 1.05, metalMat);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.21, 0.16), metalMat);
+    grip.position.set(0, -0.035, 0.22);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.115, 0.33), polymerMat);
+    sight.position.set(0.115, 0.15, 0.31);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.063, 0.072, 0.01), lensMat);
+    lens.position.set(0.115, 0.15, 0.14);
+    g.add(grip, sight, lens);
+  } else if (weaponId === 'bazooka') {
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 1.56, 14).rotateX(Math.PI / 2), bodyMat);
     tube.position.set(0, 0.095, 0.40);
     const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.125, 0.18, 14).rotateX(Math.PI / 2), metalMat);

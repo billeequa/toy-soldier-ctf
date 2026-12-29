@@ -136,6 +136,7 @@ def interactive_tank(page):
     shop = page.locator("#shop-overlay")
     expect(shop).to_be_visible()
     for name in ("Anti-Tank Rifle", "Bazooka", "Anti-Tank Sticky Grenades"):
+        shop.get_by_role("tab", name="Ordnance" if "Sticky" in name else "Heavy").click()
         shop.locator(".shop-item").filter(has_text=name).get_by_role("button", name="BUY", exact=False).click()
     expect(page.locator("#sticky-grenade-count")).to_have_text("3")
     shop.get_by_role("button", name="CLOSE [B]", exact=True).click()

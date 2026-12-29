@@ -25,8 +25,19 @@ export class RemoteSession {
     if (location.protocol === 'https:' && url.protocol !== 'https:') throw new Error('This secure page requires an HTTPS game server.');
     this.url = url.href;
     this.username = username.trim();
-    this.socket = new WebSocket(socketAddress(this.url));
-    this.timeout = setTimeout(() => this.close('Connection timed out.'), 8000);
+    this.attach(new WebSocket(socketAddress(this.url)), password);
+  }
+  async quick({ roomId, options, username, password, onStatus }) {
+    this.isQuick = true;
+    this.creator = !roomId;
+    this.username = username.trim();
+    const { QuickMatch } = await import('./QuickMatch.js');
+    if (this.closed) return;
+    this.attach(new QuickMatch({ roomId, options, password, onStatus }), password);
+  }
+  attach(socket, password) {
+    this.socket = socket;
+    this.timeout = setTimeout(() => this.close(this.isQuick ? 'Quick Host timed out. Check the invite or try another network.' : 'Connection timed out.'), this.isQuick ? 25000 : 8000);
     this.socket.addEventListener('open', () => this.send({ type: 'join', protocol: PROTOCOL_VERSION,
       username: this.username, password, controls: controls(this.engine.settings) }));
     this.socket.addEventListener('message', event => {
@@ -61,7 +72,7 @@ export class RemoteSession {
     });
     this.socket.addEventListener('error', () => { this.error ??= 'Could not reach the server website.'; });
     this.socket.addEventListener('close', event => {
-      this.close(this.error || (event.wasClean ? 'Disconnected from server.' : 'Connection lost.'));
+      this.close(this.error || (this.isQuick && event.reason) || (event.wasClean ? 'Disconnected from server.' : 'Connection lost.'));
     });
   }
   send(msg) {

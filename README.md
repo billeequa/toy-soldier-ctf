@@ -10,7 +10,19 @@ Double-click **`play.bat`** or run from a terminal:
 python play.py
 ```
 
-This starts a local server at `http://127.0.0.1:8080/` and opens the game in your browser. Everything (including Three.js) is bundled locally so it works completely offline. You can also [play on GitHub Pages](https://billeequa.github.io/toy-soldier-ctf/). The hosted browser build includes bot matches and can connect to a separate multiplayer server.
+This starts a local server at `http://127.0.0.1:8080/` and opens the game in your browser. Everything (including Three.js) is bundled locally so it works completely offline. You can also [play on GitHub Pages](https://billeequa.github.io/toy-soldier-ctf/). The main menu remembers your username for solo and multiplayer games. The **Play** tab selects the map, mode and team size. **Match options** contains weather, time of day, bots, tickets and vehicle settings.
+
+## Quick Host (MP3)
+
+1. Open the game over HTTPS or on localhost. Choose your name and match settings, then select **Host Game** and **Create Match**. Optionally set a password just for this room.
+2. Select **Copy Invite** and share the link privately. Friends open the link or paste it into **Join Game**, choose their names and enter the password if required.
+3. Select **Start / Resume** when ready. Guests select **Enter Match**. Friends can join during play. Up to eight humans can play within the selected team sizes, with bots taking the other slots.
+
+The creator's tab runs the simulation. Keep it open and active. Transferring match controls lets a friend pause or restart. Closing or reloading the creator's tab ends the room. The invite contains a random room ID. Share passwords separately.
+
+PeerJS Cloud handles signaling and STUN helps establish direct WebRTC connections. No port forwarding or dedicated game server is needed. Some networks block direct connections. The public build has no TURN account. A self-hosted build can set a `toy-soldier-ice` meta tag whose content is an HTTPS endpoint returning a JSON array of RTCIceServer entries with short-lived relay credentials. Never put permanent relay secrets in this project. The dedicated server remains available.
+
+Run `python tests/quick_host_browser.py` with the offline launcher running, npm dependencies installed and Playwright Chromium available. It runs two WebRTC clients with local signaling. Set `TOY_SOLDIER_LIVE_SIGNAL=1` to use PeerJS Cloud.
 
 ## Features
 
@@ -25,7 +37,7 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 - **Landmark routes**. Press `Tab` to see the road, ridge or island flank, connecting trails and named buildings. Gold footprints mark Lantern Temple, Summit Tram, Sun Gate, Beacon Point, Coastal Battery and Cider Mill. Each has a covered passage and opposing stairs to an exposed firing deck.
 - **Grounded infantry**: Shorter jumps, quicker braking, lighter stride motion, and distinct footsteps and impacts on terrain and hard surfaces. The starter rifle has its own shot report, muzzle flash, and recoil recovery.
 - **Weapons and Point Shop** (`B`). Use the shotgun for rooms, SMG for short approaches, rifle at midfield and Longshot Sniper for long sightlines. Buy weapons, supplies and armor counters with points earned in play.
-- **Sky Pulse** (`Y`). Buy two charges for 175 points and carry up to four. On foot, aim at a clear airborne enemy helicopter within 115 m and press `Y`. A hit consumes a charge and starts a seven-second cooldown. The HUD shows remaining charges and readiness.
+- **MANPADS**. Open the armory with `B` and buy two missiles for 175 points in **Ordnance**. Carry up to four. Hold `Y` on a visible airborne enemy helicopter within 190 m for 1.15 seconds to launch. Breaking aim resets the lock. Flares can divert a missile in flight. Release and press again after the seven-second cooldown.
 - **Combined-arms bots** use terrain routes and doorways, take cover and operate vehicles. Order up to three friendly infantry to follow (`8`), defend your current position (`9`), or capture (`0`). Look toward a Conquest site to select it, or let the squad select the nearest available objective. In CTF the squad pursues the flag. In Team Deathmatch it advances on the enemy.
 - **Match options** are saved in the browser. Set 1–20 players per side, choose Relaxed, Standard, or Veteran bots, set 25–500 Conquest tickets per team, and enable vehicle classes individually for both teams. Leave tickets blank for the default `max(100, team size × 8)`. Play or restart to apply changes. Reset match options restores 5v5, Standard bots, automatic tickets, and all vehicle classes.
 - **Technical pickup**. Drive from the cab or take the rear gunner seat with `E` near the bed or `F` from inside. The gunner aims and fires the mounted machine gun with the mouse. The driver steers and brakes.
@@ -55,7 +67,7 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 | `G` / `X` | Throw frag grenade / Throw anti-tank sticky grenade on foot |
 | `1`–`7` / Scroll | Switch infantry weapons. In a helicopter use `1` or `2` to select a fitted store. |
 | `8` / `9` / `0` | Order the squad to follow / defend here / capture or advance |
-| `Y` | Use a Sky Pulse charge on an airborne enemy helicopter while on foot |
+| `Y` | Hold to lock and launch a MANPADS missile while on foot |
 | `R` | Reload on foot / Helicopter flares |
 | `E` | Enter or exit a vehicle |
 | `F` | Switch vehicle seat / Open the hangar loadout from outside a parked friendly helicopter |

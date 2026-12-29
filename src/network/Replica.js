@@ -69,6 +69,7 @@ export class Replica {
       const previousGeneration = s.spawnGeneration;
       const killed = !first && data.deaths > s.deaths;
       copyFields(s, data, S_FIELDS);
+      s.setLauncherRaised(Boolean(data.manpadsRaised));
       if (s.activeWeaponId !== data.activeWeaponId) {
         s.unlockedWeapons.add(data.activeWeaponId);
         s.selectWeapon(data.activeWeaponId);
@@ -193,8 +194,8 @@ export class Replica {
     // Use the original movement integrator. Restore combat data after stepping
     // because the server exclusively determines weapon and cooldown state.
     const ammo = { ...p.ammo }, reserve = { ...p.reserveAmmo };
-    const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, grenadeCooldown: p.grenadeCooldown, skyPulseCooldown: p.skyPulseCooldown };
-    p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, input.isMouseDown(2)), e.terrain,
+    const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, grenadeCooldown: p.grenadeCooldown, manpadsCooldown: p.manpadsCooldown };
+    p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, p.manpadsRaised || input.isMouseDown(2)), e.terrain,
       { ...this.silent, predictMovementOnly: true, cameraRig: rig, camera: e.camera });
     Object.assign(p, combat); p.ammo = ammo; p.reserveAmmo = reserve;
     input.endFrame();
@@ -298,7 +299,7 @@ export class Replica {
           ground: s.onGround && !s.vehicle && (local || e.camera.position.distanceToSquared(s.position) < 28 ** 2)
             ? { terrain: e.terrain, position: s.rig.root.position, sin, cos } : null,
           firing: local && e.input.isMouseDown(0),
-          sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: local && e.input.isMouseDown(2),
+          sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: s.manpadsRaised || (local && e.input.isMouseDown(2)),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
           animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
@@ -334,7 +335,7 @@ export class Replica {
     for (const obj of this.loot.values()) obj.mesh.rotation.y += dt * 2.4;
     if ((this.predictable || p.activeDrone?.alive) && p.alive && !e.paused) {
       // Look responds on the very next render frame, independently of packet RTT.
-      e.cameraRig.update(dt, p, e.terrain, e.input.isMouseDown(2));
+      e.cameraRig.update(dt, p, e.terrain, p.manpadsRaised || e.input.isMouseDown(2));
     } else {
       const camera = this.cameraTarget;
       e.camera.position.lerp(matrix(camera.position), interpolate);

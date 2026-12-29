@@ -147,4 +147,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from quick_host_browser import main as quick_host
     main()
+    quick_host()
