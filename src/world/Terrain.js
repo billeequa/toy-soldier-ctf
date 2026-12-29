@@ -871,18 +871,20 @@ export class Terrain {
 
     const bz = this.mapDef.baseZ || 146;
 
-    // Shared reusable geometries for abundant, high-durability tactical cover (fast GPU instancing/sharing!)
+    // Shared reusable geometries for abundant, high-durability tactical cover (batched into InstancedMesh!)
     const jerseyBaseGeo = new THREE.BoxGeometry(4.6, 0.52, 1.05);
     const jerseyWallGeo = new THREE.BoxGeometry(4.5, 1.48, 0.62);
     const jerseyCapGeo = new THREE.BoxGeometry(4.65, 0.22, 0.72);
     const jerseyPillarGeo = new THREE.BoxGeometry(0.95, 2.25, 0.96);
-    const sandbagGeo = new THREE.CapsuleGeometry(0.32, 0.72, 4, 8).rotateZ(Math.PI / 2);
+    const sandbagGeo = new THREE.CapsuleGeometry(0.32, 0.72, 2, 6).rotateZ(Math.PI / 2);
     const timberGeo = new THREE.BoxGeometry(0.24, 1.75, 0.24);
     const crateMainGeo = new THREE.BoxGeometry(2.5, 1.9, 2.5);
     const crateBandGeo = new THREE.BoxGeometry(2.58, 0.24, 2.58);
     const crateSmallGeo = new THREE.BoxGeometry(1.45, 1.2, 1.45);
     const hedgehogBeamGeo = new THREE.BoxGeometry(0.26, 3.1, 0.26);
-    const barrelGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.45, 12);
+    const barrelGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.45, 10);
+    const boulderGeo = new THREE.DodecahedronGeometry(1, 1);
+    const mesaGeo = new THREE.CylinderGeometry(0.85, 1.35, 1.95, 7);
 
     const buildConcreteBarricade = (group) => {
       const base = new THREE.Mesh(jerseyBaseGeo, concreteMat);
@@ -1024,9 +1026,9 @@ export class Terrain {
         const size = 2.8 + rand() * 1.4;
         const mesh =
           this.mapDef.propStyle === 'desert'
-            ? new THREE.Mesh(new THREE.CylinderGeometry(size * 0.85, size * 1.35, size * 1.95, 8), rockMat)
-            : new THREE.Mesh(new THREE.DodecahedronGeometry(size, 1), rockMat);
-        mesh.scale.set(1.22, 0.88, 1.08);
+            ? new THREE.Mesh(mesaGeo, rockMat)
+            : new THREE.Mesh(boulderGeo, rockMat);
+        mesh.scale.set(size * 1.22, size * 0.88, size * 1.08);
         mesh.position.set(x, y + size * 0.6, z);
         mesh.rotation.set(rand() * 0.35, rand() * Math.PI, rand() * 0.35);
         mesh.castShadow = true;
@@ -1058,8 +1060,8 @@ export class Terrain {
       // Abundant heavy cover boulders (~1 in 6)
       if (i % 6 === 0) {
         const rs = 2.0 + rand() * 1.45;
-        const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 1), rockMat);
-        boulder.scale.set(1.28, 0.82, 1.05);
+        const boulder = new THREE.Mesh(boulderGeo, rockMat);
+        boulder.scale.set(rs * 1.28, rs * 0.82, rs * 1.05);
         boulder.position.y = rs * 0.54;
         boulder.rotation.set(rand(), rand(), rand());
         boulder.castShadow = true;
@@ -1136,7 +1138,8 @@ export class Terrain {
         this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 340, maxHp: 340, mesh: prop, alive: true });
       } else if (this.mapDef.propStyle === 'desert') {
         if (i % 2 === 0) {
-          const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.7 * scale, 2.6 * scale, 4.2 * scale, 7), rockMat);
+          const mesa = new THREE.Mesh(mesaGeo, rockMat);
+          mesa.scale.set(scale * 1.95, scale * 2.1, scale * 1.95);
           mesa.position.y = 2.0 * scale;
           mesa.castShadow = true;
           mesa.receiveShadow = true;
@@ -1213,33 +1216,42 @@ export class Terrain {
 
   _batchTrees() {
     const batches = new Map();
+    const identity = new THREE.Matrix4();
     this._treeMatrix = new THREE.Matrix4();
     this._hiddenTreeMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
     for (const obstacle of this.obstacles) {
-      if (obstacle.kind !== 'tree') continue;
-      const tree = obstacle.mesh;
+      if (obstacle.fixed || !obstacle.mesh) continue;
+      const root = obstacle.mesh;
       obstacle.treeParts = [];
-      tree.updateMatrix();
-      for (const part of tree.children) {
-        part.updateMatrix();
-        const key = [part.geometry.id, part.material.id, part.castShadow].join('/');
+      root.updateMatrix();
+      if (root.isMesh) {
+        const key = [root.geometry.id, root.material.id, root.castShadow, root.receiveShadow].join('/');
         if (!batches.has(key)) batches.set(key, []);
-        batches.get(key).push({ obstacle, part });
+        batches.get(key).push({ obstacle, part: root, local: identity });
+      } else {
+        for (const part of root.children) {
+          if (!part.isMesh) continue;
+          part.updateMatrix();
+          const key = [part.geometry.id, part.material.id, part.castShadow, part.receiveShadow].join('/');
+          if (!batches.has(key)) batches.set(key, []);
+          batches.get(key).push({ obstacle, part, local: part.matrix });
+        }
       }
-      this.group.remove(tree);
+      this.group.remove(root);
     }
     for (const batch of batches.values()) {
       const { part: first } = batch[0];
       const mesh = new THREE.InstancedMesh(first.geometry, first.material, batch.length);
       mesh.castShadow = first.castShadow;
+      mesh.receiveShadow = first.receiveShadow;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      batch.forEach(({ obstacle, part }, index) => {
-        mesh.setMatrixAt(index, this._treeMatrix.multiplyMatrices(obstacle.mesh.matrix, part.matrix));
-        obstacle.treeParts.push({ mesh, index, local: part.matrix });
+      batch.forEach(({ obstacle, local }, index) => {
+        mesh.setMatrixAt(index, this._treeMatrix.multiplyMatrices(obstacle.mesh.matrix, local));
+        obstacle.treeParts.push({ mesh, index, local });
       });
       mesh.computeBoundingSphere();
-      // Damage can tilt a tree slightly beyond its original bounds.
-      mesh.boundingSphere.radius += 2;
+      // Damage can tilt a prop slightly beyond its original bounds.
+      mesh.boundingSphere.radius += 2.5;
       this.group.add(mesh);
     }
   }
