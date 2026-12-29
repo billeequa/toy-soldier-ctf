@@ -682,7 +682,6 @@ def fleet_and_fpv_scenarios(page):
       const vacatePads = () => {
         for (const [i, vehicle] of e.vehicles.entries()) {
           vehicle.position.set(i % 2 ? 165 : -165, 16, i * 1.7);
-          vehicle.trailerPos?.copy(vehicle.position);
           vehicle.abandonedTime = 0;
         }
         for (const soldier of e.soldiers) soldier.position.set(0, 24, 0);
@@ -712,7 +711,7 @@ def fleet_and_fpv_scenarios(page):
       const baseRatio = e.renderer.getPixelRatio();
       e.drones.launchDrone(e.player, 0, 0, false);
       e._updateRenderScale();
-      check(e.player.activeDrone?.alive && Math.abs(e.renderer.getPixelRatio() - baseRatio * 0.90) < 0.001 &&
+      check(e.player.activeDrone?.alive && Math.abs(e.renderer.getPixelRatio() - baseRatio * 0.50) < 0.001 &&
         e.canvas.classList.contains('fpv-render'), 'piloting a drone lowers actual renderer resolution');
       e.drones.clear();
       e._updateRenderScale();
