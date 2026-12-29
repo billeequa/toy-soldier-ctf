@@ -242,14 +242,12 @@ export class Soldier {
   getCameraPivot(out = new THREE.Vector3()) {
     out.copy(this.position);
     const crouchDrop = this.crouchBlend * 0.44 * this.modelDef.scale;
-    const hopOffset = this.rig ? Math.max(0, this.rig.visual.position.y) * this.modelDef.scale * 0.1 : 0;
-    out.y += this.modelDef.eyeHeight - crouchDrop + hopOffset;
+    out.y += this.modelDef.eyeHeight - crouchDrop;
     return out;
   }
 
   getMuzzleWorldPosition(out = new THREE.Vector3()) {
     if (this.weaponMesh) {
-      this.rig.root.updateMatrixWorld(true);
       const weapon = this.getActiveWeapon();
       out.set(0, weapon.id === 'bazooka' ? 0.095 : 0.06,
         weapon.id === 'bazooka' ? 1.17 : weapon.id === 'anti_tank_rifle' ? 1.57 : 0.85);
@@ -268,6 +266,8 @@ export class Soldier {
 
   spawnAt(pos, yaw = 0) {
     this.spawnGeneration++;
+    if (this.rig) this.rig.gait = null;
+    this.jumpBuffer = this.groundGrace = 0;
     this.position.copy(pos);
     this.velocity.set(0, 0, 0);
     this.yaw = yaw;
@@ -347,6 +347,7 @@ export class Soldier {
       this.crouchBlend = 0;
       this.isCrouching = false;
       this.parachuting = false;
+      this.jumpBuffer = this.groundGrace = 0;
       this.vehicle.positionSeatOccupant(this);
       this.moveRatio = 0;
       const enclosed = this.vehicle.type === 'tank' || (this.isPlayer && this.vehicle.type === 'helicopter');
@@ -399,7 +400,7 @@ export class Soldier {
       !this.isCrouching &&
       !this.parachuting &&
       this.sprintCooldown <= 0 &&
-      this.sprintStamina > 0.02
+      this.sprintStamina > 0
     );
 
     if (wantsSprint) {
@@ -422,29 +423,37 @@ export class Soldier {
       }
     }
 
-    // Grounded tactical movement speed (slower & weightier than arcade sprint while responsive)
+    // Integrate exponential steering analytically so the same input travels the same distance at 30 or 144 Hz.
     const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.28 : 1.0;
+    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.40 : 1.0;
     const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.78 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
-    const groundResponse = wishLen < 0.05 ? 21 : reversing ? 18 : 13;
-    const damping = this.parachuting ? 2.6 : this.onGround ? groundResponse : 3.8;
-    const blend = 1 - Math.exp(-damping * dt);
-    this.velocity.x += (nx * maxSpeed - this.velocity.x) * blend;
-    this.velocity.z += (nz * maxSpeed - this.velocity.z) * blend;
+    const groundResponse = wishLen < 0.05 ? 26 : reversing ? 29 : 19;
+    const damping = this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 6.4 : 0.85;
+    const blend = -Math.expm1(-damping * dt);
+    const targetX = nx * maxSpeed, targetZ = nz * maxSpeed;
+    const dx = targetX * dt + (this.velocity.x - targetX) * blend / damping;
+    const dz = targetZ * dt + (this.velocity.z - targetZ) * blend / damping;
+    this.velocity.x += (targetX - this.velocity.x) * blend;
+    this.velocity.z += (targetZ - this.velocity.z) * blend;
 
     const wasOnGround = this.onGround;
     let jumpedThisFrame = false;
 
-    if (moveInput.jump && this.onGround) {
-      this.velocity.y = 7.7 * this.modelDef.jumpMultiplier;
+    this.jumpBuffer = moveInput.jump ? 0.12 : Math.max(0, (this.jumpBuffer || 0) - dt);
+    this.groundGrace = this.onGround ? 0.085 : Math.max(0, (this.groundGrace || 0) - dt);
+    if (this.parachuting) this.jumpBuffer = this.groundGrace = 0;
+    if (this.jumpBuffer > 0 && this.groundGrace > 0) {
+      this.jumpBuffer = this.groundGrace = 0;
+      this.velocity.y = 8.1 * this.modelDef.jumpMultiplier;
       this.onGround = false;
       this.isCrouching = false;
       jumpedThisFrame = true;
       if (this.isPlayer) engine.sound.playFootstep(terrain.getSurfaceAt(this.position), 0.65);
     }
 
+    const oldVy = this.velocity.y;
     // Parachute controlled descent vs normal gravity
     if (this.parachuting) {
       this.velocity.y = Math.max(-4.6, this.velocity.y - 9.0 * dt);
@@ -454,9 +463,9 @@ export class Soldier {
 
     const previousY = this.position.y;
     const bodyHeight = this.getCurrentHeight();
-    this.position.x += this.velocity.x * dt;
-    this.position.y += this.velocity.y * dt;
-    this.position.z += this.velocity.z * dt;
+    this.position.x += dx;
+    this.position.y += (this.parachuting ? this.velocity.y : (oldVy + this.velocity.y) * 0.5) * dt;
+    this.position.z += dz;
 
     terrain.clampToWorld(this.position, 6);
     if (this.velocity.y > 0) {
@@ -504,6 +513,11 @@ export class Soldier {
       moveRatio: this.moveRatio,
       localForward,
       localRight,
+      ground: this.onGround && (this.isPlayer || engine.camera?.position.distanceToSquared(this.position) < 28 ** 2)
+        ? { terrain, position: this.position, sin: fwdX, cos: fwdZ } : null,
+      sprinting: this.isSprinting,
+      aiming: moveInput.aiming,
+      firing: this.fireCooldown > 0,
       smoothMove: this.smoothMove,
       onGround: this.onGround,
       inVehicle: false,
@@ -526,7 +540,7 @@ export class Soldier {
       }
     }
 
-    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 20 : 11, dt);
+    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 26 : 11, dt);
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.visualYaw;
 
@@ -649,24 +663,24 @@ export class Soldier {
     this.grenadeCooldown = 0.75;
 
     const origin = this.getEyeWorldPosition(new THREE.Vector3());
-    origin.addScaledVector(aimDir, 0.8);
-    const vel = aimDir.clone().multiplyScalar(25);
-    vel.y += 7.5;
-    if (this.vehicle && this.vehicle.velocity) {
-      vel.add(this.vehicle.velocity);
-    }
+    const wall = engine.terrain.traceCover(origin, aimDir, 0.63, { clearance: 0.13 });
+    origin.addScaledVector(aimDir, wall ? Math.max(0, wall.distance - 0.03) : 0.63);
+    const vel = aimDir.clone().multiplyScalar(19);
+    vel.y += 5.1;
+    vel.addScaledVector(this.vehicle?.velocity ?? this.velocity, 0.76);
 
     engine.projectiles.spawnExplosive({
       origin,
       velocity: vel,
       owner: this,
       weaponName: 'Frag Grenade',
-      damage: 88,
+      damage: 115,
       blastRadius: 8.2,
-      fuse: 1.75,
+      gravity: 12.5,
+      fuse: 2.85,
       explodeOnImpact: false,
-      color: 0x22c55e,
-      radius: 0.22,
+      color: 0x566338,
+      radius: 0.125,
     });
 
     if (this.isPlayer) engine.sound.playGrenadeThrow();
@@ -717,6 +731,7 @@ export class Soldier {
     const origin = this.getEyeWorldPosition().addScaledVector(aimDir, 0.53);
     const velocity = aimDir.clone().multiplyScalar(15);
     velocity.y += 4;
+    velocity.addScaledVector(this.velocity, 0.65);
     engine.projectiles.spawnExplosive({
       origin, velocity, owner: this, weaponName: 'Anti-Tank Sticky Grenade', damage: 64,
       vehicleDamage: 292, antiArmor: true, sticky: true, blastRadius: 5.0, fuse: 2.8,
@@ -795,6 +810,8 @@ export class Soldier {
   }
 
   die(attacker, weaponName, engine) {
+    if (!this.alive) return;
+    engine.effects.spawnBody(this.position, this.visualYaw, this.team, engine.terrain);
     this.alive = false;
     this.hp = 0;
     this.shield = 0;

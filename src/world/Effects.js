@@ -1,3 +1,4 @@
+import { FallenSoldiers } from './FieldFigures.js';
 import * as THREE from '#three';
 
 const MAX_TRACERS = 200;
@@ -28,6 +29,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class EffectsManager {
   constructor(scene) {
     this.scene = scene;
+    this.bodies = new FallenSoldiers(scene);
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
 
@@ -181,7 +183,12 @@ export class EffectsManager {
     scene.add(this._precipLines);
   }
 
+  spawnBody(position, yaw, team, terrain) {
+    this.bodies.add(position, yaw, team, terrain);
+  }
+
   clear() {
+    this.bodies.clear();
     this._tracerLife.fill(0);
     this._tracerPositions.fill(0);
     this._tracerLines.geometry.attributes.position.needsUpdate = true;

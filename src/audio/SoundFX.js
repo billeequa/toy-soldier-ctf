@@ -58,7 +58,6 @@ export class SoundFX {
     this._lastImpactTime = -Infinity;
     this._lastClankTime = 0;
     this._lastTreadTime = 0;
-    this._lastGruntTime = 0;
     this._lastRwrTime = 0;
     this._lastDroneBuzzTime = 0;
   }
@@ -229,7 +228,13 @@ export class SoundFX {
     }
 
     const startTime = ctx.currentTime + delay;
-    if (dur !== null) src.start(startTime, offset, dur);
+    if (dur !== null) {
+      // Fade short samples before the cutoff, including pitched automatic fire.
+      const end = startTime + Math.min(dur, buffer.duration - offset) / src.playbackRate.value;
+      g.gain.setValueAtTime(g.gain.value, Math.max(startTime, end - 0.032));
+      g.gain.linearRampToValueAtTime(0, end);
+      src.start(startTime, offset, dur);
+    }
     else src.start(startTime, offset);
     return true;
   }
@@ -397,16 +402,20 @@ export class SoundFX {
     this._spatial(point, 115, (falloff, pan) => this.playTankTread(volume * falloff, pan));
   }
 
-  playWorldPainGrunt(point, isDeath = false) {
-    this._spatial(point, 42, (falloff, pan) => this.playPainGrunt(isDeath, (isDeath ? 0.82 : 0.56) * falloff, pan));
+  playWorldPainGrunt(point, isDeath = false, volume = isDeath ? 0.82 : 0.56) {
+    this._spatial(point, 42, (falloff, pan) => this.playPainGrunt(isDeath, volume * falloff, pan));
   }
 
   playPainGrunt(isDeath = false, volume = 0.85, pan = null) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (!isDeath && now - this._lastGruntTime < 0.28) return;
-    this._lastGruntTime = now;
+    const clock = pan === null ? '_localPain' : '_remotePain';
+    if (!isDeath && now - (this[clock] ?? -Infinity) < 0.25) return;
+    this[clock] = now;
+    this._punch(ctx, { start: now, dur: 0.085, f0: 144, f1: 48, gain: volume * 0.48, pan });
+    this._burst(ctx, this.brownBuf, { start: now, dur: 0.079, gain: volume * 0.46,
+      filterType: 'bandpass', f0: 970, f1: 230, q: 0.7, pan });
 
     const pool = isDeath ? ['death_yell1', 'death_yell2'] : ['grunt1', 'grunt2', 'grunt3'];
     const key = pool[Math.floor(Math.random() * pool.length)];
@@ -621,8 +630,14 @@ export class SoundFX {
     }
 
     // Default Assault Rifle: real recorded AK-47 / rifle shot!
-    const key = Math.random() < 0.75 ? 'rifle' : 'rifle_snap';
-    const ok = this._playSample(key, { gain: v * 1.05, rate: 1.0, rateJitter: 0.07, lowpass: lpRemote, distort: true, reverb: 0.45, dur: 0.42, pan });
+    const ok = this._playSample('rifle', { gain: v * 0.9, rateJitter: 0.045, lowpass: lpRemote,
+      reverb: isRemote ? 0.47 : 0.26, dur: 0.54, pan });
+    if (distance < 48) {
+      this._playSample('rifle_snap', { gain: v * 0.42, highpass: 1300, lowpass: lpRemote,
+        rateJitter: 0.08, dur: 0.13, reverb: 0.16, pan });
+      if (!isRemote) this._playSample('tread_clank', { gain: v * 0.17, highpass: 1800,
+        delay: 0.052, dur: 0.084, rate: 1.48, reverb: 0.04 });
+    }
     this._punch(ctx, { start: now, dur: 0.09, f0: 175, f1: 44, gain: v * 0.48, distort: true, pan });
     if (!ok) {
       this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: v * 1.05, filterType: 'highpass', f0: 2100, f1: 750, distort: true, reverb: 0.45, pan });

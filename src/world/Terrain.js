@@ -1,10 +1,11 @@
 import * as THREE from '#three';
-import { getMap } from '../registries/maps.js';
+import { getMap, noise2D } from '../registries/maps.js';
 import { resolveAtmosphere } from './Atmosphere.js';
+import { batchRigidParts } from './RigidParts.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
-import { finishCanvas, finishRandom, surfaceBump, surfaceFinish } from './SurfaceFinish.js';
+import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish } from './SurfaceFinish.js';
 import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
   getWoodCrateTexture,
@@ -15,7 +16,17 @@ import {
   getMilitaryMetalTextures,
 } from './Textures.js';
 
-const TERRAIN_SEGMENTS = 168;
+const TERRAIN_SEGMENTS = 192;
+
+// Rotate and warp the sample axes so small gullies follow the broad ridges.
+// Apply relief before grading roads, buildings and runways.
+function relief(x, z) {
+  const u = (x * 0.8 + z * 0.6) / 23;
+  const v = (z * 0.8 - x * 0.6) / 23;
+  const bend = noise2D(u * 0.62, v * 0.62);
+  const ridge = 1 - Math.abs(2 * noise2D(u + bend, v * 1.6 - bend) - 1);
+  return (ridge * ridge - 0.44) * 2.8 + (noise2D(u * 2.7, v * 2.7) - 0.5) * 1.12;
+}
 
 /**
  * Large textured rolling terrain with:
@@ -61,6 +72,9 @@ export class Terrain {
       [this.blueBase, ...this.conquestPoints, this.redBase];
     this.conquestRoute = conquest ? this.groundRoute : null;
 
+    // The client and server sample the same two triangles as the rendered
+    // ground. Cache vertices lazily so headless matches only grade used cells.
+    this._heights = new Float32Array((TERRAIN_SEGMENTS + 1) ** 2).fill(NaN);
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
@@ -124,11 +138,50 @@ export class Terrain {
     }
   }
 
+  _vertexHeight(ix, iz) {
+    const index = iz * (TERRAIN_SEGMENTS + 1) + ix;
+    const old = this._heights[index];
+    if (!Number.isNaN(old)) return old;
+    const spacing = this.halfSize * 2 / TERRAIN_SEGMENTS;
+    this._heights[index] = this._grade(ix * spacing - this.halfSize, iz * spacing - this.halfSize);
+    return this._heights[index];
+  }
+
   getHeight(x, z) {
+    const factor = TERRAIN_SEGMENTS / (2 * this.halfSize);
+    const u = (x + this.halfSize) * factor, v = (z + this.halfSize) * factor;
+    const i = Math.floor(u), j = Math.floor(v);
+    if (i < 0 || j < 0 || i >= TERRAIN_SEGMENTS || j >= TERRAIN_SEGMENTS) return this._grade(x, z);
+    const fx = u - i, fz = v - j;
+    const b = this._vertexHeight(i + 1, j), c = this._vertexHeight(i, j + 1);
+    if (fx + fz <= 1) {
+      const a = this._vertexHeight(i, j);
+      return a + (b - a) * fx + (c - a) * fz;
+    }
+    const d = this._vertexHeight(i + 1, j + 1);
+    return d + (c - d) * (1 - fx) + (b - d) * (1 - fz);
+  }
+
+  _grade(x, z) {
     let height = this.mapDef.getHeight(x, z);
     const water = this.getWaterLevel();
     if (this.battlefield) {
-      height = gradeBattlefield(this, x, z, height);
+      const base = Math.abs(z) - this.mapDef.baseZ;
+      const inland = THREE.MathUtils.smoothstep(height - (water ?? -10), 0.4, 4.5);
+      const strength = inland * THREE.MathUtils.smoothstep(x * x + base * base, 500, 1750);
+      height = gradeBattlefield(this, x, z, height + strength * relief(x, z));
+      // Flatten the tank hardstand independently from the route slope.
+      const pad = Math.max(Math.abs(x) - 3.2, Math.abs(base + 12) - 4.2);
+      if (pad < 5) {
+        const level = z < 0 ? this.airfields.blue.y : this.airfields.red.y;
+        height = THREE.MathUtils.lerp(level, height, THREE.MathUtils.smoothstep(pad, 1.6, 5));
+      }
+      // Keep the flag pad dry and flush even where a river passes the base.
+      if (x * x + base * base < 90) {
+        const level = (z < 0 ? this.airfields.blue : this.airfields.red).y;
+        height = THREE.MathUtils.lerp(level, height,
+          THREE.MathUtils.smoothstep(x * x + base * base, 34, 90));
+      }
     } else if (water !== null) {
       const lane = this.groundLaneX(z);
       if (lane !== null) {
@@ -491,16 +544,16 @@ export class Terrain {
       glow(sunX, sunY, 165, 95, sunCore, sunHalo);
 
       const density = atmo.cloudDensity;
-      const cloudCount = atmo.weatherIntensity >= 1.0 ? 38 : 26;
+      const cloudCount = atmo.weatherIntensity >= 1.0 ? 42 : 32;
       const cloudRgb = atmo.isNight ? '36,48,68' : atmo.weatherIntensity >= 1.0 ? '112,124,136' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '235,176,145' : '246,250,255';
       for (let i = 0; i < cloudCount; i++) {
         const x = random() * width, y = 78 + random() * 175;
-        const spread = 18 + random() * 68;
-        for (let puff = 0; puff < 7; puff++) {
+        const spread = 16 + random() * 37;
+        for (let puff = 0; puff < 14; puff++) {
           const peak = Math.min(0.82, (0.22 + random() * 0.44) * density);
           const px = x + (random() - 0.5) * spread * 3;
           const py = y + (random() - 0.5) * 18;
-          glow(px, py, spread * (0.38 + random()), 4 + random() * 11,
+          glow(px, py, spread * (0.27 + random() * 0.55), 3 + random() * 10,
             `rgba(${cloudRgb},${peak.toFixed(2)})`, `rgba(${cloudRgb},${(peak * 0.6).toFixed(2)})`);
         }
       }
@@ -518,6 +571,7 @@ export class Terrain {
         '#include <project_vertex>\n gl_Position.z = gl_Position.w;');
     };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 36, 24), material);
+    sky.renderOrder = 100;
     this.group.add(sky);
   }
 
@@ -567,7 +621,7 @@ export class Terrain {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const y = this.getHeight(x, z);
+      const y = this._vertexHeight(i % (TERRAIN_SEGMENTS + 1), Math.floor(i / (TERRAIN_SEGMENTS + 1)));
       pos.setY(i, y);
 
       const t = Math.max(0, Math.min(1, (y - 2.2) / 15.5));
@@ -578,10 +632,12 @@ export class Terrain {
       }
 
       // Natural organic hillside mottling so terrain never looks flat/uniform
-      const mottle = Math.sin(x * 0.085 + 0.5) * Math.cos(z * 0.078 - 0.4);
-      const patch = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.18);
-      tmp.multiplyScalar(1 + mottle * 0.16 + patch * 0.095);
-      if (patch < -0.58) tmp.lerp(cWear, (0.58 + patch) * -0.36);
+      const mottle = noise2D((x + y) / 17, (z - y) / 21) * 2 - 1;
+      const patch = noise2D((x + z * 0.35) / 6, (z - x * 0.35) / 7) * 2 - 1;
+      // Break up the regular repeat of the ground tile.
+      geo.attributes.uv.setXY(i, x / size + mottle * 0.004, z / size + y * 0.0007);
+      tmp.multiplyScalar(1 + mottle * 0.23 + patch * 0.14);
+      if (patch < -0.26) tmp.lerp(cWear, (-0.26 - patch) * 0.36);
 
       // Wet dark shoreline mud right along river & lagoon edges!
       if (waterY !== null && y < waterY + 1.05) {
@@ -613,16 +669,11 @@ export class Terrain {
 
     const style = this.mapDef.groundStyle ?? 'loam';
     const groundMap = surfaceFinish(style);
-    groundMap.repeat.set(52, 52);
-    const groundBump = surfaceBump(style);
-    groundBump.repeat.set(52, 52);
-    const mat = new THREE.MeshStandardMaterial({
+    groundMap.repeat.set(44, 44);
+    groundMap.anisotropy = 2;
+    const mat = new THREE.MeshLambertMaterial({
       vertexColors: true,
       map: groundMap,
-      bumpMap: groundBump,
-      bumpScale: 0.36,
-      roughness: 0.92,
-      metalness: 0.03,
     });
 
     const mesh = new THREE.Mesh(geo, mat);
@@ -697,10 +748,13 @@ export class Terrain {
     const padMat = new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.88 });
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
 
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.3, 0.55, 20), teamMat);
-    pedestal.position.set(center.x, center.y + 0.22, center.z);
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.3, 0.12, 32), padMat);
+    pedestal.position.set(center.x, center.y - 0.045, center.z);
     pedestal.receiveShadow = true;
     this.group.add(pedestal);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.52, 48).rotateX(-Math.PI / 2), teamMat);
+    ring.position.copy(pedestal.position).y += 0.064;
+    this.group.add(ring);
 
     // Destructible fortified base concrete bunkers (high HP)
     const wallSpecs = [
@@ -712,7 +766,24 @@ export class Terrain {
       const wx = center.x + w.ox;
       const wz = center.z + w.oz;
       const wy = this.getHeight(wx, wz);
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), concreteMat);
+      const wall = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), concreteMat);
+      body.castShadow = body.receiveShadow = true;
+      wall.add(body);
+      const beam = (x, y, width, height, depth, material) => {
+        const part = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+        part.position.set(x, y, 0);
+        part.receiveShadow = true;
+        wall.add(part);
+      };
+      beam(0, w.h / 2, w.w + 0.14, 0.19, w.d + 0.16, padMat);
+      beam(0, w.h * 0.25, w.w + 0.02, 0.23, w.d + 0.03, teamMat);
+      beam(0, -w.h / 2, w.w + 0.08, 0.44, w.d + 0.23, padMat);
+      for (const side of [-1, 1]) {
+        beam(side * (w.w / 2 - 0.37), 0, 0.37, w.h, w.d + 0.12, padMat);
+        beam(side * (w.w / 2 - 0.37), 0.38, 0.39, 0.26, w.d + 0.14, stripeMat);
+      }
+      batchRigidParts(wall);
       wall.position.set(wx, wy + w.h / 2 - 0.1, wz);
       wall.castShadow = true;
       wall.receiveShadow = true;
@@ -721,7 +792,8 @@ export class Terrain {
       this.obstacles.push({
         x: wx,
         z: wz,
-        radius: Math.max(w.w, w.d) * 0.42,
+        radius: Math.hypot(w.w, w.d) / 2,
+        halfWidth: w.w / 2, halfDepth: w.d / 2,
         height: w.h,
         baseY: wy,
         kind: 'wall',
@@ -747,16 +819,27 @@ export class Terrain {
     bunkerRoof.receiveShadow = true;
     this.group.add(bunkerRoof);
     for (const px of [-8.2, 8.2]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.65, 3.35, 0.65), concreteMat);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.35, 0.42), roofMat);
       pillar.position.set(center.x + px, bunkerY + 1.65, bunkerZ + facingDir * 2.75);
       pillar.castShadow = true;
       this.group.add(pillar);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.72, 0.66), concreteMat);
+      foot.position.copy(pillar.position).y = bunkerY + 0.36;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.46), stripeMat);
+      band.position.copy(pillar.position).y = bunkerY + 0.88;
+      this.group.add(foot, band);
+      this.obstacles.push({ x: pillar.position.x, z: pillar.position.z, radius: 0.32,
+        baseY: bunkerY, height: 3.35, fixed: true, kind: 'wall', surface: 'metal', alive: true });
     }
     const armoryBand = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.72, 0.18), teamMat);
     armoryBand.position.set(center.x, bunkerY + 3.55, bunkerZ + facingDir * 3.12);
     const armoryTrim = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.12, 0.22), stripeMat);
     armoryTrim.position.set(center.x, bunkerY + 3.16, bunkerZ + facingDir * 3.14);
     this.group.add(armoryBand, armoryTrim);
+    const placard = fieldSign('FIELD ARMORY', 'SUPPLY  /  REARM', '#ffcb50', 3.05);
+    placard.position.copy(armoryBand.position).z += facingDir * 0.1;
+    placard.rotation.y = facingDir > 0 ? 0 : Math.PI;
+    this.group.add(placard);
 
     // Jeep spawn pad
     const jeepX = center.x + facingDir * 20;
@@ -972,6 +1055,7 @@ export class Terrain {
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
+      if (kind !== 'rock' && this.getNormal(x, z).y < 0.88) continue;
       if (kind === 'crate_cluster') {
         const g = new THREE.Group();
         g.position.set(x, y, z);
@@ -1053,6 +1137,8 @@ export class Terrain {
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.65) continue;
 
+      // Keep rigid fortifications on ground that supports both ends.
+      if (i % 6 !== 0 && this.getNormal(x, z).y < 0.91) continue;
       const scale = 0.85 + rand() * 0.85;
       const prop = new THREE.Group();
       prop.position.set(x, y, z);
@@ -1169,7 +1255,18 @@ export class Terrain {
         trunk.castShadow = true;
         prop.add(trunk);
         const foliageMat = i % 2 === 0 ? leafMat : leafAltMat;
-        const crown = treeShape('crown', () => new THREE.DodecahedronGeometry(1, 1));
+        const crown = treeShape('crown', () => {
+          const shape = new THREE.DodecahedronGeometry(1, 1);
+          const vertices = shape.attributes.position;
+          const point = new THREE.Vector3();
+          for (let j = 0; j < vertices.count; j++) {
+            point.fromBufferAttribute(vertices, j);
+            point.multiplyScalar(0.82 + noise2D(point.x * 3 + point.y, point.z * 3) * 0.38);
+            vertices.setXYZ(j, point.x, point.y, point.z);
+          }
+          shape.computeVertexNormals();
+          return shape;
+        });
         const c1 = new THREE.Mesh(crown, foliageMat);
         c1.position.set(0, 4.3 * scale, 0);
         c1.castShadow = true;
@@ -1177,12 +1274,13 @@ export class Terrain {
         c1.rotation.y = i * 0.44;
         const c2 = new THREE.Mesh(crown, foliageMat);
         c2.position.set(1.1 * scale, 3.8 * scale, 0.7 * scale);
-        const c3 = new THREE.Mesh(crown, foliageMat);
+        const c3 = new THREE.Mesh(crown, i % 2 === 0 ? leafAltMat : leafMat);
         c3.position.set(-1.0 * scale, 3.9 * scale, -0.6 * scale);
         c2.scale.set(1.16, 0.66, 1.13).multiplyScalar(1.45 * scale);
         c3.scale.set(0.98, 0.79, 1.22).multiplyScalar(1.4 * scale);
         c2.castShadow = c3.castShadow = true;
         prop.add(c1, c2, c3);
+        prop.rotation.y = i * 2.39996;
         this.obstacles.push({ x, z, radius: 0.82 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 400, maxHp: 400, mesh: prop, alive: true });
       } else {
         const trunk = new THREE.Mesh(treeShape('pine', () => new THREE.CylinderGeometry(0.21, 0.41, 4.8, 7)), trunkMat);
@@ -1328,11 +1426,10 @@ export class Terrain {
     const bz = this.mapDef.baseZ || 146;
 
     // 1. Grass tufts / desert shrubs / shoreline reeds (1 draw call!)
-    const bushCount = 520;
+    const bushCount = 1650;
     const bushGeo = groundTuft();
-    const bushMat = new THREE.MeshStandardMaterial({
+    const bushMat = new THREE.MeshLambertMaterial({
       color: this.mapDef.colors.leafAlt || this.mapDef.colors.leaf,
-      roughness: 0.92,
       side: THREE.DoubleSide,
     });
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
@@ -1363,7 +1460,7 @@ export class Terrain {
     this.group.add(bushes);
 
     // 2. Small ground stones & riverbank rocks (1 draw call!)
-    const stoneCount = 190;
+    const stoneCount = 320;
     const stoneGeo = new THREE.DodecahedronGeometry(0.55, 0);
     const stoneMat = new THREE.MeshStandardMaterial({
       color: this.mapDef.colors.rock,

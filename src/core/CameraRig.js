@@ -61,7 +61,7 @@ export class CameraRig {
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
     const adsFactor = this.isSniperScoped
       ? 0.34 * this.adsSensMult
-      : (1.0 - this.adsAmount * 0.22) * (this.adsAmount > 0.2 ? this.adsSensMult : 1.0);
+      : (1.0 - this.adsAmount * 0.22) * THREE.MathUtils.lerp(1, this.adsSensMult, this.adsAmount);
     const sens = this.sensitivity * this.lookSensMult * adsFactor;
     this.yaw -= dx * sens;
     this.pitch -= (this.invertY ? -dy : dy) * sens;
@@ -91,43 +91,22 @@ export class CameraRig {
     this.shake = Math.max(0, this.shake - dt * 4.5);
     this.recoilPitch = damp(this.recoilPitch, 0, 14, dt);
     const targetAds = isAiming ? 1 : 0;
-    this.adsAmount = damp(this.adsAmount, targetAds, 11, dt);
+    this.adsAmount = damp(this.adsAmount, targetAds, 15, dt);
 
     if (!player) {
       this.isSniperScoped = false;
       return;
     }
 
-    // 0. Remote Strike Drones (Delta-Wing Tail-Top Camera & Quad FPV Nose Camera)
-    if (player.activeDrone && player.activeDrone.alive) {
-      this.isSniperScoped = false;
+    // Stabilized nose feed. The airframe is hidden only for its own operator.
+    if (player.activeDrone?.alive) {
       const dr = player.activeDrone;
-      this.camera.fov = damp(this.camera.fov, Math.min(112, this.baseFov + (dr.kind === 'delta_kamikaze' ? 10 : 12)), 12, dt);
+      this.isSniperScoped = false;
+      this.camera.fov = damp(this.camera.fov, Math.min(105, this.baseFov + 10), 12, dt);
       this.camera.updateProjectionMatrix();
-
-      const lookDir = new THREE.Vector3(
-        Math.sin(dr.yaw) * Math.cos(dr.pitch),
-        Math.sin(dr.pitch),
-        Math.cos(dr.yaw) * Math.cos(dr.pitch)
-      ).normalize();
-
-      if (dr.kind === 'delta_kamikaze') {
-        // Mount camera right on top of the fixed-wing's tail looking forward over the delta wing!
-        const tailEuler = new THREE.Euler(-dr.pitch, dr.yaw, dr.roll, 'YXZ');
-        const tailOffset = new THREE.Vector3(0, 0.84, -1.62).applyEuler(tailEuler);
-        this.camera.position.copy(dr.position).add(tailOffset);
-        this._clampToTerrain(this.camera.position, terrain, 0.55);
-        this.camera.up.set(0, 1, 0);
-        this.camera.lookAt(dr.position.clone().addScaledVector(lookDir, 45));
-        this.camera.rotateZ(-dr.roll * 0.45);
-      } else {
-        this.camera.position.copy(dr.position);
-        this.camera.up.set(0, 1, 0);
-        this.camera.lookAt(dr.position.clone().add(lookDir));
-        this.camera.rotateZ(-dr.roll * 0.45);
-      }
-      this._smoothPos.copy(this.camera.position);
-      this._initialized = true;
+      this.camera.position.copy(dr.position);
+      this.camera.rotation.set(dr.pitch, dr.yaw + Math.PI, -dr.roll * 0.32, 'YXZ');
+      this._initialized = false;
       return;
     }
 
@@ -305,7 +284,7 @@ export class CameraRig {
     // FIX: Zero horizontal pivot lag + generous right-shoulder offset so the soldier's head
     //      NEVER drifts into the center crosshair even while strafing sideways & ADS!
     const zoomFov = weapon && weapon.adsFov ? weapon.adsFov : Math.max(38, this.baseFov - 24);
-    const sprintFovBoost = player.isSprinting ? 2.2 * (1 - this.adsAmount) : 0;
+    const sprintFovBoost = player.isSprinting ? 4.5 * (1 - this.adsAmount) : 0;
     const targetFov = this.baseFov + sprintFovBoost + (zoomFov - this.baseFov) * this.adsAmount;
     this.camera.fov = damp(this.camera.fov, targetFov, 11, dt);
     this.camera.updateProjectionMatrix();
@@ -317,14 +296,15 @@ export class CameraRig {
     if (!this._initialized) {
       this._smoothPivotY = rawPivot.y;
     } else {
-      this._smoothPivotY = damp(this._smoothPivotY, rawPivot.y, 18, dt);
+      this._smoothPivotY = damp(this._smoothPivotY, rawPivot.y, player.onGround ? 17 : 27, dt);
     }
     // Locked tightly to player's exact X/Z -> zero strafe lag -> head NEVER crosses crosshair!
     const pivot = new THREE.Vector3(rawPivot.x, this._smoothPivotY, rawPivot.z);
 
     // Keep consistent generous right-shoulder offset during ADS so soldier sits cleanly on left side
     const shoulder = 1.02 + this.adsAmount * 0.08;
-    const backDist = player.parachuting ? 7.2 : 3.95 - this.adsAmount * 1.55;
+    this._sprintBlend = damp(this._sprintBlend || 0, player.isSprinting ? 1 : 0, 8, dt);
+    const backDist = player.parachuting ? 7.2 : 3.95 - this.adsAmount * 1.55 + this._sprintBlend * 0.38;
     const upOffset = player.parachuting ? 1.4 : 0.42 - this.adsAmount * 0.14;
 
     this._desiredPos

@@ -1,3 +1,5 @@
+import { FallenSoldiers } from '../src/world/FieldFigures.js';
+import { ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
@@ -18,6 +20,100 @@ function newMatch(t, options = {}) {
   sim.startMatch({ teamSize: 1, modeId: 'tdm', ...options });
   return sim;
 }
+
+test('movement integrates consistently across frame rates and buffers a landing jump', t => {
+  const sim = newMatch(t);
+  const s = sim.player;
+  const field = sim.terrain.airfields.blue;
+  const start = s.position.clone().set(field.x, field.y, field.z);
+  const run = hz => {
+    s.spawnAt(start);
+    for (let i = 0; i < hz / 2; i++) s.update(1 / hz, { x: 1 }, sim.terrain, sim);
+    return s.position.x;
+  };
+  assert.ok(Math.abs(run(30) - run(144)) < 0.001);
+  s.spawnAt(start);
+  s.position.y += 0.04;
+  s.onGround = false;
+  s.velocity.y = -2;
+  s.update(DT, { jump: true }, sim.terrain, sim);
+  assert.ok(s.onGround);
+  s.update(DT, {}, sim.terrain, sim);
+  assert.ok(!s.onGround && s.velocity.y > 0);
+  assert.equal(s.jumpBuffer, 0);
+});
+
+test('idle, crouch and lateral strides have finite joints and level planted soles', t => {
+  const sim = newMatch(t);
+  const s = sim.player;
+  for (const input of [{}, { crouch: true }, { x: 1 }, { z: -1 }, { aiming: true }]) {
+    for (let i = 0; i < 35; i++) {
+      s.update(1 / 120, input, sim.terrain, sim);
+      s.rig.root.updateMatrixWorld(true);
+      for (const joint of ['leftElbow', 'rightElbow', 'leftFoot', 'rightFoot', 'weaponMount']) {
+        assert.ok(s.rig[joint].matrixWorld.elements.every(Number.isFinite));
+      }
+      if (!input.x && !input.z && !input.aiming) {
+        const sole = s.rig.leftFoot.matrixWorld.elements[13] - 0.093;
+        assert.ok(Math.abs(sole - s.position.y) < 0.005);
+      }
+    }
+  }
+});
+
+test('both drone views point exactly along the flight vector, without an airframe overlay', t => {
+  const sim = newMatch(t);
+  for (const fixed of [false, true]) {
+    const d = fixed ? sim.drones.launchDeltaKamikaze(sim.player, sim.terrain.airfields.blue)
+      : sim.drones.launchDrone(sim.player, 0, 0);
+    Object.assign(d, { yaw: 1.4, pitch: -0.23, roll: 0.54 });
+    sim.drones.update(DT, sim);
+    sim.cameraRig.update(DT, sim.player, sim.terrain, false);
+    const view = sim.camera.getWorldDirection(d.position.clone());
+    assert.ok(view.dot(sim.drones.getForward(d)) > 0.99999);
+    assert.ok(!d.mesh.visible);
+    sim.drones.clear();
+  }
+});
+
+test('grenades inherit motion, bounce off a wall and expire on their fuse', t => {
+  const sim = newMatch(t);
+  const s = sim.player;
+  const site = sim.terrain.structureSites[0];
+  const wall = site.boxes.find(o => o.baseY === site.y && o.height > 3 && o.halfWidth > 0.5);
+  s.spawnAt(s.position.clone().set(wall.x, site.y, wall.z - 2));
+  s.velocity.x = 2;
+  s.throwGrenade(s.position.clone().set(0, 0, 1), sim);
+  const [frag] = sim.projectiles.explosives;
+  assert.ok(frag.vel.x > 0);
+  for (let i = 0; i < 4; i++) sim.projectiles.update(DT, sim);
+  assert.ok(frag.vel.z < 0 && frag.vel.x > 0);
+  assert.ok(frag.pos.z < wall.z && frag.fuse > 0);
+  for (let i = 0; i < 84; i++) sim.projectiles.update(DT, sim);
+  assert.equal(sim.projectiles.explosives.length, 0);
+});
+
+test('fallen bodies persist across respawns, use shared draws, and reset on rematch', t => {
+  const sim = newMatch(t);
+  const bodies = new FallenSoldiers(sim.scene);
+  sim.effects.spawnBody = (...args) => bodies.add(...args);
+  sim.effects.clear = () => bodies.clear();
+  for (let i = 0; i < 3; i++) {
+    sim.player.die(null, 'test', sim);
+    sim.respawnSoldier(sim.player);
+  }
+  assert.equal(bodies.batches.length, 1);
+  assert.equal(bodies.batches[0].count, 3);
+  sim.startMatch({teamSize: 1});
+  assert.equal(bodies.batches.length, 0);
+});
+
+test('each shuffle contains every recording once and avoids an immediate repeat', () => {
+  const last = ROCK_PLAYLIST.at(-1);
+  const next = shufflePlaylist(ROCK_PLAYLIST, last);
+  assert.notEqual(next[0], last);
+  assert.deepEqual(new Set(next), new Set(ROCK_PLAYLIST));
+});
 
 test('shared input derives one-shot actions from held buttons and keys', () => {
   const input = new SimulationInput();

@@ -10,7 +10,7 @@ const LEGACY_STORAGE_KEY = 'toy_soldier_settings';
 
 const DEFAULT_SETTINGS = {
   targetFps: 144, // Zero disables the additional game cap.
-  renderScale: 0.9,
+  renderScale: 1,
   shadowQuality: 'medium',
   drawDistance: 'far',
   foliageDensity: 'high',
@@ -32,8 +32,8 @@ const DEFAULT_SETTINGS = {
 };
 
 const GRAPHICS_PRESETS = {
-  performance: { targetFps: 144, renderScale: 0.65, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced' },
-  balanced: { renderScale: 0.9, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
+  performance: { targetFps: 144, renderScale: 1, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced' },
+  balanced: { renderScale: 1, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
   high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
   ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full' },
 };
@@ -375,6 +375,7 @@ toggleMute.addEventListener('click', () => commitSettings({ muted: !currentSetti
 const musicNowPlaying = document.getElementById('music-now-playing');
 const btnNextTrack = document.getElementById('btn-next-track');
 if (engine.music) {
+  if (musicNowPlaying) musicNowPlaying.textContent = engine.music.getCurrentTrackLabel();
   engine.music.onTrackChange = (label) => {
     if (musicNowPlaying) musicNowPlaying.textContent = label;
   };

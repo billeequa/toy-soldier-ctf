@@ -172,6 +172,14 @@ export function addFieldStructures(terrain) {
 
     const instances = new Map();
     const transform = new THREE.Object3D();
+    // The trim shares the existing material batches and leaves openings clear.
+    const detail = (x, y, z, w, h, d, mat = trim) => {
+      transform.position.set(x, y, z);
+      transform.scale.set(w, h, d);
+      transform.updateMatrix();
+      if (!instances.has(mat)) instances.set(mat, []);
+      instances.get(mat).push(transform.matrix.clone());
+    };
     const box = (x, z, w, d, bottom, top, mat = wall, surface = 'concrete', slab = false) => {
       transform.scale.set(w, top - bottom, d);
       transform.position.set(x, (bottom + top) / 2, z);
@@ -220,6 +228,18 @@ export function addFieldStructures(terrain) {
         ? [[-span * 0.53, 2.5, 1.12, 2.45], [span * 0.53, 2.5, 1.12, 2.45]]
         : [[door, 3.8, 0, 2.85], [door <= 0 ? span - 2 : 2 - span, 2.35, 1.12, 2.45]];
       wallLine(axis, across, -span, span, openings, wall);
+      const facade = (along, y, w, h, depth, mat) => {
+        const face = across + side * (0.23 + depth / 2);
+        if (axis === 'x') detail(along, y, face, w, h, depth, mat);
+        else detail(face, y, along, depth, h, w, mat);
+      };
+      facade(0, 3.55, span * 2 + 0.62, 0.19, 0.14);
+      for (const [center, width, sill, top] of openings) {
+        for (const edge of [-1, 1]) facade(center + edge * (width / 2 + 0.07),
+          (sill + top) / 2, 0.14, top - sill, 0.12);
+        facade(center, top + 0.07, width + 0.42, 0.14, 0.19);
+        if (sill) facade(center, sill - 0.08, width + 0.4, 0.16, 0.24, floor);
+      }
       if (door === null) return;
       const px = axis === 'x' ? door : across;
       const pz = axis === 'x' ? across : door;
@@ -266,6 +286,23 @@ export function addFieldStructures(terrain) {
 
     site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true);
     site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
+    for (const x of [-hx, hx]) {
+      for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);
+    }
+    // Give each landmark a recognizable skyline, keeping traversable roofs flat.
+    if (site.plan === 'relay') {
+      detail(hx - 0.3, 6.1, hz - 0.3, 0.12, 4.1, 0.12);
+      for (let i = 0; i < 4; i++) detail(hx - 0.3, 7.85 - i * 0.4, hz - 0.3, 1.2 + i * 0.4, 0.08, 0.08, floor);
+    } else if (site.plan === 'warehouse') {
+      for (const x of [-hx, hx]) for (let z = -hz + 1; z < hz; z += 2) {
+        detail(x * 1.035, 3.25, z, 0.12, 0.24, 1.74, floor);
+      }
+    } else if (site.plan === 'lodge') {
+      detail(-hx, 4.32, hz, 0.58, 1.36, 0.58, wall);
+      detail(-hx, 5.04, hz, 0.76, 0.14, 0.76);
+    } else {
+      for (const z of [-hz, hz]) detail(0, 4.17, z, site.w, 0.24, 0.3, wall);
+    }
     site.bounds = new THREE.Box3();
     for (const obstacle of site.boxes) site.bounds.union(obstacle.bounds);
     for (const [mat, transforms] of instances) {

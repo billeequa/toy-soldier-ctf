@@ -47,7 +47,7 @@ export class MultiplayerSimulation extends MatchSimulation {
     for (const method of ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect']) {
       this.effects[method] = (...args) => emit('effects', method, args);
     }
-    for (const method of ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone']) {
+    for (const method of ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt']) {
       this.sound[method] = (...args) => emit('sound', method, args);
     }
     for (const method of ['playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank']) {
@@ -57,6 +57,9 @@ export class MultiplayerSimulation extends MatchSimulation {
         if (ctx && method === 'playShot') emit('sound', 'playWorldShot', [args[0], args[1] ?? 0.3, ctx.state.player.position, 125], 'except:' + ctx.id);
       };
     }
+    this.hud.spawnDamageNumber = (...args) => {
+      if (this.activeContext) emit('hud', 'spawnDamageNumber', args, this.activeContext.id);
+    };
     this.hud.addKillFeed = (...args) => emit('hud', 'addKillFeed', args);
     this.hud.showBanner = (...args) => emit('hud', 'showBanner', args, this.activeContext?.id ?? null);
     // Per-player hit/damage feedback is targeted by the calling damage handler.
@@ -81,12 +84,16 @@ export class MultiplayerSimulation extends MatchSimulation {
     return [...this.contexts.values()].find(ctx => ctx.state.player === soldier);
   }
   cameraFor(soldier) { return this.contextFor(soldier)?.state.cameraRig ?? this.cameraRig; }
-  reportDamageFeedback(victim, attacker, { remaining, hitShield, shieldBroke, willDie }) {
+  reportDamageFeedback(victim, attacker, feedback) {
+    const { remaining, hitShield, shieldBroke } = feedback;
     const victimCtx = this.contextFor(victim);
     const attackerCtx = this.contextFor(attacker);
-    if (victimCtx) this.withPlayer(victimCtx, () => this.showVictimDamage(victim, remaining, hitShield, shieldBroke));
+    if (victimCtx) this.withPlayer(victimCtx, () => {
+      this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
+      if (feedback.amount >= 6) this.sound.playWorldPainGrunt(victim.position, feedback.willDie);
+    });
     if (attackerCtx && attacker !== victim) this.withPlayer(attackerCtx, () =>
-      this.showAttackerDamage(willDie, hitShield, remaining, shieldBroke));
+      this.showAttackerDamage(feedback));
   }
   getSquadForBot(bot) {
     return [...this.contexts.values()].map(c => c.state.squad).find(s => s.includes(bot)) ?? null;

@@ -21,9 +21,7 @@ html, body, #game-root {
 }
 
 #game-canvas.fpv-render {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  filter: contrast(1.14) saturate(0.84);
+  image-rendering: auto;
 }
 
 .hidden {
@@ -797,22 +795,8 @@ kbd {
 .fpv-scanlines {
   position: absolute;
   inset: 0;
-  background:
-    repeating-linear-gradient(
-      to bottom,
-      rgba(0, 0, 0, 0.28) 0px,
-      rgba(0, 0, 0, 0.28) 2px,
-      transparent 2px,
-      transparent 5px
-    ),
-    repeating-linear-gradient(
-      to right,
-      rgba(0, 0, 0, 0.14) 0px,
-      rgba(0, 0, 0, 0.14) 1px,
-      transparent 1px,
-      transparent 5px
-    );
-  box-shadow: inset 0 0 130px rgba(0, 0, 0, 0.82);
+  background: repeating-linear-gradient(to bottom, #07151a19 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 0 115px #07151a80;
 }
 
 .fpv-frame {

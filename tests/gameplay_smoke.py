@@ -712,7 +712,7 @@ def fleet_and_fpv_scenarios(page):
       const baseRatio = e.renderer.getPixelRatio();
       e.drones.launchDrone(e.player, 0, 0, false);
       e._updateRenderScale();
-      check(e.player.activeDrone?.alive && e.renderer.getPixelRatio() < baseRatio * 0.60 &&
+      check(e.player.activeDrone?.alive && Math.abs(e.renderer.getPixelRatio() - baseRatio * 0.90) < 0.001 &&
         e.canvas.classList.contains('fpv-render'), 'piloting a drone lowers actual renderer resolution');
       e.drones.clear();
       e._updateRenderScale();

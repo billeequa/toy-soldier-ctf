@@ -30,7 +30,18 @@ export class ProjectileManager {
     this._mFinMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.5 });
     this._mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
     this._flakMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 });
+    this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x566338, roughness: 0.76, metalness: 0.26 });
+    this._frag = new THREE.Group();
+    const casing = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 9), this._grenadeMat);
+    casing.scale.y = 1.1;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.5, 0.42, 10), this._mFinMat);
+    cap.position.y = 1;
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.55, 0.22), this._mFinMat);
+    lever.position.set(0.68, 0.58, 0);
+    lever.rotation.z = 0.46;
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.83, 0.065, 5, 14).rotateX(Math.PI / 2), this._mFlameMat);
+    stripe.position.y = 0.43;
+    this._frag.add(casing, cap, lever, stripe);
     this._stickyGeo = new THREE.BoxGeometry(1.35, 0.66, 1.35);
     this._stickyMat = new THREE.MeshStandardMaterial({ color: 0xce953e, roughness: 0.74 });
     this._shellMat = new THREE.MeshBasicMaterial({ color: 0xffe4a2 });
@@ -230,7 +241,7 @@ export class ProjectileManager {
     } else {
       const material = shape === 'flak' ? this._flakMat : shape === 'shell' ? this._shellMat :
         shape === 'sticky' ? this._stickyMat : this._grenadeMat;
-      mesh = new THREE.Mesh(shape === 'sticky' ? this._stickyGeo : this._sphereGeo, material);
+      mesh = shape === 'grenade' ? this._frag.clone() : new THREE.Mesh(shape === 'sticky' ? this._stickyGeo : this._sphereGeo, material);
       mesh.scale.setScalar(radius);
       mesh.position.copy(origin);
     }
@@ -248,6 +259,7 @@ export class ProjectileManager {
       turnRate,
       proximityRadius,
       owner,
+      radius,
       sourceVehicle: owner?.vehicle,
       weaponName,
       damage,
@@ -318,6 +330,12 @@ export class ProjectileManager {
           const stepVel = e.pos.clone().sub(previous).multiplyScalar(1 / Math.max(0.005, dt));
           engine.effects.spawnMissileTrail(e.pos, stepVel, false);
         }
+        if (e.fuse <= 0) this._finishExplosive(i, e, engine);
+        continue;
+      }
+
+      if (e.shape === 'grenade' && !e.explodeOnImpact) {
+        this._advanceFrag(e, Math.min(dt, Math.max(0, e.fuse + dt)), engine);
         if (e.fuse <= 0) this._finishExplosive(i, e, engine);
         continue;
       }
@@ -504,6 +522,57 @@ export class ProjectileManager {
     }
   }
 
+  _advanceFrag(e, dt, engine) {
+    const { terrain } = engine;
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    const h = dt / steps;
+    const normal = new THREE.Vector3(), next = new THREE.Vector3();
+    for (let i = 0; i < steps; i++) {
+      const submerged = e.pos.y < (terrain.getWaterLevel() ?? -Infinity);
+      e.vel.multiplyScalar(Math.exp(-(submerged ? 5 : 0.075) * h));
+      e.vel.y -= e.gravity * h * (submerged ? 0.48 : 1);
+      next.copy(e.pos).addScaledVector(e.vel, h);
+      const floor = terrain.getStandingHeight(next.x, next.z, e.pos.y);
+      const ob = terrain.findHitObstacle(next, e.radius);
+      let contact = false;
+      let hard = false;
+      if (ob && !(ob.slab && ob.baseY + ob.height <= floor + 0.001)) {
+        const dx = next.x - ob.x, dz = next.z - ob.z;
+        const top = ob.baseY + ob.height;
+        if (e.pos.y >= top + e.radius - 0.005) normal.set(0, 1, 0);
+        else if (e.pos.y <= ob.baseY - e.radius + 0.005) normal.set(0, -1, 0);
+        else if (ob.halfWidth === undefined) normal.set(dx, 0, dz).normalize();
+        else if (Math.abs(dx) - ob.halfWidth > Math.abs(dz) - ob.halfDepth) normal.set(Math.sign(dx), 0, 0);
+        else normal.set(0, 0, Math.sign(dz));
+        next.copy(e.pos);
+        hard = ob.kind === 'wall' || ob.kind === 'rock';
+        contact = true;
+      } else if (next.y <= floor + e.radius) {
+        next.y = floor + e.radius;
+        hard = terrain.getSurfaceAt(next) === 'concrete';
+        if (hard) normal.set(0, 1, 0);
+        else terrain.getNormal(next.x, next.z, normal);
+        contact = true;
+      }
+      if (contact) {
+        const speed = -e.vel.dot(normal);
+        if (speed > 0) {
+          const bounce = speed > 1.25 ? (hard ? 0.49 : 0.31) : 0;
+          e.vel.addScaledVector(normal, speed * (1 + bounce));
+          e.vel.multiplyScalar(bounce ? 0.77 : Math.exp(-h * (hard ? 3.6 : 6.2)));
+          if (bounce && !submerged && engine.player?.position.distanceToSquared(next) < 45 ** 2) {
+            engine.sound.playGrenadeBounce(Math.min(0.4, speed * 0.026));
+          }
+        }
+      }
+      e.pos.copy(next);
+      const spin = Math.min(18, e.vel.length() * 2.3);
+      e.mesh.rotation.x += spin * h;
+      e.mesh.rotation.z += spin * h * 0.62;
+    }
+    e.mesh.position.copy(e.pos);
+  }
+
   _armorProjectileContact(explosive, previous, engine) {
     const direction = explosive.pos.clone().sub(previous);
     const distance = direction.length();
@@ -608,7 +677,10 @@ export class ProjectileManager {
       const dist = center.distanceTo(e.pos);
       if (dist <= e.blastRadius) {
         if (engine.terrain.structureBetween(e.pos, center)) continue;
-        const falloff = 1 - (dist / e.blastRadius) * 0.72;
+        const frag = e.shape === 'grenade' && !e.explodeOnImpact;
+        if (frag && engine.terrain.traceCover(e.pos, center.clone().sub(e.pos).normalize(), dist)) continue;
+        const falloff = frag ? 1 - THREE.MathUtils.smoothstep(dist, 1.25, e.blastRadius)
+          : 1 - (dist / e.blastRadius) * 0.72;
         const dmg = e.damage * falloff * (isSelf ? 0.35 : 1.0);
         const kb = center.sub(e.pos).normalize().multiplyScalar(12 * falloff);
         kb.y = Math.max(kb.y, 7 * falloff);

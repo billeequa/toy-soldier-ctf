@@ -21,7 +21,7 @@ function hash2(ix, iz) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
-function noise2D(x, z) {
+export function noise2D(x, z) {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
   const fx = x - ix;

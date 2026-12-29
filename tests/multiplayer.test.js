@@ -168,6 +168,21 @@ test('player input, camera, deployment and inventory contexts are independent', 
   assert.equal(buildWorld(sim).soldiers.filter(p => p.human).length, 2);
 });
 
+test('vehicle numbers are targeted to the shooter and exclude armor mitigation and overkill', t => {
+  const sim = new MultiplayerSimulation({ modeId: 'tdm', teamSize: 1 });
+  t.after(() => sim.dispose());
+  const a = sim.addPlayer('a', 'A');
+  sim.addPlayer('b', 'B');
+  const v = sim.vehicles.find(vehicle => vehicle.team === 'red' && vehicle.type === 'jeep');
+  v.takeDamage(20, a.state.player, 'rifle', sim);
+  const numbers = () => sim.events.filter(event => event.method === 'spawnDamageNumber');
+  assert.deepEqual(numbers().map(n => [n.target, ...n.args.slice(1)]), [['a', 11, 'shield', false]]);
+  v.armor = 0;
+  v.hp = 6;
+  v.takeDamage(100, a.state.player, 'rifle', sim);
+  assert.deepEqual(numbers().at(-1).args.slice(1), [6, 'hp', true]);
+});
+
 test('bounded lag compensation hits historical infantry pose, never old life or bots', t => {
   const sim = new MultiplayerSimulation({ teamSize: 1, modeId: 'tdm', vehicles: { jeep:false,tank:false,heli:false,boat:false,sam:false,flak:false } });
   t.after(() => sim.dispose());

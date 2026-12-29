@@ -60,6 +60,7 @@ export class AATruckVehicle extends BaseVehicle {
 
     this._buildTruckMesh();
     this._buildTrailerMesh();
+    this._finishModel();
     this.scene.add(this.trailerGroup);
     this._syncTrailerTransform(null);
   }
@@ -103,6 +104,21 @@ export class AATruckVehicle extends BaseVehicle {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 1.72), accentMat);
     stripe.position.set(0, 1.45, 0.72);
     this.mesh.add(hood, cab, ws, stripe);
+    for (const side of [-1, 1]) {
+      const window = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 1.24), darkMat);
+      window.position.set(side * 1.137, 2.06, 0.74);
+      this.mesh.add(window);
+      for (let i = 0; i < 4; i++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.93, 0.095), steelMat);
+        rib.position.set(side * 1.18, 1.38, -0.29 - i * 0.9);
+        this.mesh.add(rib);
+      }
+    }
+    for (let i = -4; i <= 4; i++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.48, 0.08), darkMat);
+      vent.position.set(i * 0.135, 1.32, 2.93);
+      this.mesh.add(vent);
+    }
 
     // Rear Utility Cargo Bed + Tow Hitch Bar
     const bed = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.88, 3.05), paintMat);
@@ -558,6 +574,7 @@ export class GunboatVehicle extends BaseVehicle {
     this.bowTurret = new THREE.Group();
     this.aftTurret = new THREE.Group();
     this._buildPBRMesh();
+    this._finishModel();
   }
 
   _buildPBRMesh() {
@@ -601,6 +618,18 @@ export class GunboatVehicle extends BaseVehicle {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.16, 5.8), accentMat);
     stripe.position.set(0, 0.78, -0.2);
     this.mesh.add(deck, stripe);
+    const safety = new THREE.MeshStandardMaterial({ color: 0xec672b, roughness: 0.68 });
+    for (const side of [-1, 1]) {
+      const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.078, 7, 20), safety);
+      buoy.rotation.y = Math.PI / 2;
+      buoy.position.set(side * 1.49, 0.76, -1.6);
+      this.mesh.add(buoy);
+      for (const z of [2.36, -2.76]) {
+        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.32), steelMat);
+        cleat.position.set(side * 1.18, 1.12, z);
+        this.mesh.add(cleat);
+      }
+    }
 
     // Open Vietnam PBR Helm Console + Armored Shield + Radar Arch!
     const helmConsole = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.05, 1.15), hullMat);

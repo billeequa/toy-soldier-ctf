@@ -30,7 +30,7 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 - **Anti-tank equipment**: The Point Shop sells the Anti-Tank Rifle (slot `6`, 200 points), Bazooka (slot `7`, 300 points), and two sticky grenades (90 points). The rifle and Bazooka use finite spare rounds that refill on respawn. Start with one sticky grenade and press `X` to throw it. It travels with an enemy ground vehicle if it sticks to the hull.
 - **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
 - **Vehicle supply**: Each team starts with one of each enabled vehicle class. Each enabled class can spawn one more vehicle every 30 seconds of active play when a pad is clear. The cap across both teams is `ceil(total player and bot slots / 10) + 1` per class, with SAM and Flak trucks counted separately.
-- **FPV view**: Piloting a drone lowers the render resolution for a pixelated video feed. The normal render scale returns when you leave the drone.
+- **FPV view**: Both drone cameras follow the flight vector at 90% of the configured render scale. The normal render scale returns when you leave the drone.
 - **Hangar loadouts**: Stand near a parked friendly helicopter at its airbase and press `F`. Apply a loadout to refill the minigun and fit up to two stores. New helicopters start with the minigun and a rocket pod. Bombs (3), rocket salvos (6), napalm canisters (3), and air-to-surface missiles (2) have separate ammo counts. Napalm leaves a short-lived damage zone. Enemy pilots use different loadouts across sorties.
 - **Conquest**: Capture three objectives in Mekong Valley, Alpine Fjord, Redrock Oasis, or Coral Lagoon. Ground troops and ground vehicles can capture. Opposing teams inside a capture zone stall progress, and an enemy-owned site must be neutralized before it changes hands. Each death costs one ticket. Every four seconds, the team holding fewer points loses tickets equal to the difference. The first team to run out loses.
 - **Tactical deployment**: At the start of Conquest and after each elimination, the live map shows ticket totals, objective ownership, contest status, and both airbases. Select an uncontested friendly objective or your airbase, then click **Deploy**. If enemies make your selected objective unavailable, the map selects your airbase. CTF and Team Deathmatch keep automatic base respawns.
@@ -63,7 +63,7 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 
 ## Display and FPS
 
-The game targets up to 144 FPS by default. Under **Settings → Graphics & FPS**, choose **Performance (144 FPS)** to set the cap to 144 and lower render scale, shadows, foliage, and draw distance. Select a different limit there if you prefer. Actual FPS depends on your display refresh rate, browser, and hardware.
+The game targets up to 144 FPS by default. Under **Settings → Graphics & FPS**, choose **Performance (144 FPS)** to set the cap to 144 at 100% scale with shadows off and reduced foliage, effects, and draw distance. Select a different limit there if you prefer. Actual FPS depends on your display refresh rate, browser, and hardware.
 
 The corner minimap remains available while playing and can be disabled in **Controls & HUD**. **Tab** opens the landscape, grid, north arrow, and scale in every mode. Conquest deployment continues to handle spawn selection.
 
@@ -73,9 +73,10 @@ The corner minimap remains available while playing and can be disabled in **Cont
 - Graded routes show worn shoulders and wheel tracks. Field buildings have weathered walls, roofs, interior finishes, and signs for their role on the map. Hangars have marked service bays and worn apron paving. Vehicles use riveted paintwork, scratches, and lower-panel grime.
 - The **Smoke & Weather** setting controls the pooled smoke, dust, splash puffs, and local weather. Reduced limits puffs and omits ambient flurries and dust. Off hides the soft effects. Tracers, muzzle flashes, and solid impact particles stay visible.
 - **Settings → Audio** saves music and effects/ambience volumes independently. Default levels are 30% music and 75% effects. Mute silences the whole mix and retains both sliders. The first click, tap, or key press enables sound. Nearby shots, impacts, explosions, and drones pan with the camera and fade with distance. Regional wind, water and calls sit under the action, with a quieter bed under roofs.
-- **“First Light”** plays in menus and on pause. **“Across the Line”** plays during a match. Both are original scores composed for this project, with locally synthesized strings, horns, mallets, and percussion. The game builds the waveforms from its own notes and envelopes in `src/audio/MusicPlayer.js`. Sample-accurate stereo loops crossfade between states.
+- Seven bundled CC0 rock and metal recordings shuffle at startup and play in full. Press `]` to skip. See [music credits](assets/music/LICENSE-CC0.txt) and [effects credits](assets/sfx/LICENSE-CC0.txt).
+- Vehicle bars show hull and armor. Damage numbers reflect damage after mitigation. Fallen soldiers stay on the battlefield until the match resets.
 
-The presentation milestone's textures, signs, sky, effects, ambience, and score are generated locally by the repository's JavaScript. It uses no external image, sound, sample, score, or recording assets. The vendored Three.js library retains its own license.
+To benchmark at native 2560×1440 with Chrome and Python Playwright installed, run `python scripts/benchmark.py --move --seconds 14`. Add `--team 20 --performance` for the largest match on the Performance preset. The test uncaps the renderer and reports the GPU, actual drawing buffer size, average FPS, and 95th percentile frame time.
 
 ## Multiplayer foundation (MP1)
 

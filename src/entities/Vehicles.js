@@ -1,6 +1,11 @@
+import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
+
+const barGeometry = new THREE.PlaneGeometry();
+const barColors = [0x101827, 0x54d788, 0x5cbaff, 0xff7849].map(color =>
+  new THREE.MeshBasicMaterial({ color, toneMapped: false }));
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -43,6 +48,13 @@ export class BaseVehicle {
     this.scene.add(this.mesh);
     this._ramCooldowns = new Map();
     this._teamColorBindings = [];
+  }
+
+  _finishModel() {
+    const paint = new Set(this._teamColorBindings.map(entry => entry.material));
+    const moving = new Set([this.minigunBarrel, this.barrel]);
+    batchRigidParts(this.mesh, moving, paint);
+    if (this.trailerGroup) batchRigidParts(this.trailerGroup, moving, paint);
   }
 
   _registerTeamMaterial(material, { neutral, blue, red }) {
@@ -193,9 +205,41 @@ export class BaseVehicle {
     this.syncTeamVisuals();
   }
 
+  updateHealthBar(camera, player) {
+    const distance = camera.position.distanceTo(this.position);
+    const visible = this.alive && this.mesh.visible && player?.vehicle !== this &&
+      distance < 155 && (distance < 40 || this.hp < this.maxHp || this.armor < this.maxArmor || this.getOccupiedTeam());
+    if (!visible) {
+      if (this.healthBar) this.healthBar.visible = false;
+      return;
+    }
+    if (!this.healthBar) {
+      this.healthBar = new THREE.Group();
+      this.healthBar.add(...barColors.slice(0, 3).map(mat => new THREE.Mesh(barGeometry, mat)));
+      this.scene.add(this.healthBar);
+    }
+    const bar = this.healthBar;
+    bar.visible = true;
+    bar.position.copy(this.mesh.position);
+    bar.position.y += this.type === 'helicopter' ? 4.6 : this.type === 'jeep' ? 3 : 4.1;
+    bar.quaternion.copy(camera.quaternion);
+    bar.scale.setScalar(Math.max(1, distance * 0.022));
+    const [bg, hull, armor] = bar.children;
+    bg.scale.set(2.14, 0.29, 1);
+    const hp = THREE.MathUtils.clamp(this.hp / this.maxHp, 0, 1);
+    hull.material = barColors[hp < 0.3 ? 3 : 1];
+    hull.scale.set(2 * hp, 0.108, 1);
+    hull.position.set(hp - 1, -0.05, 0.025);
+    const shield = this.armor / (this.maxArmor || 1);
+    armor.visible = shield > 0;
+    armor.scale.set(2 * shield, 0.065, 1);
+    armor.position.set(shield - 1, 0.057, 0.025);
+  }
+
   takeDamage(amount, attacker, weaponName, engine, isExplosive = false) {
     if (!this.alive) return;
 
+    const oldHp = this.hp, oldArmor = this.armor;
     let remaining = amount;
     if (this.armor > 0) {
       const effective = isExplosive ? remaining : remaining * 0.55;
@@ -217,9 +261,14 @@ export class BaseVehicle {
       engine.sound.playWorldImpact('metal', this.position, 0.26, 85);
     }
 
-    if (attacker && attacker.isPlayer) {
-      engine.sound.playHit(this.hp <= 0, this.armor > 0);
-      engine.hud.showHitmarker(this.armor > 0 ? 'shield' : 'hp');
+    if (attacker?.isPlayer) {
+      const lost = oldHp - Math.max(0, this.hp) + oldArmor - this.armor;
+      const impactPos = this.getCenter().clone();
+      impactPos.y += 0.8;
+      engine.reportDamageFeedback(this, attacker, {
+        amount: lost > 0 ? Math.max(1, lost) : 0, remaining, hitShield: oldArmor > 0,
+        shieldBroke: oldArmor > 0 && this.armor <= 0, willDie: this.hp <= 0, impactPos,
+      });
     }
 
     if (this.hp <= 0) {
@@ -263,6 +312,7 @@ export class BaseVehicle {
   }
 
   dispose() {
+    this.healthBar?.removeFromParent();
     this.scene.remove(this.mesh);
   }
 }
@@ -300,6 +350,7 @@ export class JeepVehicle extends BaseVehicle {
       new THREE.Vector3(0.52, 0.94, -1.3),
     ];
     this._buildMesh();
+    this._finishModel();
   }
 
   _buildMesh() {
@@ -472,6 +523,14 @@ export class JeepVehicle extends BaseVehicle {
     }
     this.mesh.add(hoopTop);
 
+    for (const side of [-1, 1]) {
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.24, 0.075), steelMat);
+      mirror.position.set(side * 1.09, 1.94, 0.61);
+      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.04), darkMat);
+      stem.position.set(side * 0.98, 1.87, 0.61);
+      this.mesh.add(mirror, stem);
+    }
+
     // 4 well-aligned off-road wheels
     const wheelSpecs = [
       { pos: [-1.06, 0.54, 1.46], front: true },
@@ -499,6 +558,13 @@ export class JeepVehicle extends BaseVehicle {
     const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.48, 0.065), hubMat);
     const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.065, 0.48), hubMat);
     g.add(tire, rim, hub, s1, s2);
+    for (let i = 0; i < 18; i++) {
+      const a = i * Math.PI / 9;
+      const lug = new THREE.Mesh(new THREE.BoxGeometry(0.378, 0.052, 0.115), tireMat);
+      lug.position.set(0, Math.cos(a) * 0.536, Math.sin(a) * 0.536);
+      lug.rotation.x = a;
+      g.add(lug);
+    }
     return g;
   }
 
@@ -694,6 +760,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this._seatLocal = new THREE.Vector3(0, 0.95, 1.25);
 
     this._buildAlouetteIIIMesh();
+    this._finishModel();
     this._buildOrbitMarker();
     this.stores = new HelicopterStores(this, scene);
   }
@@ -754,6 +821,20 @@ export class HelicopterVehicle extends BaseVehicle {
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const mfdMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+
+    // Recessed engine intake louvers and port/starboard running lights.
+    for (const side of [-1, 1]) {
+      const light = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6),
+        side > 0 ? beaconMat : mfdMat);
+      light.position.set(side * 0.95, 1.2, 1.57);
+      this.mesh.add(light);
+      for (let i = 0; i < 6; i++) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.21, 0.055), armorMat);
+        vent.position.set(side * 0.91, 1.17, 0.02 + i * 0.11);
+        vent.rotation.x = -0.32;
+        this.mesh.add(vent);
+      }
+    }
 
     // 1. Heavy Belly Armor Skid-Plate + Reinforced Front Ballistic Chin Plate!
     const bellyArmor = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.2, 3.2), armorMat);

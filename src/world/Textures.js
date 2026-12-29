@@ -253,8 +253,8 @@ export function getSoldierFaceTexture() {
       ctx.fillStyle = '#241b15';
       ctx.fillRect(0, 0, s, s * 0.26);
 
-      // Front face centered at u = 0.75 (for SphereGeometry facing +Z)
-      const cx = s * 0.75;
+      // Front face centered at u = 0.25 (for SphereGeometry facing +Z)
+      const cx = s * 0.25;
       // Shaded eye sockets
       for (const side of [-1, 1]) {
         const ex = cx + side * 16;

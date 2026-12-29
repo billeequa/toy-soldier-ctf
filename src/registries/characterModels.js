@@ -1,195 +1,13 @@
+import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
 import { getCamoUniformTexture, getSoldierFaceTexture } from '../world/Textures.js';
 
-/**
- * REALISTIC FORTNITE-STYLE SOLDIER MODEL & ATHLETIC LOCOMOTION
- * ============================================================
- * Single polished default tactical soldier with realistic running/sprinting,
- * smooth crouching, mid-air jump & parachute canopy, and visible 3rd-person reload.
- * Registry helpers remain intact so you can still port custom models later.
- */
+import { animateRealisticSoldier } from './locomotion.js';
 
-function animateRealisticSoldier(rig, state, dt) {
-  const {
-    moveRatio,
-    localForward = 0,
-    localRight = 0,
-    onGround,
-    inVehicle,
-    velY = 0,
-    crouchBlend = 0,
-    reloadProgress = 0,
-    pitch = 0,
-    parachuting = false,
-  } = state;
-
-  state.smoothMove = state.smoothMove ?? 0;
-  const targetMove = inVehicle ? 0 : Math.min(1.2, moveRatio);
-  state.smoothMove += (targetMove - state.smoothMove) * (1 - Math.exp(-12 * dt));
-  const m = state.smoothMove;
-
-  if (rig.parachuteGroup) {
-    rig.parachuteGroup.visible = parachuting;
-    if (parachuting) {
-      rig.parachuteGroup.rotation.z = Math.sin(state.animPhase * 1.4) * 0.06;
-    }
-  }
-
-  const crouchDrop = crouchBlend * 0.44;
-  const crouchLean = crouchBlend * 0.16;
-
-  if (inVehicle) {
-    rig.visual.position.y += (0 - rig.visual.position.y) * Math.min(1, dt * 16);
-    rig.visual.rotation.set(0, 0, 0);
-    rig.leftLeg.rotation.x *= Math.max(0, 1 - dt * 12);
-    rig.rightLeg.rotation.x *= Math.max(0, 1 - dt * 12);
-    if (rig.leftKnee) rig.leftKnee.rotation.x *= Math.max(0, 1 - dt * 12);
-    if (rig.rightKnee) rig.rightKnee.rotation.x *= Math.max(0, 1 - dt * 12);
-    _applyArmsAndReload(rig, pitch, reloadProgress, 0, 0, dt);
-    return false;
-  }
-
-  let steppedFoot = false;
-
-  if (parachuting) {
-    // Relaxed suspended parachute glide pose
-    state.animPhase += dt * 2.2;
-    rig.visual.position.y += (0 - rig.visual.position.y) * Math.min(1, dt * 10);
-    rig.visual.rotation.x += (-0.06 - rig.visual.rotation.x) * Math.min(1, dt * 8);
-    rig.visual.rotation.z += (Math.sin(state.animPhase) * 0.04 - rig.visual.rotation.z) * Math.min(1, dt * 8);
-    rig.leftLeg.rotation.x += (-0.28 - rig.leftLeg.rotation.x) * Math.min(1, dt * 8);
-    rig.rightLeg.rotation.x += (0.12 - rig.rightLeg.rotation.x) * Math.min(1, dt * 8);
-    if (rig.leftKnee) rig.leftKnee.rotation.x += (0.45 - rig.leftKnee.rotation.x) * Math.min(1, dt * 8);
-    if (rig.rightKnee) rig.rightKnee.rotation.x += (0.35 - rig.rightKnee.rotation.x) * Math.min(1, dt * 8);
-    // Hands raised gripping parachute risers! (rightArm = -X, leftArm = +X)
-    rig.leftArm.rotation.x += (-2.55 - rig.leftArm.rotation.x) * Math.min(1, dt * 10);
-    rig.leftArm.rotation.z += (0.28 - rig.leftArm.rotation.z) * Math.min(1, dt * 10);
-    rig.rightArm.rotation.x += (-2.55 - rig.rightArm.rotation.x) * Math.min(1, dt * 10);
-    rig.rightArm.rotation.z += (-0.28 - rig.rightArm.rotation.z) * Math.min(1, dt * 10);
-    return false;
-  }
-
-  if (!onGround) {
-    rig.visual.position.y += (0 - rig.visual.position.y) * Math.min(1, dt * 12);
-    rig.visual.rotation.z += (localRight * 0.16 - rig.visual.rotation.z) * Math.min(1, dt * 10);
-    rig.visual.rotation.x += (localForward * 0.16 + 0.05 - rig.visual.rotation.x) * Math.min(1, dt * 10);
-    rig.leftLeg.rotation.x += (-0.38 - rig.leftLeg.rotation.x) * Math.min(1, dt * 10);
-    rig.rightLeg.rotation.x += (0.22 - rig.rightLeg.rotation.x) * Math.min(1, dt * 10);
-    if (rig.leftKnee) rig.leftKnee.rotation.x += (0.65 - rig.leftKnee.rotation.x) * Math.min(1, dt * 10);
-    if (rig.rightKnee) rig.rightKnee.rotation.x += (0.48 - rig.rightKnee.rotation.x) * Math.min(1, dt * 10);
-    _applyArmsAndReload(rig, pitch, reloadProgress, 0, 0, dt);
-    return false;
-  }
-
-  if (m > 0.04) {
-    // Realistic Fortnite-style athletic stride cycle (no goofy pogo hopping!)
-    const prevCycle = Math.floor(state.animPhase / Math.PI);
-    const strideFreq = 8.4 * (0.72 + m * 0.34) * (1 - crouchBlend * 0.25);
-    state.animPhase += dt * strideFreq;
-    if (Math.floor(state.animPhase / Math.PI) > prevCycle) steppedFoot = true;
-
-    const s = Math.sin(state.animPhase);
-    const c = Math.cos(state.animPhase);
-
-    // Keep stride lift small so the boots read as planted.
-    const bob = Math.abs(c) * 0.032 * m * (1 - crouchBlend * 0.6) - crouchDrop;
-    rig.visual.position.y += (bob - rig.visual.position.y) * Math.min(1, dt * 22);
-
-    // Lean noticeably in the exact direction the character is running/strafing!
-    const forwardLean = localForward * 0.22 + crouchLean;
-    const lateralLean = localRight * 0.20 - s * 0.02 * m;
-    rig.visual.rotation.x += (forwardLean - rig.visual.rotation.x) * Math.min(1, dt * 13);
-    rig.visual.rotation.z += (lateralLean - rig.visual.rotation.z) * Math.min(1, dt * 13);
-    if (rig.upperBody) {
-      rig.upperBody.rotation.y += (s * 0.07 * m - rig.upperBody.rotation.y) * Math.min(1, dt * 14);
-    }
-
-    // Realistic hip swing + knee drive (leg bends as it swings forward, extends on push-off)
-    const swingAmp = 0.78 * m * (1 - crouchBlend * 0.35);
-    const baseHip = -crouchBlend * 0.84;
-    const baseKnee = crouchBlend * 1.42;
-
-    rig.leftLeg.rotation.x = baseHip - s * swingAmp;
-    rig.rightLeg.rotation.x = baseHip + s * swingAmp;
-
-    // Knee bends strongly during swing-through phase (when leg lifts behind & drives forward)
-    const lKneeDrive = Math.max(0, s * 0.95 + c * 0.45) * m;
-    const rKneeDrive = Math.max(0, -s * 0.95 - c * 0.45) * m;
-    if (rig.leftKnee) rig.leftKnee.rotation.x = baseKnee + lKneeDrive * 0.92;
-    if (rig.rightKnee) rig.rightKnee.rotation.x = baseKnee + rKneeDrive * 0.92;
-
-    _applyArmsAndReload(rig, pitch, reloadProgress, s * m, c * m, dt);
-  } else {
-    state.animPhase += dt * 1.9;
-    rig.visual.position.y += (-crouchDrop + Math.sin(state.animPhase) * 0.012 - rig.visual.position.y) * Math.min(1, dt * 14);
-    rig.visual.rotation.z *= Math.max(0, 1 - dt * 12);
-    rig.visual.rotation.x += (crouchLean - rig.visual.rotation.x) * Math.min(1, dt * 12);
-    if (rig.upperBody) rig.upperBody.rotation.y *= Math.max(0, 1 - dt * 12);
-
-    const baseHip = -crouchBlend * 0.85;
-    const baseKnee = crouchBlend * 1.44;
-    rig.leftLeg.rotation.x += (baseHip - rig.leftLeg.rotation.x) * Math.min(1, dt * 12);
-    rig.rightLeg.rotation.x += (baseHip - rig.rightLeg.rotation.x) * Math.min(1, dt * 12);
-    if (rig.leftKnee) rig.leftKnee.rotation.x += (baseKnee - rig.leftKnee.rotation.x) * Math.min(1, dt * 12);
-    if (rig.rightKnee) rig.rightKnee.rotation.x += (baseKnee - rig.rightKnee.rotation.x) * Math.min(1, dt * 12);
-
-    _applyArmsAndReload(rig, pitch, reloadProgress, 0, 0, dt);
-  }
-
-  return steppedFoot;
-}
-
-function _applyArmsAndReload(rig, pitch, reloadProgress, strideS, strideC, dt) {
-  const t = Math.min(1, dt * 16);
-  const isReloading = reloadProgress > 0.001 && reloadProgress < 0.999;
-
-  if (rig.reloadMag) {
-    rig.reloadMag.visible = isReloading && reloadProgress > 0.12 && reloadProgress < 0.86;
-  }
-
-  if (isReloading) {
-    // Right-handed reload: right hand (-X) cants weapon inward (+Z), left hand (+X) strips & inserts mag (-Z)!
-    const cant = Math.sin(reloadProgress * Math.PI);
-    const rArmX = -Math.PI * 0.36 - cant * 0.24;
-    const rArmZ = cant * 0.44;
-    rig.rightArm.rotation.x += (rArmX - rig.rightArm.rotation.x) * t;
-    rig.rightArm.rotation.z += (rArmZ - rig.rightArm.rotation.z) * t;
-    if (rig.weaponMount) {
-      rig.weaponMount.rotation.z += (-cant * 0.65 - rig.weaponMount.rotation.z) * t;
-    }
-
-    let lArmX = -1.15;
-    let lArmZ = -0.52;
-    if (reloadProgress < 0.28) {
-      lArmX = -1.25;
-      lArmZ = -0.56;
-    } else if (reloadProgress < 0.58) {
-      lArmX = -0.22;
-      lArmZ = -0.2;
-    } else if (reloadProgress < 0.84) {
-      lArmX = -1.32;
-      lArmZ = -0.6;
-    } else {
-      lArmX = -1.44;
-      lArmZ = -0.46;
-    }
-    rig.leftArm.rotation.x += (lArmX - rig.leftArm.rotation.x) * t;
-    rig.leftArm.rotation.z += (lArmZ - rig.leftArm.rotation.z) * t;
-    return;
-  }
-
-  // Smooth right-handed CoD/Fortnite weapon-ready stance:
-  // rightArm (-X) grips stock/trigger straight forward, leftArm (+X) reaches across (-Z) to foregrip!
-  const rAimX = -Math.PI * 0.44 - pitch * 0.6 + strideC * 0.04;
-  rig.rightArm.rotation.x += (rAimX - rig.rightArm.rotation.x) * t;
-  rig.rightArm.rotation.z += (0.06 - rig.rightArm.rotation.z) * t;
-  if (rig.weaponMount) {
-    rig.weaponMount.rotation.z += (0 - rig.weaponMount.rotation.z) * t;
-  }
-
-  const lAimX = -Math.PI * 0.36 - pitch * 0.5 + strideS * 0.08;
-  rig.leftArm.rotation.x += (lAimX - rig.leftArm.rotation.x) * t;
-  rig.leftArm.rotation.z += (-0.48 - rig.leftArm.rotation.z) * t;
+// Sweep fitted cloth profiles around the long axis, including folds at cuffs.
+function fitted(profile, depth = 1) {
+  const shape = new THREE.LatheGeometry(profile.map(([y, r]) => new THREE.Vector2(r, y)), 12);
+  return shape.scale(1, 1, depth);
 }
 
 export const MOTION_PROFILES = {
@@ -217,25 +35,25 @@ function buildSoldierRig(teamColors) {
   const gunmetalMat = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.38, metalness: 0.72 });
   const pouchMat = new THREE.MeshStandardMaterial({ color: 0x4b473a, map: camoTex, roughness: 0.84 });
 
-  // CoD / Fortnite heroic tactical legs: sculpted cargo trousers, dual molded kneepads, drop-leg holster, rugged combat boots
+  // Leg lengths match the two-link solver in locomotion.js.
   const makeLeg = (side) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.14, 0.9, 0);
+    hip.position.set(side * 0.109, 0.94, 0);
 
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.3, 8, 12), pantsMat);
-    thigh.position.y = -0.21;
+    const thigh = new THREE.Mesh(fitted([[-0.46, 0.052], [-0.39, 0.08], [-0.34, 0.096],
+      [-0.31, 0.09], [-0.2, 0.109], [-0.08, 0.116], [0.045, 0.098]], 1.11), pantsMat);
     thigh.castShadow = true;
     hip.add(thigh);
 
     // Tactical drop-leg pistol holster (right) & dump pouch (left) with thigh straps
-    const thighStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.097, 0.094, 0.045, 10), bootMat);
+    const thighStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.116, 0.11, 0.045, 10), bootMat);
     thighStrap.position.y = -0.22;
     const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.16, 0.11), side > 0 ? plateMat : pouchMat);
-    cargo.position.set(side * 0.095, -0.22, 0.01);
+    cargo.position.set(side * 0.109, -0.22, 0.01);
     hip.add(thighStrap, cargo);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.44, 0);
+    knee.position.set(0, -0.45, 0);
     hip.add(knee);
 
     // Molded ballistic kneepads + rear straps on both knees
@@ -245,27 +63,30 @@ function buildSoldierRig(teamColors) {
     kneeStrap.position.set(0, 0.01, 0);
     knee.add(kneePad, kneeStrap);
 
-    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.28, 8, 12), pantsMat);
-    shin.position.y = -0.21;
+    const shin = new THREE.Mesh(fitted([[-0.39, 0.071], [-0.32, 0.074], [-0.3, 0.087], [-0.26, 0.079],
+      [-0.17, 0.096], [-0.09, 0.089], [0.016, 0.079]], 1.04), pantsMat);
     shin.castShadow = true;
     knee.add(shin);
 
     // Rugged combat boot with reinforced toe cap & thick lugged sole
     const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.086, 0.17, 10), bootMat);
-    bootShaft.position.set(0, -0.36, 0.01);
+    bootShaft.position.set(0, -0.372, 0.01);
+    const foot = new THREE.Group();
+    foot.position.y = -0.435;
+    knee.add(bootShaft, foot);
     bootShaft.castShadow = true;
     const bootFoot = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.15, 6, 10).rotateX(Math.PI / 2), bootMat);
-    bootFoot.position.set(0, -0.405, 0.08);
+    bootFoot.position.set(0, -0.008, 0.063);
     bootFoot.castShadow = true;
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.038, 0.27), plateMat);
-    sole.position.set(0, -0.445, 0.075);
-    knee.add(bootShaft, bootFoot, sole);
+    sole.position.set(0, -0.074, 0.058);
+    foot.add(bootFoot, sole);
 
-    return { hip, knee };
+    return { hip, knee, foot };
   };
 
-  const legL = makeLeg(-1);
-  const legR = makeLeg(1);
+  const legL = makeLeg(1);
+  const legR = makeLeg(-1);
   visual.add(legL.hip, legR.hip);
 
   // Tapered heroic waist + heavy battle belt with buckle, canteen & frag grenade
@@ -287,10 +108,10 @@ function buildSoldierRig(teamColors) {
   upperBody.position.set(0, 0.98, 0);
   visual.add(upperBody);
 
-  // Broad-shouldered CoD / Fortnite tactical torso
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.19, 0.58, 16), shirtMat);
-  torso.position.y = 0.30;
-  torso.scale.set(1.1, 1, 0.72);
+  // Taper the rib cage into the belt and round over the shoulders.
+  upperBody.scale.set(0.94, 0.89, 0.94);
+  const torso = new THREE.Mesh(fitted([[-0.055, 0.171], [0.06, 0.19], [0.16, 0.18],
+    [0.34, 0.242], [0.47, 0.263], [0.52, 0.246], [0.57, 0.183], [0.607, 0.092]], 0.69), shirtMat);
   torso.castShadow = true;
   upperBody.add(torso);
 
@@ -322,7 +143,7 @@ function buildSoldierRig(teamColors) {
   // Shoulder comms PTT handset + tactical shemagh scarf + assault pack with rolled bedroll + tall whip antenna
   const radioPTT = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.09, 0.045), gunmetalMat);
   radioPTT.position.set(-0.15, 0.44, 0.18);
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.042, 8, 16).rotateX(Math.PI / 2), accentMat);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.123, 0.042, 8, 16).rotateX(Math.PI / 2), vestMat);
   scarf.position.y = 0.575;
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.13, 10), skinMat);
   neck.position.y = 0.625;
@@ -335,9 +156,10 @@ function buildSoldierRig(teamColors) {
   antenna.position.set(-0.11, 0.66, -0.25);
   upperBody.add(radioPTT, scarf, neck, pack, bedroll, antenna);
 
-  // CoD / Fortnite Operator Head: smooth textured face with tactical half-mask, FAST helmet, flipped-up dual NVGs & comms headset!
+  // Helmet, headset and face turn independently of the chest.
   const head = new THREE.Group();
-  head.position.set(0, 0.785, 0);
+  head.position.set(0, 0.761, 0.036);
+  head.scale.set(0.86, 0.96, 0.94);
 
   const faceMat = new THREE.MeshStandardMaterial({ map: getSoldierFaceTexture(), roughness: 0.62, metalness: 0.04 });
   const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), faceMat);
@@ -353,6 +175,12 @@ function buildSoldierRig(teamColors) {
   helm.position.set(0, 0.048, -0.01);
   helm.castShadow = true;
 
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.154, 14, 10, Math.PI, Math.PI, 0.4, 1.64), hairMat);
+  hair.scale.set(0.95, 1.1, 1.02);
+  const mask = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), plateMat);
+  mask.scale.set(0.84, 0.59, 0.77);
+  mask.position.set(0, -0.074, 0.062);
+  head.add(hair, mask);
   const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.068, 0.042), gunmetalMat);
   nvgMount.position.set(0, 0.148, 0.175);
   // Flipped-up dual tactical NVG optics on brow
@@ -395,35 +223,60 @@ function buildSoldierRig(teamColors) {
   const teamPatch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.02), accentMat);
   teamPatch.position.set(0, 0.34, -0.325);
   upperBody.add(teamPatch);
+  // Webbing, cinch straps and an enamel rank chevron on the field pack.
+  const web = (group, mat, x, y, z, w, h, d, roll = 0) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    part.position.set(x, y, z);
+    part.rotation.z = roll;
+    group.add(part);
+  };
+  for (const side of [-1, 1]) {
+    web(upperBody, bootMat, side * 0.103, 0.32, -0.32, 0.031, 0.4, 0.022);
+    web(upperBody, gunmetalMat, side * 0.103, 0.25, -0.333, 0.046, 0.04, 0.018);
+    web(upperBody, plateMat, side * 0.031, 0.34, -0.338, 0.076, 0.016, 0.009, -side * 0.43);
+    const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.059, 0.059, 0.033, 12).rotateZ(Math.PI / 2), bootMat);
+    tie.position.set(side * 0.103, 0.51, -0.25);
+    upperBody.add(tie);
+    web(head, accentMat, side * 0.045, 0.115, -0.192, 0.051, 0.024, 0.012);
+  }
+  web(head, plateMat, 0, 0.068, -0.2, 0.128, 0.058, 0.052);
+  web(upperBody, pouchMat, 0, 0.196, -0.338, 0.157, 0.111, 0.055);
+  web(upperBody, vestMat, 0, 0.233, -0.37, 0.166, 0.048, 0.015);
 
   // Muscular articulated arms with tactical shoulder pads, rolled sleeves, watch/wristpad & armored gloves
   const makeArm = (side) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.305, 0.49, 0);
+    shoulder.position.set(side * 0.257, 0.492, 0);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.32;
+    shoulder.add(elbow);
 
     const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.08, 6, 10), vestMat);
     pad.position.set(side * 0.035, -0.055, 0);
     pad.scale.set(0.65, 1.0, 1.1);
     pad.rotation.z = side * -0.18;
     pad.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), shirtMat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.101, 12, 10), shirtMat);
     cap.castShadow = true;
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.066, 0.17, 8, 10), shirtMat);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.192, 5, 10), shirtMat);
     upper.position.y = -0.14;
     upper.castShadow = true;
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.071, 0.071, 0.045, 10), shirtMat);
-    cuff.position.y = -0.23;
-    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.19, 8, 10), skinMat);
-    forearm.position.y = -0.34;
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.087, 0.085, 0.045, 10), shirtMat);
+    cuff.position.y = -0.24;
+    const elbowPad = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 7), vestMat);
+    const forearm = new THREE.Mesh(fitted([[-0.31, 0.048], [-0.18, 0.055], [-0.09, 0.069],
+      [-0.035, 0.071], [0.025, 0.063]]), skinMat);
     forearm.castShadow = true;
     const wristGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.061, 0.057, 0.065, 10), plateMat);
-    wristGuard.position.y = -0.41;
+    wristGuard.position.y = -0.242;
     const glove = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.045, 6, 10), bootMat);
-    glove.position.y = -0.475;
+    glove.position.y = -0.335;
 
     const patch = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.072, 0.098), accentMat);
     patch.position.set(side * 0.078, -0.055, 0);
-    shoulder.add(pad, cap, upper, cuff, forearm, wristGuard, glove, patch);
+    shoulder.add(pad, cap, upper, cuff, patch);
+    elbow.add(elbowPad, forearm, wristGuard, glove);
+    shoulder.elbow = elbow;
     return shoulder;
   };
 
@@ -437,14 +290,13 @@ function buildSoldierRig(teamColors) {
     new THREE.BoxGeometry(0.05, 0.17, 0.08),
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.7 })
   );
-  reloadMag.position.set(0, -0.48, 0.06);
+  reloadMag.position.set(0, -0.365, 0.06);
   reloadMag.visible = false;
-  leftArm.add(reloadMag);
+  leftArm.elbow.add(reloadMag);
 
   const weaponMount = new THREE.Group();
-  weaponMount.position.set(0, -0.48, 0.12);
-  weaponMount.rotation.x = Math.PI * 0.44;
-  rightArm.add(weaponMount);
+  weaponMount.position.set(-0.118, 0.46, 0.26);
+  upperBody.add(weaponMount);
 
   const flagMount = new THREE.Group();
   flagMount.position.set(0, 0.38, -0.36);
@@ -498,6 +350,7 @@ function buildSoldierRig(teamColors) {
     parachuteGroup.add(new THREE.Line(geo, lineMat));
   }
   upperBody.add(parachuteGroup);
+  batchRigidParts(visual, new Set([reloadMag]));
 
   return {
     root,
@@ -510,6 +363,10 @@ function buildSoldierRig(teamColors) {
     rightLeg: legR.hip,
     leftKnee: legL.knee,
     rightKnee: legR.knee,
+    leftFoot: legL.foot,
+    rightFoot: legR.foot,
+    leftElbow: leftArm.elbow,
+    rightElbow: rightArm.elbow,
     weaponMount,
     flagMount,
     reloadMag,

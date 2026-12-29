@@ -408,8 +408,7 @@ export class DroneManager {
       }
 
       const isPlayerView = Boolean(d.operator?.isPlayer);
-      // Keep the Delta-Wing visible in player view since the FPV camera sits on top of its tail!
-      d.mesh.visible = d.kind === 'delta_kamikaze' ? true : !isPlayerView;
+      d.mesh.visible = !isPlayerView;
       d.mesh.position.copy(d.position);
       d.mesh.rotation.order = 'YXZ';
       d.mesh.rotation.y = d.yaw;

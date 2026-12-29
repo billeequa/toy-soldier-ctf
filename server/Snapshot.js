@@ -1,6 +1,6 @@
 const take = (obj, keys) => Object.fromEntries(keys.split(' ').filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
 const vec = v => v?.toArray().map(n => Math.round(n * 1000) / 1000);
-const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay spawnGeneration seatIndex');
+const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace spawnGeneration seatIndex');
 const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown');
 export function buildWorld(sim) {
   const mode = { scores: { ...sim.mode.scores }, winner: sim.mode.winner };
@@ -24,7 +24,7 @@ export function buildWorld(sim) {
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,
     })),
     drones: sim.drones.drones.filter(d => d.alive).map(d => ({
-      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'yaw pitch roll hp maxHp battery maxBattery alive team'),
+      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery altitudeAGL alive team'),
       position: vec(d.position), velocity: vec(d.velocity), rotation: vec(d.mesh.quaternion),
     })),
     explosives: sim.projectiles.explosives.map(e => ({

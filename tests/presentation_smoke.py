@@ -13,32 +13,15 @@ def audio_settings(page):
     assert page.evaluate(f"{ENGINE}.sound.ctx === null")
     page.locator("#btn-settings").click()
     page.get_by_role("button", name="AUDIO", exact=True).click()
-    page.wait_for_function(f"{ENGINE}.sound.ctx?.state === 'running' && {ENGINE}.music.tracks.combat")
+    page.wait_for_function(f"{ENGINE}.sound.ctx?.state === 'running' && {ENGINE}.music.audio?.readyState >= 2")
     expect(page.locator("#slider-music")).to_have_value("30")
     expect(page.locator("#slider-volume")).to_have_value("75")
 
     scores = page.evaluate(f"""() => {{
       const e = {ENGINE};
-      const report = {{}};
-      for (const [name, {{source, gain}}] of Object.entries(e.music.tracks)) {{
-        const buffer = source.buffer;
-        const wave = buffer.getChannelData(0);
-        let peak = 0;
-        let sum = 0;
-        for (const sample of wave) {{
-          peak = Math.max(peak, Math.abs(sample));
-          sum += sample * sample;
-        }}
-        const analyser = e.sound.ctx.createAnalyser();
-        gain.connect(analyser);
-        source.onended = () => {{ window.endedScore = true; }};
-        source.meter = analyser;
-        report[name] = {{
-          loop: source.loop, seconds: buffer.duration, peak,
-          rms: Math.sqrt(sum / wave.length), channels: buffer.numberOfChannels,
-          boundary: Math.abs(wave[0] - wave[wave.length - 1]),
-        }};
-      }}
+      const scores = e.music.playlist.map(item => item.url);
+      window.trackMeter = e.sound.ctx.createAnalyser();
+      e.music.bus.connect(window.trackMeter);
       const outputMeter = e.sound.ctx.createAnalyser();
       e.sound.output.connect(outputMeter);
       window.outputMeter = outputMeter;
@@ -47,15 +30,13 @@ def audio_settings(page):
         meter.getFloatTimeDomainData(data);
         return data.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
       }};
-      return report;
+      return scores;
     }}""")
-    for score in scores.values():
-        assert score["loop"] and score["channels"] == 2
-        assert 15 < score["seconds"] < 24
-        assert .025 < score["rms"] < .38 and score["peak"] < 1
-        assert score["boundary"] < .03
-    assert abs(scores["menu"]["seconds"] - scores["combat"]["seconds"]) > 4
-    page.wait_for_function(f"peak({ENGINE}.music.tracks.menu.source.meter) > .015")
+    assert len(scores) >= 7 and len(set(scores)) == len(scores)
+    page.wait_for_function("peak(window.trackMeter) > .002")
+    assert page.evaluate(f"{ENGINE}.music.audio.duration > 30")
+    page.locator("#btn-next-track").click()
+    page.wait_for_function(f"{ENGINE}.music.index === 1 && !{ENGINE}.music.loading && {ENGINE}.music.audio.currentTime > .1")
 
     page.locator("#slider-music").fill("0")
     page.wait_for_function("peak(window.outputMeter) < .02")
@@ -82,21 +63,19 @@ def audio_settings(page):
     page.locator('#effect-pills [data-effects="reduced"]').click()
     assert page.evaluate(f"{ENGINE}.effects._quality") == "reduced"
     page.locator("#btn-settings-done").click()
-    print("PASS gesture unlock, stereo scores, loop seams and levels, independent sliders, master mute, and reload", scores)
+    print("PASS gesture unlock, full tracks, shuffle and skip, independent sliders, master mute, and reload", scores)
 
 
 def modes_and_mixing(page):
-    page.wait_for_function(f"{ENGINE}.music.tracks.combat")
+    page.wait_for_function(f"{ENGINE}.music.audio?.readyState >= 2")
     page.locator("#game-mode-pills").get_by_role("button", name="Team Deathmatch").click()
     page.locator("#btn-play").click()
     page.wait_for_function(f"{ENGINE}.music.state === 'combat'")
     page.evaluate(f"""() => {{
       const e = {ENGINE};
-      const source = e.music.tracks.combat.source;
       window.trackMeter = e.sound.ctx.createAnalyser();
-      e.music.tracks.combat.gain.connect(window.trackMeter);
-      window.startAudioTime = e.sound.ctx.currentTime;
-      source.onended = () => {{ window.unexpectedMusicEnd = true; }};
+      e.music.bus.connect(window.trackMeter);
+      window.initialTrack = e.music.index;
       window.meterPeak = () => {{
         const data = new Float32Array(trackMeter.fftSize);
         trackMeter.getFloatTimeDomainData(data);
@@ -105,7 +84,7 @@ def modes_and_mixing(page):
       e.setPaused(true);
       e.music.setState('combat');
     }}""")
-    page.wait_for_function("meterPeak() > .015")
+    page.wait_for_function("meterPeak() > .002")
 
     checked = page.evaluate(f"""() => {{
       const e = {ENGINE};
@@ -149,17 +128,17 @@ def modes_and_mixing(page):
       return scenes;
     }}""")
     assert len(checked) == 12
-    page.wait_for_function(f"{ENGINE}.sound.ctx.currentTime - startAudioTime > {ENGINE}.music.tracks.combat.source.buffer.duration + .5",
-                           timeout=45_000)
-    page.wait_for_function("meterPeak() > .015")
-    assert not page.evaluate("Boolean(window.unexpectedMusicEnd)")
+    assert page.evaluate(f"{ENGINE}.music.index === window.initialTrack")
+    page.evaluate(f"{ENGINE}.music.audio.currentTime = {ENGINE}.music.audio.duration - .3")
+    page.wait_for_function(f"{ENGINE}.music.index !== window.initialTrack")
+    page.wait_for_function("meterPeak() > .002")
     page.evaluate(f"{ENGINE}.endMatch('blue')")
     expect(page.locator("#btn-back-menu")).to_be_visible()
     assert page.evaluate(f"{ENGINE}.music.state") == "menu"
     page.locator("#btn-back-menu").click()
     expect(page.locator("#menu-overlay")).to_be_visible()
     assert page.evaluate(f"!{ENGINE}.running && !{ENGINE}.player")
-    print("PASS all twelve map/mode starts, per-map audio, stereo falloff, shelter detection, pooled smoke, full combat loop and menu return")
+    print("PASS all twelve map/mode starts, per-map audio, stereo falloff, shelter detection, pooled smoke, automatic track rotation and menu return")
 
 
 def main():

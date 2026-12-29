@@ -34,6 +34,7 @@ export class TankVehicle extends BaseVehicle {
     this._cannonMuzzle = new THREE.Vector3();
     this._machineGunMuzzle = new THREE.Vector3();
     this._buildMesh();
+    this._finishModel();
     this._updateTracks(0, 0);
   }
 
@@ -140,6 +141,14 @@ export class TankVehicle extends BaseVehicle {
       mesh(this.mesh, new THREE.CylinderGeometry(0.09, 0.09, 0.72, 10).rotateX(Math.PI / 2), steel, sx * 1.1, 1.72, -3.05);
     }
     box(this.mesh, steel, 2.2, 0.08, 1.25, 0, 2.28, -1.95);
+
+    for (let i = 0; i < 9; i++) box(this.mesh, tread, 1.94, 0.056, 0.062, 0, 2.342, -2.45 + 0.125 * i);
+    // Spare recovery log strapped across the rear plate.
+    const log = new THREE.MeshStandardMaterial({ color: 0x795537, roughness: 0.96 });
+    mesh(this.mesh, new THREE.CylinderGeometry(0.145, 0.16, 3.14, 10).rotateZ(Math.PI / 2), log, 0, 1.21, -3.14);
+    for (const side of [-1, 1]) {
+      mesh(this.mesh, new THREE.CylinderGeometry(0.166, 0.166, 0.11, 10).rotateZ(Math.PI / 2), steel, side * 1.04, 1.21, -3.14);
+    }
 
     this.turret = new THREE.Group();
     this.turret.position.set(0, 2.32, -0.33);

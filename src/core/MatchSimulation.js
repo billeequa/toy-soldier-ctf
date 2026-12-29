@@ -52,7 +52,7 @@ export class MatchSimulation {
 
     this.settings = {
       targetFps: 144, // Zero follows the display without an additional game cap.
-      renderScale: 0.9,
+      renderScale: 1,
       shadowQuality: 'medium', // 'off' | 'low' | 'medium' | 'high'
       drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
       effectQuality: 'full',
@@ -230,7 +230,7 @@ export class MatchSimulation {
     const spawn = base.clone();
     let best = -Infinity;
     for (let slot = 0; slot < 30; slot++) {
-      const index = (slot + soldier.id * 7) % 30;
+      const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % 30;
       const x = base.x + (index % 6 - 2.5) * 4.6;
       const z = base.z + direction * (Math.floor(index / 6) * 4 - 11);
       const y = this.terrain.getStandingHeight(x, z);
@@ -258,15 +258,10 @@ export class MatchSimulation {
     if (soldier === this.player) this.openDeployment(soldier.respawnTimer);
   }
 
-  reportDamageFeedback(victim, attacker, { amount = 0, remaining, hitShield, shieldBroke, willDie, impactPos = null, isHeadshot = false }) {
+  reportDamageFeedback(victim, attacker, feedback) {
+    const { remaining, hitShield, shieldBroke } = feedback;
     if (victim.isPlayer) this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
-    if (attacker?.isPlayer && attacker !== victim) {
-      this.showAttackerDamage(willDie, hitShield, remaining, shieldBroke);
-      if (amount >= 1 && impactPos) {
-        const kind = isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
-        this.hud.spawnDamageNumber(impactPos, Math.round(amount), kind, willDie);
-      }
-    }
+    if (attacker?.isPlayer && attacker !== victim) this.showAttackerDamage(feedback);
   }
 
   showVictimDamage(victim, remaining, hitShield, shieldBroke) {
@@ -275,7 +270,11 @@ export class MatchSimulation {
     if (hitShield) this.sound.playShieldHit(shieldBroke);
   }
 
-  showAttackerDamage(willDie, hitShield, remaining, shieldBroke) {
+  showAttackerDamage({ amount, remaining, hitShield, shieldBroke, willDie, impactPos, isHeadshot }) {
+    if (amount >= 1 && impactPos) {
+      const kind = isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
+      this.hud.spawnDamageNumber(impactPos, Math.round(amount), kind, willDie);
+    }
     this.sound.playHit(willDie, hitShield && remaining <= 0);
     if (shieldBroke) this.sound.playShieldHit(true);
     this.hud.showHitmarker(hitShield && remaining <= 0 ? 'shield' : 'hp');
@@ -624,8 +623,6 @@ export class MatchSimulation {
 
       // Character stays physically standing/vulnerable at the Pilot Shack (or launch spot)!
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: p.isCrouching }, this.terrain, this);
-      this.cameraRig.update(dt, p, this.terrain, false);
-
       if (
         (this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
         this.input.wasPressed('KeyE') ||
@@ -965,7 +962,7 @@ export class MatchSimulation {
   }
 
   _updateControlledCameras(dt) {
-    if (this.player && this.player.alive && this.player.vehicle) {
+    if (this.player?.alive && (this.player.vehicle || this.player.activeDrone)) {
       this.cameraRig.update(dt, this.player, this.terrain, this.input.isMouseDown(2));
     }
   }
@@ -1012,10 +1009,9 @@ export class MatchSimulation {
         }
       }
 
-      this._updateControlledCameras(dt);
-
       this.projectiles.update(dt, this);
       this.drones.update(dt, this);
+      this._updateControlledCameras(dt);
       if (!this.matchEnded) this.fleet.update(dt);
       this.loot.update(dt, this);
       this._presentEffects(dt);

@@ -1,3 +1,4 @@
+import { batchRigidParts } from './RigidParts.js';
 import * as THREE from '#three';
 import { getWornApronTexture } from './Textures.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
@@ -172,6 +173,7 @@ export class Airfield {
     this._buildPilotShack(group, terrain, box, blue, trim, insignia, paint);
 
     this._buildAccess(terrain, asphalt, paint);
+    batchRigidParts(group);
   }
 
   _buildPilotShack(group, terrain, box, blue, trim, insignia, paint) {

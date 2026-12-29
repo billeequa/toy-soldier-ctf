@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -67,12 +67,14 @@ export class Replica {
         s.setModel(data.model);
       }
       const previousGeneration = s.spawnGeneration;
+      const killed = !first && data.deaths > s.deaths;
       copyFields(s, data, S_FIELDS);
       if (s.activeWeaponId !== data.activeWeaponId) {
         s.unlockedWeapons.add(data.activeWeaponId);
         s.selectWeapon(data.activeWeaponId);
       }
       s.position.fromArray(data.position); s.velocity.fromArray(data.velocity);
+      if (killed) e.effects.spawnBody(s.position, s.visualYaw, s.team, e.terrain);
       s.vehicle = null; s.carryingFlag = null;
       if (first || previousGeneration !== s.spawnGeneration || s.rig.root.position.distanceTo(s.position) > 14) {
         s.rig.root.position.copy(s.position);
@@ -212,12 +214,16 @@ export class Replica {
       if (!operator) continue;
       let dr = this.droneMap.get(data.id);
       if (!dr) {
-        dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false);
+        if (data.kind === 'delta_kamikaze') {
+          e.drones.deltaCooldown[operator.team] = 0;
+          dr = e.drones.launchDeltaKamikaze(operator, e.terrain.airfields[operator.team]);
+        } else dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false);
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }
-      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery alive'.split(' '));
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery altitudeAGL alive'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
+      dr.mesh.visible = operator !== e.player;
       dr.mesh.position.copy(dr.position); dr.mesh.quaternion.copy(quat(data.rotation));
     }
   }
@@ -261,8 +267,8 @@ export class Replica {
     const e = this.e;
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
-      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
-      hud: ['addKillFeed','showBanner','showHitmarker','flashDamage'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;
     e[event.group][event.method](...event.args.map(a => a?.v ? matrix(a.v) : a));
@@ -281,7 +287,12 @@ export class Replica {
       const a = s.rig.root.rotation.y;
       s.rig.root.rotation.y += Math.atan2(Math.sin(s.visualYaw - a), Math.cos(s.visualYaw - a)) * interpolate;
       if (visible) {
-        const state = { moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround, inVehicle: Boolean(s.vehicle),
+        const sin = Math.sin(s.visualYaw), cos = Math.cos(s.visualYaw);
+        const state = {
+          ground: s.onGround && local ? { terrain: e.terrain, position: s.position, sin, cos } : null,
+          sprinting: s.isSprinting, aiming: local && e.input.isMouseDown(2),
+          localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
+          localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround, inVehicle: Boolean(s.vehicle),
           animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
