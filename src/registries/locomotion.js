@@ -26,22 +26,26 @@ function solve(upper, lower, end, guide, a, b) {
 
 function stride(rig, state, side, hip, knee, foot) {
   const phase = (state.animPhase / tau + (side > 0 ? 0.5 : 0)) % 1;
-  const { move, crouch, airborne, seated, slide } = rig.gait;
-  // The support foot travels backwards at ground speed. Shorten support
-  // as speed rises and recover the trailing foot in a lifted arc.
-  const contact = mix(0.55, 0.275, Math.min(1, move)) + 0.08 * crouch;
+  const { move, crouch, airborne, seated, slide, sprint, forward, right, hz } = rig.gait;
+  // Walk and shuffle with time on both feet. As speed rises, shorten contact
+  // and recover the trailing boot close to the ground.
+  const run = THREE.MathUtils.smoothstep(move, 0.23, 1.14);
+  const contact = mix(0.59, 0.33 - 0.065 * sprint, run) + 0.045 * crouch;
   const swing = clamp((phase - contact) / (1 - contact), 0, 1);
-  const reach = Math.min(0.49, move * 7.45 * contact / (2 * Math.max(0.5, rig.gait.hz))) * (1 - crouch * 0.25);
-  const drive = phase < contact ? 1 - 2 * phase / contact : -Math.cos(swing * Math.PI);
-  const lift = Math.sin(swing * Math.PI) ** 2 * Math.min(1, move * 1.8);
+  const active = THREE.MathUtils.smoothstep(move, 0, 0.30);
+  const reach = Math.min(0.47, move * 7.45 * contact / (2 * Math.max(0.5, hz))) * active * (1 - crouch * 0.16);
+  // Ease the toe back under the hips early in swing, then extend into contact.
+  const recovery = swing * swing * (3 - 2 * swing);
+  const drive = phase < contact ? 1 - 2 * phase / contact : 2 * recovery - 1;
+  const lift = Math.sin(Math.PI * swing) ** 2 * active;
   const travel = reach * drive;
   const tuck = airborne * (side > 0 ? 0.32 : 0.16);
   // A lateral shuffle opens and closes the stance without crossing the boots.
-  const x = side * (0.143 + crouch * 0.058 + 0.12 * Math.abs(rig.gait.right) * move) -
-    clamp(travel * rig.gait.right * 0.49, -0.165, 0.165);
-  const z = side * -0.1 * (1 - Math.min(1, move)) + travel * rig.gait.forward;
-  target.set(x, 0.093 - rig.visual.position.y + lift * (0.16 + move * 0.18),
-    mix(z, side > 0 ? 0.43 : -0.16, slide) - rig.visual.position.z);
+  const x = side * (0.143 + crouch * 0.042 + 0.078 * Math.abs(right) * active) -
+    clamp(travel * right * 0.61, -0.16, 0.16);
+  const z = mix(side * -0.075 * (1 - active) + travel * forward, side > 0 ? 0.43 : -0.16, slide);
+  target.set(x, 0.093 - rig.visual.position.y + lift * (0.095 + 0.12 * run + 0.045 * sprint),
+    z - rig.visual.position.z);
   if (state.ground && seated < 0.01) {
     const { terrain, position, sin, cos } = state.ground;
     const fx = position.x + x * cos + z * sin;
@@ -53,12 +57,13 @@ function stride(rig, state, side, hip, knee, foot) {
   target.z = mix(target.z, side > 0 ? 0.36 : -0.29, airborne);
   target.y = mix(target.y, 0.51, seated);
   target.z = mix(target.z, 0.52, seated);
-  pole.set(side * (0.14 + crouch * 0.48) - rig.gait.right * 0.38, 0, 1);
+  pole.set(side * (0.07 + crouch * 0.24) - right * 0.30, 0, 1);
   solve(hip, knee, target, pole, 0.45, 0.435);
-  // Level the sole in stance and point the toe on push-off.
+  // Keep the sole level during contact. Lift the heel early in swing and
+  // bring the toes up as the boot approaches its next contact.
   foot.quaternion.copy(rotation).invert();
-  foot.rotateY(side * 0.12 - rig.gait.right * 0.18);
-  foot.rotateX(lift * (1 - swing) * 0.92 + airborne * 0.32);
+  foot.rotateY(side * 0.095 - right * 0.32);
+  foot.rotateX(Math.sin(2 * Math.PI * swing) * lift * 0.43 + airborne * 0.28);
 }
 
 function reachGrip(rig, side, shoulder, elbow, reload) {
@@ -95,20 +100,20 @@ export function animateRealisticSoldier(rig, state, dt) {
   g.land *= Math.exp(-dt * 15);
   const sprint = approach('sprint', state.sprinting && grounded ? 1 : 0, 10);
   const ready = approach('ready', state.aiming || state.firing ? 1 : 0, 19);
-  const hz = g.hz = Math.min(2.38, move * (1.26 + 0.86 * Math.min(1, move))) * (1 - 0.15 * crouch);
+  const hz = g.hz = Math.min(2.72, Math.sqrt(move) * (1.53 + 0.78 * Math.min(1, move))) * (1 - 0.09 * crouch);
   const lastStep = Math.floor(state.animPhase / Math.PI);
   state.animPhase += dt * tau * hz;
   const stepped = grounded && Math.floor(state.animPhase / Math.PI) !== lastStep;
   if (!rig.leftFoot) return stepped; // External models may provide their own joints.
   g.breath += dt * 2.6;
   const cycle = Math.sin(state.animPhase) * move;
-  const bounce = Math.sin(2 * state.animPhase + 0.3) * move * 0.035;
-  rig.visual.position.set(0, -0.39 * crouch - 0.071 * move - bounce - g.land, -0.14 * crouch);
+  const bounce = Math.cos(2 * state.animPhase) * Math.min(1, move) * 0.023;
+  rig.visual.position.set(0, -0.33 * crouch - 0.105 * Math.min(1, move) - bounce - g.land, -0.11 * crouch);
   stride(rig, state, 1, rig.leftLeg, rig.leftKnee, rig.leftFoot);
   stride(rig, state, -1, rig.rightLeg, rig.rightKnee, rig.rightFoot);
 
   const lean = 0.07 + 0.17 * crouch + 0.115 * forward * move + 0.075 * sprint - 0.29 * slide + g.land;
-  const twist = -0.40 + 0.095 * cycle + 0.12 * right * move;
+  const twist = mix(-0.24, -0.37, ready) + 0.071 * cycle + 0.077 * right * move;
   const chest = rig.upperBody;
   chest.position.y = 0.98 + Math.sin(g.breath) * 0.005;
   chest.rotation.set(lean - state.pitch * 0.26, twist, 0.09 * right * move + 0.028 * cycle, 'YXZ');
