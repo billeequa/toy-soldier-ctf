@@ -1,5 +1,6 @@
 // Shared browser/server protocol. Change the version for incompatible wire formats.
-export const PROTOCOL_VERSION = 1;
+// v2 uses the expanded terrain coordinates and obstacle indices on both ends.
+export const PROTOCOL_VERSION = 2;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

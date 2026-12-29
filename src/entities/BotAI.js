@@ -2,7 +2,7 @@ import * as THREE from '#three';
 
 /**
  * Full-Spectrum Vehicle-Capable Dumb Bot AI:
- * - Pilots Alouette III Helicopters (strafe, minigun, varied stores, auto-flares vs SAM!)
+ * - Pilots AH-1 Cobra Helicopters (strafe, minigun, varied stores, auto-flares vs SAM!)
  * - Operates mobile SAM pickups against enemy helicopters!
  * - Steers & guns Vietnam PBR River Gunboats along waterways!
  * - Drives technical pickups and operates mounted guns (and chauffeurs the player!)
@@ -299,8 +299,9 @@ export class BotAI {
 
     if (s.seatIndex === 0) {
       // Patrol back and forth along the navigable river channel!
-      if (boat.position.z > 110) this.boatDir = -1;
-      if (boat.position.z < -110) this.boatDir = 1;
+      const limit = 110 * (engine.terrain.mapDef.scale ?? 1);
+      if (boat.position.z > limit) this.boatDir = -1;
+      if (boat.position.z < -limit) this.boatDir = 1;
 
       const lookAheadZ = boat.position.z + this.boatDir * 28;
       const riverFn = engine.terrain.mapDef.riverCenterX;

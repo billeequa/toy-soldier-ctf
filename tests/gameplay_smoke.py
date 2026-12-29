@@ -107,7 +107,7 @@ def interactive_tank(page):
       position.y = e.terrain.getHeight(position.x, position.z);
       e.player.spawnAt(position);
     }""")
-    expect(page.locator("#interact-prompt")).to_contain_text("Sherman")
+    expect(page.locator("#interact-prompt")).to_contain_text("M60 Patton")
     page.keyboard.press("e")
     page.wait_for_function(f"() => {ENGINE}.player.vehicle?.id === 'blue_tank'")
     expect(page.locator("#vehicle-banner")).to_contain_text("CANNON READY")
@@ -147,7 +147,7 @@ def interactive_tank(page):
     page.keyboard.press("x")
     expect(page.locator("#sticky-grenade-count")).to_have_text("2")
     page.reload()
-    print("PASS Sherman third-person driving, cannon and machine gun, and shop controls for all three counters")
+    print("PASS M60 Patton third-person driving, cannon and machine gun, and shop controls for all three counters")
 
 
 def tank_combat_scenarios(page):
@@ -185,8 +185,9 @@ def tank_combat_scenarios(page):
         if (object.mesh) object.mesh.position.copy(object.position);
         object.mesh?.updateMatrixWorld(true);
       };
-      place(redTank, -32, -130);
-      place(player, -32, -142);
+      const { x, z } = e.terrain.airfields.blue;
+      place(redTank, x, z + 16);
+      place(player, x, z + 4);
       player.spawnAt(player.position.clone(), 0);
       check(redTank.addOccupant(pilot), 'crew boards target tank');
       redTank.positionSeatOccupant(pilot);
@@ -213,14 +214,14 @@ def tank_combat_scenarios(page):
       player.update(3.2, still, e.terrain, e);
       check(player.ammo.bazooka === 1 && player.reserveAmmo.bazooka === 2, 'Bazooka reload consumes one spare rocket');
 
-      player.spawnAt(player.position.clone().set(-32, e.terrain.getHeight(-32,-139), -139), 0);
+      player.spawnAt(player.position.clone().set(x, e.terrain.getHeight(x, z + 7), z + 7), 0);
       const direction = redTank.getCenter().sub(player.getEyeWorldPosition()).normalize();
       check(player.throwStickyGrenade(direction, e), 'sticky grenade throws from infantry controls');
       const sticky = e.projectiles.explosives.find((projectile) => projectile.sticky);
       for (let i = 0; i < 50 && !sticky.attachment; i++) e.projectiles.update(0.025, e);
       check(sticky.attachment?.vehicle === redTank, 'sticky grenade attaches to the tank');
       const oldX = sticky.pos.x;
-      place(redTank, -29, -130);
+      place(redTank, x + 3, z + 16);
       e.projectiles.update(0.016, e);
       check(sticky.pos.x > oldX + 2.5, 'attached grenade moves with the hull');
       const beforeSticky = redTank.hp;
@@ -229,13 +230,13 @@ def tank_combat_scenarios(page):
 
       if (redTank.alive) redTank.takeDamage(1000, player, 'Test shell', e, true, true);
       check(!redTank.alive && !pilot.vehicle, 'destroying tank ejects its crew');
-      for (const soldier of e.soldiers) place(soldier, -32, -139);
+      for (const soldier of e.soldiers) place(soldier, x, z + 7);
       place(player, redTank.spawnPos.x, redTank.spawnPos.z);
       e.fleet.update(29.9);
       check(!redTank.alive, 'tank does not respawn before its 30-second wave');
       e.fleet.update(0.2);
       check(!redTank.alive, 'tank waits if infantry blocks the pad');
-      place(player, -32, -139);
+      place(player, x, z + 7);
       e.fleet.update(0.02);
       check(redTank.alive && redTank.armor === redTank.maxArmor, 'clear tank pad respawns a repaired tank');
       return maps.join(', ');
@@ -374,7 +375,7 @@ def regression_scenarios(page):
           const helis = e.vehicles.filter((v) => v.type === 'helicopter');
           check(helis.length === 2 && helis[0].team !== helis[1].team, map + ': one helicopter per team');
           check(e.vehicles.length === 10, map + ': full motor pool including team tanks');
-          for (let z = -135; z <= 135; z += 18) {
+          for (let z = -e.terrain.mapDef.baseZ; z <= e.terrain.mapDef.baseZ; z += 18) {
             const lane = e.terrain.groundLaneX(z);
             check(e.terrain.getHeight(lane - 2.35, z) > e.terrain.getWaterLevel() &&
               e.terrain.getHeight(lane + 2.35, z) > e.terrain.getWaterLevel(), map + ': dry route wide enough for tanks');
@@ -580,7 +581,7 @@ def infantry_polish_scenarios(page):
           peak = Math.max(peak, p.position.y - clear.y);
           update(p);
         }
-        check(peak > 0.85 && peak < 1.28 && p.onGround, mapId + ': short jump returns to ground');
+        check(Math.abs(peak - (8.75 * p.modelDef.jumpMultiplier) ** 2 / (2 * 29)) < 0.01 && p.onGround, mapId + ': short jump returns to ground');
         update(p, { ...step, aiming: true, sprint: true });
         check(!p.isSprinting, mapId + ': ADS takes precedence over sprint');
 

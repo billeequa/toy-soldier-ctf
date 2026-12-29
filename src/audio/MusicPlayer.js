@@ -1,5 +1,12 @@
-// CC0 recordings bundled for offline play. See assets/music/LICENSE-CC0.txt.
+// The original eleven recordings and three new instrumentals all ship offline.
+const BATTLE_TRACKS = [
+  { id: 'track_breaker', title: 'Track Breaker (Groove Metal)', url: './assets/music/track_breaker.mp3' },
+  { id: 'redline', title: 'Redline (Thrash Metal)', url: './assets/music/redline.mp3' },
+  { id: 'blacktop_siege', title: 'Blacktop Siege (Hard Rock)', url: './assets/music/blacktop_siege.mp3' },
+];
+
 export const ROCK_PLAYLIST = [
+  ...BATTLE_TRACKS,
   { id: 'menu_rock', title: 'Heavy Dungeon (Hard Rock)', url: './assets/music/menu_rock.mp3' },
   { id: 'megasong', title: 'Megasong (Drop-Tuned Metal)', url: './assets/music/megasong.mp3' },
   { id: 'combat_rock', title: 'Iron Thrash (Thrash Metal)', url: './assets/music/combat_rock.mp3' },
@@ -31,6 +38,7 @@ export class MusicPlayer {
     this.state = 'menu';
     this.playlist = shufflePlaylist(ROCK_PLAYLIST);
     this.index = 0;
+    this.firstBattle = true;
     this.bus = null;
     this.audio = null;
     this.onTrackChange = null;
@@ -47,6 +55,18 @@ export class MusicPlayer {
 
   setState(state) {
     this.state = state;
+    // Open the first match with a new instrumental. Move it out of the
+    // unplayed queue so a pause, respawn or restart never repeats the opener.
+    if (state === 'combat' && this.firstBattle) {
+      this.firstBattle = false;
+      const next = this.playlist.findIndex((item, i) => i >= this.index && BATTLE_TRACKS.includes(item));
+      if (next > this.index) {
+        const [opener] = this.playlist.splice(next, 1);
+        this.playlist.splice(++this.index, 0, opener);
+        if (this.audio) this._play();
+        else this.onTrackChange?.(this.getCurrentTrackLabel());
+      }
+    }
     this._mix();
   }
 

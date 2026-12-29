@@ -675,11 +675,11 @@ export class MatchSimulation {
             if (v.type === 'tank') {
               this.cameraRig.resetView(v.turretYaw);
               this.cameraRig.pitch = v.gunPitch;
-              this.hud.showBanner('SHERMAN • [WASD] DRIVE · MOUSE TURRET · [LMB] CANNON · [RMB] MACHINE GUN', 3.4);
+              this.hud.showBanner('M60 PATTON • [WASD] DRIVE · MOUSE TURRET · [LMB] CANNON · [RMB] MACHINE GUN', 3.4);
             } else if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('ALOUETTE III: [SPACE/CTRL] ALT | [1/2] STORES | [V] FLIR | [R] FLARES', 3.4);
+              this.hud.showBanner('AH-1 COBRA: [SPACE/CTRL] ALT | [1/2] STORES | [V] FLIR | [R] FLARES', 3.4);
             } else if (v.type === 'aa_truck') {
               if (p.seatIndex === 1) {
                 this.cameraRig.yaw = v.turretYaw;
@@ -743,7 +743,7 @@ export class MatchSimulation {
       if (this.input.wasPressed('KeyR')) p.startReload(this);
     }
 
-    // Branch 1: Alouette III Helicopter
+    // Branch 1: AH-1 Cobra Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
       if (this.input.wasPressed('Digit1')) heli.stores.select(0);
@@ -790,7 +790,7 @@ export class MatchSimulation {
           this.hud.showBanner('ORBIT CANCELLED', 1.4);
         }
       } else {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 340);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 375);
         const marker = heli.stores.selected === 'missiles' && heli.isScopedGunnerActive()
           ? this.cameraRig.getCrosshairAimPoint(this.terrain, 190, true)
           : null;
@@ -849,7 +849,7 @@ export class MatchSimulation {
       this.cameraRig.update(dt, p, this.terrain, isAiming);
 
       if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 280);
+        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 325);
         boat.fireBoatGun(p.seatIndex, aimPt, this);
       }
       return;

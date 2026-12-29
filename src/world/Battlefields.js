@@ -165,7 +165,7 @@ export function initializeBattlefield(terrain, bz) {
   const start = base(-bz);
   const finish = base(bz);
   terrain.travelRoutes = [
-    [[start, ...design.road, finish], 5.2, 15],
+    [[start, [0, -bz + 15, start[2]], ...design.road, [0, bz - 15, finish[2]], finish], 5.2, 15],
     [[start, ...design.flank, finish], 3.7, 13],
   ];
   terrain.structureSites = design.buildings.map(([name, x, z, y, plan, paint]) => ({

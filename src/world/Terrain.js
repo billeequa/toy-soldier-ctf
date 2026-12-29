@@ -1,3 +1,4 @@
+import { blastDamageFactor } from '../entities/Blast.js';
 import * as THREE from '#three';
 import { getMap, noise2D } from '../registries/maps.js';
 import { resolveAtmosphere } from './Atmosphere.js';
@@ -16,7 +17,7 @@ import {
   getMilitaryMetalTextures,
 } from './Textures.js';
 
-const TERRAIN_SEGMENTS = 192;
+const TERRAIN_SEGMENTS = 240;
 
 // Rotate and warp the sample axes so small gullies follow the broad ridges.
 // Apply relief before grading roads, buildings and runways.
@@ -211,6 +212,14 @@ export class Terrain {
       if (z >= from.z && z <= to.z) return THREE.MathUtils.lerp(from.x, to.x, (z - from.z) / (to.z - from.z));
     }
     return null;
+  }
+
+  // Keep the tank corridor open even at a bend. Move nearby walls to the
+  // closer shoulder, then apply the usual slope, building and water checks.
+  _coverX(x, z) {
+    const lane = this.groundLaneX(z);
+    if (lane === null || Math.abs(x - lane) >= 7.5) return x;
+    return lane + (x < lane ? -7.5 : 7.5);
   }
 
   _structureAt(x, z, extra = 0) {
@@ -468,7 +477,7 @@ export class Terrain {
               const f = 1 - d / 8.5;
               const kb = s.position.clone().sub(center).normalize().multiplyScalar(12 * f);
               kb.y = 7 * f;
-              s.takeDamage(78 * f, attacker, 'Fuel Barrel', kb, engine);
+              s.takeDamage(78 * blastDamageFactor(f), attacker, 'Fuel Barrel', kb, engine);
             }
           }
         } else {
@@ -488,7 +497,7 @@ export class Terrain {
         const falloff = Math.max(0.3, 1 - d / (radius + ob.radius + 1));
         this.damageObstacle(
           ob,
-          damage * falloff * 1.35,
+          damage * blastDamageFactor(falloff) * 1.35,
           new THREE.Vector3(ob.x, ob.baseY + 1.0, ob.z),
           engine,
           attacker
@@ -917,7 +926,7 @@ export class Terrain {
 
   getBoatSpawnPos(team) {
     const bz = this.mapDef.baseZ || 146;
-    const zOffset = Math.min(112, bz - 22);
+    const zOffset = Math.min(112 * (this.mapDef.scale ?? 1), bz - 22);
     const z = team === 'blue' ? -zOffset : zOffset;
     const rx = typeof this.mapDef.riverCenterX === 'function' ? this.mapDef.riverCenterX(z) : 44;
     const wy = this.getWaterLevel() ?? 2.3;
@@ -1063,7 +1072,8 @@ export class Terrain {
       [105, 60, 'rock'],
     ];
 
-    for (const [x, z, kind] of tacticalSpots) {
+    for (const [plannedX, z, kind] of tacticalSpots) {
+      const x = this._coverX(plannedX, z);
       if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
@@ -1136,7 +1146,8 @@ export class Terrain {
     }
 
     // 2. Dense battlefield scatter of durable concrete barriers, sandbag walls, boulders, hedgehogs, crates & trees!
-    const propCount = autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235;
+    const density = this.mapDef.scale ?? 1;
+    const propCount = Math.round((autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235) * density ** 2);
     this._buildFightCover(sandbagMat, crateTrimMat, concreteMat);
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 22);
@@ -1389,8 +1400,8 @@ export class Terrain {
     for (const point of this.conquestPoints) {
       for (const approach of [-1, 1]) {
         for (const flank of [-approach, approach]) {
-          const x = point.x + flank * 11.5;
           const z = point.z + approach * 13.5;
+          const x = this._coverX(point.x + flank * 11.5, z);
           const y = this.getHeight(x, z);
           if (this._inAirfield(x, z) || this._structureAt(x, z, 4) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
               this.getNormal(x, z).y < 0.85 ||
@@ -1442,7 +1453,7 @@ export class Terrain {
     const bz = this.mapDef.baseZ || 146;
 
     // 1. Grass tufts / desert shrubs / shoreline reeds (1 draw call!)
-    const bushCount = 1650;
+    const bushCount = Math.round(1650 * (this.mapDef.scale ?? 1) ** 2);
     const bushGeo = groundTuft();
     const bushMat = new THREE.MeshLambertMaterial({
       color: this.mapDef.colors.leafAlt || this.mapDef.colors.leaf,
@@ -1476,7 +1487,7 @@ export class Terrain {
     this.group.add(bushes);
 
     // 2. Small ground stones & riverbank rocks (1 draw call!)
-    const stoneCount = 320;
+    const stoneCount = Math.round(320 * (this.mapDef.scale ?? 1) ** 2);
     const stoneGeo = new THREE.DodecahedronGeometry(0.55, 0);
     const stoneMat = new THREE.MeshStandardMaterial({
       color: this.mapDef.colors.rock,

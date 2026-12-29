@@ -248,7 +248,7 @@ export class GameEngine extends MatchSimulation {
     const atmo = this.terrain?.atmosphere;
     const def = getMap(this.selectedMapId);
     const mult = level === 'short' ? 0.58 : level === 'medium' ? 0.78 : level === 'ultra' ? 1.32 : 1.0;
-    const newFar = Math.round(580 * mult);
+    const newFar = Math.round(580 * mult * (def.scale ?? 1));
     if (Math.abs(this.camera.far - newFar) > 1) {
       this.camera.far = newFar;
       this.camera.updateProjectionMatrix();
@@ -299,13 +299,16 @@ export class GameEngine extends MatchSimulation {
     this._baseHemiIntensity = atmo.hemiIntensity;
     this.sunLight.intensity = atmo.sunIntensity;
     this.hemiLight.intensity = atmo.hemiIntensity;
-    this.sunLight.position.fromArray(atmo.sunPosition);
+    this.sunLight.position.fromArray(atmo.sunPosition).multiplyScalar(def.scale ?? 1);
     this.fillLight.position.copy(this.sunLight.position).multiplyScalar(-0.85);
     this.fillLight.position.y = 94;
     this.fillLight.color.setHex(atmo.hemiSky);
     this.fillLight.intensity = atmo.rimIntensity;
     this.renderer.toneMappingExposure = atmo.exposure;
-    this.sunLight.shadow.camera.far = 560;
+    const extent = this.terrain.halfSize * 1.12;
+    Object.assign(this.sunLight.shadow.camera, {
+      left: -extent, right: extent, top: extent, bottom: -extent, far: 560 * (def.scale ?? 1),
+    });
     this.sunLight.shadow.normalBias = 0.22;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.renderer.shadowMap.needsUpdate = true;

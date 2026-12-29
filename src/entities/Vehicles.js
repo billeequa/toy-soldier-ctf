@@ -608,8 +608,8 @@ export class JeepVehicle extends PickupVehicle {
       direction.normalize();
     }
     engine.projectiles.fireHitscan({
-      origin, direction, maxRange: 240, damage: 30, vehicleDamage: 14, owner: operator,
-      falloffStart: 44, falloffEnd: 190, minDamageMult: 0.48,
+      origin, direction, maxRange: 300, damage: 30, vehicleDamage: 14, owner: operator,
+      falloffStart: 55, falloffEnd: 238, minDamageMult: 0.61,
       weaponName: 'Technical Machine Gun', color: 0xffdc9d, engine,
     });
     engine.effects.spawnMuzzleFlash(origin, direction, true);
@@ -642,15 +642,7 @@ export class JeepVehicle extends PickupVehicle {
   }
 }
 
-/**
- * Aérospatiale SA 316B Alouette III Utility/Gunship Helicopter:
- * - Iconic rounded panoramic bubble glass cabin, exposed dorsal Turbomeca turboshaft engine,
- *   open triangular steel lattice tail boom, 3-blade main & tail rotors, tricycle wheeled landing gear!
- * - Belly armor plate (strong bottom shielding for pilot) + light front/side lower trim!
- * - Underbelly M134 Minigun firing at TRUE 6000 RPM (100 rounds/sec) + accelerating 3D rockets!
- * - Flares [X] + Missile Lock / Incoming Warning + Automatic Parachute on exit/destruction!
- * - Zero-spin, zero-clipping FLIR camera positioned cleanly beneath the fuselage.
- */
+// Single-player controls combine the pilot and gunner stations.
 export class HelicopterVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
     super({
@@ -711,16 +703,16 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputStrafe = 0;
     this.inputLift = 0;
 
-    this._cockpitLocal = new THREE.Vector3(-0.29, 1.81, 1.26);
-    this._seatLocal = new THREE.Vector3(0, 0.95, 1.25);
+    this._cockpitLocal = new THREE.Vector3(0, 2.27, 0.66);
+    this._seatLocal = new THREE.Vector3(0, 0.63, 0.62);
 
-    this._buildAlouetteIIIMesh();
+    this._buildCobraMesh();
     this._finishModel();
     this._buildOrbitMarker();
     this.stores = new HelicopterStores(this, scene);
   }
 
-  _buildAlouetteIIIMesh() {
+  _buildCobraMesh() {
     const metalTex = getMilitaryMetalTextures();
     const bodyMat = this._registerTeamMaterial(
       new THREE.MeshStandardMaterial({
@@ -764,9 +756,9 @@ export class HelicopterVehicle extends BaseVehicle {
       envMapIntensity: 1.5,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe8f6ff,
+      color: 0x609abb,
       transparent: true,
-      opacity: 0.095,
+      opacity: 0.21,
       depthWrite: false,
       roughness: 0.085,
       clearcoat: 1,
@@ -776,124 +768,127 @@ export class HelicopterVehicle extends BaseVehicle {
       forceSinglePass: true,
     });
     const tipStripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.25 });
-    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
     const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const mfdMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
 
-    // Recessed engine intake louvers and port/starboard running lights.
-    for (const side of [-1, 1]) {
-      const light = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6),
-        side > 0 ? beaconMat : mfdMat);
-      light.position.set(side * 0.95, 1.2, 1.57);
-      this.mesh.add(light);
-      for (let i = 0; i < 6; i++) {
-        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.21, 0.055), armorMat);
-        vent.position.set(side * 0.91, 1.17, 0.02 + i * 0.11);
-        vent.rotation.x = -0.32;
-        this.mesh.add(vent);
+    const body = this.mesh;
+    body.name = 'AH-1 Cobra';
+    const part = (geo, mat, x, y, z, parent = body) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.castShadow = !mat.transparent;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    const box = (mat, x, y, z, w, h, d, parent) =>
+      part(new THREE.BoxGeometry(w, h, d), mat, x, y, z, parent);
+    const tube = (mat, radius, from, to, parent) => {
+      const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
+      const geo = new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), 10);
+      const m = part(geo, mat, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, parent);
+      m.quaternion.setFromUnitVectors(UP, b.sub(a).normalize());
+      return m;
+    };
+    // Sections run aft to forward. Taper the belly and the enclosed boom
+    // independently of the two stepped canopy roofs.
+    const shell = (mat, sections, glass = false) => {
+      const points = [], uv = [], indices = [];
+      for (const [i, [z, base, top, w]] of sections.entries()) {
+        const h = top - base;
+        const ring = glass
+          ? [[-w, base], [w, base], [w * 0.73, top], [-w * 0.73, top]]
+          : [[-w * 0.61, base], [w * 0.61, base], [w, base + h * 0.23], [w, top - h * 0.17],
+            [w * 0.76, top], [-w * 0.76, top], [-w, top - h * 0.17], [-w, base + h * 0.23]];
+        const n = ring.length;
+        for (const [j, [x, y]] of ring.entries()) {
+          points.push(x, y, z);
+          uv.push(j / n, (z + 8) / 12);
+          const a = i * n + j, b = i * n + (j + 1)%n;
+          if (i) indices.push(a - n, b - n, a, b - n, b, a);
+          if (j > 0 && j < n - 1) {
+            if (!i) indices.push(0, j + 1, j);
+            if (i === sections.length - 1) indices.push(i * n, a, a + 1);
+          }
+        }
       }
-    }
-
-    // 1. Heavy Belly Armor Skid-Plate + Reinforced Front Ballistic Chin Plate!
-    const bellyArmor = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.2, 3.2), armorMat);
-    bellyArmor.position.set(0, 0.86, 0.92);
-    bellyArmor.castShadow = true;
-    const chinArmor = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.44, 0.62), armorMat);
-    chinArmor.position.set(0, 1.06, 2.28);
-    chinArmor.rotation.x = 0.42;
-    chinArmor.castShadow = true;
-    this.mesh.add(bellyArmor, chinArmor);
-
-    // Connect the nose, belly and aft cabin with a continuous oval skin.
-    const sections = [
-      [-1.53, 1.41, .05, .07], [-1.24, 1.34, .51, .25], [-.62, 1.26, .85, .32],
-      [.24, 1.19, .92, .34], [1.30, 1.15, .91, .32], [2.14, 1.11, .78, .26],
-      [2.54, 1.12, .52, .17], [2.71, 1.14, .16, .08], [2.74, 1.14, .025, .02],
-    ];
-    const skinVertices = [];
-    const skinUvs = [];
-    const skinFaces = [];
-    const sides = 28;
-    for (const [i, [z, y, width, depth]] of sections.entries()) {
-      for (let j = 0; j <= sides; j++) {
-        const angle = j / sides * Math.PI * 2;
-        skinVertices.push(width * Math.cos(angle), y + depth * Math.sin(angle), z);
-        skinUvs.push(j / sides, i / (sections.length - 1));
-        if (i < sections.length - 1 && j < sides) {
-          const a = i * (sides + 1) + j;
-          const b = a + sides + 1;
-          skinFaces.push(a, a + 1, b, a + 1, b + 1, b);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      part(geo, mat, 0, 0, 0);
+    };
+    shell(bodyMat, [
+      [-7.24, 1.33, 1.68, 0.105], [-5.55, 1.22, 1.76, 0.18], [-2.5, 0.96, 1.91, 0.38],
+      [-1.52, 0.62, 2.13, 0.54], [-0.4, 0.43, 2.05, 0.59], [0.12, 0.42, 1.61, 0.56],
+      [1.48, 0.45, 1.4, 0.52], [2.82, 0.61, 1.28, 0.43], [3.49, 0.86, 1.15, 0.24],
+      [3.61, 0.96, 1.09, 0.14],
+    ]);
+    // Single engine fairing, exhaust and transmission hump.
+    shell(bodyMat, [[-2.54, 1.64, 2.24, 0.38], [-1.44, 1.61, 2.54, 0.58],
+      [-0.49, 1.88, 2.71, 0.46], [0.12, 1.7, 2.56, 0.4]]);
+    tube(steelMat, 0.288, [0, 1.96, -2.42], [0, 2.05, -2.92]);
+    tube(darkMat, 0.248, [0, 2.05, -2.92], [0, 2.054, -2.94]);
+    const canopy = [[0.04, 1.47, 2.58, 0.545], [0.82, 1.46, 2.57, 0.536],
+      [1.53, 1.36, 2.125, 0.505], [2.22, 1.29, 2.09, 0.48], [3.13, 1.17, 1.22, 0.34]];
+    shell(glassMat, canopy, true);
+    for (const [i, [z, base, top, w]] of canopy.entries()) {
+      tube(armorMat, 0.034, [-w * 0.73, top, z], [w * 0.73, top, z]);
+      for (const side of [-1, 1]) {
+        const sill = [side * w, base, z], roof = [side * w * 0.73, top, z];
+        tube(armorMat, 0.033, sill, roof);
+        if (i) {
+          const [pz, pb, pt, pw] = canopy[i - 1];
+          tube(darkMat, 0.037, [side * pw, pb, pz], sill);
+          tube(armorMat, 0.029, [side * pw * 0.73, pt, pz], roof);
         }
       }
     }
-    const skin = new THREE.BufferGeometry();
-    skin.setAttribute('position', new THREE.Float32BufferAttribute(skinVertices, 3));
-    skin.setAttribute('uv', new THREE.Float32BufferAttribute(skinUvs, 2));
-    skin.setIndex(skinFaces);
-    skin.computeVertexNormals();
-    const cabinTub = new THREE.Mesh(skin, bodyMat);
-    cabinTub.castShadow = cabinTub.receiveShadow = true;
-    this.mesh.add(cabinTub);
-
-    // Sleek tapered teardrop rear fuselage & streamlined dorsal fairing (no blocky cylinder!)
-    const rearCabin = new THREE.Mesh(new THREE.SphereGeometry(1.04, 18, 14), bodyMat);
-    rearCabin.scale.set(0.92, 0.82, 1.38);
-    rearCabin.position.set(0, 1.72, -0.35);
-    rearCabin.castShadow = true;
-    const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.98), bodyMat);
-    cabinRoof.position.set(0, 2.44, 0.65);
-    this.mesh.add(rearCabin, cabinRoof);
+    box(armorMat, 0, 2.565, 0.41, 0.77, 0.04, 0.81);
+    for (const [z, y] of [[0.24, 1.86], [1.67, 1.58]]) {
+      box(darkMat, 0, y, z, 0.59, 0.64, 0.15).rotation.x = -0.12;
+      box(armorMat, 0, y + 0.33, z, 0.36, 0.18, 0.17);
+    }
+    // Swept tail fin, horizontal stabilizer and stripe.
+    const fin = new THREE.Shape();
+    fin.moveTo(-6.47, 1.44);
+    fin.lineTo(-7.36, 2.98);
+    fin.lineTo(-7.86, 2.98);
+    fin.lineTo(-7.21, 1.35);
+    fin.closePath();
+    part(new THREE.ExtrudeGeometry(fin, {depth:0.12, bevelEnabled:false}).rotateY(-Math.PI / 2),
+      bodyMat, 0.06, 0, 0);
+    box(accentMat, 0, 2.78, -7.51, 0.14, 0.16, 0.55).rotation.x = -0.43;
+    box(bodyMat, 0, 1.44, -5.22, 2.54, 0.083, 0.5);
+    part(new THREE.SphereGeometry(0.074, 8, 6), beaconMat, 0, 3, -7.57);
     for (const side of [-1, 1]) {
-      const step = new THREE.Mesh(new THREE.BoxGeometry(.23, .085, .64), darkMat);
-      step.position.set(side * 1.02, .88, .58);
-      this.mesh.add(step);
-      const rail = new THREE.Mesh(new THREE.CapsuleGeometry(.039, 1.33, 5, 10).rotateX(Math.PI / 2), accentMat);
-      rail.position.set(side * .92, 1.32, .57);
-      this.mesh.add(rail);
-      const latch = new THREE.Mesh(new THREE.BoxGeometry(.039, .048, .19), steelMat);
-      latch.position.set(side * .93, 1.50, .38);
-      this.mesh.add(latch);
-    }
-
-    // Dual nose landing floodlights + dorsal red anti-collision beacon
-    for (const sx of [-0.46, 0.46]) {
-      const lampPod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.18, 10).rotateX(Math.PI / 2), darkMat);
-      lampPod.position.set(sx, 0.96, 2.56);
-      const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.068, 10), lampMat);
-      lampLens.position.set(sx, 0.96, 2.66);
-      this.mesh.add(lampPod, lampLens);
-    }
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), beaconMat);
-    beacon.position.set(0, 2.62, 1.38);
-    this.mesh.add(beacon);
-
-    // 2. Signature Alouette III Panoramic Rounded Bubble Canopy (glossy & reflective!)
-    const bubbleNose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.94, 40, 24, 0, Math.PI, Math.PI * 0.13, Math.PI * 0.69),
-      glassMat
-    );
-    bubbleNose.scale.set(0.98, 0.88, 1.44);
-    bubbleNose.position.set(0, 1.66, 1.48);
-    this.mesh.add(bubbleNose);
-
-    // The thin canopy frames follow the glass instead of intersecting the cabin.
-    for (const azimuth of [0.10, Math.PI / 2, Math.PI - 0.10]) {
-      const points = [];
-      for (let n = 0; n <= 18; n++) {
-        const polar = Math.PI * (.13 + .69 * n / 18);
-        points.push(new THREE.Vector3(
-          -.93 * Math.cos(azimuth) * Math.sin(polar), 1.66 + .83 * Math.cos(polar),
-          1.48 + 1.36 * Math.sin(azimuth) * Math.sin(polar)
-        ));
+      const x = side * 0.94;
+      // Paired tubular skids with kicked-up toes and spreader struts.
+      tube(darkMat, 0.073, [x, -0.055, -1.68], [x, -0.055, 1.87]);
+      tube(darkMat, 0.073, [x, -0.055, 1.87], [x, 0.105, 2.29]);
+      for (const z of [-1.03, 1.23]) {
+        tube(bodyMat, 0.067, [x, -0.05, z], [side * 0.41, 0.78, z - 0.19]);
+        tube(steelMat, 0.078, [x, -0.055, z - 0.08], [x, -0.055, z + 0.08]);
       }
-      const rail = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 18, .018, 7, false);
-      this.mesh.add(new THREE.Mesh(rail, darkMat));
+      box(bodyMat, side * 1.46, 1.25, 0.52, 2.07, 0.14, 0.94).rotation.z = -side * 0.055;
+      box(accentMat, side * 2.43, 1.2, 0.52, 0.16, 0.15, 0.96);
+      part(new THREE.SphereGeometry(0.074, 8, 6), side > 0 ? beaconMat : mfdMat, side * 2.51, 1.22, 0.68);
+      box(armorMat, side * 1.84, 1.04, 0.55, 0.17, 0.33, 0.62);
+      box(darkMat, side * 0.537, 2.15, -1.14, 0.09, 0.4, 0.68).rotation.z = side * 0.2;
+      for (let i = 0; i < 6; i++) {
+        box(steelMat, side * 0.59, 2.15, -1.44 + i * 0.11, 0.026, 0.37, 0.033).rotation.x = -0.25;
+      }
+      box(accentMat, side * 0.57, 1.52, -0.52, 0.045, 0.19, 0.68);
+      tube(darkMat, 0.015, [side * 0.285, 1.04, 3.27], [side * 0.285, 1.04, 3.99]);
     }
 
     // Recessed analog instruments below the pilot's sightline.
     const dash = new THREE.Group();
-    dash.position.set(0, 1.36, 1.96);
+    dash.position.set(0, 1.86, 1.34);
     dash.rotation.x = 0.28;
+    dash.scale.setScalar(0.67);
+    box(darkMat, 0, 1.52, 1.37, 0.89, 0.54, 0.24);
     const panel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.29, 0.13), armorMat);
     const visor = new THREE.Mesh(new THREE.BoxGeometry(1.43, 0.055, 0.22), darkMat);
     visor.position.set(0, 0.153, -0.027);
@@ -928,161 +923,31 @@ export class HelicopterVehicle extends BaseVehicle {
     batchRigidParts(dash);
     this.mesh.add(dash);
 
-    // 3. Exposed Chrome Dorsal Turbomeca Artouste Turboshaft Engine!
-    const turbine = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.92, 16).rotateX(Math.PI / 2), steelMat);
-    turbine.position.set(0, 2.64, -1.15);
-    turbine.castShadow = true;
-    const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.32, 1.7), bodyMat);
-    engineDeck.position.set(0, 2.38, -1.05);
-    const intakeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.32, 12).rotateX(Math.PI / 2), darkMat);
-    intakeBell.position.set(0, 2.64, -0.14);
-    const exhaustPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.78, 12).rotateX(Math.PI / 2), darkMat);
-    exhaustPipe.position.set(0.16, 2.6, -2.34);
-    exhaustPipe.rotation.y = -0.22;
-    this.mesh.add(turbine, engineDeck, intakeBell, exhaustPipe);
-
-    // 4. Iconic Alouette III Open Triangular Steel Lattice Tail Boom!
-    const boomRootPts = [
-      new THREE.Vector3(-0.52, 1.52, -1.05),
-      new THREE.Vector3(0.52, 1.52, -1.05),
-      new THREE.Vector3(0, 2.28, -1.05),
-    ];
-    const boomTipPts = [
-      new THREE.Vector3(-0.12, 1.72, -7.25),
-      new THREE.Vector3(0.12, 1.72, -7.25),
-      new THREE.Vector3(0, 1.98, -7.25),
-    ];
-
-    const addStrut = (a, b, radius = 0.042, mat = bodyMat) => {
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const len = dir.length();
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 6), mat);
-      cyl.position.copy(a).add(b).multiplyScalar(0.5);
-      cyl.quaternion.setFromUnitVectors(UP, dir.normalize());
-      cyl.castShadow = true;
-      this.mesh.add(cyl);
-    };
-
-    for (let k = 0; k < 3; k++) {
-      addStrut(boomRootPts[k], boomTipPts[k], 0.048, bodyMat);
-    }
-    const bays = 6;
-    for (let i = 0; i <= bays; i++) {
-      const f = i / bays;
-      const p0 = boomRootPts[0].clone().lerp(boomTipPts[0], f);
-      const p1 = boomRootPts[1].clone().lerp(boomTipPts[1], f);
-      const p2 = boomRootPts[2].clone().lerp(boomTipPts[2], f);
-      addStrut(p0, p1, 0.028, steelMat);
-      addStrut(p1, p2, 0.028, steelMat);
-      addStrut(p2, p0, 0.028, steelMat);
-      if (i < bays) {
-        const fNext = (i + 1) / bays;
-        const n0 = boomRootPts[0].clone().lerp(boomTipPts[0], fNext);
-        const n1 = boomRootPts[1].clone().lerp(boomTipPts[1], fNext);
-        const n2 = boomRootPts[2].clone().lerp(boomTipPts[2], fNext);
-        addStrut(p0, n2, 0.022, steelMat);
-        addStrut(p1, n2, 0.022, steelMat);
-        addStrut(p0, n1, 0.022, steelMat);
-      }
-    }
-
-    // Mid-boom horizontal stabilizer with vertical endplate fins + ventral tail guard skid
-    const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.07, 0.56), accentMat);
-    hStab.position.set(0, 1.82, -5.35);
-    this.mesh.add(hStab);
-    for (const sx of [-1.18, 1.18]) {
-      const tipFin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.58, 0.52), accentMat);
-      tipFin.position.set(sx, 1.88, -5.35);
-      this.mesh.add(tipFin);
-    }
-    addStrut(new THREE.Vector3(0, 1.65, -6.5), new THREE.Vector3(0, 1.12, -7.25), 0.032, steelMat);
-
-    // Tall swept vertical tail fin + gearbox fairing
-    const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.82, 0.98), bodyMat);
-    vFin.position.set(0, 2.38, -7.25);
-    vFin.rotation.x = 0.22;
-    const finBand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.34, 0.88), accentMat);
-    finBand.position.set(0, 2.74, -7.32);
-    finBand.rotation.x = 0.22;
-    this.mesh.add(vFin, finBand);
-
-    // 5. Signature Alouette III Tricycle Wheeled Landing Gear + Oleo Struts!
-    const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.16, 12).rotateZ(Math.PI / 2);
-    addStrut(new THREE.Vector3(0, 0.88, 2.02), new THREE.Vector3(0, 0.26, 2.15), 0.04, steelMat);
-    const noseWheel = new THREE.Mesh(wheelGeo, darkMat);
-    noseWheel.position.set(0, 0.24, 2.15);
-    this.mesh.add(noseWheel);
-    for (const sx of [-1, 1]) {
-      addStrut(new THREE.Vector3(sx * 0.78, 0.98, 0.1), new THREE.Vector3(sx * 1.48, 0.3, -0.05), 0.048, steelMat);
-      addStrut(new THREE.Vector3(sx * 0.78, 1.42, -0.25), new THREE.Vector3(sx * 1.48, 0.3, -0.05), 0.036, steelMat);
-      const mainW = new THREE.Mesh(wheelGeo, darkMat);
-      mainW.scale.setScalar(1.18);
-      mainW.position.set(sx * 1.54, 0.28, -0.05);
-      this.mesh.add(mainW);
-    }
-
-    // 6. Underbelly M134 6-Barrel Rotary Minigun + Side Rocket Pods!
-    const gunMount = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.22, 10), darkMat);
-    gunMount.position.set(0, 0.68, 0.95);
-    const gunHousing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.56), darkMat);
-    gunHousing.position.set(0, 0.52, 1.05);
-    this.mesh.add(gunMount, gunHousing);
-
+    // Chin turret and six rotating barrels.
+    part(new THREE.SphereGeometry(0.32, 16, 10), armorMat, 0, 0.63, 2.9).scale.y = 0.85;
     this.minigunBarrel = new THREE.Group();
-    this.minigunBarrel.position.set(0, 0.5, 1.65);
-    for (let b = 0; b < 6; b++) {
-      const ang = (b / 6) * Math.PI * 2;
-      const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.15, 6).rotateX(Math.PI / 2), steelMat);
-      brl.position.set(Math.cos(ang) * 0.068, Math.sin(ang) * 0.068, 0.32);
-      this.minigunBarrel.add(brl);
+    this.minigunBarrel.position.set(0, 0.57, 3.06);
+    for (let i = 0; i < 6; i++) {
+      const x = Math.cos(i * Math.PI / 3) * 0.061, y = Math.sin(i * Math.PI / 3) * 0.061;
+      tube(steelMat, 0.022, [x, y, 0], [x, y, 0.78], this.minigunBarrel);
     }
-    this.mesh.add(this.minigunBarrel);
-
-    for (const sx of [-1.42, 1.42]) {
-      addStrut(new THREE.Vector3(sx * 0.58, 1.12, 0.25), new THREE.Vector3(sx, 1.12, 0.25), 0.05, darkMat);
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.38, 12).rotateX(Math.PI / 2), armorMat);
-      pod.position.set(sx, 1.08, 0.38);
-      const podCap = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.18, 12).rotateX(Math.PI / 2), accentMat);
-      podCap.position.set(sx, 1.08, 0.72);
-      this.mesh.add(pod, podCap);
-    }
-
-    // 7. Signature 3-Blade Main Rotor (with yellow safety tips!) + 3-Blade Tail Rotor!
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.72, 12), steelMat);
-    mast.position.set(0, 2.86, 0.18);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.18, 14), darkMat);
-    hub.position.set(0, 3.24, 0.18);
-    this.mesh.add(mast, hub);
-
+    for (const z of [0.16, 0.65]) tube(darkMat, 0.092, [0, 0, z], [0, 0, z + 0.076], this.minigunBarrel);
+    body.add(this.minigunBarrel);
+    tube(steelMat, 0.095, [0, 2.55, -0.4], [0, 3.26, -0.4]);
+    tube(armorMat, 0.24, [0, 2.71, -0.4], [0, 2.8, -0.4]);
     this.mainRotor = new THREE.Group();
-    this.mainRotor.position.set(0, 3.3, 0.18);
-    for (let i = 0; i < 3; i++) {
-      const ang = (i / 3) * Math.PI * 2;
-      const bladeWrap = new THREE.Group();
-      bladeWrap.rotation.y = ang;
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.036, 5.2), darkMat);
-      blade.position.z = 2.65;
-      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.04, 0.42), tipStripeMat);
-      tip.position.z = 4.98;
-      bladeWrap.add(blade, tip);
-      this.mainRotor.add(bladeWrap);
-    }
-    this.mesh.add(this.mainRotor);
-
+    this.mainRotor.position.set(0, 3.19, -0.4);
     this.tailRotor = new THREE.Group();
-    this.tailRotor.position.set(0.18, 2.38, -7.28);
-    for (let i = 0; i < 3; i++) {
-      const ang = (i / 3) * Math.PI * 2;
-      const tbWrap = new THREE.Group();
-      tbWrap.rotation.x = ang;
-      const tb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.92, 0.12), darkMat);
-      tb.position.y = 0.46;
-      const tTip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.125), tipStripeMat);
-      tTip.position.y = 0.84;
-      tbWrap.add(tb, tTip);
-      this.tailRotor.add(tbWrap);
+    this.tailRotor.position.set(0.22, 2.56, -7.35);
+    tube(steelMat, 0.088, [-0.14, 2.56, -7.35], [0.29, 2.56, -7.35]);
+    for (const side of [-1, 1]) {
+      box(steelMat, side * 0.39, 0, 0, 0.81, 0.11, 0.16, this.mainRotor);
+      box(darkMat, side * 3.34, 0, 0, 5.49, 0.06, 0.37, this.mainRotor);
+      box(tipStripeMat, side * 6.11, 0, 0, 0.22, 0.067, 0.38, this.mainRotor);
+      box(darkMat, 0, side * 0.56, 0, 0.05, 1.11, 0.16, this.tailRotor);
+      box(tipStripeMat, 0, side * 1.06, 0, 0.054, 0.095, 0.17, this.tailRotor);
     }
-    this.mesh.add(this.tailRotor);
+    body.add(this.mainRotor, this.tailRotor);
   }
 
   _buildOrbitMarker() {
@@ -1127,7 +992,7 @@ export class HelicopterVehicle extends BaseVehicle {
    * Computes directional pilot shielding for bullets hitting the helicopter pilot directly:
    * - From underneath (belly armor plate): blocks 85% of damage (deflects into hull with clank!)
    * - From front/sides low: light 30% shielding
-   * - Direct through upper panoramic glass bubble: full damage to pilot!
+   * - Direct through upper canopy: full damage to pilot!
    */
   getPilotDamageMultiplier(rayDirWorld) {
     const invQ = this.mesh.quaternion.clone().invert();
@@ -1332,9 +1197,9 @@ export class HelicopterVehicle extends BaseVehicle {
     const inFlir = pilot.isPlayer && this.isScopedGunnerActive();
     const muzzle = inFlir
       ? new THREE.Vector3(this.position.x, this.position.y - 1.55, this.position.z)
-      : new THREE.Vector3(0, 0.5, 2.2).applyQuaternion(this.mesh.quaternion).add(this.position);
+      : new THREE.Vector3(0, 0.57, 3.84).applyQuaternion(this.mesh.quaternion).add(this.position);
 
-    const spread = inFlir ? 0.014 : 0.024;
+    const spread = inFlir ? 0.007 : 0.012;
     let dir;
     if (aimPoint) {
       dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
@@ -1351,11 +1216,11 @@ export class HelicopterVehicle extends BaseVehicle {
     engine.projectiles.fireHitscan({
       origin: muzzle,
       direction: dir,
-      maxRange: 300,
+      maxRange: 375,
       damage: 19, // 16.67 rps * 19 = ~317 DPS crisp & smooth!
-      falloffStart: 100,
-      falloffEnd: 260,
-      minDamageMult: 0.45,
+      falloffStart: 125,
+      falloffEnd: 325,
+      minDamageMult: 0.6,
       owner: pilot,
       weaponName: 'M134 Minigun',
       color: Math.random() < 0.5 ? 0xfef08a : 0x86efac,

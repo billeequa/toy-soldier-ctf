@@ -1,3 +1,4 @@
+import { blastDamageFactor } from './Blast.js';
 import { damageAtRange } from '../registries/weapons.js';
 import * as THREE from '#three';
 
@@ -54,9 +55,9 @@ export class ProjectileManager {
     damage,
     vehicleDamage,
     antiArmor = false,
-    falloffStart = 60,
-    falloffEnd = 160,
-    minDamageMult = 0.45,
+    falloffStart = 75,
+    falloffEnd = 200,
+    minDamageMult = 0.6,
     falloffExponent = 1,
     owner,
     weaponName,
@@ -675,7 +676,7 @@ export class ProjectileManager {
         if (frag && engine.terrain.traceCover(e.pos, center.clone().sub(e.pos).normalize(), dist)) continue;
         const falloff = frag ? 1 - THREE.MathUtils.smoothstep(dist, 1.25, e.blastRadius)
           : 1 - (dist / e.blastRadius) * 0.72;
-        const dmg = e.damage * falloff * (isSelf ? 0.35 : 1.0);
+        const dmg = e.damage * blastDamageFactor(falloff) * (isSelf ? 0.35 : 1.0);
         const kb = center.sub(e.pos).normalize().multiplyScalar(12 * falloff);
         kb.y = Math.max(kb.y, 7 * falloff);
         s.takeDamage(dmg, e.owner, e.weaponName, kb, engine);
@@ -691,7 +692,7 @@ export class ProjectileManager {
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
         if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center)) continue;
         const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
-        v.takeDamage((e.vehicleDamage ?? e.damage * 1.25) * falloff, e.owner, e.weaponName, engine, true, e.antiArmor);
+        v.takeDamage((e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff), e.owner, e.weaponName, engine, true, e.antiArmor);
       }
     }
 

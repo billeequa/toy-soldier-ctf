@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -77,6 +77,8 @@ export class Replica {
       if (killed) e.effects.spawnBody(s.position, s.visualYaw, s.team, e.terrain);
       s.vehicle = null; s.carryingFlag = null;
       if (first || previousGeneration !== s.spawnGeneration || s.rig.root.position.distanceTo(s.position) > 14) {
+        s.rig.gait = null;
+        s.animPhase = data.animPhase ?? 0;
         s.rig.root.position.copy(s.position);
       }
       if (local) e.player = s;
@@ -97,6 +99,7 @@ export class Replica {
       this.targets.set(v.id, quat(data.rotation));
       v.occupants = data.occupants.map(id => soldierMap.get(id) ?? null);
       v.occupants.forEach((s, seat) => { if (s) { s.vehicle = v; s.seatIndex = seat; } });
+      v.syncTeamVisuals();
       v.mesh.visible = v.alive && !(v.occupants[0] === e.player && v.type === 'helicopter' && v.isScopedGunnerActive());
       if (v.type === 'tank') v._syncMesh();
       if (v.aftTurret && data.aftYaw !== undefined) v.aftTurret.rotation.y = data.aftYaw;
@@ -123,7 +126,8 @@ export class Replica {
       f.carrier = soldierMap.get(data.carrier) ?? null;
       if (f.carrier) {
         f.carrier.carryingFlag = f;
-        if (f.mesh.parent !== f.carrier.rig.flagMount) f.carrier.rig.flagMount.add(f.mesh);
+        const mount = f.carrier.vehicle?.flagMount ?? f.carrier.rig.flagMount;
+        if (f.mesh.parent !== mount) mount.add(f.mesh);
         f.mesh.position.set(0,0,0); f.mesh.scale.setScalar(0.65);
       } else {
         if (f.mesh.parent !== e.scene) e.scene.add(f.mesh);
@@ -191,7 +195,7 @@ export class Replica {
     const ammo = { ...p.ammo }, reserve = { ...p.reserveAmmo };
     const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, grenadeCooldown: p.grenadeCooldown, skyPulseCooldown: p.skyPulseCooldown };
     p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, input.isMouseDown(2)), e.terrain,
-      { ...this.silent, cameraRig: rig, camera: e.camera });
+      { ...this.silent, predictMovementOnly: true, cameraRig: rig, camera: e.camera });
     Object.assign(p, combat); p.ammo = ammo; p.reserveAmmo = reserve;
     input.endFrame();
   }
@@ -287,11 +291,13 @@ export class Replica {
       const a = s.rig.root.rotation.y;
       s.rig.root.rotation.y += Math.atan2(Math.sin(s.visualYaw - a), Math.cos(s.visualYaw - a)) * interpolate;
       if (visible) {
-        const sin = Math.sin(s.visualYaw), cos = Math.cos(s.visualYaw);
+        const sin = Math.sin(s.rig.root.rotation.y), cos = Math.cos(s.rig.root.rotation.y);
         const bedGunner = s.seatIndex === 1 && (s.vehicle?.type === 'jeep' || s.vehicle?.type === 'aa_truck');
-        s.weaponMesh.visible = !bedGunner;
+        s.weaponMesh.visible = !bedGunner && s.vehicle?.type !== 'helicopter';
         const state = {
-          ground: s.onGround && local ? { terrain: e.terrain, position: s.position, sin, cos } : null,
+          ground: s.onGround && !s.vehicle && (local || e.camera.position.distanceToSquared(s.position) < 28 ** 2)
+            ? { terrain: e.terrain, position: s.rig.root.position, sin, cos } : null,
+          firing: local && e.input.isMouseDown(0),
           sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: local && e.input.isMouseDown(2),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
@@ -302,6 +308,14 @@ export class Replica {
       s._updateOverheadBar(e.camera);
     }
     for (const v of e.vehicles) {
+      if (v.type === 'tank' && v.alive) {
+        const dx = v.position.x - v.mesh.position.x, dz = v.position.z - v.mesh.position.z;
+        const distance = (Math.sin(v.yaw) * dx + Math.cos(v.yaw) * dz) * interpolate;
+        const turn = v.yaw - v.mesh.rotation.y;
+        if (Math.abs(distance) > 0.0001 || Math.abs(Math.sin(turn)) > 0.0001) {
+          v._updateTracks(distance, Math.sin(turn) * 1.8 * interpolate);
+        }
+      }
       v.mesh.position.lerp(v.position, interpolate);
       const target = this.targets.get(v.id);
       if (target) v.mesh.quaternion.slerp(target, interpolate);

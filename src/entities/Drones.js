@@ -1,3 +1,4 @@
+import { blastDamageFactor } from './Blast.js';
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
@@ -308,7 +309,7 @@ export class DroneManager {
           const falloff = 1 - (dist / blastRadius) * 0.7;
           const kb = center.sub(drone.position).normalize().multiplyScalar(14 * falloff);
           kb.y = Math.max(kb.y, 8 * falloff);
-          s.takeDamage(blastDamage * falloff * (isSelf ? 0.35 : 1.0), drone.operator, label, kb, engine);
+          s.takeDamage(blastDamage * blastDamageFactor(falloff) * (isSelf ? 0.35 : 1.0), drone.operator, label, kb, engine);
         }
       }
 
@@ -319,7 +320,7 @@ export class DroneManager {
         if (dist <= blastRadius + v.hitRadius) {
           if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
-          v.takeDamage(vehDamage * falloff, drone.operator, label, engine, true, isDelta);
+          v.takeDamage(vehDamage * blastDamageFactor(falloff), drone.operator, label, engine, true, isDelta);
         }
       }
     } else {

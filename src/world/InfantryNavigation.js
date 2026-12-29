@@ -44,6 +44,7 @@ export class InfantryNavigation {
   constructor(terrain) {
     this.terrain = terrain;
     this.limit = terrain.halfSize - 6;
+    this.searchBudget = Math.ceil(4400 * (terrain.mapDef.scale ?? 1) ** 2);
     this.width = Math.floor(this.limit * 2 / CELL) + 1;
     const size = this.width ** 2;
     this.heights = new Float32Array(size);
@@ -140,7 +141,7 @@ export class InfantryNavigation {
     let closestDistance = estimate(this._x(start), this._z(start));
 
     // Bound any one search, and return reachable progress when a goal is temporarily blocked.
-    for (let visited = 0; pending.items.length && visited < 4400; visited++) {
+    for (let visited = 0; pending.items.length && visited < this.searchBudget; visited++) {
       const { id, cost } = pending.pop();
       if (cost !== scores.get(id)) continue;
       const x = this._x(id);

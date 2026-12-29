@@ -40,7 +40,7 @@ export class TankVehicle extends BaseVehicle {
 
   _buildMesh() {
     const surface = getMilitaryMetalTextures();
-    // Cast-steel military Sherman armor (neutral drab when unoccupied, team-colored when crewed!)
+    // Cast-steel military M60 Patton armor (neutral drab when unoccupied, team-colored when crewed!)
     const paint = this._registerTeamMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x626660,
@@ -60,7 +60,6 @@ export class TankVehicle extends BaseVehicle {
       new THREE.MeshStandardMaterial({ color: 0x9ca3a8, roughness: 0.38, metalness: 0.3 }),
       { neutral: 0x9ca3a8, blue: 0x38bdf8, red: 0xf97316 }
     );
-    const starPaint = new THREE.MeshStandardMaterial({ color: 0xeae5cf, roughness: 0.65 });
     const lampGlow = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
     const mesh = (parent, geo, material, x, y, z) => {
       const part = new THREE.Mesh(geo, material);
@@ -72,142 +71,116 @@ export class TankVehicle extends BaseVehicle {
     };
     const box = (parent, material, w, h, l, x, y, z) =>
       mesh(parent, new THREE.BoxGeometry(w, h, l), material, x, y, z);
-    box(this.mesh, fittings, 2.95, 0.72, 5.62, 0, 0.87, -0.06);
-
-    // The angled prow, high hull, paired bogies and rounded turret define the silhouette.
-    const hullOutline = new THREE.Shape();
-    hullOutline.moveTo(-3.03, 1.11);
-    hullOutline.lineTo(2.92, 1.11);
-    hullOutline.lineTo(2.94, 1.68);
-    hullOutline.lineTo(1.76, 2.25);
-    hullOutline.lineTo(-2.84, 2.25);
-    hullOutline.closePath();
-    const upperHull = new THREE.ExtrudeGeometry(hullOutline, { depth: 3.15, bevelSize: 0.13, bevelThickness: 0.13, bevelSegments: 2 });
-    upperHull.rotateY(-Math.PI / 2);
-    mesh(this.mesh, upperHull, paint, 1.575, 0, 0);
-
-    for (const side of [-1, 1]) {
-      const trackFrame = box(this.mesh, steel, 0.60, 0.83, 4.85, side * 1.79, 0.77, 0);
-      trackFrame.castShadow = false;
-      box(this.mesh, paint, 0.49, 0.12, 5.09, side * 1.82, 1.51, -0.08);
-      for (let bogie = 0; bogie < 3; bogie++) {
-        box(this.mesh, fittings, 0.28, 0.28, 0.65, side * 2.07, 0.85, -1.35 + bogie * 1.35);
-      }
-      box(this.mesh, marking, 0.025, 0.17, 0.87, side * 1.711, 1.91, -1.46);
-      box(this.mesh, steel, 0.32, 0.17, 0.27, side * 1.18, 1.73, 2.45);
+    this.mesh.name = 'M60 Patton';
+    const hull = this.mesh;
+    const lens = new THREE.MeshStandardMaterial({ color: 0x496879, metalness: 0.34, roughness: 0.17 });
+    const tube = (parent, mat, radius, length, x, y, z) =>
+      mesh(parent, new THREE.CylinderGeometry(radius, radius, length, 14).rotateX(Math.PI / 2), mat, x, y, z);
+    // Low, straight glacis with a pronounced lower return and central driver's hatch.
+    const profile = new THREE.Shape();
+    profile.moveTo(-3.12, 0.86);
+    for (const [z, y] of [[-2.74, 0.49], [2.55, 0.49], [3.35, 1.14], [1.67, 1.87], [-2.98, 1.87]]) {
+      profile.lineTo(z, y);
     }
-
-    const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.29, 14).rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.045, 10).rotateZ(Math.PI / 2);
-    const wheels = new THREE.InstancedMesh(wheelGeo, fittings, 16);
-    const hubs = new THREE.InstancedMesh(hubGeo, paint, 16);
-    let index = 0;
+    profile.closePath();
+    const upperHull = new THREE.ExtrudeGeometry(profile, {
+      depth: 2.86, bevelSize: 0.075, bevelThickness: 0.075, bevelSegments: 2,
+    }).rotateY(-Math.PI / 2);
+    mesh(hull, upperHull, paint, 1.43, 0, 0);
+    mesh(hull, new THREE.CylinderGeometry(0.39, 0.41, 0.12, 16), fittings, 0, 1.92, 1.61);
+    for (const x of [-0.22, 0, 0.22]) box(hull, steel, 0.16, 0.10, 0.12, x, 2, 1.85);
     for (const side of [-1, 1]) {
-      for (const z of [-2.36, -1.67, -1.09, -0.29, 0.29, 1.09, 1.67, 2.36]) {
-        const sprocket = Math.abs(z) > 2;
-        this._dummy.scale.set(1, sprocket ? 1.2 : 1, sprocket ? 1.2 : 1);
-        this._dummy.position.set(side * 1.96, sprocket ? 0.75 : 0.52, z);
-        this._dummy.updateMatrix();
-        wheels.setMatrixAt(index, this._dummy.matrix);
-        this._dummy.scale.setScalar(1);
-        this._dummy.position.x = side * 2.125;
-        this._dummy.updateMatrix();
-        hubs.setMatrixAt(index++, this._dummy.matrix);
+      box(hull, steel, 0.5, 0.55, 4.9, side * 1.69, 0.79, 0);
+      box(hull, paint, 0.86, 0.105, 5.58, side * 1.81, 1.47, 0);
+      for (const z of [-2.17, -1.07, 0.03, 1.13]) {
+        box(hull, paint, 0.64, 0.31, 1.055, side * 1.81, 1.68, z);
+        box(hull, fittings, 0.675, 0.04, 1.06, side * 1.81, 1.83, z);
+        box(hull, steel, 0.04, 0.095, 0.14, side * 2.14, 1.77, z);
+      }
+      box(hull, marking, 0.034, 0.12, 0.8, side * 2.14, 1.63, 1.13);
+      box(hull, fittings, 0.75, 0.12, 0.65, side * 1.8, 1.35, 2.94).rotation.x = 0.44;
+      for (const x of [1.65, 1.92]) {
+        tube(hull, steel, 0.127, 0.23, side * x, 1.62, 2.56);
+        tube(hull, lampGlow, 0.096, 0.025, side * x, 1.62, 2.68);
+      }
+      box(hull, fittings, 0.68, 0.056, 0.38, side * 1.79, 1.76, 2.59);
+      box(hull, steel, 0.15, 0.18, 0.33, side * 1.19, 1.15, 3.32);
+      box(hull, steel, 1.29, 0.82, 0.16, side * 0.71, 1.35, -3.095);
+      for (let i = 0; i < 9; i++) {
+        box(hull, fittings, 1.27, 0.041, 0.08, side * 0.71, 1.03 + 0.085 * i, -3.19);
+        box(hull, fittings, 1.1, 0.07, 0.06, side * 0.68, 1.96, -2.84 + 0.13 * i);
       }
     }
-    wheels.castShadow = true;
-    wheels.instanceMatrix.needsUpdate = hubs.instanceMatrix.needsUpdate = true;
-    this.mesh.add(wheels, hubs);
-    this.treads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.13, 0.40), tread, TREAD_COUNT * 2);
+    // Six evenly spaced road wheels between the raised sprocket and idler.
+    for (const side of [-1, 1]) {
+      for (const z of [-2.36, -1.7, -1.02, -0.34, 0.34, 1.02, 1.7, 2.36]) {
+        const end = Math.abs(z) > 2, y = end ? 0.78 : 0.515;
+        const radius = end ? 0.385 : 0.331;
+        for (const [r, depth, x, mat] of [[radius, 0.5, 1.83, tread], [radius * 0.81, 0.075, 2.1, paint],
+          [radius * 0.57, 0.048, 2.14, fittings], [radius * 0.31, 0.066, 2.18, paint]]) {
+          mesh(hull, new THREE.CylinderGeometry(r, r, depth, 16).rotateZ(Math.PI / 2), mat, side * x, y, z);
+        }
+      }
+      for (const z of [-1.38, 0, 1.38]) {
+        mesh(hull, new THREE.CylinderGeometry(0.15, 0.15, 0.36, 12).rotateZ(Math.PI / 2), fittings, side * 1.9, 1.12, z);
+      }
+    }
+    this.treads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.72, 0.13, TRACK_LOOP / TREAD_COUNT + 0.004), tread, TREAD_COUNT * 2);
     this.treads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.treads.castShadow = true;
     this.treads.frustumCulled = false;
-    this.mesh.add(this.treads);
+    hull.add(this.treads);
 
-    // Cast rounded Sherman transmission nose cover, tow shackles, armored visors, headlamp guards & engine deck grilles!
-    const transNose = mesh(this.mesh, new THREE.CylinderGeometry(0.46, 0.46, 3.12, 14).rotateZ(Math.PI / 2), fittings, 0, 1.24, 2.86);
-    transNose.scale.set(1, 0.85, 0.9);
+    const turret = this.turret = new THREE.Group();
+    turret.position.set(0, 2, 0.08);
+    hull.add(turret);
+    mesh(turret, new THREE.CylinderGeometry(1.27, 1.34, 0.19, 24), fittings, 0, 0.03, 0);
+    // Cast cheeks taper toward the mantlet. Broaden the rear into a bustle.
+    const casting = new THREE.LatheGeometry([[0, 0], [1.22, 0], [1.46, 0.23], [1.5, 0.52],
+      [1.37, 0.81], [1.08, 1.04], [0.74, 1.12], [0, 1.12]].map(([r, y]) => new THREE.Vector2(r, y)), 32);
+    const pos = casting.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      pos.setXYZ(i, pos.getX(i) * (1 - 0.19 * Math.max(0, z)), pos.getY(i), z * 1.26 - 0.15);
+    }
+    casting.computeVertexNormals();
+    mesh(turret, casting, paint, 0, 0, 0);
     for (const side of [-1, 1]) {
-      box(this.mesh, steel, 0.14, 0.22, 0.36, side * 1.15, 1.32, 3.18); // heavy front tow shackles
-      mesh(this.mesh, new THREE.CylinderGeometry(0.11, 0.11, 0.14, 10).rotateX(Math.PI / 2), steel, side * 1.18, 1.88, 2.48);
-      mesh(this.mesh, new THREE.CylinderGeometry(0.08, 0.08, 0.04, 10).rotateX(Math.PI / 2), lampGlow, side * 1.18, 1.88, 2.56);
-      // Side armored stowage boxes & spare track links bolted onto hull flanks
-      box(this.mesh, fittings, 0.28, 0.34, 1.15, side * 1.72, 1.92, -1.65);
-      box(this.mesh, tread, 0.1, 0.48, 0.95, side * 1.66, 1.84, 1.05);
+      mesh(turret, new THREE.CylinderGeometry(0.18, 0.18, 0.46, 12).rotateZ(Math.PI / 2), paint, side * 1.33, 0.71, 0);
+      tube(turret, lens, 0.103, 0.12, side * 1.47, 0.71, 0.16);
+      box(turret, marking, 0.045, 0.18, 0.55, side * 1.46, 0.46, -0.58);
+      box(turret, steel, 0.045, 0.54, 0.045, side * 1.07, 0.53, -2.1);
+      box(turret, steel, 0.05, 0.05, 0.94, side * 1.07, 0.79, -1.64);
+      box(turret, fittings, 0.68, 0.38, 0.42, side * 0.66, 0.5, -1.81);
     }
-    // Armored driver & bow-gunner hatches + engine deck cooling louvers + twin rear exhaust pipes
-    for (const sx of [-0.62, 0.62]) {
-      mesh(this.mesh, new THREE.CylinderGeometry(0.32, 0.34, 0.12, 12), fittings, sx, 2.31, 1.32);
-      mesh(this.mesh, new THREE.CylinderGeometry(0.09, 0.09, 0.72, 10).rotateX(Math.PI / 2), steel, sx * 1.1, 1.72, -3.05);
+    for (const y of [0.29, 0.55, 0.79]) box(turret, steel, 2.19, 0.045, 0.045, 0, y, -2.1);
+    mesh(turret, new THREE.CylinderGeometry(0.011, 0.024, 2.05, 6), steel, 0.95, 1.76, -1.17);
+    // Loader hatch and the tall enclosed commander's machine gun cupola.
+    mesh(turret, new THREE.CylinderGeometry(0.34, 0.38, 0.095, 16), fittings, 0.53, 1.13, -0.38);
+    for (const [y, r, h, mat] of [[1.1, 0.49, 0.19, fittings], [1.25, 0.43, 0.15, lens], [1.38, 0.46, 0.16, paint]]) {
+      mesh(turret, new THREE.CylinderGeometry(r, r, h, 16), mat, -0.53, y, -0.46);
     }
-    box(this.mesh, steel, 2.2, 0.08, 1.25, 0, 2.28, -1.95);
-
-    for (let i = 0; i < 9; i++) box(this.mesh, tread, 1.94, 0.056, 0.062, 0, 2.342, -2.45 + 0.125 * i);
-    // Spare recovery log strapped across the rear plate.
-    const log = new THREE.MeshStandardMaterial({ color: 0x795537, roughness: 0.96 });
-    mesh(this.mesh, new THREE.CylinderGeometry(0.145, 0.16, 3.14, 10).rotateZ(Math.PI / 2), log, 0, 1.21, -3.14);
-    for (const side of [-1, 1]) {
-      mesh(this.mesh, new THREE.CylinderGeometry(0.166, 0.166, 0.11, 10).rotateZ(Math.PI / 2), steel, side * 1.04, 1.21, -3.14);
-    }
-
-    this.turret = new THREE.Group();
-    this.turret.position.set(0, 2.32, -0.33);
-    this.mesh.add(this.turret);
-    mesh(this.turret, new THREE.CylinderGeometry(1.24, 1.34, 0.25, 24), fittings, 0, -0.03, 0);
-    const crown = mesh(this.turret, new THREE.SphereGeometry(1, 24, 16), paint, 0, 0.56, -0.02);
-    crown.scale.set(1.39, 0.76, 1.63);
-    box(this.turret, paint, 1.58, 0.49, 0.87, 0, 0.51, -1.20);
-    mesh(this.turret, new THREE.CylinderGeometry(0.45, 0.49, 0.29, 16), fittings, 0.57, 1.17, -0.50);
-    mesh(this.turret, new THREE.CylinderGeometry(0.43, 0.45, 0.08, 14), paint, 0.57, 1.345, -0.50);
-    // Pintle-mounted M2 .50-cal AA Machine Gun + ammo box + whip radio antenna on turret!
-    mesh(this.turret, new THREE.CylinderGeometry(0.032, 0.04, 0.34, 8), steel, 0.22, 1.36, -0.82);
-    box(this.turret, steel, 0.14, 0.16, 0.52, 0.22, 1.54, -0.66);
-    mesh(this.turret, new THREE.CylinderGeometry(0.026, 0.032, 0.82, 8).rotateX(Math.PI / 2), steel, 0.22, 1.56, -0.08);
-    box(this.turret, fittings, 0.14, 0.16, 0.22, 0.36, 1.52, -0.68);
-    mesh(this.turret, new THREE.CylinderGeometry(0.01, 0.02, 2.35, 6), steel, -0.82, 2.15, -1.25);
-    box(this.mesh, fittings, 0.62, 0.31, 0.81, -0.76, 2.36, -1.49);
-    box(this.mesh, fittings, 0.62, 0.31, 0.81, 0.75, 2.36, -1.49);
-
-    const star = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const angle = i * Math.PI / 5 + Math.PI / 2;
-      const radius = i % 2 === 0 ? 0.44 : 0.18;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      if (i === 0) star.moveTo(x, y);
-      else star.lineTo(x, y);
-    }
-    star.closePath();
-    const emblem = new THREE.ShapeGeometry(star);
-    const prowStar = new THREE.Mesh(emblem, starPaint);
-    prowStar.position.set(0, 2.02, 2.48);
-    prowStar.rotation.x = -1.05;
-    this.mesh.add(prowStar);
-    for (const side of [-1, 1]) {
-      const sideStar = new THREE.Mesh(emblem, starPaint);
-      sideStar.position.set(side * 1.72, 1.85, 0.39);
-      sideStar.rotation.y = side * Math.PI / 2;
-      sideStar.scale.setScalar(0.76);
-      this.mesh.add(sideStar);
-    }
-    const turretStar = new THREE.Mesh(emblem, starPaint);
-    turretStar.rotation.x = -Math.PI / 2;
-    turretStar.position.set(-0.40, 1.26, -0.25);
-    this.turret.add(turretStar);
-
+    mesh(turret, new THREE.SphereGeometry(0.45, 16, 10), paint, -0.53, 1.44, -0.46).scale.y = 0.46;
+    box(turret, fittings, 0.28, 0.24, 0.48, -0.53, 1.43, -0.035);
+    tube(turret, steel, 0.04, 1, -0.53, 1.44, 0.69);
     this.gunPivot = new THREE.Group();
-    this.gunPivot.position.set(0, 0.53, 1.19);
-    this.turret.add(this.gunPivot);
-    box(this.gunPivot, fittings, 1.47, 0.66, 0.41, 0, 0, 0.13);
+    this.gunPivot.position.set(0, 0.53, 1.24);
+    turret.add(this.gunPivot);
+    const pivot = this.gunPivot;
+    box(pivot, fittings, 1.18, 0.7, 0.64, 0, 0, 0.27);
+    tube(pivot, paint, 0.28, 0.56, 0, 0, 0.63);
+    tube(pivot, steel, 0.049, 0.72, -0.45, 0.04, 0.5);
+    box(pivot, paint, 0.67, 0.42, 0.42, 0, 0.57, 0.46);
+    box(pivot, lens, 0.57, 0.32, 0.04, 0, 0.57, 0.685);
     this.barrel = new THREE.Group();
-    this.gunPivot.add(this.barrel);
-    mesh(this.barrel, new THREE.CylinderGeometry(0.11, 0.185, 2.25, 14).rotateX(Math.PI / 2), paint, 0, 0, 1.3);
-    // Heavy baffled steel muzzle brake!
-    box(this.barrel, steel, 0.28, 0.26, 0.36, 0, 0, 2.52);
-    mesh(this.gunPivot, new THREE.CylinderGeometry(0.041, 0.055, 0.72, 10).rotateX(Math.PI / 2), steel, -0.45, 0.04, 0.5);
+    pivot.add(this.barrel);
+    mesh(this.barrel, new THREE.CylinderGeometry(0.088, 0.145, 3.66, 16).rotateX(Math.PI / 2), paint, 0, 0, 2.49);
+    tube(this.barrel, fittings, 0.17, 0.65, 0, 0, 2.4);
+    tube(this.barrel, steel, 0.103, 0.14, 0, 0, 4.27);
+    tube(this.barrel, tread, 0.067, 0.018, 0, 0, 4.345);
     this.flagMount = new THREE.Group();
-    this.flagMount.position.set(-0.65, 1.08, -0.76);
-    this.turret.add(this.flagMount);
+    this.flagMount.position.set(0.75, 1.08, -1.05);
+    turret.add(this.flagMount);
     this._syncMesh();
   }
 
@@ -237,7 +210,7 @@ export class TankVehicle extends BaseVehicle {
           z = -half + Math.sin(angle) * TRACK_RADIUS;
         }
         this._dummy.position.set(track === 0 ? -1.82 : 1.82, y, z);
-        this._dummy.rotation.x = -angle;
+        this._dummy.rotation.x = angle;
         this._dummy.updateMatrix();
         this.treads.setMatrixAt(track * TREAD_COUNT + i, this._dummy.matrix);
       }
@@ -309,7 +282,7 @@ export class TankVehicle extends BaseVehicle {
     if (!this.alive || !driver || this.cannonCooldown > 0) return false;
     this.cannonCooldown = 2.7;
     this.recoil = 0.46;
-    const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 2.42));
+    const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 4.36));
     const direction = aimPoint.clone().sub(origin).normalize();
     engine.projectiles.spawnExplosive({
       origin, velocity: direction.clone().multiplyScalar(91), owner: driver,
@@ -335,8 +308,8 @@ export class TankVehicle extends BaseVehicle {
     direction.x += (Math.random() - 0.5) * 0.014;
     direction.y += (Math.random() - 0.5) * 0.011;
     engine.projectiles.fireHitscan({
-      origin, direction, maxRange: 155, owner: driver, engine, weaponName: 'Tank Machine Gun',
-      damage: 16, falloffStart: 60, falloffEnd: 140, lightImpact: true, infantryShot: true,
+      origin, direction, maxRange: 195, owner: driver, engine, weaponName: 'Tank Machine Gun',
+      damage: 16, falloffStart: 75, falloffEnd: 175, minDamageMult: 0.6, lightImpact: true, infantryShot: true,
     });
     engine.effects.spawnMuzzleFlash(origin, direction);
     if (driver.isPlayer) engine.sound.playShot('minigun', 0.27);
@@ -369,7 +342,7 @@ export class TankVehicle extends BaseVehicle {
     const z = oldZ + Math.cos(this.yaw) * this.speed * dt;
     this.position.set(x, this.position.y, z);
     terrain.clampToWorld(this.position, 6);
-    // Sherman tanks smash right through light destructible props (crates, barrels, small trees) when rolling!
+    // M60 Patton tanks smash right through light destructible props (crates, barrels, small trees) when rolling!
     if (Math.abs(this.speed) > 3.2) {
       const hitOb = terrain.findHitObstacle(new THREE.Vector3(this.position.x, this.position.y + 1.0, this.position.z), 2.3);
       if (hitOb && !hitOb.fixed && (hitOb.kind === 'crate' || hitOb.kind === 'barrel' || hitOb.kind === 'tree')) {

@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import { FallenSoldiers } from '../src/world/FieldFigures.js';
-import { ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
+import { MusicPlayer, ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
@@ -62,6 +63,112 @@ test('idle, crouch and lateral strides have finite joints and level planted sole
   }
 });
 
+test('standing, crouching, running and sprinting have distinct poses, grounded steps and recovery', t => {
+  const { player } = newMatch(t);
+  const rig = player.rig;
+  const sample = state => player.modelDef.motionProfile.animate(rig, state, 1 / 120);
+  const state = { animPhase: 0, moveRatio: 0, onGround: true, velY: 0, pitch: 0 };
+  const height = () => rig.visual.position.y + rig.leftLeg.position.y;
+  sample(state);
+  assert.ok(height() > 0.96 && rig.leftKnee.rotation.x ** 2 < 0.12);
+  state.crouchBlend = 1;
+  sample(state);
+  assert.ok(height() < 0.62);
+  state.crouchBlend = 0;
+  state.localForward = 1;
+  for (const speed of [1, 1.48]) {
+    state.moveRatio = speed;
+    state.sprinting = speed > 1;
+    for (let i = 0; i < 120; i++) sample(state);
+    let high = 0, low = Infinity, steps = 0, flight = 0, planted = 0, heel = 0;
+    let previous = null;
+    for (let i = 0; i < 240; i++) {
+      if (sample(state)) steps++;
+      rig.visual.updateMatrixWorld(true);
+      const [left, right] = [rig.leftFoot, rig.rightFoot].map(f => f.matrixWorld.elements[13]);
+      if (Math.min(left, right) > 0.15) flight++;
+      if (right < 0.094) {
+        const z = rig.rightFoot.matrixWorld.elements[14];
+        if (previous !== null) assert.ok(Math.abs(z - previous + speed * 7.45 / 120) < 0.002);
+        previous = z;
+        planted++;
+      } else previous = null;
+      high = Math.max(high, height());
+      low = Math.min(low, height());
+      heel = Math.max(heel, right);
+    }
+    assert.ok(steps >= 7 && steps <= 9);
+    assert.ok(planted > 10 && flight > 15 && heel > 0.48);
+    assert.ok(low > 0.88 && high > 0.96 && high - low < 0.09);
+  }
+  Object.assign(state, { localForward: 0, moveRatio: 0, sprinting: false });
+  for (let i = 0; i < 80; i++) sample(state);
+  assert.ok(height() > 0.96);
+});
+
+test('expanded battlefields keep dry armor routes, open water and a path between bases', t => {
+  const sim = newMatch(t);
+  for (const map of listMaps()) {
+    sim.startMatch({ mapId: map.id, teamSize: 1, modeId: 'conquest' });
+    const terrain = sim.terrain;
+    assert.equal(terrain.halfSize, map.id === 'pacific_island' ? 206.25 : 250);
+    assert.ok(terrain.navigation.findPath(terrain.blueBase, terrain.redBase).at(-1)?.distanceTo(terrain.redBase) < 1, map.id);
+    const boatZ = terrain.getBoatSpawnPos('red').z;
+    for (let z = -map.baseZ; z <= map.baseZ; z++) {
+      const x = terrain.groundLaneX(z);
+      for (const dx of [-2.4, 0, 2.4]) assert.ok(terrain.getHeight(x + dx, z) > map.waterLevel, map.id);
+      const obstacle = terrain.findHitObstacle({ x, y: terrain.getHeight(x, z) + 1, z }, 2.4);
+      assert.ok(!obstacle || ['tree', 'crate', 'barrel'].includes(obstacle.kind), map.id);
+      if (Math.abs(z) <= boatZ) assert.ok(terrain.getHeight(map.riverCenterX(z), z) < map.waterLevel, map.id);
+    }
+  }
+});
+
+test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t => {
+  const sim = newMatch(t);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  assert.equal(heli.mesh.name, 'AH-1 Cobra');
+  assert.equal(tank.mesh.name, 'M60 Patton');
+  heli.addOccupant(sim.player);
+  const shots = [];
+  sim.projectiles.fireHitscan = shot => shots.push(shot);
+  for (const [mode, limit] of [['free', 0.0061], ['hover', 0.0036]]) {
+    heli.flightState = mode;
+    for (let i = 0; i < 30; i++) {
+      const aim = heli.position.clone();
+      aim.y += mode === 'free' ? 0.57 : -1.55;
+      aim.z += 100;
+      heli.fireMinigun(0.065, sim, aim);
+      const shot = shots.at(-1);
+      assert.ok(Math.max(Math.abs(shot.direction.x), Math.abs(shot.direction.y)) <= limit);
+      assert.equal(shot.minDamageMult, 0.6);
+    }
+  }
+  assert.equal(shots.length, 60);
+  heli.removeOccupant(sim.player, sim);
+  tank.addOccupant(sim.player);
+  const muzzle = tank.barrel.localToWorld(tank.position.clone().set(0, 0, 4.36));
+  tank.fireCannon(sim, muzzle.clone().addScalar(20));
+  assert.ok(sim.projectiles.explosives.at(-1).pos.distanceTo(muzzle) < 0.001);
+});
+
+test('all eleven previous tracks and three new tracks are playable in a single shuffle', () => {
+  const old = ['menu_rock', 'megasong', 'combat_rock', 'heavy_battle_2', 'shadows', 'jrpg_rock',
+    'punk_metal', 'determination', 'bravery_demon', 'bravery_vampire', 'isle_of_avalon'];
+  const additions = ['track_breaker', 'redline', 'blacktop_siege'];
+  const music = new MusicPlayer({});
+  assert.deepEqual(new Set(music.playlist.map(track => track.id)), new Set([...old, ...additions]));
+  for (const track of music.playlist) assert.ok(statSync(new URL('../' + track.url, import.meta.url)).size > 0);
+  music.setState('combat');
+  const opener = music.playlist[music.index];
+  assert.ok(additions.includes(opener.id));
+  music.setState('menu');
+  music.setState('combat');
+  assert.equal(music.playlist[music.index], opener);
+  assert.equal(new Set(music.playlist).size, 14);
+});
+
 test('drone turns ease into a bank and fixed-wing FPV uses the visible tail mount', t => {
   const sim = newMatch(t);
   for (const fixed of [false, true]) {
@@ -84,7 +191,7 @@ test('drone turns ease into a bank and fixed-wing FPV uses the visible tail moun
 test('sprint crouch carries momentum and a stationary rifle regains accuracy', t => {
   const sim = newMatch(t);
   const s = sim.player;
-  const start = s.position.clone().set(0, sim.terrain.getHeight(0, -146), -146);
+  const start = sim.terrain.blueBase.clone();
   s.spawnAt(start);
   for (let i = 0; i < 13; i++) s.update(DT, { z: 1, sprint: true }, sim.terrain, sim);
   const before = s.velocity.z;

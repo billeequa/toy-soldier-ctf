@@ -9,7 +9,7 @@ function damp(current, target, lambda, dt) {
  * - Fortnite-style over-the-right-shoulder 3rd person (zero head-in-crosshair clipping!)
  * - Right-click 4x Sniper Scope
  * - 3rd-person Jeep (driver + 360° rear gunner), AA Truck/Trailer, and River Gunboat
- * - 1st-person Alouette III Helicopter cockpit <-> pure-Euler stabilized FLIR Minigun cam (zero spin/clip!)
+ * - 1st-person AH-1 Cobra Helicopter cockpit <-> pure-Euler stabilized FLIR Minigun cam (zero spin/clip!)
  */
 export class CameraRig {
   constructor(camera) {
@@ -117,7 +117,7 @@ export class CameraRig {
       return;
     }
 
-    // 1. Alouette III Helicopter: 1st-Person Cockpit OR Clean Pure-Euler Stabilized FLIR Camera!
+    // 1. AH-1 Cobra Helicopter: 1st-Person Cockpit OR Clean Pure-Euler Stabilized FLIR Camera!
     if (player.vehicle && player.vehicle.type === 'helicopter') {
       this.isSniperScoped = false;
       const heli = player.vehicle;
@@ -371,7 +371,7 @@ export class CameraRig {
     }
   }
 
-  getInfantryAimPoint(terrain, range = 320) {
+  getInfantryAimPoint(terrain, range = 440) {
     const origin = this.camera.position.clone();
     const direction = this.camera.getWorldDirection(new THREE.Vector3());
     const hit = terrain.traceCover(origin, direction, range);

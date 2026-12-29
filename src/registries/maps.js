@@ -1,10 +1,10 @@
 import { BATTLEFIELDS } from '../world/Battlefields.js';
 
 /**
- * PLUGGABLE MAP REGISTRY (400 x 400 Large Battlefields with Navigable Rivers!)
+ * PLUGGABLE MAP REGISTRY (Battlefields with navigable rivers)
  * ============================================================================
  * Every map features rolling hills/ridges PLUS a navigable river or lagoon
- * waterway so Vietnam PBR Gunboats, Jeeps, AA Trucks, and Alouette III Choppers
+ * waterway so Vietnam PBR Gunboats, Jeeps, AA Trucks, and AH-1 Cobra Choppers
  * all shine together!
  */
 
@@ -102,7 +102,7 @@ function carveRiver(h, x, z, riverCenterXFn, halfWidth = 17, bedDepth = 0.6) {
   return h;
 }
 
-export const MAPS = {
+const DESIGNS = {
   rolling_hills: {
     id: 'rolling_hills',
     airbaseX: -32,
@@ -428,6 +428,29 @@ export const MAPS = {
     },
   },
 };
+
+// Expand horizontal distances only. The authored height functions (including
+// methods using this.riverCenterX) still sample their original coordinate frame.
+// Buildings, road widths, vehicle pads and capture radii keep human scale.
+function expandMap(map, scale) {
+  const design = map.battlefield;
+  const point = ([x, z, ...rest]) => [x * scale, z * scale, ...rest];
+  return {
+    ...map, scale,
+    halfSize: map.halfSize * scale, baseZ: map.baseZ * scale, airbaseX: map.airbaseX * scale,
+    fogNear: map.fogNear * scale, fogFar: map.fogFar * scale,
+    riverCenterX: z => map.riverCenterX(z / scale) * scale,
+    getHeight: (x, z) => map.getHeight(x / scale, z / scale),
+    battlefield: {
+      ...design,
+      road: design.road.map(point), flank: design.flank.map(point), cover: design.cover.map(point),
+      buildings: design.buildings.map(([name, ...site]) => [name, ...point(site)]),
+      objectives: design.objectives.map(([id, name, ...site]) => [id, name, ...point(site)]),
+    },
+  };
+}
+
+export const MAPS = Object.fromEntries(Object.entries(DESIGNS).map(([id, map]) => [id, expandMap(map, 1.25)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;

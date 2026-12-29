@@ -70,7 +70,7 @@ def modes_and_mixing(page):
     page.wait_for_function(f"{ENGINE}.music.audio?.readyState >= 2")
     page.locator("#game-mode-pills").get_by_role("button", name="Team Deathmatch").click()
     page.locator("#btn-play").click()
-    page.wait_for_function(f"{ENGINE}.music.state === 'combat'")
+    page.wait_for_function(f"{ENGINE}.music.state === 'combat' && !{ENGINE}.music.loading && {ENGINE}.music.audio?.readyState >= 2")
     page.evaluate(f"""() => {{
       const e = {ENGINE};
       window.trackMeter = e.sound.ctx.createAnalyser();

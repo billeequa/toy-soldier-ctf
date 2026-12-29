@@ -4,8 +4,8 @@ import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
-  blue: { primary: 0x3b5978, dark: 0x2c3740, accent: 0x38bdf8 },
-  red: { primary: 0x7c3a32, dark: 0x3c2e28, accent: 0xf97316 },
+  blue: { primary: 0x5289bc, dark: 0x435467, accent: 0x38bdf8 },
+  red: { primary: 0xad4637, dark: 0x5c4039, accent: 0xf97316 },
 };
 
 const SHOT_RECOIL = { rifle: 0.019, smg: 0.011, shotgun: 0.038, sniper: 0.034, grenade_launcher: 0.036, anti_tank_rifle: 0.052, bazooka: 0.036 };
@@ -351,7 +351,7 @@ export class Soldier {
 
     const reloadProgress = this.getReloadProgress();
     const bedGunner = this.seatIndex === 1 && (this.vehicle?.type === 'jeep' || this.vehicle?.type === 'aa_truck');
-    this.weaponMesh.visible = !bedGunner;
+    this.weaponMesh.visible = !bedGunner && this.vehicle?.type !== 'helicopter';
 
     // Inside a vehicle
     if (this.vehicle) {
@@ -526,6 +526,10 @@ export class Soldier {
     const bloomResponse = movingBloom > this.rifleBloom ? 21 : 4.8;
     this.rifleBloom += (movingBloom - this.rifleBloom) * -Math.expm1(-bloomResponse * dt);
 
+    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 26 : 11, dt);
+    // Prediction can replay several inputs per packet. Only the displayed
+    // frame should advance a network player's gait, bob or foot contacts.
+    if (engine.predictMovementOnly) return;
     const fwdX = Math.sin(this.visualYaw);
     const fwdZ = Math.cos(this.visualYaw);
     const rightX = -fwdZ;
@@ -565,7 +569,6 @@ export class Soldier {
       }
     }
 
-    this.visualYaw = dampAngle(this.visualYaw, this.yaw, this.isPlayer ? 26 : 11, dt);
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.visualYaw;
 
@@ -657,7 +660,7 @@ export class Soldier {
         engine.projectiles.fireHitscan({
           origin,
           direction: dir,
-          maxRange: w.id === 'sniper' ? 350 : 240,
+          maxRange: w.id === 'sniper' ? 440 : 300,
           damage: w.damage,
           vehicleDamage: w.vehicleDamage,
           antiArmor: w.antiArmor,
@@ -771,7 +774,7 @@ export class Soldier {
   }
 
   takeDamage(amount, attacker, weaponName, knockback, engine, impactPos = null, isHeadshot = false) {
-    // Crew riding inside an enclosed armored Sherman tank take ZERO personal damage!
+    // Crew riding inside an enclosed armored M60 Patton tank take ZERO personal damage!
     if (!this.alive || this.vehicle?.type === 'tank') return;
 
     let incoming = amount;

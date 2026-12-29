@@ -501,7 +501,7 @@ export class HUD {
       if (v.type === 'tank') {
         const shell = v.cannonCooldown > 0 ? `RELOADING ${v.cannonCooldown.toFixed(1)}s` : 'READY';
         this.elVehicleBanner.textContent =
-          `SHERMAN • ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} · HULL ${Math.ceil(v.hp)}/${v.maxHp} · [LMB] CANNON ${shell} · [RMB] MG · [SPACE] BRAKE · [E] EXIT`;
+          `M60 PATTON • ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} · HULL ${Math.ceil(v.hp)}/${v.maxHp} · [LMB] CANNON ${shell} · [RMB] MG · [SPACE] BRAKE · [E] EXIT`;
       } else if (v.type === 'helicopter') {
         const st =
           v.flightState === 'orbit'
@@ -511,7 +511,7 @@ export class HUD {
               : v.flightState === 'select_orbit'
                 ? 'PICK ORBIT POS'
                 : 'FREE FLIGHT';
-        this.elVehicleBanner.textContent = `ALOUETTE III [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR | [H] ${v.gunnerModePref.toUpperCase()} | [R] FLARES | [E] BAIL (CHUTE)`;
+        this.elVehicleBanner.textContent = `AH-1 COBRA [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR | [H] ${v.gunnerModePref.toUpperCase()} | [R] FLARES | [E] BAIL (CHUTE)`;
       } else if (v.type === 'aa_truck') {
         const seat = player.seatIndex === 0 ? 'DRIVER' : 'SAM OPERATOR';
         this.elVehicleBanner.textContent = `MOBILE AA (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH TRUCK / AA | [E] EXIT`;
@@ -540,9 +540,9 @@ export class HUD {
       } else if (nearby && player.alive) {
         this.elInteract.classList.remove('hidden');
         if (nearby.type === 'tank') {
-          this.elInteract.textContent = 'Press [E] to drive Sherman tank';
+          this.elInteract.textContent = 'Press [E] to drive M60 Patton tank';
         } else if (nearby.type === 'helicopter') {
-          this.elInteract.textContent = 'Press [E] to pilot Alouette III Helicopter (1000 RPM Minigun & [R] Flares)';
+          this.elInteract.textContent = 'Press [E] to pilot AH-1 Cobra Helicopter (1000 RPM Minigun & [R] Flares)';
         } else if (nearby.type === 'aa_truck') {
           const launcher = nearby.hasOpenRearSeat() && (nearby.isNearRearBed(player.position) || nearby.occupants[0]);
           this.elInteract.textContent = launcher

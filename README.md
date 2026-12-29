@@ -15,10 +15,12 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 ## Features
 
 - **Shoulder camera**: Smooth right-click aim and a camera that pulls in around walls and close cover. The reticle warns when a muzzle cannot clear cover.
-- **Four battlefields** with distinct routes, elevations, cover, and enterable depots, lodges, relay stations and lookout posts. Multiple entrances let infantry flank defenders, while separate graded routes connect the bases and keep vehicle access open.
+- **Six battlefields** (five 500 m squares and one 412.5 m square) with distinct routes, elevations, cover, and enterable depots, lodges, relay stations and lookout posts. Multiple entrances let infantry flank defenders, while separate graded routes connect the bases and keep vehicle access open.
   - **Mekong Valley** links Supply Depot, Signal Hill and Terrace Farm. The wooded west bluff gives a longer approach above the valley.
   - **Alpine Fjord** climbs from Avalanche Gate and Glacier Depot to Weather Station. The pine ridge offers higher sightlines and approaches from either end.
   - **Redrock Oasis** links Wash Crossing, Mesa Yard and Oasis Market. The canyon shelf overlooks the lower road and offers cover across its approaches.
+  - **Pacific Island** links the beachhead and the north battery across a volcanic ridge.
+  - **Maple Hollow** follows a Vermont village and a wooded flank.
   - **Coral Lagoon** connects Reed Landing, Radio Island and Palm Landing by a low road and a western island route, with a boat channel along the opposite shore.
 - **Grounded infantry**: Shorter jumps, quicker braking, lighter stride motion, and distinct footsteps and impacts on terrain and hard surfaces. The starter rifle has its own shot report, muzzle flash, and recoil recovery.
 - **Weapons and Point Shop** (`B`). Use the shotgun for rooms, SMG for short approaches, rifle at midfield and Longshot Sniper for long sightlines. Buy weapons, supplies and armor counters with points earned in play.
@@ -27,9 +29,9 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
 - **Match options** are saved in the browser. Set 1–20 players per side, choose Relaxed, Standard, or Veteran bots, set 25–500 Conquest tickets per team, and enable vehicle classes individually for both teams. Leave tickets blank for the default `max(100, team size × 8)`. Play or restart to apply changes. Reset match options restores 5v5, Standard bots, automatic tickets, and all vehicle classes.
 - **Technical pickup**. Drive from the cab or take the rear gunner seat with `E` near the bed or `F` from inside. The gunner aims and fires the mounted machine gun with the mouse. The driver steers and brakes.
 - **SAM pickup**. Use the rear seat to aim the launcher. Keep an enemy helicopter in sight until the lock completes, then launch with the left mouse button.
-- **Sherman-inspired tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. Follow the graded land route to cross between bases.
+- **M60 Patton tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. Follow the graded land route to cross between bases.
 - **Anti-tank equipment**: The Point Shop sells the Anti-Tank Rifle (slot `6`, 200 points), Bazooka (slot `7`, 300 points), and two sticky grenades (90 points). The rifle and Bazooka use finite spare rounds that refill on respawn. Start with one sticky grenade and press `X` to throw it. It travels with an enemy ground vehicle if it sticks to the hull.
-- **Helicopters and airbases**: Each of the four maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
+- **AH-1 Cobras and airbases**. Each of the six maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
 - **Vehicle supply**: Each team starts with one of each enabled vehicle class. The fleet can spawn one more vehicle per enabled class every 30 seconds of active play when a pad is clear.
 - **FPV view**: Both drone cameras follow the flight vector at 90% of the configured render scale. The normal render scale returns when you leave the drone.
 - **Hangar loadouts**: Stand near a parked friendly helicopter at its airbase and press `F`. Apply a loadout to refill the minigun and fit up to two stores. New helicopters start with the minigun and a rocket pod. Bombs (3), rocket salvos (6), napalm canisters (3), and air-to-surface missiles (2) have separate ammo counts. Napalm leaves a short-lived damage zone. Enemy pilots use different loadouts across sorties.
@@ -74,7 +76,7 @@ The corner minimap remains available while playing and can be disabled in **Cont
 - Graded routes show worn shoulders and wheel tracks. Field buildings have weathered walls, roofs, interior finishes, and signs for their role on the map. Hangars have marked service bays and worn apron paving. Vehicles use riveted paintwork, scratches, and lower-panel grime.
 - The **Smoke & Weather** setting controls the pooled smoke, dust, splash puffs, and local weather. Reduced limits puffs and omits ambient flurries and dust. Off hides the soft effects. Tracers, muzzle flashes, and solid impact particles stay visible.
 - **Settings → Audio** saves music and effects/ambience volumes independently. Default levels are 30% music and 75% effects. Mute silences the whole mix and retains both sliders. The first click, tap, or key press enables sound. Nearby shots, impacts, explosions, and drones pan with the camera and fade with distance. Regional wind, water and calls sit under the action, with a quieter bed under roofs.
-- Seven bundled CC0 rock and metal recordings shuffle at startup and play in full. Press `]` to skip. See [music credits](assets/music/LICENSE-CC0.txt) and [effects credits](assets/sfx/LICENSE-CC0.txt).
+- All 11 previous rock and metal recordings remain in rotation alongside three original instrumentals, **Track Breaker**, **Redline** and **Blacktop Siege**. The first battle prioritizes a new track. All 14 tracks work offline. Press `]` to skip. See [music credits](assets/music/LICENSE-CC0.txt) and [effects credits](assets/sfx/LICENSE-CC0.txt).
 - Vehicle bars show hull and armor. Damage numbers reflect damage after mitigation. Fallen soldiers stay on the battlefield until the match resets.
 
 To benchmark at native 2560×1440 with Chrome and Python Playwright installed, run `python scripts/benchmark.py --move --seconds 14`. Add `--team 20 --performance` for the largest match on the Performance preset. The test uncaps the renderer and reports the GPU, actual drawing buffer size, average FPS, and 95th percentile frame time.
@@ -159,7 +161,7 @@ Copy the example configuration for local customization; keep any password outsid
 TOY_SOLDIER_SERVER_URL=http://127.0.0.1:8080 TOY_SOLDIER_URL=http://127.0.0.1:8081 python tests/multiplayer_browser.py
 ```
 
-The browser test requires Python Playwright/Chromium and uses the same `TOY_SOLDIER_PASSWORD` as the server. GitHub Actions runs local tests only; it does not deploy a website.
+The browser test requires Python Playwright/Chromium and uses the same `TOY_SOLDIER_PASSWORD` as the server. The Pages workflow tests and deploys the browser game on pushes to main. Multiplayer hosting is separate. The larger maps require protocol v2, so update the server and clients together.
 
 ## Gameplay regression checks
 
