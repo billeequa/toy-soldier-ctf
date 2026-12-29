@@ -446,3 +446,40 @@ test('full 20v20 battle at 30 Hz and vehicle waves', t => {
     assert.ok(sim.vehicles.filter(v => v.fleetClass === group.kind && v.alive).length <= 5);
   }
 });
+
+test('landmark stairs reach both rooftop flanks while the through route stays clear below', t => {
+  const sim = newMatch(t);
+  const names = new Set();
+  for (const mapId of MAPS) {
+    sim.startMatch({ mapId, teamSize: 1, modeId: 'tdm' });
+    const { terrain, player } = sim;
+    const site = terrain.structureSites.find(s => s.plan === 'gallery');
+    names.add(site.name);
+    assert.equal(terrain.travelRoutes.length, 4);
+    for (const [points] of terrain.travelRoutes) {
+      for (let i = 1; i < points.length; i++) {
+        const [x, z] = points[i - 1], [u, v] = points[i];
+        for (let j = 0; j <= 20; j++) {
+          assert.ok(terrain.getHeight(x + (u - x) * j / 20, z + (v - z) * j / 20) > terrain.getWaterLevel(), mapId);
+        }
+      }
+    }
+    for (const building of terrain.structureSites) for (const { inside } of building.doors) {
+      assert.ok(Math.abs(terrain.getStandingHeight(inside.x, inside.z) - building.y - 0.12) < 0.02, building.name);
+    }
+    assert.ok(terrain.navigation.canWalk(site.doors[0].outside, site.doors[1].outside), site.name);
+    for (const side of [-1, 1]) {
+      const start = player.position.clone().set(site.x + side * 7, site.y, site.z + side * 12);
+      player.spawnAt(start);
+      for (let i = 0; i < 235; i++) player.update(1 / 120, { x: 0, z: -side }, terrain, sim);
+      assert.ok(player.onGround && Math.abs(player.position.y - site.y - 4.05) < 0.01, site.name);
+      for (let i = 0; i < 70; i++) player.update(1 / 120, { x: -side, z: 0 }, terrain, sim);
+      assert.ok(Math.abs(player.position.x - site.x) < 4.5);
+      assert.ok(Math.abs(player.position.y - site.y - 4.05) < 0.01 && !terrain.isSheltered(player.position));
+      const shot = player.getEyeWorldPosition();
+      shot.z = site.z;
+      assert.ok(terrain.traceStructures(shot, start.set(-side, 0, 0), 8), site.name);
+    }
+  }
+  assert.equal(names.size, MAPS.length);
+});

@@ -1,3 +1,4 @@
+import { LANDMARKS } from '../world/Landmarks.js';
 import { BATTLEFIELDS } from '../world/Battlefields.js';
 
 /**
@@ -434,17 +435,20 @@ const DESIGNS = {
 // Buildings, road widths, vehicle pads and capture radii keep human scale.
 function expandMap(map, scale) {
   const design = map.battlefield;
+  const landmark = LANDMARKS[map.id];
   const point = ([x, z, ...rest]) => [x * scale, z * scale, ...rest];
   return {
-    ...map, scale,
+    ...map, scale, description: landmark.description,
     halfSize: map.halfSize * scale, baseZ: map.baseZ * scale, airbaseX: map.airbaseX * scale,
     fogNear: map.fogNear * scale, fogFar: map.fogFar * scale,
     riverCenterX: z => map.riverCenterX(z / scale) * scale,
     getHeight: (x, z) => map.getHeight(x / scale, z / scale),
     battlefield: {
       ...design,
+      landmark: [landmark.name, ...point(landmark.site), 'gallery'],
+      path: landmark.path.map(point), spur: landmark.spur.map(point),
       road: design.road.map(point), flank: design.flank.map(point), cover: design.cover.map(point),
-      buildings: design.buildings.map(([name, ...site]) => [name, ...point(site)]),
+      buildings: [...design.buildings, landmark.outpost].map(([name, ...site]) => [name, ...point(site)]),
       objectives: design.objectives.map(([id, name, ...site]) => [id, name, ...point(site)]),
     },
   };

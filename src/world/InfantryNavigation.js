@@ -141,9 +141,10 @@ export class InfantryNavigation {
     let closestDistance = estimate(this._x(start), this._z(start));
 
     // Bound any one search, and return reachable progress when a goal is temporarily blocked.
-    for (let visited = 0; pending.items.length && visited < this.searchBudget; visited++) {
+    for (let visited = 0; pending.items.length && visited < this.searchBudget;) {
       const { id, cost } = pending.pop();
       if (cost !== scores.get(id)) continue;
+      visited++; // Stale heap entries never expand a cell.
       const x = this._x(id);
       const z = this._z(id);
       const remaining = estimate(x, z);
@@ -168,7 +169,7 @@ export class InfantryNavigation {
         if (!this.isClear(this._world(x + dx / 2), this._world(z + dz / 2))) continue;
         scores.set(next, nextCost);
         parents.set(next, id);
-        pending.push({ id: next, cost: nextCost, priority: nextCost + estimate(nx, nz) * 1.16 });
+        pending.push({ id: next, cost: nextCost, priority: nextCost + estimate(nx, nz) * 1.3 });
       }
     }
 

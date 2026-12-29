@@ -3,6 +3,7 @@ import * as THREE from '#three';
 import { getMap, noise2D } from '../registries/maps.js';
 import { resolveAtmosphere } from './Atmosphere.js';
 import { batchRigidParts } from './RigidParts.js';
+import { galleryHeight } from './Landmarks.js';
 import { Airfield } from './Airfield.js';
 import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
@@ -42,6 +43,7 @@ export class Terrain {
     this.scene = scene;
     this.mapDef = getMap(mapId);
     this.atmosphere = resolveAtmosphere(this.mapDef, timeOfDay, weather);
+    this.headless = headless;
     this.halfSize = this.mapDef.halfSize || 200;
     const bz = this.mapDef.baseZ || 146;
     this.blueBase = new THREE.Vector3(0, 0, -bz);
@@ -133,6 +135,7 @@ export class Terrain {
   }
 
   update(dt) {
+    this.landmarkMotion?.(dt);
     if (this._waterMesh && this._waterMesh.material.map) {
       this._waterMesh.material.map.offset.x = (this._waterMesh.material.map.offset.x + dt * 0.035) % 1;
       this._waterMesh.material.map.offset.y = (this._waterMesh.material.map.offset.y + dt * 0.02) % 1;
@@ -231,6 +234,7 @@ export class Terrain {
     const terrain = this.getHeight(x, z);
     const site = this._structureAt(x, z, 0.43);
     if (!site) return terrain;
+    if (site.plan === 'gallery') return Math.max(terrain, site.y + galleryHeight(x - site.x, z - site.z, previousY - site.y));
     if (previousY >= site.y + 4.03) return Math.max(terrain, site.y + 4.05);
     if (Math.abs(site.x - x) <= site.w / 2 + 0.2 && Math.abs(site.z - z) <= site.d / 2 + 0.2) {
       return Math.max(terrain, site.y + 0.12);
@@ -242,7 +246,19 @@ export class Terrain {
     const { position, velocity } = aircraft;
     const rotorRadius = 3;
     const site = this._structureAt(position.x, position.z, rotorRadius + 0.43);
-    if (!site || position.y >= site.y + 4.05) return;
+    if (!site) return;
+    const tower = site.tower;
+    if (tower && position.y < tower.baseY + tower.height &&
+        Math.abs(position.x - tower.x) < tower.halfWidth + rotorRadius &&
+        Math.abs(position.z - tower.z) < tower.halfDepth + rotorRadius) {
+      if (previousAltitude >= tower.baseY + tower.height) {
+        position.y = tower.baseY + tower.height;
+        velocity.y = Math.max(0, velocity.y);
+      } else {
+        this._resolveBoxCollision(position, rotorRadius, tower);
+      }
+    }
+    if (position.y >= site.y + 4.05) return;
     if (previousAltitude >= site.y + 4.05) {
       position.y = site.y + 4.05;
       velocity.y = Math.max(0, velocity.y);
@@ -259,7 +275,7 @@ export class Terrain {
 
   isSheltered({ x, y, z }) {
     const site = this._structureAt(x, z);
-    if (site && y >= site.y && y < site.y + 3.65) return true;
+    if (site && y >= site.y && y < site.y + 3.65 && (site.plan !== 'gallery' || Math.abs(x - site.x) <= 5.5)) return true;
     return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
   }
 
@@ -602,7 +618,7 @@ export class Terrain {
     for (const [route, width] of this.travelRoutes) {
       for (let i = 1; i < route.length; i++) {
         const [ax, az] = route[i - 1], [bx, bz] = route[i];
-        if (z < az - width - 2 || z > bz + width + 2 ||
+        if (z < Math.min(az, bz) - width - 2 || z > Math.max(az, bz) + width + 2 ||
             x < Math.min(ax, bx) - width - 2 || x > Math.max(ax, bx) + width + 2) continue;
         const dx = bx - ax, dz = bz - az;
         const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -1157,7 +1173,7 @@ export class Terrain {
       if (Math.hypot(x, z + bz) < 35 || Math.hypot(x, z - bz) < 35) continue;
       const lane = this.groundLaneX(z);
       if (lane !== null && Math.abs(x - lane) < 7.5) continue;
-      if (autumnLeaves && this._travelWear(x, z) > 0.12) continue;
+      if (this._travelWear(x, z) > 0.12) continue;
       if (autumnLeaves && x > -46 && x < 34 && Math.abs(z) < 37 && i % 4 !== 0) continue;
 
       const y = this.getHeight(x, z);

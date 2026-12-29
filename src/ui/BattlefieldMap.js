@@ -34,6 +34,31 @@ function getTerrainImage(terrain) {
     }
   }
   ctx.putImageData(raster, 0, 0);
+  // Bake the permanent routes and building footprints once. Dynamic markers
+  // stay exclusive to the minimap and the deployment screen.
+  const unit = TERRAIN_SIZE / (2 * extent);
+  const plot = value => (value + extent) * unit;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [index, [route, width]] of terrain.travelRoutes.entries()) {
+    ctx.beginPath();
+    for (const [x, z] of route) ctx.lineTo(plot(x), plot(z));
+    ctx.lineWidth = 2 * width * unit + 0.75;
+    ctx.strokeStyle = 'rgba(42,34,24,0.47)';
+    ctx.stroke();
+    ctx.lineWidth = 2 * width * unit;
+    ctx.strokeStyle = index === 0 ? '#dfc99d' : index === 1 ? '#c2a678' : '#f1deae';
+    ctx.setLineDash(index >= 2 ? [2, 1] : []);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const site of terrain.structureSites) {
+    const box = [plot(site.x - site.w / 2), plot(site.z - site.d / 2), site.w * unit, site.d * unit];
+    ctx.fillStyle = site.plan === 'gallery' ? '#ffcc54' : '#efdcc0';
+    ctx.fillRect(...box);
+    ctx.lineWidth = 0.85;
+    ctx.strokeStyle = '#2c342f';
+    ctx.strokeRect(...box);
+  }
   terrainImages.set(terrain, canvas);
   return canvas;
 }
@@ -187,7 +212,23 @@ export class BattlefieldMap {
       this.terrain = terrain;
       this.title.textContent = terrain.mapDef.name;
       drawTerrainMap(this.canvas, terrain);
-      drawGrid(this.canvas.getContext('2d'), this.canvas.width, terrain.halfSize);
+      const ctx = this.canvas.getContext('2d');
+      const unit = this.canvas.width / (2 * terrain.halfSize);
+      drawGrid(ctx, this.canvas.width, terrain.halfSize);
+      ctx.save();
+      ctx.font = 'bold 12px system-ui';
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
+      for (const site of terrain.structureSites) {
+        const side = Math.sign(site.x) || 1;
+        const x = this.canvas.width / 2 + unit * (site.x + side * site.w / 2) + side * 5;
+        const y = this.canvas.height / 2 + unit * site.z;
+        ctx.textAlign = side < 0 ? 'right' : 'left';
+        ctx.fillStyle = site.plan === 'gallery' ? '#ffdb73' : '#fff4d9';
+        ctx.strokeText(site.name, x, y);
+        ctx.fillText(site.name, x, y);
+      }
+      ctx.restore();
     }
     this.closeButton.focus();
   }

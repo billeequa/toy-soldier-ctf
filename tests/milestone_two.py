@@ -58,8 +58,8 @@ def layouts_and_interiors(page):
           jeep: false, heli: false, sam: false, tank: false, boat: false,
         } });
         const { terrain, player, bots } = e;
-        check(terrain.structureSites.length === 4, mapId + ' has four indoor sites');
-        check(terrain.travelRoutes.length === 2, mapId + ' has two distinct land routes');
+        check(terrain.structureSites.length === (mapId === 'maple_hollow' ? 8 : 6), mapId + ' indoor site count');
+        check(terrain.travelRoutes.length === 4, mapId + ' has a road, flank, infantry approach and connector');
         const high = terrain.structureSites.find(site => site.plan === 'post');
         check(high.y - terrain.getWaterLevel() > 7, mapId + ' has an elevated outpost');
         for (const [route, width] of terrain.travelRoutes) {
@@ -120,7 +120,7 @@ def layouts_and_interiors(page):
             Math.abs(bot.soldier.position.z - site.z) < site.d / 2, site.name + ' defending NPC walks indoors');
         }
         e.paused = true;
-        results.push(mapId + ' · four enterable structures, routes, walls and indoor squad movement');
+        results.push(mapId + ' · ' + terrain.structureSites.length + ' enterable structures, routes, walls and indoor squad movement');
       }
       return results;
     }""", MAPS)

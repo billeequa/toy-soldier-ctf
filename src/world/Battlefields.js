@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { buildGallery, buildSkyline } from './Landmarks.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
@@ -121,6 +122,7 @@ export const BATTLEFIELDS = {
 };
 
 const PLANS = {
+  gallery: { w: 17, d: 20 },
   warehouse: { w: 16, d: 14, north: -4, south: 4, west: 2, east: -2, layout: 'cross' },
   relay: { w: 13, d: 16, north: 2, south: -2, west: -3, east: 3, layout: 'long' },
   lodge: { w: 14, d: 12, north: -2, south: 2, west: -2, east: 2, layout: 'offset' },
@@ -134,7 +136,7 @@ export function gradeBattlefield(terrain, x, z, height) {
     for (let i = 1; i < route.length; i++) {
       const [ax, az, ay] = route[i - 1];
       const [bx, bz, by] = route[i];
-      if (z < az - verge || z > bz + verge || x < Math.min(ax, bx) - verge || x > Math.max(ax, bx) + verge) continue;
+      if (z < Math.min(az, bz) - verge || z > Math.max(az, bz) + verge || x < Math.min(ax, bx) - verge || x > Math.max(ax, bx) + verge) continue;
       const dx = bx - ax;
       const dz = bz - az;
       const fraction = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -168,7 +170,12 @@ export function initializeBattlefield(terrain, bz) {
     [[start, [0, -bz + 15, start[2]], ...design.road, [0, bz - 15, finish[2]], finish], 5.2, 15],
     [[start, ...design.flank, finish], 3.7, 13],
   ];
-  terrain.structureSites = design.buildings.map(([name, x, z, y, plan, paint]) => ({
+  const sites = [...design.buildings];
+  if (design.landmark) {
+    terrain.travelRoutes.push([design.path, 2.8, 10], [design.spur, 2.35, 9]);
+    sites.push(design.landmark);
+  }
+  terrain.structureSites = sites.map(([name, x, z, y, plan, paint]) => ({
     name, x, z, y, plan, paint, ...PLANS[plan], doors: [], boxes: [],
   }));
 }
@@ -287,51 +294,56 @@ export function addFieldStructures(terrain) {
         group.add(panel);
       }
     };
-    outside('x', -1, site.north);
-    outside('x', 1, site.south);
-    outside('z', -1, site.west);
-    outside('z', 1, site.east);
-
-    if (site.layout === 'cross') {
-      wallLine('x', 0, -hx + 0.24, hx - 0.24, [[-4, 3.5, 0, 2.85], [4, 3.5, 0, 2.85]]);
-      wallLine('z', 0, 0, hz - 0.24, [[3.2, 3.5, 0, 2.85]]);
-    } else if (site.layout === 'long') {
-      wallLine('z', 0, -hz + 0.24, hz - 0.24, [[-3.7, 3.5, 0, 2.85], [3.7, 3.5, 0, 2.85]]);
-    } else if (site.layout === 'offset') {
-      wallLine('x', 0, -hx + 0.24, 2, [[-2.1, 3.5, 0, 2.85]]);
-      wallLine('z', 2, -hz + 0.24, 0, [[-3, 3.5, 0, 2.85]]);
+    if (site.plan === 'gallery') {
+      buildGallery(terrain, site, group, box, exterior, trim, floor, roof);
+      buildSkyline(terrain, site, group, box, trim);
     } else {
-      box(-3.3, 0, 1.25, 3.2, 0, 0.9, trim, 'wood');
-    }
+      outside('x', -1, site.north);
+      outside('x', 1, site.south);
+      outside('z', -1, site.west);
+      outside('z', 1, site.east);
 
-    site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true);
-    site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
-    if (site.paint !== undefined) {
-      // Shallow courses make the raised roof visible and solid when landing from a parachute.
-      for (let course = 1; course <= 7; course++) {
-        const width = (site.w + 0.86) * (1 - course / 8);
-        const base = 4.05 + (course - 1) * 0.27;
-        box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true);
-        for (const z of [-hz, hz]) detail(0, base + 0.135, z + Math.sign(z) * 0.435,
-          width, 0.27, 0.06, exterior);
+      if (site.layout === 'cross') {
+        wallLine('x', 0, -hx + 0.24, hx - 0.24, [[-4, 3.5, 0, 2.85], [4, 3.5, 0, 2.85]]);
+        wallLine('z', 0, 0, hz - 0.24, [[3.2, 3.5, 0, 2.85]]);
+      } else if (site.layout === 'long') {
+        wallLine('z', 0, -hz + 0.24, hz - 0.24, [[-3.7, 3.5, 0, 2.85], [3.7, 3.5, 0, 2.85]]);
+      } else if (site.layout === 'offset') {
+        wallLine('x', 0, -hx + 0.24, 2, [[-2.1, 3.5, 0, 2.85]]);
+        wallLine('z', 2, -hz + 0.24, 0, [[-3, 3.5, 0, 2.85]]);
+      } else {
+        box(-3.3, 0, 1.25, 3.2, 0, 0.9, trim, 'wood');
       }
-    }
-    for (const x of [-hx, hx]) {
-      for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);
-    }
-    // Give each landmark a recognizable skyline, keeping traversable roofs flat.
-    if (site.plan === 'relay') {
-      detail(hx - 0.3, 6.1, hz - 0.3, 0.12, 4.1, 0.12);
-      for (let i = 0; i < 4; i++) detail(hx - 0.3, 7.85 - i * 0.4, hz - 0.3, 1.2 + i * 0.4, 0.08, 0.08, floor);
-    } else if (site.plan === 'warehouse') {
-      for (const x of [-hx, hx]) for (let z = -hz + 1; z < hz; z += 2) {
-        detail(x * 1.035, 3.25, z, 0.12, 0.24, 1.74, floor);
+
+      site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true);
+      site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
+      if (site.paint !== undefined) {
+        // Shallow courses make the raised roof visible and solid when landing from a parachute.
+        for (let course = 1; course <= 7; course++) {
+          const width = (site.w + 0.86) * (1 - course / 8);
+          const base = 4.05 + (course - 1) * 0.27;
+          box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true);
+          for (const z of [-hz, hz]) detail(0, base + 0.135, z + Math.sign(z) * 0.435,
+            width, 0.27, 0.06, exterior);
+        }
       }
-    } else if (site.plan === 'lodge') {
-      detail(-hx, 4.32, hz, 0.58, 1.36, 0.58, wall);
-      detail(-hx, 5.04, hz, 0.76, 0.14, 0.76);
-    } else {
-      for (const z of [-hz, hz]) detail(0, 4.17, z, site.w, 0.24, 0.3, wall);
+      for (const x of [-hx, hx]) {
+        for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);
+      }
+      // Give each landmark a recognizable skyline, keeping traversable roofs flat.
+      if (site.plan === 'relay') {
+        detail(hx - 0.3, 6.1, hz - 0.3, 0.12, 4.1, 0.12);
+        for (let i = 0; i < 4; i++) detail(hx - 0.3, 7.85 - i * 0.4, hz - 0.3, 1.2 + i * 0.4, 0.08, 0.08, floor);
+      } else if (site.plan === 'warehouse') {
+        for (const x of [-hx, hx]) for (let z = -hz + 1; z < hz; z += 2) {
+          detail(x * 1.035, 3.25, z, 0.12, 0.24, 1.74, floor);
+        }
+      } else if (site.plan === 'lodge') {
+        detail(-hx, 4.32, hz, 0.58, 1.36, 0.58, wall);
+        detail(-hx, 5.04, hz, 0.76, 0.14, 0.76);
+      } else {
+        for (const z of [-hz, hz]) detail(0, 4.17, z, site.w, 0.24, 0.3, wall);
+      }
     }
     site.bounds = new THREE.Box3();
     for (const obstacle of site.boxes) site.bounds.union(obstacle.bounds);

@@ -22,6 +22,7 @@ This starts a local server at `http://127.0.0.1:8080/` and opens the game in you
   - **Pacific Island** links the beachhead and the north battery across a volcanic ridge.
   - **Maple Hollow** follows a Vermont village and a wooded flank.
   - **Coral Lagoon** connects Reed Landing, Radio Island and Palm Landing by a low road and a western island route, with a boat channel along the opposite shore.
+- **Landmark routes**. Press `Tab` to see the road, ridge or island flank, connecting trails and named buildings. Gold footprints mark Lantern Temple, Summit Tram, Sun Gate, Beacon Point, Coastal Battery and Cider Mill. Each has a covered passage and opposing stairs to an exposed firing deck.
 - **Grounded infantry**: Shorter jumps, quicker braking, lighter stride motion, and distinct footsteps and impacts on terrain and hard surfaces. The starter rifle has its own shot report, muzzle flash, and recoil recovery.
 - **Weapons and Point Shop** (`B`). Use the shotgun for rooms, SMG for short approaches, rifle at midfield and Longshot Sniper for long sightlines. Buy weapons, supplies and armor counters with points earned in play.
 - **Sky Pulse** (`Y`). Buy two charges for 175 points and carry up to four. On foot, aim at a clear airborne enemy helicopter within 115 m and press `Y`. A hit consumes a charge and starts a seven-second cooldown. The HUD shows remaining charges and readiness.
