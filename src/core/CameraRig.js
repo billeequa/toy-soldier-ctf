@@ -98,14 +98,21 @@ export class CameraRig {
       return;
     }
 
-    // Stabilized nose feed. The airframe is hidden only for its own operator.
+    // Keep the fixed-wing camera attached just ahead of the tail-top housing.
     if (player.activeDrone?.alive) {
       const dr = player.activeDrone;
       this.isSniperScoped = false;
       this.camera.fov = damp(this.camera.fov, Math.min(105, this.baseFov + 10), 12, dt);
       this.camera.updateProjectionMatrix();
-      this.camera.position.copy(dr.position);
-      this.camera.rotation.set(dr.pitch, dr.yaw + Math.PI, -dr.roll * 0.32, 'YXZ');
+      if (dr.kind === 'delta_kamikaze') {
+        this.camera.position.set(0, 0.57, -1.12).applyQuaternion(dr.mesh.quaternion).add(dr.mesh.position);
+        this.camera.quaternion.copy(dr.mesh.quaternion);
+        this.camera.rotateY(Math.PI);
+        this.camera.rotateX(-0.085);
+      } else {
+        this.camera.position.copy(dr.mesh.position);
+        this.camera.rotation.set(dr.pitch, dr.yaw + Math.PI, -dr.roll * 0.60, 'YXZ');
+      }
       this._initialized = false;
       return;
     }
@@ -304,7 +311,7 @@ export class CameraRig {
     // Keep consistent generous right-shoulder offset during ADS so soldier sits cleanly on left side
     const shoulder = 1.02 + this.adsAmount * 0.08;
     this._sprintBlend = damp(this._sprintBlend || 0, player.isSprinting ? 1 : 0, 8, dt);
-    const backDist = player.parachuting ? 7.2 : 3.95 - this.adsAmount * 1.55 + this._sprintBlend * 0.38;
+    const backDist = player.parachuting ? 7.2 : 3.64 - this.adsAmount * 1.48 + this._sprintBlend * 0.67;
     const upOffset = player.parachuting ? 1.4 : 0.42 - this.adsAmount * 0.14;
 
     this._desiredPos

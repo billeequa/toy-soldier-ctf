@@ -24,6 +24,10 @@ html, body, #game-root {
   image-rendering: auto;
 }
 
+#game-canvas.thermal-view {
+  filter: grayscale(1) contrast(1.26);
+}
+
 .hidden {
   display: none !important;
 }
@@ -328,10 +332,10 @@ kbd {
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
 }
 
-.ch-line.top { width: 2px; height: 8px; left: 16px; top: 3px; }
-.ch-line.bottom { width: 2px; height: 8px; left: 16px; bottom: 3px; }
-.ch-line.left { width: 8px; height: 2px; top: 16px; left: 3px; }
-.ch-line.right { width: 8px; height: 2px; top: 16px; right: 3px; }
+.ch-line.top { width: 2px; height: 8px; left: 16px; top: calc(3px - var(--ch-bloom, 0px)); }
+.ch-line.bottom { width: 2px; height: 8px; left: 16px; bottom: calc(3px - var(--ch-bloom, 0px)); }
+.ch-line.left { width: 8px; height: 2px; top: 16px; left: calc(3px - var(--ch-bloom, 0px)); }
+.ch-line.right { width: 8px; height: 2px; top: 16px; right: calc(3px - var(--ch-bloom, 0px)); }
 .ch-dot {
   position: absolute;
   width: 3px;

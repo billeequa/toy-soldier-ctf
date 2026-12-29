@@ -387,6 +387,46 @@ export const MAPS = {
       return h;
     },
   },
+
+  maple_hollow: {
+    id: 'maple_hollow',
+    name: 'Maple Hollow',
+    description: 'An autumn Vermont village between a wooded ridgeline, a sugarhouse and a winding creek.',
+    battlefield: BATTLEFIELDS.maple_hollow,
+    halfSize: 200,
+    baseZ: 146,
+    airbaseX: 31,
+    light: { position: [-132, 85, 97], fill: 1.08, rim: 0.56, cloud: 0.52 },
+    skyTop: '#4587ba',
+    skyHorizon: '#e9d9b2',
+    fogColor: 0xd3d7c1,
+    fogNear: 155,
+    fogFar: 420,
+    hemiSky: 0xd4e6f4,
+    hemiGround: 0x9b7752,
+    sunColor: 0xffd6a0,
+    sunIntensity: 1.75,
+    waterLevel: 2.35,
+    waterColor: 0x496b68,
+    waterShallow: 0x8b9b77,
+    riverCenterX: z => 87 + 12 * Math.sin(z * 0.024),
+    groundStyle: 'loam',
+    propStyle: 'forest',
+    autumn: true,
+    colors: {
+      wet: '#745740', low: '#877d4e', mid: '#879455', high: '#a49958',
+      slope: '#7e785d', path: '#9c8d72', rock: 0x888982, crate: 0x99734f,
+      leaf: 0x355b34, leafAlt: 0x618149, trunk: 0x5c4430,
+    },
+    getHeight(x, z) {
+      const ridgeX = -100 + 17 * Math.sin(z * 0.019);
+      const ridge = Math.exp(-(((x - ridgeX) / 47) ** 2)) * (24 + 7 * Math.cos(z * 0.030));
+      const hill = Math.exp(-(((x + 53) / 68) ** 2 + ((z - 92) / 58) ** 2)) * 17;
+      const relief = fbm2D(x * 0.024 + 8.1, z * 0.024 - 3.4, 4) * 8.2;
+      const land = flattenBases(Math.max(3.1, 6.6 + ridge + hill + relief), x, z, 146, 5.8);
+      return carveRiver(bowlRim(land, x, z, 200, 16), x, z, this.riverCenterX, 14, 0.6);
+    },
+  },
 };
 
 export function registerMap(def) {

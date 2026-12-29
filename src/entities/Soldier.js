@@ -33,6 +33,10 @@ export class Soldier {
     this.onGround = true;
     this.crouchBlend = 0;
     this.isCrouching = false;
+    this.slideTimer = 0;
+    this.rifleBloom = 0;
+    this.hasThermalGoggles = false;
+    this.thermalActive = false;
     this.parachuting = false;
     // Timed Sprint Burst + Cooldown (4.0s sprint -> 2.8s cooldown if exhausted)
     this.sprintStamina = 1.0; // 0..1
@@ -202,9 +206,10 @@ export class Soldier {
     return true;
   }
 
-  buyConsumable(consumableId) {
+  buyConsumable(consumableId, atNight = false) {
     const item = SHOP_CONSUMABLES.find((c) => c.id === consumableId);
     if (!item || this.points < item.cost || (item.canBuy && !item.canBuy(this))) return false;
+    if (item.nightOnly && !atNight) return false;
     if (item.id === 'medkit' && this.hp >= this.maxHp) return false;
     if (item.id === 'shield_potion' && this.shield >= this.maxShield) return false;
     if (item.id === 'grenade_pack' && this.grenades >= 9) return false;
@@ -284,6 +289,8 @@ export class Soldier {
     this.sprintStamina = 1.0;
     this.sprintCooldown = 0;
     this.sprintRegenDelay = 0;
+    this.slideTimer = 0;
+    this.rifleBloom = 0;
     this.isSprinting = false;
     this.fireCooldown = 0;
     this.reloadTimer = 0;
@@ -346,6 +353,9 @@ export class Soldier {
     if (this.vehicle) {
       this.crouchBlend = 0;
       this.isCrouching = false;
+      this.isSprinting = false;
+      this.slideTimer = 0;
+      this.rifleBloom *= Math.exp(-4.8 * dt);
       this.parachuting = false;
       this.jumpBuffer = this.groundGrace = 0;
       this.vehicle.positionSeatOccupant(this);
@@ -379,7 +389,14 @@ export class Soldier {
     const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
     this.rig.root.visible = !hideForScope;
 
-    // Smooth Ctrl Crouch
+    const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
+    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+    this.slideTimer = this.onGround && moveInput.crouch ? Math.max(0, this.slideTimer - dt) : 0;
+    if (this.isSprinting && this.onGround && moveInput.crouch && speed > baseSpeed) {
+      this.slideTimer = 0.72;
+    }
+    if (moveInput.jump || this.parachuting) this.slideTimer = 0;
+    const sliding = this.slideTimer > 0;
     this.isCrouching = Boolean(moveInput.crouch && this.onGround && !this.parachuting);
     const targetCrouch = this.isCrouching ? 1 : 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
@@ -424,15 +441,15 @@ export class Soldier {
     }
 
     // Integrate exponential steering analytically so the same input travels the same distance at 30 or 144 Hz.
-    const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
-    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.40 : 1.0;
-    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.78 : 1);
+    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.48 : 1.0;
+    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.74 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
-    const groundResponse = wishLen < 0.05 ? 26 : reversing ? 29 : 19;
-    const damping = this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 6.4 : 0.85;
+    const groundResponse = wishLen < 0.05 ? 32 : reversing ? 34 : 24;
+    const damping = sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
     const blend = -Math.expm1(-damping * dt);
-    const targetX = nx * maxSpeed, targetZ = nz * maxSpeed;
+    const targetX = sliding ? this.velocity.x * 0.60 + nx * maxSpeed * 0.12 : nx * maxSpeed;
+    const targetZ = sliding ? this.velocity.z * 0.60 + nz * maxSpeed * 0.12 : nz * maxSpeed;
     const dx = targetX * dt + (this.velocity.x - targetX) * blend / damping;
     const dz = targetZ * dt + (this.velocity.z - targetZ) * blend / damping;
     this.velocity.x += (targetX - this.velocity.x) * blend;
@@ -446,7 +463,7 @@ export class Soldier {
     if (this.parachuting) this.jumpBuffer = this.groundGrace = 0;
     if (this.jumpBuffer > 0 && this.groundGrace > 0) {
       this.jumpBuffer = this.groundGrace = 0;
-      this.velocity.y = 8.1 * this.modelDef.jumpMultiplier;
+      this.velocity.y = 8.75 * this.modelDef.jumpMultiplier;
       this.onGround = false;
       this.isCrouching = false;
       jumpedThisFrame = true;
@@ -500,7 +517,10 @@ export class Soldier {
     }
 
     const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-    this.moveRatio = Math.min(1.25, horizSpeed / baseSpeed);
+    this.moveRatio = Math.min(1.48, horizSpeed / baseSpeed);
+    const movingBloom = this.onGround ? THREE.MathUtils.smoothstep(horizSpeed / baseSpeed, 0.05, 0.9) : 1;
+    const bloomResponse = movingBloom > this.rifleBloom ? 21 : 4.8;
+    this.rifleBloom += (movingBloom - this.rifleBloom) * -Math.expm1(-bloomResponse * dt);
 
     const fwdX = Math.sin(this.visualYaw);
     const fwdZ = Math.cos(this.visualYaw);
@@ -516,6 +536,7 @@ export class Soldier {
       ground: this.onGround && (this.isPlayer || engine.camera?.position.distanceToSquared(this.position) < 28 ** 2)
         ? { terrain, position: this.position, sin: fwdX, cos: fwdZ } : null,
       sprinting: this.isSprinting,
+      sliding,
       aiming: moveInput.aiming,
       firing: this.fireCooldown > 0,
       smoothMove: this.smoothMove,
@@ -589,7 +610,11 @@ export class Soldier {
     const origin = muzzle;
     const baseDir = new THREE.Vector3().subVectors(aimPoint, origin).normalize();
     const crouchMul = 1 - this.crouchBlend * 0.35;
-    const spread = ((isAiming ? w.adsSpread : w.spread) + extraSpread) * crouchMul;
+    const baseSpread = isAiming ? w.adsSpread : w.spread;
+    const rifle = w.id === 'rifle';
+    const accuracy = rifle ? THREE.MathUtils.lerp(0.014, 1, this.rifleBloom) : 1;
+    const spread = (baseSpread * accuracy + extraSpread) * crouchMul;
+    if (rifle) this.rifleBloom = Math.min(1, this.rifleBloom + 0.29);
 
     if (w.kind === 'grenade_launcher' || w.kind === 'rocket') {
       const rocket = w.kind === 'rocket';

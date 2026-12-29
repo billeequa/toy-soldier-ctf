@@ -79,6 +79,7 @@ export class DroneManager {
       position: startPos,
       velocity: new THREE.Vector3(Math.sin(yaw) * 12, 1.5, Math.cos(yaw) * 12),
       yaw,
+      previousYaw: yaw,
       pitch: Math.max(-0.8, Math.min(0.8, pitch)),
       roll: 0,
       hp: 35,
@@ -203,6 +204,7 @@ export class DroneManager {
       position: startPos,
       velocity: new THREE.Vector3(Math.sin(facingYaw) * 26, 2.0, Math.cos(facingYaw) * 26),
       yaw: facingYaw,
+      previousYaw: facingYaw,
       pitch: 0.02,
       roll: 0,
       hp: 65,
@@ -370,23 +372,29 @@ export class DroneManager {
         this._steerBotDrone(d, dt, engine);
       }
 
+      const fixedWing = d.kind === 'delta_kamikaze';
+      if (fixedWing) d.yaw -= d.inputStrafe * 1.25 * dt;
+      const yawDelta = d.yaw - d.previousYaw;
+      const yawRate = Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)) / dt;
+      d.previousYaw = d.yaw;
+      const bank = fixedWing ? -yawRate * 0.40 : -yawRate * 0.20 + d.inputStrafe * 0.31;
+      d.roll = damp(d.roll, THREE.MathUtils.clamp(bank, -0.68, 0.68), fixedWing ? 5 : 7, dt);
+
       this.getForward(d, fwd);
       right.set(-Math.cos(d.yaw), 0, Math.sin(d.yaw)).normalize();
 
-      if (d.kind === 'delta_kamikaze') {
+      if (fixedWing) {
         // Fixed-wing pusher-prop kamikaze drone: slower, controllable, shootable flight with throttle & bank!
         const targetSpeed = d.isBotControlled
           ? 25
           : (d.inputForward > 0.1 ? 37 : d.inputForward < -0.1 ? 18 : 28);
         d.speed = damp(d.speed, targetSpeed, 3.0, dt);
-        d.yaw -= d.inputStrafe * 1.25 * dt;
         const desiredVx = fwd.x * d.speed;
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5;
         const desiredVz = fwd.z * d.speed;
         d.velocity.x = damp(d.velocity.x, desiredVx, 4.2, dt);
         d.velocity.y = damp(d.velocity.y, desiredVy, 4.2, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, 4.2, dt);
-        d.roll = damp(d.roll, d.inputStrafe * 0.48, 5.5, dt);
       } else {
         const cruiseSpeed = d.isBotControlled ? 24 : 30;
         const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
@@ -395,7 +403,6 @@ export class DroneManager {
         d.velocity.x = damp(d.velocity.x, desiredVx, 5.2, dt);
         d.velocity.y = damp(d.velocity.y, desiredVy, 5.2, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, 5.2, dt);
-        d.roll = damp(d.roll, d.inputStrafe * 0.35, 8, dt);
       }
 
       previous.copy(d.position);
@@ -408,7 +415,7 @@ export class DroneManager {
       }
 
       const isPlayerView = Boolean(d.operator?.isPlayer);
-      d.mesh.visible = !isPlayerView;
+      d.mesh.visible = fixedWing || !isPlayerView;
       d.mesh.position.copy(d.position);
       d.mesh.rotation.order = 'YXZ';
       d.mesh.rotation.y = d.yaw;
@@ -518,7 +525,6 @@ export class DroneManager {
     const turnRate = isDelta ? 2.6 : 4.2;
     d.yaw += yDiff * Math.min(1, dt * turnRate);
     d.pitch += (desiredPitch - d.pitch) * Math.min(1, dt * turnRate);
-    if (isDelta) d.roll = damp(d.roll, Math.max(-0.55, Math.min(0.55, -yDiff * 0.9)), 4.0, dt);
     d.inputForward = 1.0;
   }
 

@@ -756,7 +756,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputStrafe = 0;
     this.inputLift = 0;
 
-    this._cockpitLocal = new THREE.Vector3(0, 1.72, 1.32);
+    this._cockpitLocal = new THREE.Vector3(-0.29, 1.81, 1.26);
     this._seatLocal = new THREE.Vector3(0, 0.95, 1.25);
 
     this._buildAlouetteIIIMesh();
@@ -808,13 +808,15 @@ export class HelicopterVehicle extends BaseVehicle {
       metalness: 0.72,
       envMapIntensity: 1.5,
     });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xd0efff,
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe8f6ff,
       transparent: true,
-      opacity: 0.34,
-      roughness: 0.04,
-      metalness: 0.42,
-      envMapIntensity: 2.25,
+      opacity: 0.15,
+      depthWrite: false,
+      roughness: 0.11,
+      clearcoat: 1,
+      clearcoatRoughness: 0.065,
+      envMapIntensity: 2,
       side: THREE.DoubleSide,
     });
     const tipStripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.25 });
@@ -881,7 +883,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
     // 2. Signature Alouette III Panoramic Rounded Bubble Canopy (glossy & reflective!)
     const bubbleNose = new THREE.Mesh(
-      new THREE.SphereGeometry(0.94, 22, 16, -Math.PI * 0.64, Math.PI * 1.28, Math.PI * 0.12, Math.PI * 0.68),
+      new THREE.SphereGeometry(0.94, 40, 24, 0, Math.PI, Math.PI * 0.13, Math.PI * 0.69),
       glassMat
     );
     bubbleNose.scale.set(0.98, 0.88, 1.44);
@@ -896,12 +898,43 @@ export class HelicopterVehicle extends BaseVehicle {
       this.mesh.add(sideArch);
     }
 
-    // Minimal Alouette III central instrument pedestal (clean unobstructed 1P view)
-    const consolePed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.42), darkMat);
-    consolePed.position.set(0, 1.28, 1.95);
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.04), mfdMat);
-    screen.position.set(0, 1.38, 1.73);
-    this.mesh.add(consolePed, screen);
+    // Recessed analog instruments below the pilot's sightline.
+    const dash = new THREE.Group();
+    dash.position.set(0, 1.36, 1.96);
+    dash.rotation.x = 0.28;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.29, 0.13), armorMat);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(1.43, 0.055, 0.22), darkMat);
+    visor.position.set(0, 0.153, -0.027);
+    dash.add(panel, visor);
+    const dialFace = new THREE.CircleGeometry(0.082, 24).rotateY(Math.PI);
+    const bezel = new THREE.TorusGeometry(0.086, 0.008, 6, 24);
+    const dialInk = new THREE.MeshBasicMaterial({ color: 0xaad4cb });
+    for (const [i, x] of [-0.54, -0.33, -0.12, 0.10, 0.33, 0.54].entries()) {
+      const face = new THREE.Mesh(dialFace, darkMat);
+      const rim = new THREE.Mesh(bezel, steelMat);
+      face.position.set(x, 0.023, -0.071);
+      rim.position.copy(face.position);
+      dash.add(face, rim);
+      for (let t = 0; t <= 8; t++) {
+        const angle = (t - 4) * 0.52;
+        const mark = new THREE.Mesh(new THREE.BoxGeometry(0.005, t % 2 ? 0.009 : 0.017, 0.003), dialInk);
+        mark.position.set(x + Math.sin(angle) * 0.066, 0.023 + Math.cos(angle) * 0.066, -0.073);
+        mark.rotation.z = -angle;
+        dash.add(mark);
+      }
+      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.069, 0.003), tipStripeMat);
+      const angle = i * 0.51 - 1.4;
+      needle.position.set(x + Math.sin(angle) * 0.02, 0.023 + Math.cos(angle) * 0.02, -0.075);
+      needle.rotation.z = -angle;
+      dash.add(needle);
+    }
+    for (let i = 0; i < 7; i++) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.013, 0.008), i === 0 ? beaconMat : mfdMat);
+      lamp.position.set(i * 0.044 - 0.132, -0.104, -0.072);
+      dash.add(lamp);
+    }
+    batchRigidParts(dash);
+    this.mesh.add(dash);
 
     // 3. Exposed Chrome Dorsal Turbomeca Artouste Turboshaft Engine!
     const turbine = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.92, 16).rotateX(Math.PI / 2), steelMat);
@@ -1415,6 +1448,7 @@ export class HelicopterVehicle extends BaseVehicle {
     }
 
     const piloted = Boolean(this.occupants[0]);
+    const previousYaw = this.yaw;
     const targetRotor = piloted ? 25 : 1.5;
     this.rotorSpeed = damp(this.rotorSpeed, targetRotor, 3.2, dt);
     if (this.mainRotor) this.mainRotor.rotation.y += this.rotorSpeed * dt;
@@ -1453,7 +1487,6 @@ export class HelicopterVehicle extends BaseVehicle {
         }
         this.pitch = damp(this.pitch, 0.05, 4.0, dt);
         this.visualPitch = damp(this.visualPitch, 0.06, 4.0, dt);
-        this.visualRoll = damp(this.visualRoll, -0.2 * this.orbitDirection, 3.2, dt);
         this.orbitMarker.rotation.y += dt * 1.3;
       } else if (this.flightState === 'hover' || this.flightState === 'select_orbit') {
         if (this.flightState === 'select_orbit') {
@@ -1478,7 +1511,6 @@ export class HelicopterVehicle extends BaseVehicle {
         this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.0, dt);
 
         this.visualPitch = damp(this.visualPitch, this.flightState === 'select_orbit' ? this.pitch : 0.02, 5.0, dt);
-        this.visualRoll = damp(this.visualRoll, 0, 5.0, dt);
       } else {
         this.yaw = dampAngle(this.yaw, this.targetYaw, 7.0, dt);
         this.pitch = damp(this.pitch, this.targetPitch, 7.0, dt);
@@ -1505,7 +1537,6 @@ export class HelicopterVehicle extends BaseVehicle {
         this.velocity.y = damp(this.velocity.y, desiredVy, 3.6, dt);
 
         this.visualPitch = damp(this.visualPitch, Math.max(-0.48, Math.min(0.45, this.pitch + this.inputForward * 0.08)), 5.0, dt);
-        this.visualRoll = damp(this.visualRoll, this.inputStrafe * 0.22, 5.0, dt);
       }
     } else {
       this.orbitMarker.visible = false;
@@ -1514,8 +1545,13 @@ export class HelicopterVehicle extends BaseVehicle {
       this.velocity.y = this.position.y > groundY + 0.06 ? damp(this.velocity.y, -7.0, 2.5, dt) : 0;
       this.pitch = damp(this.pitch, 0, 4.0, dt);
       this.visualPitch = damp(this.visualPitch, 0, 4.0, dt);
-      this.visualRoll = damp(this.visualRoll, 0, 4.0, dt);
     }
+
+    const yawChange = this.yaw - previousYaw;
+    const turnRate = Math.atan2(Math.sin(yawChange), Math.cos(yawChange)) / dt;
+    const lateralBank = this.flightState === 'orbit' ? 0 : this.inputStrafe * 0.24;
+    const bank = piloted ? THREE.MathUtils.clamp(lateralBank - turnRate * 0.27, -0.55, 0.55) : 0;
+    this.visualRoll = damp(this.visualRoll, bank, 4.6, dt);
 
     const previousAltitude = this.position.y;
     this.position.addScaledVector(this.velocity, dt);

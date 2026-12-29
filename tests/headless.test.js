@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { SimulationInput } from '../src/core/SimulationInput.js';
+import { listMaps } from '../src/registries/maps.js';
 
 const DT = 1 / 30;
-const MAPS = ['rolling_hills', 'alpine_peaks', 'desert_dunes', 'lagoon_islands'];
+const MAPS = listMaps().map(map => map.id);
 const MODES = ['ctf', 'conquest', 'tdm'];
 const advance = (sim, count, frame = {}) => {
   for (let i = 0; i < count; i++) {
@@ -61,19 +62,37 @@ test('idle, crouch and lateral strides have finite joints and level planted sole
   }
 });
 
-test('both drone views point exactly along the flight vector, without an airframe overlay', t => {
+test('drone turns ease into a bank and fixed-wing FPV uses the visible tail mount', t => {
   const sim = newMatch(t);
   for (const fixed of [false, true]) {
     const d = fixed ? sim.drones.launchDeltaKamikaze(sim.player, sim.terrain.airfields.blue)
       : sim.drones.launchDrone(sim.player, 0, 0);
-    Object.assign(d, { yaw: 1.4, pitch: -0.23, roll: 0.54 });
+    d.yaw -= 0.08;
+    d.pitch = -0.23;
     sim.drones.update(DT, sim);
     sim.cameraRig.update(DT, sim.player, sim.terrain, false);
     const view = sim.camera.getWorldDirection(d.position.clone());
-    assert.ok(view.dot(sim.drones.getForward(d)) > 0.99999);
-    assert.ok(!d.mesh.visible);
+    assert.ok(view.dot(sim.drones.getForward(d)) > (fixed ? 0.99 : 0.99999));
+    assert.ok(d.roll > 0 && d.roll < 0.2);
+    assert.equal(d.mesh.visible, fixed);
+    const localCamera = d.mesh.worldToLocal(sim.camera.position.clone());
+    assert.ok(localCamera.distanceTo(d.position.clone().set(0, fixed ? 0.57 : 0, fixed ? -1.12 : 0)) < 0.001);
     sim.drones.clear();
   }
+});
+
+test('sprint crouch carries momentum and a stationary rifle regains accuracy', t => {
+  const sim = newMatch(t);
+  const s = sim.player;
+  const start = s.position.clone().set(0, sim.terrain.getHeight(0, -146), -146);
+  s.spawnAt(start);
+  for (let i = 0; i < 13; i++) s.update(DT, { z: 1, sprint: true }, sim.terrain, sim);
+  const before = s.velocity.z;
+  assert.ok(s.rifleBloom > 0.85);
+  s.update(DT, { crouch: true }, sim.terrain, sim);
+  assert.ok(s.slideTimer > 0 && s.velocity.z > before * 0.9);
+  for (let i = 0; i < 55; i++) s.update(DT, {}, sim.terrain, sim);
+  assert.ok(s.rifleBloom < 0.02);
 });
 
 test('grenades inherit motion, bounce off a wall and expire on their fuse', t => {

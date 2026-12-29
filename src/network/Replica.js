@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -223,8 +223,12 @@ export class Replica {
       }
       copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery altitudeAGL alive'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
-      dr.mesh.visible = operator !== e.player;
-      dr.mesh.position.copy(dr.position); dr.mesh.quaternion.copy(quat(data.rotation));
+      dr.mesh.visible = operator !== e.player || dr.kind === 'delta_kamikaze';
+      dr.targetRotation = quat(data.rotation);
+      if (dr.mesh.position.distanceToSquared(dr.position) > 144) {
+        dr.mesh.position.copy(dr.position);
+        dr.mesh.quaternion.copy(dr.targetRotation);
+      }
     }
   }
 
@@ -290,7 +294,7 @@ export class Replica {
         const sin = Math.sin(s.visualYaw), cos = Math.cos(s.visualYaw);
         const state = {
           ground: s.onGround && local ? { terrain: e.terrain, position: s.position, sin, cos } : null,
-          sprinting: s.isSprinting, aiming: local && e.input.isMouseDown(2),
+          sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: local && e.input.isMouseDown(2),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround, inVehicle: Boolean(s.vehicle),
           animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
@@ -307,8 +311,14 @@ export class Replica {
       if (v.tailRotor) v.tailRotor.rotation.x += (v.rotorSpeed ?? 1.5) * dt * 1.8;
       for (const wheel of v.wheels ?? []) wheel.rotation.x += (v.speed ?? 0) * dt * 1.45;
     }
+    for (const dr of this.droneMap.values()) {
+      dr.mesh.position.lerp(dr.position, interpolate);
+      dr.mesh.quaternion.slerp(dr.targetRotation, interpolate);
+      for (const rotor of dr.rotors) rotor.rotation.y += dt * 48;
+      if (dr.propeller) dr.propeller.rotation.z += dt * 65;
+    }
     for (const obj of this.loot.values()) obj.mesh.rotation.y += dt * 2.4;
-    if (this.predictable && p.alive && !e.paused) {
+    if ((this.predictable || p.activeDrone?.alive) && p.alive && !e.paused) {
       // Look responds on the very next render frame, independently of packet RTT.
       e.cameraRig.update(dt, p, e.terrain, e.input.isMouseDown(2));
     } else {

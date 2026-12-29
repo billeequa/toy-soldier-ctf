@@ -1,4 +1,5 @@
-All 7 rock & heavy metal music tracks in this folder are licensed under CC0 1.0 Universal (Public Domain) from OpenGameArt.org:
+All tracks in this folder are released under CC0 1.0 Universal (Public Domain).
+The original seven recordings came from OpenGameArt.org.
 
 1. menu_rock.mp3      - "Heavy Dungeon" (160 BPM heavy rock/metal)
    https://opengameart.org/content/heavy-dungeon
@@ -14,3 +15,7 @@ All 7 rock & heavy metal music tracks in this folder are licensed under CC0 1.0 
    https://opengameart.org/content/punk-rock-metal-background-music
 7. shadows.mp3        - "Shadows Awaken Within" (melodic heavy metal)
    https://opengameart.org/content/shadows-awaken-within
+8. determination.mp3 - "Determination - Anime Style Music" by HydroGene
+   https://nullrights.com/track/vda3oq046a
+9. bravery_demon.ogg  - "Bravery Demon" by MintoDog
+   https://nullrights.com/track/aud8c99prl

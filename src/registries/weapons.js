@@ -12,7 +12,7 @@ export const WEAPONS = {
     slot: 1,
     name: 'Assault Rifle',
     shortName: 'Rifle',
-    description: 'Versatile starter for midfield fights. Full damage through 46m.',
+    description: 'Versatile starter. Stop and let the reticle settle for a precise first shot.',
     cost: 0,
     starter: true,
     kind: 'hitscan',
@@ -23,8 +23,8 @@ export const WEAPONS = {
     fireRate: 6.2,
     magSize: 24,
     reloadTime: 1.45,
-    spread: 0.014,
-    adsSpread: 0.0028,
+    spread: 0.042,
+    adsSpread: 0.019,
     adsFov: 36,
     scoped: false,
     pellets: 1,
@@ -90,7 +90,7 @@ export const WEAPONS = {
     cost: 300,
     starter: false,
     kind: 'hitscan',
-    damage: 85,
+    damage: 110,
     falloffStart: 132,
     falloffEnd: 310,
     minDamageMult: 0.70,
@@ -194,6 +194,18 @@ export const MAX_STICKY_GRENADES = 4;
 export const SKY_PULSE = Object.freeze({ range: 115, cooldown: 7, damage: 138, capacity: 4 });
 
 export const SHOP_CONSUMABLES = [
+  {
+    id: 'thermal_goggles',
+    name: 'Thermal Goggles',
+    description: 'Highlights warm targets during night matches. Toggle on foot with [N].',
+    cost: 125,
+    nightOnly: true,
+    canBuy: soldier => !soldier.hasThermalGoggles,
+    apply(soldier) {
+      soldier.hasThermalGoggles = true;
+      soldier.thermalActive = true;
+    },
+  },
   {
     id: 'sky_pulse',
     name: 'Sky Pulse (+2)',

@@ -308,7 +308,8 @@ export class HUD {
     }
 
     const w = player.getActiveWeapon();
-    const stateTag = player.parachuting ? ' [PARACHUTE]' : player.isCrouching ? ' [CROUCH]' : '';
+    const stateTag = player.parachuting ? ' [PARACHUTE]' :
+      player.slideTimer > 0 ? ' [SLIDE]' : player.isCrouching ? ' [CROUCH]' : '';
     this.elWeaponName.textContent =
       player.reloadTimer > 0
         ? `${w.name.toUpperCase()} (RELOADING...)`
@@ -380,6 +381,12 @@ export class HUD {
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
     this.elCrosshair.classList.toggle('hidden', sniperScoped || heliScoped || inFpv);
+    const rifle = !player.vehicle && player.activeWeaponId === 'rifle';
+    const bloom = rifle ? Math.round(player.rifleBloom * (engine.cameraRig.adsAmount > 0.5 ? 8 : 14) * 10) / 10 : 0;
+    if (bloom !== this.crosshairBloom) {
+      this.crosshairBloom = bloom;
+      this.elCrosshair.style.setProperty('--ch-bloom', `${bloom}px`);
+    }
     const blocked = player.alive && !player.vehicle && !activeDrone && engine.muzzleBlocked;
     this.elCrosshair.classList.toggle('muzzle-blocked', blocked);
     this.elMuzzleWarning.classList.toggle('hidden', !blocked);
@@ -721,11 +728,11 @@ export class HUD {
       btn.className = 'shop-buy-btn';
       btn.textContent = `BUY (${item.cost} PTS)`;
       const stocked = item.canBuy && !item.canBuy(player);
-      if (stocked) btn.textContent = 'FULL';
+      if (stocked) btn.textContent = item.nightOnly ? 'OWNED' : 'FULL';
       btn.disabled = !canAfford || stocked;
       btn.onclick = () => {
         if (engine.remote) { engine.remote.action('buyConsumable', { id: item.id }); return; }
-        if (player.buyConsumable(item.id)) {
+        if (player.buyConsumable(item.id, engine.terrain.atmosphere.isNight)) {
           engine.sound.playChime(true);
           this.renderShop(engine);
         }
@@ -735,7 +742,7 @@ export class HUD {
     };
 
     const HEAVY_IDS = new Set(['grenade_launcher', 'anti_tank_rifle', 'bazooka']);
-    const SURVIVAL_IDS = new Set(['shield_potion', 'medkit']);
+    const SURVIVAL_IDS = new Set(['shield_potion', 'medkit', 'thermal_goggles']);
 
     const sections = [
       {
@@ -759,8 +766,9 @@ export class HUD {
       {
         id: 'survival',
         title: 'SURVIVAL & ARMOR',
-        sub: 'Shields & instant battlefield medical kits',
-        cards: SHOP_CONSUMABLES.filter((c) => SURVIVAL_IDS.has(c.id)).map(buildConsumableCard),
+        sub: 'Shields, medical kits & night optics',
+        cards: SHOP_CONSUMABLES.filter(c =>
+          SURVIVAL_IDS.has(c.id) && (!c.nightOnly || engine.terrain.atmosphere.isNight)).map(buildConsumableCard),
       },
     ];
 

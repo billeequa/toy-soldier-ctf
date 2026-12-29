@@ -114,11 +114,13 @@ export class BotAI {
     const rethinking = this.thinkTimer <= 0;
     if (rethinking) {
       const { reaction, aimError } = engine.botDifficulty;
-      this.thinkTimer = (0.24 + Math.random() * 0.22) * reaction;
+      const night = engine.terrain.atmosphere?.isNight;
+      const error = aimError * (night ? 1.65 : 1);
+      this.thinkTimer = (0.24 + Math.random() * 0.22) * reaction * (night ? 1.18 : 1);
       this.aimNoise.set(
-        (Math.random() - 0.5) * 2.6 * aimError,
-        (Math.random() - 0.5) * 1.6 * aimError,
-        (Math.random() - 0.5) * 2.6 * aimError
+        (Math.random() - 0.5) * 2.6 * error,
+        (Math.random() - 0.5) * 1.6 * error,
+        (Math.random() - 0.5) * 2.6 * error
       );
       this._pickEnemy(engine);
       this._pickObjective(engine);
@@ -763,7 +765,8 @@ export class BotAI {
       s.throwGrenade(direction, engine);
       return;
     }
-    s.fireAt(aimPos, engine, false, 0.058 * engine.botDifficulty.aimError);
+    const spread = engine.terrain.atmosphere?.isNight ? 0.096 : 0.058;
+    s.fireAt(aimPos, engine, false, spread * engine.botDifficulty.aimError);
   }
 
   _lerpAngle(a, b, t) {

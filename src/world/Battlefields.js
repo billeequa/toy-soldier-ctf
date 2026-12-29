@@ -99,6 +99,25 @@ export const BATTLEFIELDS = {
     ],
     wall: 0x8e938c, roof: 0x555c56, finish: 'masonry', accent: '#e5bd62', interior: 0xb6b7ad,
   },
+  maple_hollow: {
+    objectives: [['A', 'Sugarhouse', -38, -78, 9], ['B', 'Village Green', -19, 1, 7], ['C', 'Birch Ridge', -54, 76, 20]],
+    road: [[-14, -112, 7], [-24, -72, 9], [-16, -38, 8], [-14, 34, 8], [-33, 67, 16], [-40, 87, 19], [-20, 115, 11]],
+    flank: [[-55, -113, 11], [-78, -78, 15], [-98, -37, 24], [-96, 5, 28], [-84, 38, 23], [-74, 74, 22], [-56, 104, 17]],
+    buildings: [
+      ['Hollow Sugarhouse', -47, -78, 9, 'warehouse', 0xa95337],
+      ['General Store', -29, -21, 8, 'lodge', 0xcdb383],
+      ['Town Hall', 6, -6, 7, 'lodge', 0xe4dfd0],
+      ['Maple Grange', -38, 19, 8, 'warehouse', 0xad5840],
+      ['Post Office', 6, 26, 8, 'post', 0x97aab0],
+      ['Birch Ridge Cabin', -62, 81, 20, 'lodge', 0x9b7854],
+    ],
+    cover: [
+      [-32, -89, 'rock'], [-48, -59, 'crate'], [-6, -57, 'rock'], [-56, -31, 'rock'], [-28, -34, 'sandbag'],
+      [-33, -4, 'sandbag'], [6, 10, 'crate'], [20, -19, 'rock'], [-5, 45, 'rock'], [-47, 41, 'rock'],
+      [-51, 63, 'sandbag'], [-72, 54, 'rock'], [-77, 89, 'rock'], [-96, -13, 'rock'], [-90, 19, 'rock'],
+    ],
+    wall: 0xc5b19a, roof: 0x424d50, finish: 'boards', accent: '#eec47d', interior: 0xbfb1a0,
+  },
 };
 
 const PLANS = {
@@ -149,8 +168,8 @@ export function initializeBattlefield(terrain, bz) {
     [[start, ...design.road, finish], 5.2, 15],
     [[start, ...design.flank, finish], 3.7, 13],
   ];
-  terrain.structureSites = design.buildings.map(([name, x, z, y, plan]) => ({
-    name, x, z, y, plan, ...PLANS[plan], doors: [], boxes: [],
+  terrain.structureSites = design.buildings.map(([name, x, z, y, plan, paint]) => ({
+    name, x, z, y, plan, paint, ...PLANS[plan], doors: [], boxes: [],
   }));
 }
 
@@ -165,6 +184,7 @@ export function addFieldStructures(terrain) {
   const boxGeometry = new THREE.BoxGeometry();
 
   for (const [siteIndex, site] of terrain.structureSites.entries()) {
+    const exterior = site.paint === undefined ? wall : worldFinish(site.paint, design.finish, 3.1, .87, .08);
     const group = new THREE.Group();
     group.name = site.name;
     group.position.set(site.x, site.y, site.z);
@@ -180,7 +200,7 @@ export function addFieldStructures(terrain) {
       if (!instances.has(mat)) instances.set(mat, []);
       instances.get(mat).push(transform.matrix.clone());
     };
-    const box = (x, z, w, d, bottom, top, mat = wall, surface = 'concrete', slab = false) => {
+    const box = (x, z, w, d, bottom, top, mat = exterior, surface = 'concrete', slab = false) => {
       transform.scale.set(w, top - bottom, d);
       transform.position.set(x, (bottom + top) / 2, z);
       transform.updateMatrix();
@@ -227,7 +247,7 @@ export function addFieldStructures(terrain) {
       const openings = door === null
         ? [[-span * 0.53, 2.5, 1.12, 2.45], [span * 0.53, 2.5, 1.12, 2.45]]
         : [[door, 3.8, 0, 2.85], [door <= 0 ? span - 2 : 2 - span, 2.35, 1.12, 2.45]];
-      wallLine(axis, across, -span, span, openings, wall);
+      wallLine(axis, across, -span, span, openings, exterior);
       const facade = (along, y, w, h, depth, mat) => {
         const face = across + side * (0.23 + depth / 2);
         if (axis === 'x') detail(along, y, face, w, h, depth, mat);
@@ -286,6 +306,16 @@ export function addFieldStructures(terrain) {
 
     site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true);
     site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
+    if (site.paint !== undefined) {
+      // Shallow courses make the raised roof visible and solid when landing from a parachute.
+      for (let course = 1; course <= 7; course++) {
+        const width = (site.w + 0.86) * (1 - course / 8);
+        const base = 4.05 + (course - 1) * 0.27;
+        box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true);
+        for (const z of [-hz, hz]) detail(0, base + 0.135, z + Math.sign(z) * 0.435,
+          width, 0.27, 0.06, exterior);
+      }
+    }
     for (const x of [-hx, hx]) {
       for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);
     }

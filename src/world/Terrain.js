@@ -557,8 +557,16 @@ export class Terrain {
             `rgba(${cloudRgb},${peak.toFixed(2)})`, `rgba(${cloudRgb},${(peak * 0.6).toFixed(2)})`);
         }
       }
-      if (!atmo.isNight || atmo.weatherIntensity < 1.2) {
+      if (atmo.weatherIntensity < 1.15) {
         glow(sunX, sunY, atmo.isNight ? 10 : 13, atmo.isNight ? 10 : 13, atmo.isNight ? '#e0f2fe' : '#fffcee', atmo.isNight ? '#93c5fd88' : '#fffbe5df');
+        const radius = atmo.isNight ? 4.4 : 3.7;
+        const longitudeScale = 1 / Math.max(0.27, Math.hypot(sun.x, sun.z));
+        ctx.fillStyle = atmo.isNight ? '#d6e6ff' : '#fff8de';
+        for (const shift of [-width, 0, width]) {
+          ctx.beginPath();
+          ctx.ellipse(sunX + shift, sunY, radius * longitudeScale, radius, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     });
     this._skyTexture.wrapT = THREE.ClampToEdgeWrapping;
@@ -571,6 +579,7 @@ export class Terrain {
         '#include <project_vertex>\n gl_Position.z = gl_Position.w;');
     };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 36, 24), material);
+    this.sky = sky;
     sky.renderOrder = 100;
     this.group.add(sky);
   }
@@ -939,6 +948,10 @@ export class Terrain {
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
     const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
     const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
+    const autumnLeaves = this.mapDef.autumn
+      ? [0xbd4332, 0xda792d, 0xd7a13b, 0xaa592a, 0x879242].map(color =>
+        new THREE.MeshStandardMaterial({ color, map: surfaceFinish('leaf'), roughness: 0.86 }))
+      : null;
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xe4f2ff, roughness: 0.88 });
     const pineVariants = [pineBranches(1), pineBranches(5), pineBranches(10)];
     const palmGeo = palmFrond();
@@ -1123,7 +1136,7 @@ export class Terrain {
     }
 
     // 2. Dense battlefield scatter of durable concrete barriers, sandbag walls, boulders, hedgehogs, crates & trees!
-    const propCount = this.mapDef.propStyle === 'desert' ? 175 : 235;
+    const propCount = autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235;
     this._buildFightCover(sandbagMat, crateTrimMat, concreteMat);
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 22);
@@ -1133,18 +1146,20 @@ export class Terrain {
       if (Math.hypot(x, z + bz) < 35 || Math.hypot(x, z - bz) < 35) continue;
       const lane = this.groundLaneX(z);
       if (lane !== null && Math.abs(x - lane) < 7.5) continue;
+      if (autumnLeaves && this._travelWear(x, z) > 0.12) continue;
+      if (autumnLeaves && x > -46 && x < 34 && Math.abs(z) < 37 && i % 4 !== 0) continue;
 
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.65) continue;
 
       // Keep rigid fortifications on ground that supports both ends.
-      if (i % 6 !== 0 && this.getNormal(x, z).y < 0.91) continue;
+      if (!autumnLeaves && i % 6 !== 0 && this.getNormal(x, z).y < 0.91) continue;
       const scale = 0.85 + rand() * 0.85;
       const prop = new THREE.Group();
       prop.position.set(x, y, z);
 
       // Abundant heavy cover boulders (~1 in 6)
-      if (i % 6 === 0) {
+      if (i % (autumnLeaves ? 21 : 6) === 0) {
         const rs = 2.0 + rand() * 1.45;
         const boulder = new THREE.Mesh(boulderGeo, rockMat);
         boulder.scale.set(rs * 1.28, rs * 0.82, rs * 1.05);
@@ -1159,7 +1174,7 @@ export class Terrain {
       }
 
       // Reinforced Concrete Jersey Barricades (~1 in 7)
-      if (i % 7 === 1) {
+      if (!autumnLeaves && i % 7 === 1) {
         buildConcreteBarricade(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);
@@ -1168,7 +1183,7 @@ export class Terrain {
       }
 
       // Fortified Sandbag Breastworks (~1 in 8)
-      if (i % 8 === 2) {
+      if (!autumnLeaves && i % 8 === 2) {
         const fortified = i % 16 === 2;
         buildSandbagFort(prop, fortified);
         prop.rotation.y = rand() * Math.PI;
@@ -1179,7 +1194,7 @@ export class Terrain {
       }
 
       // Heavy Steel Anti-Tank Czech Hedgehogs
-      if (i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
+      if (!autumnLeaves && i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
         buildHedgehog(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);
@@ -1188,7 +1203,7 @@ export class Terrain {
       }
 
       // Stacked heavy military supply crates (~1 in 11)
-      if (i % 11 === 4) {
+      if (!autumnLeaves && i % 11 === 4) {
         const cr = new THREE.Mesh(crateMainGeo, crateMat);
         cr.position.y = 0.95;
         cr.rotation.y = rand() * Math.PI;
@@ -1248,13 +1263,14 @@ export class Terrain {
           prop.rotation.y = rand() * Math.PI * 2;
           this.obstacles.push({ x, z, radius: 0.7 * scale, height: 3.4 * scale, baseY: y, kind: 'tree', hp: 260, maxHp: 260, mesh: prop, alive: true });
         }
-      } else if (this.mapDef.propStyle === 'forest' && i % 3 === 0) {
+      } else if (this.mapDef.propStyle === 'forest' && (autumnLeaves ? i % 4 !== 0 : i % 3 === 0)) {
         const trunk = new THREE.Mesh(treeShape('broadleaf trunk', () => new THREE.CylinderGeometry(0.32, 0.5, 3.2, 8)), trunkMat);
         trunk.scale.setScalar(scale);
         trunk.position.y = 1.5 * scale;
         trunk.castShadow = true;
         prop.add(trunk);
-        const foliageMat = i % 2 === 0 ? leafMat : leafAltMat;
+        const foliageMat = autumnLeaves?.[Math.floor(noise2D(x * 0.082 + 13, z * 0.082) * 4.99)]
+          ?? (i % 2 === 0 ? leafMat : leafAltMat);
         const crown = treeShape('crown', () => {
           const shape = new THREE.DodecahedronGeometry(1, 1);
           const vertices = shape.attributes.position;
@@ -1274,7 +1290,7 @@ export class Terrain {
         c1.rotation.y = i * 0.44;
         const c2 = new THREE.Mesh(crown, foliageMat);
         c2.position.set(1.1 * scale, 3.8 * scale, 0.7 * scale);
-        const c3 = new THREE.Mesh(crown, i % 2 === 0 ? leafAltMat : leafMat);
+        const c3 = new THREE.Mesh(crown, autumnLeaves ? foliageMat : i % 2 === 0 ? leafAltMat : leafMat);
         c3.position.set(-1.0 * scale, 3.9 * scale, -0.6 * scale);
         c2.scale.set(1.16, 0.66, 1.13).multiplyScalar(1.45 * scale);
         c3.scale.set(0.98, 0.79, 1.22).multiplyScalar(1.4 * scale);

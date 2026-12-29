@@ -26,7 +26,7 @@ function solve(upper, lower, end, guide, a, b) {
 
 function stride(rig, state, side, hip, knee, foot) {
   const phase = (state.animPhase / tau + (side > 0 ? 0.5 : 0)) % 1;
-  const { move, crouch, airborne, seated } = rig.gait;
+  const { move, crouch, airborne, seated, slide } = rig.gait;
   // The support foot travels backwards at ground speed. Shorten support
   // as speed rises and recover the trailing foot in a lifted arc.
   const contact = mix(0.55, 0.275, Math.min(1, move)) + 0.08 * crouch;
@@ -40,7 +40,8 @@ function stride(rig, state, side, hip, knee, foot) {
   const x = side * (0.143 + crouch * 0.058 + 0.12 * Math.abs(rig.gait.right) * move) -
     clamp(travel * rig.gait.right * 0.49, -0.165, 0.165);
   const z = side * -0.1 * (1 - Math.min(1, move)) + travel * rig.gait.forward;
-  target.set(x, 0.093 - rig.visual.position.y + lift * (0.16 + move * 0.18), z - rig.visual.position.z);
+  target.set(x, 0.093 - rig.visual.position.y + lift * (0.16 + move * 0.18),
+    mix(z, side > 0 ? 0.43 : -0.16, slide) - rig.visual.position.z);
   if (state.ground && seated < 0.01) {
     const { terrain, position, sin, cos } = state.ground;
     const fx = position.x + x * cos + z * sin;
@@ -77,10 +78,11 @@ function reachGrip(rig, side, shoulder, elbow, reload) {
 
 export function animateRealisticSoldier(rig, state, dt) {
   const g = rig.gait ??= { move: 0, forward: 0, right: 0, crouch: 0, seated: 0,
-    airborne: 0, land: 0, ready: 0, sprint: 0, breath: 0 };
+    airborne: 0, land: 0, ready: 0, sprint: 0, slide: 0, breath: 0 };
   const approach = (key, value, speed) => g[key] = mix(g[key], value, -Math.expm1(-speed * dt));
   const grounded = state.onGround && !state.inVehicle;
-  const move = approach('move', grounded ? Math.min(1.4, state.moveRatio) : 0, 16);
+  const slide = approach('slide', grounded && state.sliding ? 1 : 0, 16);
+  const move = approach('move', grounded ? Math.min(1.48, state.moveRatio) * (1 - slide) : 0, 16);
   state.smoothMove = move;
   const len = Math.hypot(state.localForward || 0, state.localRight || 0);
   const forward = approach('forward', len > 0.03 ? state.localForward / len : 0, 20);
@@ -105,7 +107,7 @@ export function animateRealisticSoldier(rig, state, dt) {
   stride(rig, state, 1, rig.leftLeg, rig.leftKnee, rig.leftFoot);
   stride(rig, state, -1, rig.rightLeg, rig.rightKnee, rig.rightFoot);
 
-  const lean = 0.07 + 0.17 * crouch + 0.115 * forward * move + 0.075 * sprint + g.land;
+  const lean = 0.07 + 0.17 * crouch + 0.115 * forward * move + 0.075 * sprint - 0.29 * slide + g.land;
   const twist = -0.40 + 0.095 * cycle + 0.12 * right * move;
   const chest = rig.upperBody;
   chest.position.y = 0.98 + Math.sin(g.breath) * 0.005;

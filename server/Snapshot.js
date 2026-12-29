@@ -1,6 +1,6 @@
 const take = (obj, keys) => Object.fromEntries(keys.split(' ').filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
 const vec = v => v?.toArray().map(n => Math.round(n * 1000) / 1000);
-const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace spawnGeneration seatIndex');
+const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex');
 const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown');
 export function buildWorld(sim) {
   const mode = { scores: { ...sim.mode.scores }, winner: sim.mode.winner };

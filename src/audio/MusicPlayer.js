@@ -7,6 +7,8 @@ export const ROCK_PLAYLIST = [
   { id: 'shadows', title: 'Shadows Awaken (Heavy Metal)', url: './assets/music/shadows.mp3' },
   { id: 'jrpg_rock', title: 'Epic Rock Assault (Power Rock)', url: './assets/music/jrpg_rock.mp3' },
   { id: 'punk_metal', title: 'W4CK Garage Punk (Punk Metal)', url: './assets/music/punk_metal.mp3' },
+  { id: 'determination', title: 'Determination (Melodic Metal)', url: './assets/music/determination.mp3' },
+  { id: 'bravery_demon', title: 'Bravery Demon (Punk Rock)', url: './assets/music/bravery_demon.ogg' },
 ];
 
 export function shufflePlaylist(items, previous = null) {

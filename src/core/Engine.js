@@ -12,7 +12,7 @@ import { HangarLoadout } from '../ui/HangarLoadout.js';
 import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { MatchSimulation } from './MatchSimulation.js';
 
-const FPV_RENDER_SCALE = 0.9;
+const FPV_RENDER_SCALE = 0.5;
 
 export class GameEngine extends MatchSimulation {
   constructor(canvas, callbacks = {}) {
@@ -117,7 +117,7 @@ export class GameEngine extends MatchSimulation {
     const wasShop = this.shopOpen;
     this.shopOpen = state.shopOpen;
     if (this.shopOpen && !this.paused) {
-      const signature = JSON.stringify([this.player.points, this.player.activeWeaponId, [...this.player.unlockedWeapons], this.player.hp, this.player.shield, this.player.grenades, this.player.fpvDrones, this.player.skyPulses]);
+      const signature = JSON.stringify([this.player.points, this.player.activeWeaponId, [...this.player.unlockedWeapons], this.player.hp, this.player.shield, this.player.grenades, this.player.fpvDrones, this.player.skyPulses, this.player.hasThermalGoggles]);
       if (signature !== this._remoteShopSignature || !wasShop) { this.hud.renderShop(this); this._remoteShopSignature = signature; }
       this.input.pointerLockEnabled = false; this.input.exitPointerLock();
     }
@@ -386,13 +386,14 @@ export class GameEngine extends MatchSimulation {
     groundMesh.position.y = -3;
     envScene.add(groundMesh);
     const sunSpot = new THREE.Mesh(
-      new THREE.SphereGeometry(2.6, 10, 8),
-      new THREE.MeshBasicMaterial({ color: atmo?.sunColor || 0xfff8dc })
+      new THREE.SphereGeometry(0.59, 18, 12),
+      new THREE.MeshBasicMaterial({ color: atmo?.sunColor || 0xfff8dc, toneMapped: false })
     );
+    sunSpot.material.color.multiplyScalar(atmo?.isNight ? 1.7 : 24 * (1 - (atmo?.weatherIntensity ?? 0) * 0.42));
     sunSpot.position.set(...(atmo?.sunPosition ?? def.light?.position ?? [115, 130, 75])).normalize().multiplyScalar(14);
-    envScene.add(sunSpot);
+    if ((atmo?.weatherIntensity ?? 0) < 1.15) envScene.add(sunSpot);
 
-    const nextEnv = this._pmrem.fromScene(envScene, 0.04);
+    const nextEnv = this._pmrem.fromScene(envScene, 0.018);
     if (this._envTarget) this._envTarget.dispose();
     this._envTarget = nextEnv;
     this.scene.environment = nextEnv.texture;
@@ -468,6 +469,41 @@ export class GameEngine extends MatchSimulation {
     return true;
   }
 
+  _renderScene() {
+    if (this.terrain?.sky) this.terrain.sky.position.copy(this.camera.position);
+    const p = this.player;
+    const thermal = Boolean(this.running && this.terrain?.atmosphere.isNight &&
+      p?.alive && p.thermalActive && !p.activeDrone && !p.vehicle);
+    if (thermal !== this._thermalView) {
+      this.canvas.classList.toggle('thermal-view', thermal);
+      this._thermalView = thermal;
+    }
+    if (!thermal) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    // Use the same meshes and depth buffer so warm figures disappear behind cover.
+    this._thermalMaterial ??= new THREE.MeshBasicMaterial({ color: 0xffefdc, toneMapped: false });
+    const replaced = [];
+    for (const soldier of this.soldiers) {
+      if (!soldier.alive || !soldier.rig.root.visible) continue;
+      soldier.rig.visual.traverseVisible(mesh => {
+        if (!mesh.isMesh) return;
+        replaced.push([mesh, mesh.material]);
+        mesh.material = this._thermalMaterial;
+      });
+    }
+    const exposure = this.renderer.toneMappingExposure;
+    try {
+      this.renderer.toneMappingExposure = exposure * 0.63;
+      this.renderer.render(this.scene, this.camera);
+    } finally {
+      for (const [mesh, material] of replaced) mesh.material = material;
+      this.renderer.toneMappingExposure = exposure;
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
 
@@ -514,7 +550,7 @@ export class GameEngine extends MatchSimulation {
       this.camera.lookAt(0, 8, 0);
       this.effects.updateWeather(dt, this.terrain, this.camera);
       this.effects.update(dt);
-      this.renderer.render(this.scene, this.camera);
+      this._renderScene();
       this.input.endFrame();
       return;
     }
@@ -522,6 +558,6 @@ export class GameEngine extends MatchSimulation {
     this.step(dt);
 
     this._updateRenderScale();
-    this.renderer.render(this.scene, this.camera);
+    this._renderScene();
   }
 }

@@ -606,6 +606,9 @@ export class MatchSimulation {
     if (this.input.wasPressed('Digit8')) this.squad.issue('follow');
     if (this.input.wasPressed('Digit9')) this.squad.issue('defend');
     if (this.input.wasPressed('Digit0')) this.squad.issue('capture');
+    if (p.hasThermalGoggles && !p.activeDrone && !p.vehicle && this.input.wasPressed('KeyN')) {
+      p.thermalActive = !p.thermalActive;
+    }
 
     const { dx, dy } = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
