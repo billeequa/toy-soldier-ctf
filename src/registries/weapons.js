@@ -16,15 +16,17 @@ export const WEAPONS = {
     cost: 0,
     starter: true,
     kind: 'hitscan',
-    damage: 28,
+    damage: 38,
+    headshotMultiplier: 1.55,
+    bloomPerShot: 0.27,
     falloffStart: 58,
     falloffEnd: 145,
     minDamageMult: 0.52,
-    fireRate: 6.2,
+    fireRate: 7.5,
     magSize: 24,
     reloadTime: 1.45,
     spread: 0.042,
-    adsSpread: 0.019,
+    adsSpread: 0.017,
     adsFov: 36,
     scoped: false,
     pellets: 1,
@@ -40,7 +42,9 @@ export const WEAPONS = {
     cost: 150,
     starter: false,
     kind: 'hitscan',
-    damage: 14,
+    damage: 25,
+    headshotMultiplier: 1.4,
+    bloomPerShot: 0.19,
     falloffStart: 26,
     falloffEnd: 75,
     minDamageMult: 0.29,
@@ -65,7 +69,9 @@ export const WEAPONS = {
     cost: 200,
     starter: false,
     kind: 'hitscan',
-    damage: 18,
+    damage: 22,
+    headshotMultiplier: 1.25,
+    bloomPerShot: 0.7,
     falloffStart: 11,
     falloffEnd: 39,
     minDamageMult: 0.19,
@@ -86,10 +92,14 @@ export const WEAPONS = {
     slot: 4,
     name: 'Longshot Sniper',
     shortName: 'Sniper',
-    description: 'A slow 4× scoped rifle for exposed approaches. Full damage through 165m.',
+    description: 'A slow 4× scoped rifle for exposed approaches. High-velocity bullet with travel time and slight drop. Full damage through 165m.',
     cost: 300,
     starter: false,
-    kind: 'hitscan',
+    kind: 'bullet',
+    projectileSpeed: 680,
+    projectileGravity: 12,
+    headshotMultiplier: 1.65,
+    bloomPerShot: 0.85,
     damage: 130,
     falloffStart: 165,
     falloffEnd: 388,
@@ -99,7 +109,7 @@ export const WEAPONS = {
     magSize: 5,
     reloadTime: 1.95,
     spread: 0.018,
-    adsSpread: 0.0002,
+    adsSpread: 0.003,
     adsFov: 18,
     scoped: true,
     pellets: 1,
@@ -139,6 +149,8 @@ export const WEAPONS = {
     kind: 'hitscan',
     antiArmor: true,
     damage: 52,
+    headshotMultiplier: 1.5,
+    bloomPerShot: 0.6,
     vehicleDamage: 165,
     falloffStart: 119,
     falloffEnd: 238,
@@ -371,4 +383,29 @@ export function buildWeaponMesh(weaponId) {
   }
 
   return g;
+}
+
+// All infantry small arms share a single angular accuracy model. The HUD
+// uses this same function, so its reticle represents the actual shot cone.
+export function getShotSpread(soldier, aiming, weapon = soldier.getActiveWeapon()) {
+  const cone = aiming ? weapon.adsSpread : weapon.spread;
+  const bloom = THREE.MathUtils.clamp(soldier.rifleBloom ?? 0, 0, 1);
+  const crouch = 1 - (soldier.crouchBlend ?? 0) * 0.35;
+  const precision = weapon.pellets === 1 && ['hitscan', 'bullet'].includes(weapon.kind);
+  const settled = aiming && precision && soldier.onGround && bloom < 0.035;
+  if (settled) return 0;
+  const factor = precision ? THREE.MathUtils.lerp(aiming ? 0.13 : 0.48, 1, bloom)
+    : THREE.MathUtils.lerp(0.78, 1, bloom);
+  return cone * factor * crouch;
+}
+
+// Repeatable side-to-side recoil; recovery and player input are independent
+// of the cosmetic camera shake setting.
+const KICKS = { rifle: [0.017, 0.005], smg: [0.011, 0.004], shotgun: [0.039, 0.008],
+  sniper: [0.042, 0.005], anti_tank_rifle: [0.052, 0.008] };
+export function shotRecoil(weaponId, serial, aiming) {
+  const [pitch, yaw] = KICKS[weaponId] ?? [0.036, 0.006];
+  const pattern = [0.2, -0.5, -0.8, 0.15, 0.9, 0.65, -0.3, -0.7];
+  const scale = aiming ? 0.72 : 1;
+  return [pitch * scale, yaw * pattern[(Math.max(1, serial) - 1) % pattern.length] * scale];
 }

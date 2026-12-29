@@ -26,6 +26,7 @@ export class CameraRig {
     this.isSniperScoped = false;
     this.shake = 0;
     this.recoilPitch = 0;
+    this.recoilYaw = 0;
     this._shoulderFraction = 1;
 
     this._desiredPos = new THREE.Vector3();
@@ -46,6 +47,7 @@ export class CameraRig {
     this.isSniperScoped = false;
     this.shake = 0;
     this.recoilPitch = 0;
+    this.recoilYaw = 0;
     this._shoulderFraction = 1;
     this._initialized = false;
   }
@@ -58,6 +60,11 @@ export class CameraRig {
     this.recoilPitch = Math.min(0.12, this.recoilPitch + amount * this.shakeScale);
   }
 
+  addGunRecoil(pitch, yaw) {
+    this.recoilPitch = Math.min(0.16, Math.max(0, this.recoilPitch + pitch));
+    this.recoilYaw = THREE.MathUtils.clamp(this.recoilYaw + yaw, -0.035, 0.035);
+  }
+
   applyLook(dx, dy, minPitch = -1.2, maxPitch = 1.15) {
     const adsFactor = this.isSniperScoped
       ? 0.34 * this.adsSensMult
@@ -68,11 +75,11 @@ export class CameraRig {
     this.pitch = Math.max(minPitch, Math.min(maxPitch, this.pitch));
   }
 
-  getForwardVector(out = new THREE.Vector3(), pitch = this.pitch) {
+  getForwardVector(out = new THREE.Vector3(), pitch = this.pitch, yaw = this.yaw) {
     out.set(
-      Math.sin(this.yaw) * Math.cos(pitch),
+      Math.sin(yaw) * Math.cos(pitch),
       Math.sin(pitch),
-      Math.cos(this.yaw) * Math.cos(pitch)
+      Math.cos(yaw) * Math.cos(pitch)
     ).normalize();
     return out;
   }
@@ -89,7 +96,8 @@ export class CameraRig {
 
   update(dt, player, terrain, isAiming) {
     this.shake = Math.max(0, this.shake - dt * 4.5);
-    this.recoilPitch = damp(this.recoilPitch, 0, 14, dt);
+    this.recoilPitch = damp(this.recoilPitch, 0, 8, dt);
+    this.recoilYaw = damp(this.recoilYaw, 0, 9, dt);
     const targetAds = isAiming ? 1 : 0;
     this.adsAmount = damp(this.adsAmount, targetAds, 15, dt);
 
@@ -193,7 +201,7 @@ export class CameraRig {
       this.camera.updateProjectionMatrix();
 
       const eye = player.getEyeWorldPosition(new THREE.Vector3());
-      const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch);
+      const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch, this.yaw + this.recoilYaw);
       this.camera.position.copy(eye).addScaledVector(forward, 0.28);
       this._lookTarget.copy(this.camera.position).addScaledVector(forward, 100);
       this.camera.lookAt(this._lookTarget);
@@ -295,7 +303,7 @@ export class CameraRig {
     this.camera.fov = damp(this.camera.fov, targetFov, 11, dt);
     this.camera.updateProjectionMatrix();
 
-    const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch);
+    const forward = this.getForwardVector(this._forward, this.pitch + this.recoilPitch, this.yaw + this.recoilYaw);
     const right = this.getFlatRight(this._right);
 
     const rawPivot = player.getCameraPivot(new THREE.Vector3());

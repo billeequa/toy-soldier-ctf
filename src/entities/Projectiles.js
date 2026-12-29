@@ -14,6 +14,7 @@ export class ProjectileManager {
   constructor(scene) {
     this.scene = scene;
     this.explosives = [];
+    this.bullets = [];
     this.napalmZones = [];
     this._napalmGeo = new THREE.RingGeometry(0.80, 1, 32).rotateX(-Math.PI / 2);
     this._napalmMat = new THREE.MeshBasicMaterial({
@@ -48,25 +49,10 @@ export class ProjectileManager {
     this._shellMat = new THREE.MeshBasicMaterial({ color: 0xffe4a2 });
   }
 
-  fireHitscan({
-    origin,
-    direction,
-    maxRange = 280,
-    damage,
-    vehicleDamage,
-    antiArmor = false,
-    falloffStart = 75,
-    falloffEnd = 200,
-    minDamageMult = 0.6,
-    falloffExponent = 1,
-    owner,
-    weaponName,
-    color = 0xfff3a8,
-    lightImpact = false,
-    infantryShot = false,
-    engine,
-  }) {
-    const { terrain, soldiers, vehicles, effects, drones } = engine;
+  // Pure geometric trace, shared by the camera sight line, muzzle and swept bullets.
+  traceShot({ origin, direction, maxRange = 280, owner, infantryShot = false,
+    lightImpact = false, rewind = infantryShot, engine }) {
+    const { terrain, soldiers, vehicles, drones } = engine;
     const dir = direction.clone().normalize();
     let bestDist = maxRange;
     let hitSoldier = null;
@@ -94,9 +80,9 @@ export class ProjectileManager {
       if (owner && s.team === owner.team) continue;
 
       const r = s.modelDef.radius * 1.15;
-      const rewind = infantryShot ? engine.rewindInfantry?.(owner, s) : null;
-      const pos = rewind?.position ?? s.position;
-      const h = rewind?.height ?? s.getCurrentHeight();
+      const historical = rewind ? engine.rewindInfantry?.(owner, s) : null;
+      const pos = historical?.position ?? s.position;
+      const h = historical?.height ?? s.getCurrentHeight();
       const torsoCenter = new THREE.Vector3(pos.x, pos.y + h * 0.48, pos.z);
       const headCenter = new THREE.Vector3(pos.x, pos.y + h * 0.86, pos.z);
 
@@ -139,7 +125,66 @@ export class ProjectileManager {
 
     const hitPoint = origin.clone().addScaledVector(dir, bestDist);
 
-    const finalDamage = damageAtRange(damage, bestDist, falloffStart, falloffEnd, minDamageMult, falloffExponent);
+    return { dir, bestDist, hitSoldier, hitHeadshot, hitVehicle, hitDrone,
+      hitObstacle, hitGround, hitPoint };
+  }
+
+  aimInfantry(camera, owner, engine, maxRange = 440, rewind = true) {
+    const origin = camera.position;
+    const direction = camera.getWorldDirection(new THREE.Vector3());
+    const hit = this.traceShot({ origin, direction, maxRange, owner, infantryShot: true, rewind, engine });
+    // Aim a short distance inside the intersected collider rather than at its
+    // camera-facing surface: the muzzle views it from a different angle.
+    if (hit.hitSoldier || hit.hitVehicle || hit.hitDrone) {
+      const penetration = hit.hitHeadshot && hit.hitSoldier ? 0.12 : 0.22;
+      return hit.hitPoint.addScaledVector(direction, penetration);
+    }
+    return hit.hitPoint;
+  }
+
+  fireHitscan(shot) {
+    const hit = this.traceShot(shot);
+    this._resolveShot(shot, hit);
+    return hit.hitPoint;
+  }
+
+  spawnBullet(shot) {
+    this.bullets.push({ ...shot, pos: shot.origin.clone(),
+      velocity: shot.direction.clone().normalize().multiplyScalar(shot.speed),
+      traveled: 0 });
+  }
+
+  _advanceBullets(dt, engine) {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      const delta = b.velocity.clone().multiplyScalar(dt);
+      delta.y -= 0.5 * b.gravity * dt * dt;
+      const length = Math.min(delta.length(), b.maxRange - b.traveled);
+      const direction = delta.normalize();
+      const shot = { ...b, origin: b.pos, direction, maxRange: length, rewind: false, engine };
+      const hit = this.traceShot(shot);
+      if (hit.hitSoldier || hit.hitVehicle || hit.hitDrone || hit.hitObstacle || hit.hitGround || b.traveled + length >= b.maxRange - 1e-6) {
+        this._resolveShot(shot, hit, b.traveled);
+        this.bullets.splice(i, 1);
+        continue;
+      }
+      engine.effects.spawnTracer(b.pos, hit.hitPoint, b.color, 0.035);
+      b.pos.copy(hit.hitPoint);
+      b.traveled += length;
+      b.velocity.y -= b.gravity * dt;
+    }
+  }
+
+  _resolveShot({
+    origin, damage, vehicleDamage, antiArmor = false, falloffStart = 75,
+    falloffEnd = 200, minDamageMult = 0.6, falloffExponent = 1,
+    headshotMultiplier = 1, owner, weaponName, color = 0xfff3a8,
+    lightImpact = false, infantryShot = false, engine,
+  }, hit, traveled = 0) {
+    const { terrain, effects, drones } = engine;
+    const { dir, bestDist, hitSoldier, hitHeadshot, hitVehicle, hitDrone,
+      hitObstacle, hitGround, hitPoint } = hit;
+    const finalDamage = damageAtRange(damage, traveled + bestDist, falloffStart, falloffEnd, minDamageMult, falloffExponent);
 
     if (bestDist > 0.05) effects.spawnTracer(origin, hitPoint, color, infantryShot ? 0.045 : 0.08);
 
@@ -156,13 +201,13 @@ export class ProjectileManager {
           heli.takeDamage(finalDamage * shield.deflectedToHull, owner, weaponName, engine, false);
         }
         if (shield.pilotMult > 0) {
-          hitSoldier.takeDamage(finalDamage * shield.pilotMult, owner, weaponName, null, engine, hitPoint, hitHeadshot);
+          hitSoldier.takeDamage(finalDamage * shield.pilotMult * (hitHeadshot ? headshotMultiplier : 1), owner, weaponName, null, engine, hitPoint, hitHeadshot);
         }
         effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, impactCount);
       } else {
         const kb = dir.clone().multiplyScalar(2.4);
         kb.y = 0.9;
-        hitSoldier.takeDamage(finalDamage, owner, weaponName, kb, engine, hitPoint, hitHeadshot);
+        hitSoldier.takeDamage(finalDamage * (hitHeadshot ? headshotMultiplier : 1), owner, weaponName, kb, engine, hitPoint, hitHeadshot);
         effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
@@ -303,6 +348,7 @@ export class ProjectileManager {
     const previous = new THREE.Vector3();
     const travel = new THREE.Vector3();
     this._updateNapalm(dt, engine);
+    this._advanceBullets(dt, engine);
 
     for (let i = this.explosives.length - 1; i >= 0; i--) {
       const e = this.explosives[i];
@@ -742,6 +788,7 @@ export class ProjectileManager {
       this.scene.remove(e.mesh);
     }
     this.explosives.length = 0;
+    this.bullets.length = 0;
     for (const zone of this.napalmZones) this.scene.remove(zone.mesh);
     this.napalmZones.length = 0;
   }

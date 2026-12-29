@@ -3,7 +3,7 @@ import * as THREE from '#three';
 import { drawMinimap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { objectiveStatus } from './TacticalDeployment.js';
-import { WEAPON_LIST, SHOP_CONSUMABLES } from '../registries/weapons.js';
+import { WEAPON_LIST, SHOP_CONSUMABLES, getShotSpread } from '../registries/weapons.js';
 
 export class HUD {
   constructor() {
@@ -130,12 +130,18 @@ export class HUD {
 
   showHitmarker(kind = 'hp') {
     this.elHitmarker.classList.remove('hidden');
-    const col = kind === 'shield' ? '#38bdf8' : '#ef4444';
+    const col = ({shield:'#38bdf8', crack:'#d6f4ff', headshot:'#ffd45b', kill:'#ff3434', hp:'#f5f5f5'})[kind] ?? '#f5f5f5';
     this.elHitmarker.querySelectorAll('div').forEach((d) => {
       d.style.background = col;
       d.style.boxShadow = `0 0 6px ${col}`;
     });
-    this.hitmarkerTimer = 0.14;
+    this.hitmarkerTimer = kind === 'kill' ? 0.25 : 0.16;
+    this.elHitmarker.classList.toggle('kill', kind === 'kill');
+  }
+
+  showDamageDirection(source) {
+    this.damageSource = source.clone();
+    this.damageDirectionTimer = 0.85;
   }
 
   spawnDamageNumber(worldPos, amount, kind = 'hp', isKill = false) {
@@ -385,12 +391,20 @@ export class HUD {
     this.elHeliHud.classList.toggle('hidden', !inHeli || heliScoped);
     this.elHeliScope.classList.toggle('hidden', !heliScoped);
     this.elCrosshair.classList.toggle('hidden', sniperScoped || heliScoped || inFpv);
-    const rifle = !player.vehicle && player.activeWeaponId === 'rifle';
-    const bloom = rifle ? Math.round(player.rifleBloom * (engine.cameraRig.adsAmount > 0.5 ? 8 : 14) * 10) / 10 : 0;
-    if (bloom !== this.crosshairBloom) {
-      this.crosshairBloom = bloom;
-      this.elCrosshair.style.setProperty('--ch-bloom', `${bloom}px`);
-    }
+    const spread = !player.vehicle && !activeDrone ? getShotSpread(player, engine.cameraRig.adsAmount > 0.5) : null;
+    const pixels = spread === null ? 6 : Math.tan(spread) * window.innerHeight / (2 * Math.tan(engine.camera.fov * Math.PI / 360));
+    const bloom = Math.max(-4, Math.min(65, pixels - 6));
+    this.elCrosshair.style.setProperty('--ch-bloom', `${bloom.toFixed(1)}px`);
+    this.elCrosshair.classList.toggle('settled', spread === 0);
+    const damageDir = document.getElementById('damage-direction');
+    if (this.damageDirectionTimer > 0 && player.alive) {
+      this.damageDirectionTimer -= dt;
+      const delta = this.damageSource.clone().sub(player.position);
+      const angle = engine.cameraRig.yaw - Math.atan2(delta.x, delta.z);
+      damageDir.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
+      damageDir.style.opacity = Math.min(1, this.damageDirectionTimer * 3);
+      damageDir.classList.remove('hidden');
+    } else damageDir.classList.add('hidden');
     const blocked = player.alive && !player.vehicle && !activeDrone && engine.muzzleBlocked;
     this.elCrosshair.classList.toggle('muzzle-blocked', blocked);
     this.elMuzzleWarning.classList.toggle('hidden', !blocked);

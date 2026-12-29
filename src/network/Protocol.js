@@ -1,6 +1,6 @@
 // Shared browser/server protocol. Change the version for incompatible wire formats.
 // v3 synchronizes the shoulder launcher, lock state and missile inventory.
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

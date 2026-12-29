@@ -258,13 +258,22 @@ export class MatchSimulation {
     if (soldier === this.player) this.openDeployment(soldier.respawnTimer);
   }
 
+  presentInfantryShot(soldier, weaponId, muzzle, direction, pitch, yaw) {
+    if (soldier.isPlayer) {
+      this.sound.playShot(weaponId, 0.36);
+      this.cameraFor(soldier).addGunRecoil(pitch, yaw);
+    } else this.sound.playWorldShot(weaponId, 0.20, muzzle, 112);
+    this.effects.spawnMuzzleFlash(muzzle, direction);
+  }
+
   reportDamageFeedback(victim, attacker, feedback) {
     const { remaining, hitShield, shieldBroke } = feedback;
-    if (victim.isPlayer) this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
+    if (victim.isPlayer) this.showVictimDamage(victim, remaining, hitShield, shieldBroke, attacker?.position);
     if (attacker?.isPlayer && attacker !== victim) this.showAttackerDamage(feedback);
   }
 
-  showVictimDamage(victim, remaining, hitShield, shieldBroke) {
+  showVictimDamage(victim, remaining, hitShield, shieldBroke, source) {
+    if (source) this.hud.showDamageDirection(source);
     this.hud.flashDamage(remaining > 0 || shieldBroke ? 'red' : 'shield');
     this.cameraFor(victim).addShake(remaining > 0 ? 0.28 : 0.15);
     if (hitShield) this.sound.playShieldHit(shieldBroke);
@@ -275,9 +284,9 @@ export class MatchSimulation {
       const kind = isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
       this.hud.spawnDamageNumber(impactPos, Math.round(amount), kind, willDie);
     }
-    this.sound.playHit(willDie, hitShield && remaining <= 0);
+    this.sound.playHit(willDie, hitShield && remaining <= 0, isHeadshot);
     if (shieldBroke) this.sound.playShieldHit(true);
-    this.hud.showHitmarker(hitShield && remaining <= 0 ? 'shield' : 'hp');
+    this.hud.showHitmarker(willDie ? 'kill' : shieldBroke ? 'crack' : isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : 'hp');
   }
 
   getSquadForBot(bot) { return this.squad?.includes(bot) ? this.squad : null; }
@@ -560,6 +569,9 @@ export class MatchSimulation {
     if (p && (!this.input.isDown('KeyY') || this.deployment || this.battlefieldMapOpen ||
         this.shopOpen || this.pilotShackOpen || p.vehicle || p.activeDrone || !p.alive ||
         this.input.wasPressed('KeyB') || this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ'))) p.lowerManpads();
+    if (p && (this.deployment || this.battlefieldMapOpen || this.pilotShackOpen ||
+        this.loadoutHelicopter || this.shopOpen || p.vehicle || p.activeDrone || !p.alive ||
+        !this.input.isPointerLocked || this.input.wasPressed('KeyB'))) p.fireBuffer = 0;
     if (!p || this.deployment) return;
 
     if (this.battlefieldMapOpen) {
@@ -937,15 +949,16 @@ export class MatchSimulation {
       this.muzzleBlocked = distance > 0 && Boolean(this.terrain.traceCover(eye, direction.divideScalar(distance), distance));
     }
     if (tracking) {
+      p.fireBuffer = 0;
       p.trackManpads(dt, this.cameraRig.getForwardVector(), this);
       return;
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
-    if (this.input.isMouseDown(0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
-      const aimPoint = this.cameraRig.getInfantryAimPoint(this.terrain);
-      const target = p.getActiveWeapon().antiArmor
-        ? this.projectiles.aimAtVehicle(this.camera.position, aimPoint, this.vehicles, p.vehicle)
-        : aimPoint;
+    if (this.input.isPointerLocked && this.input.wasMousePressed(0)) p.fireBuffer = 0.12;
+    if (!this.input.isPointerLocked) p.fireBuffer = 0;
+    if ((this.input.isMouseDown(0) || p.fireBuffer > 0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
+      const w = p.getActiveWeapon();
+      const target = this.projectiles.aimInfantry(this.camera, p, this, w.id === 'sniper' ? 440 : 300, w.kind !== 'bullet');
       p.fireAt(target, this, isAiming);
     }
     if (this.input.wasPressed('KeyG')) {

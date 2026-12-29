@@ -21,6 +21,6 @@ jobs:
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
-          name: Toy-Soldier-CTF-MP3
+          name: Toy-Soldier-CTF-M4
           path: dist/
           if-no-files-found: error

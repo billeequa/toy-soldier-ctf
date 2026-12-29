@@ -57,6 +57,21 @@ export class MultiplayerSimulation extends MatchSimulation {
         if (ctx && method === 'playShot') emit('sound', 'playWorldShot', [args[0], args[1] ?? 0.3, ctx.state.player.position, 125], 'except:' + ctx.id);
       };
     }
+    this.presentInfantryShot = (soldier, weapon, muzzle, direction, pitch, yaw) => {
+      const ctx = this.contextFor(soldier);
+      if (ctx) {
+        this.cameraFor(soldier).addGunRecoil(pitch, yaw);
+        emit('combat', 'shot', [weapon, muzzle, direction, pitch, yaw, soldier.shotSerial, soldier.spawnGeneration], ctx.id);
+        emit('sound', 'playWorldShot', [weapon, 0.36, muzzle, 125], 'except:' + ctx.id);
+        emit('effects', 'spawnMuzzleFlash', [muzzle, direction], 'except:' + ctx.id);
+      } else {
+        this.sound.playWorldShot(weapon, 0.20, muzzle, 112);
+        this.effects.spawnMuzzleFlash(muzzle, direction);
+      }
+    };
+    this.hud.showDamageDirection = (...args) => {
+      if (this.activeContext) emit('hud', 'showDamageDirection', args, this.activeContext.id);
+    };
     this.hud.spawnDamageNumber = (...args) => {
       if (this.activeContext) emit('hud', 'spawnDamageNumber', args, this.activeContext.id);
     };
@@ -89,7 +104,7 @@ export class MultiplayerSimulation extends MatchSimulation {
     const victimCtx = this.contextFor(victim);
     const attackerCtx = this.contextFor(attacker);
     if (victimCtx) this.withPlayer(victimCtx, () => {
-      this.showVictimDamage(victim, remaining, hitShield, shieldBroke);
+      this.showVictimDamage(victim, remaining, hitShield, shieldBroke, attacker?.position);
       if (feedback.amount >= 6) this.sound.playWorldPainGrunt(victim.position, feedback.willDie);
     });
     if (attackerCtx && attacker !== victim) this.withPlayer(attackerCtx, () =>

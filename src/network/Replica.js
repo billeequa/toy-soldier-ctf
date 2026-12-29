@@ -8,10 +8,11 @@ import { SimulationInput } from '../core/SimulationInput.js';
 import { createSilentPresentation } from '../core/SimulationPresentation.js';
 import { infantryMoveInput } from '../core/InfantryInput.js';
 import { SIM_HZ } from './Protocol.js';
+import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -30,6 +31,9 @@ export class Replica {
     this.predictionInput = new SimulationInput();
     this.silent = createSilentPresentation();
     this.cameraTarget = null;
+    this.predictedShots = new Map();
+    this.nextLocalShot = 0;
+    this.localFireBuffer = 0;
   }
   clear() {
     for (const collection of [this.explosives, this.loot, this.napalm]) {
@@ -43,6 +47,9 @@ export class Replica {
     this.targets.clear();
     this.cameraTarget = null;
     this.lastVisualEvent = 0;
+    this.predictedShots.clear();
+    this.nextLocalShot = 0;
+    this.localFireBuffer = 0;
   }
 
   update(packet, pending, unsentLook = { dx: 0, dy: 0 }) {
@@ -158,7 +165,7 @@ export class Replica {
     e.muzzleBlocked = self.muzzleBlocked;
     e.squad = { members: self.squad.members.map(id => ({ soldier: soldierMap.get(id) })), label: self.squad.label, order: self.squad.order };
     this.cameraTarget = self.camera;
-    Object.assign(e.cameraRig, { yaw: self.camera.yaw, pitch: self.camera.pitch, adsAmount: self.camera.adsAmount, isSniperScoped: self.camera.isSniperScoped, recoilPitch: self.camera.recoilPitch });
+    Object.assign(e.cameraRig, { yaw: self.camera.yaw, pitch: self.camera.pitch, adsAmount: self.camera.adsAmount, isSniperScoped: self.camera.isSniperScoped, recoilPitch: self.camera.recoilPitch, recoilYaw: self.camera.recoilYaw ?? 0 });
     // Reconcile local on-foot motion against authoritative state, replaying only
     // unacknowledged control frames. Never predict damage, inventory or scores.
     const canPredict = p.alive && !p.vehicle && !p.activeDrone && !self.deployment && !self.shopOpen && !self.loadout && !world.paused && !world.ended;
@@ -176,6 +183,16 @@ export class Replica {
     }
     this.cameraInitialized = true;
     for (const event of packet.events) this.playEvent(event);
+    const now = performance.now();
+    for (const [key, shot] of this.predictedShots) {
+      if (shot.generation !== p.spawnGeneration || shot.serial <= p.shotSerial || now - shot.time > 600 || !canPredict) {
+        this.predictedShots.delete(key);
+      } else {
+        // Preserve unacknowledged kick while the authoritative snapshot catches up.
+        const age = (now - shot.time) / 1000;
+        e.cameraRig.addGunRecoil(shot.pitch * Math.exp(-8 * age), shot.yaw * Math.exp(-9 * age));
+      }
+    }
     e.updateReplicaUI(self);
     if (world.ended && !wasEnded) {
       e.music.setState('menu'); e.callbacks.onMatchEnd?.(world.winner, e);
@@ -194,7 +211,7 @@ export class Replica {
     // Use the original movement integrator. Restore combat data after stepping
     // because the server exclusively determines weapon and cooldown state.
     const ammo = { ...p.ammo }, reserve = { ...p.reserveAmmo };
-    const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, grenadeCooldown: p.grenadeCooldown, manpadsCooldown: p.manpadsCooldown };
+    const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, fireBuffer: p.fireBuffer, grenadeCooldown: p.grenadeCooldown, manpadsCooldown: p.manpadsCooldown };
     p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, p.manpadsRaised || input.isMouseDown(2)), e.terrain,
       { ...this.silent, predictMovementOnly: true, cameraRig: rig, camera: e.camera });
     Object.assign(p, combat); p.ammo = ammo; p.reserveAmmo = reserve;
@@ -270,16 +287,59 @@ export class Replica {
     if (event.id <= this.lastVisualEvent) return;
     this.lastVisualEvent = event.id;
     const e = this.e;
+    if (event.group === 'combat' && event.method === 'shot') {
+      const [weapon, origin, dir, , , serial, generation] = event.args;
+      const key = generation + ':' + serial;
+      const predicted = this.predictedShots.get(key);
+      if (predicted?.weapon !== weapon) {
+        e.sound.playShot(weapon, 0.36);
+        e.effects.spawnMuzzleFlash(matrix(origin.v), matrix(dir.v));
+      }
+      this.predictedShots.delete(key);
+      return;
+    }
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
       sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
-      hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber'],
+      hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber','showDamageDirection'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;
     e[event.group][event.method](...event.args.map(a => a?.v ? matrix(a.v) : a));
   }
 
-  frame(dt) {
+  predictShotFeedback(active) {
+    const e = this.e, p = e.player, input = e.input;
+    const now = performance.now();
+    if (!active || !this.predictable || !p?.alive || p.vehicle || p.parachuting || p.manpadsRaised ||
+        input.isDown('KeyY') || p.activeDrone || e.shopOpen || e.loadoutHelicopter || !input.isPointerLocked) {
+      this.localFireBuffer = 0;
+      return;
+    }
+    if (input.wasMousePressed(0)) this.localFireBuffer = now + 120;
+    if (!input.isMouseDown(0) && now > this.localFireBuffer) return;
+    if (now < this.nextLocalShot || p.reloadTimer > 0 || e.muzzleBlocked) return;
+    const weapon = p.getActiveWeapon();
+    const pending = [...this.predictedShots.values()].filter(s => s.generation === p.spawnGeneration && s.serial > p.shotSerial);
+    if (p.ammo[weapon.id] <= pending.filter(s => s.weapon === weapon.id).length) return;
+    // Local sound, flash and view recoil are cosmetic only. All collision,
+    // hit markers, ammo and health remain driven by the host.
+    const serial = Math.max(p.shotSerial, ...pending.map(s => s.serial)) + 1;
+    const generation = p.spawnGeneration;
+    const [pitch, yaw] = shotRecoil(weapon.id, serial, input.isMouseDown(2));
+    const muzzle = p.getMuzzleWorldPosition();
+    const eye = p.getEyeWorldPosition(), toMuzzle = muzzle.clone().sub(eye);
+    const length = toMuzzle.length();
+    if (length > 0 && e.terrain.traceCover(eye, toMuzzle.divideScalar(length), length)) return;
+    const forward = e.camera.getWorldDirection(new THREE.Vector3());
+    e.sound.playShot(weapon.id, 0.36);
+    e.effects.spawnMuzzleFlash(muzzle, forward);
+    e.cameraRig.addGunRecoil(pitch, yaw);
+    this.predictedShots.set(generation + ':' + serial, { weapon: weapon.id, serial, generation, time: now, pitch, yaw });
+    this.localFireBuffer = 0;
+    this.nextLocalShot = Math.max(now - 35, this.nextLocalShot) + 1000 / weapon.fireRate;
+  }
+
+  frame(dt, active = true) {
     const e = this.e, p = e.player;
     if (!p || !this.cameraTarget) return;
     const interpolate = damp(dt);
@@ -343,6 +403,7 @@ export class Replica {
       e.camera.fov += (camera.fov - e.camera.fov) * interpolate;
       e.camera.updateProjectionMatrix();
     }
+    this.predictShotFeedback(active);
     e._presentEffects(dt);
     e.hud.update(dt, e);
     if (e.deployment && !e.paused) e.deploymentUI.update(e.mode.getDeploymentState(p.team));

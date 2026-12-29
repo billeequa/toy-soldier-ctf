@@ -141,7 +141,7 @@ def balance_and_large_match(page):
         check(at(def, 0) === def.damage, def.id + ' near damage');
         check(at(def, def.falloffEnd) < def.damage && at(def, 500) === at(def, def.falloffEnd), def.id + ' far damage floor');
       }
-      check(at(WEAPONS.shotgun, 7) * 7 > 120 && at(WEAPONS.shotgun, 40) * 7 < 25, 'shotgun close/long tradeoff');
+      check(at(WEAPONS.shotgun, 7) * 7 > 120 && at(WEAPONS.shotgun, 40) * 7 < 35, 'shotgun close/long tradeoff');
       check(at(WEAPONS.smg, 10) * WEAPONS.smg.fireRate > at(WEAPONS.rifle, 10) * WEAPONS.rifle.fireRate &&
         at(WEAPONS.smg, 60) * WEAPONS.smg.fireRate < at(WEAPONS.rifle, 60) * WEAPONS.rifle.fireRate,
         'SMG versus rifle effective ranges');

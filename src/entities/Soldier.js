@@ -1,14 +1,13 @@
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
-import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh } from '../registries/weapons.js';
+import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
   blue: { primary: 0x5289bc, dark: 0x435467, accent: 0x38bdf8 },
   red: { primary: 0xad4637, dark: 0x5c4039, accent: 0xf97316 },
 };
 
-const SHOT_RECOIL = { rifle: 0.019, smg: 0.011, shotgun: 0.038, sniper: 0.034, grenade_launcher: 0.036, anti_tank_rifle: 0.052, bazooka: 0.036 };
 
 function dampAngle(current, target, lambda, dt) {
   let diff = target - current;
@@ -68,6 +67,8 @@ export class Soldier {
     this.manpadsFired = false;
     this.activeDrone = null;
     this.fireCooldown = 0;
+    this.fireBuffer = 0;
+    this.shotSerial = 0;
     this.reloadTimer = 0;
     this.reloadDuration = 1.4;
     this.grenadeCooldown = 0;
@@ -300,6 +301,8 @@ export class Soldier {
     this.rifleBloom = 0;
     this.isSprinting = false;
     this.fireCooldown = 0;
+    this.fireBuffer = 0;
+    this.shotSerial = 0;
     this.reloadTimer = 0;
     this.smoothMove = 0;
     this.grenades = Math.max(this.grenades, 2);
@@ -335,7 +338,9 @@ export class Soldier {
       return;
     }
 
-    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    // Retain the sub-tick remainder so automatic fire honors its actual RPM.
+    this.fireCooldown = this.fireCooldown > 0 ? this.fireCooldown - dt : 0;
+    this.fireBuffer = Math.max(0, this.fireBuffer - dt);
     this.grenadeCooldown = Math.max(0, this.grenadeCooldown - dt);
     this.manpadsCooldown = Math.max(0, this.manpadsCooldown - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
@@ -599,7 +604,7 @@ export class Soldier {
   }
 
   canShoot() {
-    if (!this.alive || this.parachuting || this.fireCooldown > 0 || this.reloadTimer > 0) return false;
+    if (!this.alive || this.parachuting || this.fireCooldown > 1e-8 || this.reloadTimer > 0) return false;
     if (this.vehicle && (this.vehicle.type !== 'jeep' || this.seatIndex === 0)) return false;
     return true;
   }
@@ -613,7 +618,9 @@ export class Soldier {
     }
 
     this.ammo[w.id]--;
-    this.fireCooldown = 1 / w.fireRate;
+    this.fireCooldown = 1 / w.fireRate + Math.max(-0.05, Math.min(0, this.fireCooldown));
+    this.fireBuffer = 0;
+    this.shotSerial++;
     if (this.ammo[w.id] === 0) {
       this.startReload(engine);
     }
@@ -621,12 +628,8 @@ export class Soldier {
     const muzzle = this.getMuzzleWorldPosition(new THREE.Vector3());
     const origin = muzzle;
     const baseDir = new THREE.Vector3().subVectors(aimPoint, origin).normalize();
-    const crouchMul = 1 - this.crouchBlend * 0.35;
-    const baseSpread = isAiming ? w.adsSpread : w.spread;
-    const rifle = w.id === 'rifle';
-    const accuracy = rifle ? THREE.MathUtils.lerp(0.014, 1, this.rifleBloom) : 1;
-    const spread = (baseSpread * accuracy + extraSpread) * crouchMul;
-    if (rifle) this.rifleBloom = Math.min(1, this.rifleBloom + 0.29);
+    const spread = getShotSpread(this, isAiming, w) + extraSpread;
+    this.rifleBloom = Math.min(1, this.rifleBloom + (w.bloomPerShot ?? 0.32));
 
     if (w.kind === 'grenade_launcher' || w.kind === 'rocket') {
       const rocket = w.kind === 'rocket';
@@ -657,16 +660,21 @@ export class Soldier {
       });
     } else {
       for (let p = 0; p < w.pellets; p++) {
-        const dir = baseDir.clone();
-        dir.x += (Math.random() - 0.5) * spread * 2;
-        dir.y += (Math.random() - 0.5) * spread * 2;
-        dir.z += (Math.random() - 0.5) * spread * 2;
-        dir.normalize();
-        engine.projectiles.fireHitscan({
+        const right = new THREE.Vector3().crossVectors(baseDir, new THREE.Vector3(0, 1, 0)).normalize();
+        if (right.lengthSq() < 0.01) right.set(1, 0, 0);
+        const up = new THREE.Vector3().crossVectors(right, baseDir).normalize();
+        const angle = Math.random() * Math.PI * 2;
+        // A centered pellet guarantees that a well-aimed shotgun isn't
+        // arbitrarily missing its whole pattern; other pellets fill the cone.
+        const radius = w.pellets > 1 && p === 0 ? 0 : Math.sqrt(Math.random()) * Math.tan(spread);
+        const dir = baseDir.clone().addScaledVector(right, Math.cos(angle) * radius)
+          .addScaledVector(up, Math.sin(angle) * radius).normalize();
+        const shot = {
           origin,
           direction: dir,
           maxRange: w.id === 'sniper' ? 440 : 300,
           damage: w.damage,
+          headshotMultiplier: w.headshotMultiplier,
           vehicleDamage: w.vehicleDamage,
           antiArmor: w.antiArmor,
           falloffStart: w.falloffStart,
@@ -678,17 +686,14 @@ export class Soldier {
           color: w.id === 'sniper' ? 0xffecb1 : 0xffd5a0,
           infantryShot: true,
           engine,
-        });
+        };
+        if (w.kind === 'bullet') engine.projectiles.spawnBullet({ ...shot, speed: w.projectileSpeed, gravity: w.projectileGravity });
+        else engine.projectiles.fireHitscan(shot);
       }
     }
 
-    if (this.isPlayer) {
-      engine.sound.playShot(w.id, 0.36);
-      engine.cameraRig.addShotRecoil((SHOT_RECOIL[w.id] ?? 0.025) * (isAiming ? 0.72 : 1));
-      engine.effects.spawnMuzzleFlash(muzzle, baseDir);
-    } else {
-      engine.sound.playWorldShot(w.id, 0.20, muzzle, 112);
-    }
+    const [pitch, yaw] = shotRecoil(w.id, this.shotSerial, isAiming);
+    engine.presentInfantryShot(this, w.id, muzzle, baseDir, pitch, yaw);
 
     return true;
   }

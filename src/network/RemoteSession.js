@@ -116,7 +116,7 @@ export class RemoteSession {
       this.send(frame);
       this.sample = empty();
     }
-    this.replica.frame(dt);
+    this.replica.frame(dt, active);
     input.endFrame();
   }
   close(reason = 'Disconnected.') {

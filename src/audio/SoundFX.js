@@ -775,12 +775,12 @@ export class SoundFX {
     }
   }
 
-  playHit(isKill = false, isShield = false) {
+  playHit(isKill = false, isShield = false, isHeadshot = false) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     // Gritty tactical ballistic thud / steel plate crack (zero 8-bit tones!)
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: 0.28, filterType: 'bandpass', f0: isShield ? 3600 : 1800, f1: 520, q: 1.8, distort: true });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: 0.28, filterType: 'bandpass', f0: isShield ? 3600 : isHeadshot ? 5100 : 1800, f1: 520, q: 1.8, distort: true });
     this._punch(ctx, { start: now, dur: 0.045, f0: isShield ? 900 : 220, f1: 72, gain: 0.22, distort: true });
     if (isKill) {
       this._playSample('tread_clank', { gain: 0.42, rate: 1.2, dur: 0.1 });
