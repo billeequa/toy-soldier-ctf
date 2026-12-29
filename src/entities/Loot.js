@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { disposeModel } from '../world/disposeModel.js';
 
 /**
  * Fortnite-style glowing loot drops spawned when enemies are eliminated:
@@ -136,7 +137,7 @@ export class LootManager {
 
   _remove(index) {
     const d = this.drops[index];
-    if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+    if (d.mesh) disposeModel(d.mesh);
     this.drops.splice(index, 1);
   }
 

@@ -10,7 +10,7 @@ import { infantryMoveInput } from '../core/InfantryInput.js';
 import { SIM_HZ } from './Protocol.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
-const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown'.split(' ');
+const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
 const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
@@ -98,11 +98,6 @@ export class Replica {
       v.occupants = data.occupants.map(id => soldierMap.get(id) ?? null);
       v.occupants.forEach((s, seat) => { if (s) { s.vehicle = v; s.seatIndex = seat; } });
       v.mesh.visible = v.alive && !(v.occupants[0] === e.player && v.type === 'helicopter' && v.isScopedGunnerActive());
-      if (v.trailerGroup) {
-        v.trailerPos.fromArray(data.trailerPos); v.trailerGroup.position.copy(v.trailerPos);
-        v.trailerGroup.rotation.y = v.trailerYaw; v.trailerGroup.visible = v.alive;
-        v.turretYawGroup.rotation.y = v.turretYaw - v.trailerYaw; v.turretPitchGroup.rotation.x = -v.turretPitch;
-      }
       if (v.type === 'tank') v._syncMesh();
       if (v.aftTurret && data.aftYaw !== undefined) v.aftTurret.rotation.y = data.aftYaw;
       if (v.orbitMarker) {
@@ -205,7 +200,8 @@ export class Replica {
     const e = this.e;
     const ids = new Set(list.map(d => d.id));
     for (const [id, dr] of this.droneMap) if (!ids.has(id)) {
-      dr.mesh.removeFromParent(); this.droneMap.delete(id);
+      e.drones.removeModel(dr);
+      this.droneMap.delete(id);
       if (dr.operator.activeDrone === dr) dr.operator.activeDrone = null;
       e.drones.drones = e.drones.drones.filter(d => d !== dr);
     }
@@ -292,11 +288,13 @@ export class Replica {
       s.rig.root.rotation.y += Math.atan2(Math.sin(s.visualYaw - a), Math.cos(s.visualYaw - a)) * interpolate;
       if (visible) {
         const sin = Math.sin(s.visualYaw), cos = Math.cos(s.visualYaw);
+        const bedGunner = s.seatIndex === 1 && (s.vehicle?.type === 'jeep' || s.vehicle?.type === 'aa_truck');
+        s.weaponMesh.visible = !bedGunner;
         const state = {
           ground: s.onGround && local ? { terrain: e.terrain, position: s.position, sin, cos } : null,
           sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: local && e.input.isMouseDown(2),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
-          localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround, inVehicle: Boolean(s.vehicle),
+          localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
           animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
@@ -307,9 +305,11 @@ export class Replica {
       v.mesh.position.lerp(v.position, interpolate);
       const target = this.targets.get(v.id);
       if (target) v.mesh.quaternion.slerp(target, interpolate);
+      v.syncMount?.();
       if (v.mainRotor) v.mainRotor.rotation.y += (v.rotorSpeed ?? 1.5) * dt;
       if (v.tailRotor) v.tailRotor.rotation.x += (v.rotorSpeed ?? 1.5) * dt * 1.8;
       for (const wheel of v.wheels ?? []) wheel.rotation.x += (v.speed ?? 0) * dt * 1.45;
+      for (const pivot of v.frontWheelPivots ?? []) pivot.rotation.y = v.smoothSteer * 0.42;
     }
     for (const dr of this.droneMap.values()) {
       dr.mesh.position.lerp(dr.position, interpolate);

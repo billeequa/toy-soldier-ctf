@@ -1,4 +1,5 @@
 import { batchRigidParts } from '../world/RigidParts.js';
+import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
@@ -54,7 +55,6 @@ export class BaseVehicle {
     const paint = new Set(this._teamColorBindings.map(entry => entry.material));
     const moving = new Set([this.minigunBarrel, this.barrel]);
     batchRigidParts(this.mesh, moving, paint);
-    if (this.trailerGroup) batchRigidParts(this.trailerGroup, moving, paint);
   }
 
   _registerTeamMaterial(material, { neutral, blue, red }) {
@@ -313,271 +313,120 @@ export class BaseVehicle {
 
   dispose() {
     this.healthBar?.removeFromParent();
-    this.scene.remove(this.mesh);
+    disposeModel(this.mesh);
   }
 }
 
-/**
- * Clean, Cohesive Realistic Military Utility Jeep (Willys / M151 MUTT inspired):
- * - Well-proportioned flat-fender military body, clean recessed headlights,
- *   slotted grille, open cab with bucket seats & steering wheel, tubular roll bar,
- *   open rear 360° gunner flatbed, spare tire, and proper axles/suspension.
- */
-export class JeepVehicle extends BaseVehicle {
-  constructor({ id, team, spawnPos, spawnYaw, scene }) {
-    super({
-      id,
-      type: 'jeep',
-      team,
-      spawnPos,
-      spawnYaw,
-      maxHp: 320,
-      maxArmor: 150,
-      hitRadius: 2.6,
-      seatCount: 3,
-      scene,
-    });
-    this.speed = 0;
-    this.throttle = 0;
-    this.steer = 0;
-    this.smoothSteer = 0;
+// Both armed pickups use the same four-wheel chassis and a separate bed mount.
+export class PickupVehicle extends BaseVehicle {
+  constructor({ id, team, spawnPos, spawnYaw, scene, type, maxHp, maxArmor }) {
+    super({ id, type, team, spawnPos, spawnYaw, maxHp, maxArmor, hitRadius: 2.75, seatCount: 2, scene });
+    this.speed = this.throttle = this.steer = this.smoothSteer = 0;
     this.brake = false;
     this.wheels = [];
     this.frontWheelPivots = [];
-    this._seatOffsets = [
-      new THREE.Vector3(-0.5, 0.72, 0.12),
-      new THREE.Vector3(-0.52, 0.94, -1.3),
-      new THREE.Vector3(0.52, 0.94, -1.3),
-    ];
-    this._buildMesh();
-    this._finishModel();
+    this._buildPickupBody();
   }
 
-  _buildMesh() {
-    const metalTex = getMilitaryMetalTextures();
-    const paintMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0x676b62,
-        map: metalTex.map,
-        bumpMap: metalTex.bump,
-        bumpScale: 0.08,
-        roughness: 0.62,
-        metalness: 0.22,
-      }),
-      { neutral: 0x676b62, blue: 0x3f6f96, red: 0x94433d }
-    );
-    const stripeMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x949a90, map: metalTex.map, roughness: 0.52, metalness: 0.16 }),
-      { neutral: 0x949a90, blue: 0x2563eb, red: 0xdc2626 }
-    );
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.72, metalness: 0.3 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x707e8c, roughness: 0.38, metalness: 0.68 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
-    const seatMat = new THREE.MeshStandardMaterial({ color: 0x3a362e, roughness: 0.86 });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xbfe3ff,
-      transparent: true,
-      opacity: 0.34,
-      roughness: 0.12,
-      metalness: 0.2,
-    });
+  _buildPickupBody() {
+    const textures = getMilitaryMetalTextures();
+    const paint = this._registerTeamMaterial(new THREE.MeshStandardMaterial({
+      color: 0x757a67, map: textures.map, roughness: 0.36, metalness: 0.36, envMapIntensity: 1.35,
+    }), { neutral: 0x757a67, blue: 0x416d8c, red: 0x914d39 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x899197, roughness: 0.4, metalness: 0.68 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0x22282b, roughness: 0.68, metalness: 0.33 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.94 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x263d4e, roughness: 0.12, metalness: 0.45, envMapIntensity: 1.55 });
+    const headlights = new THREE.MeshBasicMaterial({ color: 0xfff5cc });
+    const tailLights = new THREE.MeshBasicMaterial({ color: 0xbf3826 });
+    const marker = new THREE.MeshBasicMaterial({ color: 0xc88030 });
+    const box = (w, h, d, x, y, z, material) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = material === paint || material === trim;
+      mesh.receiveShadow = true;
+      this.mesh.add(mesh);
+      return mesh;
+    };
+    const sideProfile = (points, width, material, bevel = 0.055) => {
+      const shape = new THREE.Shape();
+      points.forEach(([z, y], i) => i ? shape.lineTo(z, y) : shape.moveTo(z, y));
+      shape.closePath();
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth: width, bevelEnabled: true, bevelSegments: 1, bevelThickness: bevel, bevelSize: bevel,
+      }).rotateY(-Math.PI / 2).translate(width / 2, 0, 0);
+      const panel = new THREE.Mesh(geometry, material);
+      panel.castShadow = panel.receiveShadow = true;
+      this.mesh.add(panel);
+    };
 
-    // Steel chassis rails & axles
-    for (const sx of [-0.62, 0.62]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 4.35), darkMat);
-      rail.position.set(sx, 0.54, 0);
-      this.mesh.add(rail);
-    }
-    for (const az of [1.46, -1.42]) {
-      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 2.15, 8).rotateZ(Math.PI / 2), darkMat);
-      axle.position.set(0, 0.54, az);
-      this.mesh.add(axle);
-    }
+    box(1.85, 0.28, 4.8, 0, 0.65, 0, trim);
+    sideProfile([[-2.44, .76], [-2.44, 1.19], [-.51, 1.19], [-.51, 1.38], [1.18, 1.38],
+      [2.32, 1.31], [2.56, 1.15], [2.56, .78]], 1.96, paint);
+    sideProfile([[-.47, 1.22], [-.43, 2.13], [.68, 2.15], [1.24, 1.36], [1.19, 1.22]], 1.82, paint);
+    const windshield = box(1.57, 0.67, 0.033, 0, 1.79, 1.02, glass);
+    windshield.rotation.x = -.61;
+    const rearWindow = box(1.50, 0.55, 0.035, 0, 1.81, -.47, glass);
+    rearWindow.rotation.x = -.04;
+    box(1.08, 0.28, .065, 0, 1.07, 2.585, trim);
+    box(1.96, .12, .23, 0, .84, 2.61, steel);
+    box(1.96, .13, .23, 0, .75, -2.48, steel);
+    box(1.94, .40, .12, 0, 1.36, -2.39, paint);
+    box(.55, .065, .06, 0, 1.40, -2.468, trim);
+    for (let n = 0; n < 5; n++) box(.055, .22, .051, (n - 2) * .145, 1.07, 2.625, steel);
 
-    // Floor pan (sits cleanly between front & rear wheel arches)
-    const floorPan = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.16, 4.32), darkMat);
-    floorPan.position.set(0, 0.72, 0);
-    floorPan.castShadow = true;
-    floorPan.receiveShadow = true;
-    this.mesh.add(floorPan);
-
-    // Classic narrow sculpted hood & engine bay (+Z front)
-    const engineBay = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.66, 1.56), paintMat);
-    engineBay.position.set(0, 1.12, 1.44);
-    engineBay.castShadow = true;
-    this.mesh.add(engineBay);
-
-    // Flat military front fenders (flush with hood top)
-    for (const sx of [-0.94, 0.94]) {
-      const fender = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 1.25), paintMat);
-      fender.position.set(sx, 1.26, 1.46);
-      fender.castShadow = true;
-      const fenderFront = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.1), paintMat);
-      fenderFront.position.set(sx, 1.18, 2.08);
-      this.mesh.add(fender, fenderFront);
-    }
-
-    // Iconic 7-slot military front grille + round recessed headlights
-    const grillePanel = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.62, 0.09), paintMat);
-    grillePanel.position.set(0, 1.12, 2.22);
-    this.mesh.add(grillePanel);
-    for (let i = -3; i <= 3; i++) {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.12), darkMat);
-      vent.position.set(i * 0.15, 1.12, 2.23);
-      this.mesh.add(vent);
-    }
-    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-    for (const sx of [-0.58, 0.58]) {
-      const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 12).rotateX(Math.PI / 2), darkMat);
-      bezel.position.set(sx, 1.18, 2.24);
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.09, 12).rotateX(Math.PI / 2), hlMat);
-      lens.position.set(sx, 1.18, 2.25);
-      this.mesh.add(bezel, lens);
-    }
-
-    // Steel front & rear bumpers
-    const fBumper = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.18, 0.22), darkMat);
-    fBumper.position.set(0, 0.72, 2.34);
-    const rBumper = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.18, 0.22), darkMat);
-    rBumper.position.set(0, 0.72, -2.28);
-    this.mesh.add(fBumper, rBumper);
-
-    // Side body sills & rear quarter panels (open door cutouts for authentic military jeep look!)
-    for (const sx of [-0.94, 0.94]) {
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.28, 1.15), paintMat);
-      sill.position.set(sx, 0.88, 0.18);
-      const rearPanel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.66, 1.82), paintMat);
-      rearPanel.position.set(sx, 1.12, -1.26);
-      rearPanel.castShadow = true;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 1.76), stripeMat);
-      stripe.position.set(sx, 1.18, -1.26);
-      this.mesh.add(sill, rearPanel, stripe);
-    }
-
-    // Rear tailgate + taillights + spare wheel
-    const tailgate = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.66, 0.14), paintMat);
-    tailgate.position.set(0, 1.12, -2.14);
-    this.mesh.add(tailgate);
-
-    const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    for (const sx of [-0.78, 0.78]) {
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.13, 0.06), tlMat);
-      tl.position.set(sx, 1.16, -2.23);
-      this.mesh.add(tl);
-    }
-
-    const spare = this._createWheel(tireMat, steelMat, darkMat);
-    spare.rotation.y = Math.PI / 2;
-    spare.scale.setScalar(0.82);
-    spare.position.set(0, 1.24, -2.42);
-    this.mesh.add(spare);
-
-    // Dashboard, steering wheel, and two front military canvas seats
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.34, 0.34), paintMat);
-    dash.position.set(0, 1.2, 0.68);
-    const wheelCol = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 8).rotateX(0.9), darkMat);
-    wheelCol.position.set(-0.48, 1.22, 0.5);
-    const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.028, 8, 14), darkMat);
-    steerWheel.position.set(-0.48, 1.38, 0.38);
-    steerWheel.rotation.x = 0.6;
-    this.mesh.add(dash, wheelCol, steerWheel);
-
-    for (const sx of [-0.48, 0.48]) {
-      const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.54), seatMat);
-      cushion.position.set(sx, 0.88, 0.1);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.62, 0.12), seatMat);
-      back.position.set(sx, 1.24, -0.14);
-      back.rotation.x = -0.14;
-      this.mesh.add(cushion, back);
-    }
-
-    // Sloped classic flat windshield mounted cleanly on cowl
-    const wsGroup = new THREE.Group();
-    wsGroup.position.set(0, 1.44, 0.72);
-    wsGroup.rotation.x = -0.24;
-    const wsTop = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.09, 0.09), paintMat);
-    wsTop.position.set(0, 0.82, 0);
-    const wsBot = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.1, 0.09), paintMat);
-    wsBot.position.set(0, 0.05, 0);
-    const wsMid = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.76, 0.08), paintMat);
-    wsMid.position.set(0, 0.44, 0);
-    for (const sx of [-0.9, 0.9]) {
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.82, 0.09), paintMat);
-      side.position.set(sx, 0.42, 0);
-      wsGroup.add(side);
-    }
-    const wsGlass = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.72, 0.04), glassMat);
-    wsGlass.position.set(0, 0.44, 0);
-    wsGroup.add(wsTop, wsBot, wsMid, wsGlass);
-    this.mesh.add(wsGroup);
-
-    // Clean rear roll hoop (behind front seats, keeps rear flatbed 100% open for 360° gunners)
-    const hoopTop = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.88, 8).rotateZ(Math.PI / 2), darkMat);
-    hoopTop.position.set(0, 2.24, -0.4);
-    for (const sx of [-0.92, 0.92]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.15, 8), darkMat);
-      post.position.set(sx, 1.68, -0.4);
-      const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.2, 8).rotateX(0.68), darkMat);
-      brace.position.set(sx, 1.82, -0.82);
-      this.mesh.add(post, brace);
-    }
-    this.mesh.add(hoopTop);
-
+    const tireGeo = new THREE.CylinderGeometry(.50, .50, .32, 20).rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(.28, .28, .345, 12).rotateZ(Math.PI / 2);
+    const treadGeo = new THREE.BoxGeometry(.31, .036, .079);
     for (const side of [-1, 1]) {
-      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.24, 0.075), steelMat);
-      mirror.position.set(side * 1.09, 1.94, 0.61);
-      const stem = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.04), darkMat);
-      stem.position.set(side * 0.98, 1.87, 0.61);
-      this.mesh.add(mirror, stem);
-    }
+      const sideWindow = new THREE.Shape();
+      sideWindow.moveTo(-.27, 1.59);
+      sideWindow.lineTo(-.28, 2.04);
+      sideWindow.lineTo(.61, 2.04);
+      sideWindow.lineTo(.93, 1.59);
+      sideWindow.closePath();
+      const pane = new THREE.Mesh(new THREE.ShapeGeometry(sideWindow).rotateY(-Math.PI / 2), glass);
+      pane.geometry.translate(side * .976, 0, 0);
+      pane.material.side = THREE.DoubleSide;
+      this.mesh.add(pane);
+      box(.051, .077, .23, side * 1.021, 1.45, -.14, steel);
+      box(.27, .14, .31, side * 1.06, 1.68, .86, trim);
+      box(.047, .39, 1.83, side * 1.00, 1.37, -1.45, paint);
+      box(.099, .047, 1.91, side * 1.00, 1.59, -1.45, trim);
+      box(.13, .08, 1.42, side * .96, .75, .34, trim);
+      box(.37, .22, .06, side * .76, 1.11, 2.575, headlights);
+      box(.125, .12, .052, side * .96, 1.12, 2.548, marker);
+      box(.19, .23, .055, side * .87, 1.28, -2.471, tailLights);
 
-    // 4 well-aligned off-road wheels
-    const wheelSpecs = [
-      { pos: [-1.06, 0.54, 1.46], front: true },
-      { pos: [1.06, 0.54, 1.46], front: true },
-      { pos: [-1.06, 0.54, -1.42], front: false },
-      { pos: [1.06, 0.54, -1.42], front: false },
-    ];
-    for (const spec of wheelSpecs) {
-      const pivot = new THREE.Group();
-      pivot.position.set(...spec.pos);
-      const wheel = this._createWheel(tireMat, steelMat, darkMat);
-      pivot.add(wheel);
-      this.mesh.add(pivot);
-      this.wheels.push(wheel);
-      if (spec.front) this.frontWheelPivots.push(pivot);
+      for (const axle of [1.58, -1.62]) {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(.52, .052, 6, 16, Math.PI).rotateY(side * Math.PI / 2), trim);
+        arch.position.set(side * 1.045, .58, axle);
+        this.mesh.add(arch);
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 1.02, .50, axle);
+        const wheel = new THREE.Group();
+        const tire = new THREE.Mesh(tireGeo, rubber);
+        tire.castShadow = true;
+        wheel.add(tire, new THREE.Mesh(hubGeo, steel));
+        for (let j = 0; j < 14; j++) {
+          const angle = j * 2 * Math.PI / 14;
+          const tread = new THREE.Mesh(treadGeo, rubber);
+          tread.position.set(0, .496 * Math.cos(angle), .496 * Math.sin(angle));
+          tread.rotation.x = angle;
+          wheel.add(tread);
+        }
+        this.mesh.add(pivot);
+        pivot.add(wheel);
+        this.wheels.push(wheel);
+        if (axle > 0) this.frontWheelPivots.push(pivot);
+      }
     }
-  }
-
-  _createWheel(tireMat, rimMat, hubMat) {
-    const g = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.36, 18).rotateZ(Math.PI / 2), tireMat);
-    tire.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.39, 12).rotateZ(Math.PI / 2), rimMat);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 8).rotateZ(Math.PI / 2), hubMat);
-    const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.48, 0.065), hubMat);
-    const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.065, 0.48), hubMat);
-    g.add(tire, rim, hub, s1, s2);
-    for (let i = 0; i < 18; i++) {
-      const a = i * Math.PI / 9;
-      const lug = new THREE.Mesh(new THREE.BoxGeometry(0.378, 0.052, 0.115), tireMat);
-      lug.position.set(0, Math.cos(a) * 0.536, Math.sin(a) * 0.536);
-      lug.rotation.x = a;
-      g.add(lug);
-    }
-    return g;
   }
 
   setDriveInput(throttle, steer, brake) {
     this.throttle = throttle;
     this.steer = steer;
     this.brake = brake;
-  }
-
-  respawn(terrain) {
-    super.respawn(terrain);
-    this.speed = this.throttle = this.steer = this.smoothSteer = 0;
-    this.brake = false;
   }
 
   isNearRearBed(worldPos) {
@@ -587,12 +436,16 @@ export class JeepVehicle extends BaseVehicle {
   }
 
   positionSeatOccupant(soldier) {
-    const offset = this._seatOffsets[soldier.seatIndex] || this._seatOffsets[0];
-    const worldPos = offset.clone().applyQuaternion(this.mesh.quaternion).add(this.position);
-    soldier.position.copy(worldPos);
-    if (soldier.seatIndex === 0) {
-      soldier.yaw = this.yaw;
-    }
+    const offset = new THREE.Vector3(-0.49, 0.79, 0.29);
+    soldier.position.copy(offset.applyQuaternion(this.mesh.quaternion).add(this.position));
+    soldier.yaw = this.yaw;
+  }
+
+  respawn(terrain) {
+    super.respawn(terrain);
+    this.speed = this.throttle = this.steer = this.smoothSteer = 0;
+    this.brake = false;
+    this._ramCooldowns.clear();
   }
 
   update(dt, terrain, engine) {
@@ -646,7 +499,7 @@ export class JeepVehicle extends BaseVehicle {
       hitRadius: 2.55,
       baseDamage: 56,
       speedDamageMult: 5.4,
-      weaponName: 'Jeep Roadkill',
+      weaponName: 'Pickup Roadkill',
     });
 
     const groundY = terrain.getHeight(this.position.x, this.position.z);
@@ -684,6 +537,108 @@ export class JeepVehicle extends BaseVehicle {
     this.throttle = 0;
     this.steer = 0;
     this.brake = false;
+  }
+}
+
+// Keep the existing vehicle identifier for saved match options and multiplayer.
+export class JeepVehicle extends PickupVehicle {
+  constructor(options) {
+    super({ ...options, type: 'jeep', maxHp: 320, maxArmor: 150 });
+    this.turretYaw = this.desiredTurretYaw = this.yaw;
+    this.turretPitch = this.desiredTurretPitch = 0;
+    this.machineGunCooldown = 0;
+    this.turretYawGroup = new THREE.Group();
+    this.turretYawGroup.position.set(0, 1.24, -1.30);
+    this.turretPitchGroup = new THREE.Group();
+    this.turretPitchGroup.position.y = 1.04;
+    this.mesh.add(this.turretYawGroup);
+    this.turretYawGroup.add(this.turretPitchGroup);
+
+    const steel = new THREE.MeshStandardMaterial({ color: 0x333b42, metalness: .72, roughness: .32 });
+    const paint = new THREE.MeshStandardMaterial({ color: 0x62694c, metalness: .28, roughness: .64 });
+    const add = (group, geometry, material, x, y, z) => {
+      const part = new THREE.Mesh(geometry, material);
+      part.position.set(x, y, z);
+      part.castShadow = true;
+      group.add(part);
+    };
+    add(this.turretYawGroup, new THREE.CylinderGeometry(.35, .43, .14, 12), steel, 0, .08, 0);
+    add(this.turretYawGroup, new THREE.CylinderGeometry(.105, .17, .96, 12), steel, 0, .53, 0);
+    add(this.turretPitchGroup, new THREE.BoxGeometry(.22, .22, .55), steel, 0, 0, -.05);
+    add(this.turretPitchGroup, new THREE.BoxGeometry(.23, .30, .38), paint, -.24, -.08, -.05);
+    add(this.turretPitchGroup, new THREE.BoxGeometry(.19, .26, .05), steel, 0, -.02, -.49);
+    add(this.turretPitchGroup, new THREE.CylinderGeometry(.045, .081, .95, 12).rotateX(Math.PI / 2), steel, 0, .02, .62);
+    add(this.turretPitchGroup, new THREE.CylinderGeometry(.064, .055, .14, 12).rotateX(Math.PI / 2), steel, 0, .02, 1.12);
+    this._finishModel();
+  }
+
+  getTurretEyePos(out = new THREE.Vector3()) {
+    return this.turretPitchGroup.getWorldPosition(out);
+  }
+
+  setTurretAim(point) {
+    const direction = point.clone().sub(this.getTurretEyePos());
+    this.desiredTurretYaw = Math.atan2(direction.x, direction.z);
+    this.desiredTurretPitch = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+  }
+
+  syncMount() {
+    this.turretYawGroup.rotation.y = this.turretYaw - this.yaw;
+    this.turretPitchGroup.rotation.x = -this.turretPitch;
+  }
+
+  positionSeatOccupant(soldier) {
+    if (soldier.seatIndex !== 1) return super.positionSeatOccupant(soldier);
+    const back = new THREE.Vector3(0, .03, -.63).applyAxisAngle(UP, this.turretYaw - this.yaw);
+    soldier.position.copy(this.mesh.localToWorld(back.add(this.turretYawGroup.position)));
+    soldier.yaw = this.turretYaw;
+  }
+
+  fireMountedGun(operator, engine) {
+    if (!this.alive || !operator?.alive || this.occupants[1] !== operator || this.machineGunCooldown > 0) return false;
+    this.machineGunCooldown = 0.12;
+    const origin = this.turretPitchGroup.localToWorld(new THREE.Vector3(0, .02, 1.22));
+    const direction = new THREE.Vector3(0, 0, 1).applyQuaternion(
+      this.turretPitchGroup.getWorldQuaternion(new THREE.Quaternion()));
+    if (!operator.isPlayer) {
+      const spread = engine.terrain.atmosphere?.isNight ? .075 : .038;
+      direction.x += (Math.random() - .5) * spread;
+      direction.y += (Math.random() - .5) * spread;
+      direction.z += (Math.random() - .5) * spread;
+      direction.normalize();
+    }
+    engine.projectiles.fireHitscan({
+      origin, direction, maxRange: 240, damage: 30, vehicleDamage: 14, owner: operator,
+      falloffStart: 44, falloffEnd: 190, minDamageMult: 0.48,
+      weaponName: 'Technical Machine Gun', color: 0xffdc9d, engine,
+    });
+    engine.effects.spawnMuzzleFlash(origin, direction, true);
+    if (operator.isPlayer) {
+      engine.sound.playShot('minigun', 0.28);
+      engine.cameraRig.addShake(0.035);
+    } else {
+      engine.sound.playWorldShot('minigun', 0.30, origin, 122);
+    }
+    return true;
+  }
+
+  update(dt, terrain, engine) {
+    if (!this.alive) return;
+    super.update(dt, terrain, engine);
+    this.machineGunCooldown = Math.max(0, this.machineGunCooldown - dt);
+    const yaw = this.occupants[1] ? this.desiredTurretYaw : this.yaw;
+    this.turretYaw = dampAngle(this.turretYaw, yaw, 15, dt);
+    const overCab = Math.cos(this.turretYaw - this.yaw) > 0.59;
+    const pitch = this.occupants[1] ? this.desiredTurretPitch : 0;
+    this.turretPitch = damp(this.turretPitch, THREE.MathUtils.clamp(pitch, overCab ? 0.05 : -0.38, 0.92), 15, dt);
+    this.syncMount();
+  }
+
+  respawn(terrain) {
+    super.respawn(terrain);
+    this.desiredTurretYaw = this.turretYaw = this.yaw;
+    this.desiredTurretPitch = this.turretPitch = this.machineGunCooldown = 0;
+    this.syncMount();
   }
 }
 
@@ -811,13 +766,14 @@ export class HelicopterVehicle extends BaseVehicle {
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xe8f6ff,
       transparent: true,
-      opacity: 0.15,
+      opacity: 0.095,
       depthWrite: false,
-      roughness: 0.11,
+      roughness: 0.085,
       clearcoat: 1,
       clearcoatRoughness: 0.065,
       envMapIntensity: 2,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
     });
     const tipStripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.25 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
@@ -848,13 +804,36 @@ export class HelicopterVehicle extends BaseVehicle {
     chinArmor.castShadow = true;
     this.mesh.add(bellyArmor, chinArmor);
 
-    // Lower front/side ballistic fuselage tub + sculpted side door sills
-    const lowerNose = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.94, 0.48, 18, 1, false, -Math.PI * 0.58, Math.PI * 1.16), bodyMat);
-    lowerNose.position.set(0, 1.14, 1.72);
-    const cabinDeck = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.32, 2.85), bodyMat);
-    cabinDeck.position.set(0, 1.04, 0.75);
-    cabinDeck.castShadow = true;
-    this.mesh.add(lowerNose, cabinDeck);
+    // Connect the nose, belly and aft cabin with a continuous oval skin.
+    const sections = [
+      [-1.53, 1.41, .05, .07], [-1.24, 1.34, .51, .25], [-.62, 1.26, .85, .32],
+      [.24, 1.19, .92, .34], [1.30, 1.15, .91, .32], [2.14, 1.11, .78, .26],
+      [2.54, 1.12, .52, .17], [2.71, 1.14, .16, .08], [2.74, 1.14, .025, .02],
+    ];
+    const skinVertices = [];
+    const skinUvs = [];
+    const skinFaces = [];
+    const sides = 28;
+    for (const [i, [z, y, width, depth]] of sections.entries()) {
+      for (let j = 0; j <= sides; j++) {
+        const angle = j / sides * Math.PI * 2;
+        skinVertices.push(width * Math.cos(angle), y + depth * Math.sin(angle), z);
+        skinUvs.push(j / sides, i / (sections.length - 1));
+        if (i < sections.length - 1 && j < sides) {
+          const a = i * (sides + 1) + j;
+          const b = a + sides + 1;
+          skinFaces.push(a, a + 1, b, a + 1, b + 1, b);
+        }
+      }
+    }
+    const skin = new THREE.BufferGeometry();
+    skin.setAttribute('position', new THREE.Float32BufferAttribute(skinVertices, 3));
+    skin.setAttribute('uv', new THREE.Float32BufferAttribute(skinUvs, 2));
+    skin.setIndex(skinFaces);
+    skin.computeVertexNormals();
+    const cabinTub = new THREE.Mesh(skin, bodyMat);
+    cabinTub.castShadow = cabinTub.receiveShadow = true;
+    this.mesh.add(cabinTub);
 
     // Sleek tapered teardrop rear fuselage & streamlined dorsal fairing (no blocky cylinder!)
     const rearCabin = new THREE.Mesh(new THREE.SphereGeometry(1.04, 18, 14), bodyMat);
@@ -863,11 +842,18 @@ export class HelicopterVehicle extends BaseVehicle {
     rearCabin.castShadow = true;
     const cabinRoof = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.98), bodyMat);
     cabinRoof.position.set(0, 2.44, 0.65);
-    const roofStripe = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 1.85), accentMat);
-    roofStripe.position.set(0, 2.52, 0.65);
-    const sideFairing = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.26, 1.7), accentMat);
-    sideFairing.position.set(0, 1.16, 0.55);
-    this.mesh.add(rearCabin, cabinRoof, roofStripe, sideFairing);
+    this.mesh.add(rearCabin, cabinRoof);
+    for (const side of [-1, 1]) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(.23, .085, .64), darkMat);
+      step.position.set(side * 1.02, .88, .58);
+      this.mesh.add(step);
+      const rail = new THREE.Mesh(new THREE.CapsuleGeometry(.039, 1.33, 5, 10).rotateX(Math.PI / 2), accentMat);
+      rail.position.set(side * .92, 1.32, .57);
+      this.mesh.add(rail);
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(.039, .048, .19), steelMat);
+      latch.position.set(side * .93, 1.50, .38);
+      this.mesh.add(latch);
+    }
 
     // Dual nose landing floodlights + dorsal red anti-collision beacon
     for (const sx of [-0.46, 0.46]) {
@@ -890,12 +876,18 @@ export class HelicopterVehicle extends BaseVehicle {
     bubbleNose.position.set(0, 1.66, 1.48);
     this.mesh.add(bubbleNose);
 
-    // Curved delicate canopy frame arches & center mullion
-    for (const sx of [-0.78, 0.78]) {
-      const sideArch = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.032, 8, 18, Math.PI * 0.76), darkMat);
-      sideArch.rotation.y = Math.PI / 2;
-      sideArch.position.set(sx, 1.62, 1.32);
-      this.mesh.add(sideArch);
+    // The thin canopy frames follow the glass instead of intersecting the cabin.
+    for (const azimuth of [0.10, Math.PI / 2, Math.PI - 0.10]) {
+      const points = [];
+      for (let n = 0; n <= 18; n++) {
+        const polar = Math.PI * (.13 + .69 * n / 18);
+        points.push(new THREE.Vector3(
+          -.93 * Math.cos(azimuth) * Math.sin(polar), 1.66 + .83 * Math.cos(polar),
+          1.48 + 1.36 * Math.sin(azimuth) * Math.sin(polar)
+        ));
+      }
+      const rail = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 18, .018, 7, false);
+      this.mesh.add(new THREE.Mesh(rail, darkMat));
     }
 
     // Recessed analog instruments below the pilot's sightline.
@@ -1588,12 +1580,8 @@ export class HelicopterVehicle extends BaseVehicle {
   }
 
   dispose() {
-    super.dispose();
-    this.orbitMarker.traverse((object) => {
-      object.geometry?.dispose();
-      object.material?.dispose();
-    });
-    this.scene.remove(this.orbitMarker);
     this.stores.dispose();
+    disposeModel(this.orbitMarker);
+    super.dispose();
   }
 }

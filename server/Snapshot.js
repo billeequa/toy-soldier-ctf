@@ -1,7 +1,7 @@
 const take = (obj, keys) => Object.fromEntries(keys.split(' ').filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
 const vec = v => v?.toArray().map(n => Math.round(n * 1000) / 1000);
 const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom hasThermalGoggles thermalActive spawnGeneration seatIndex');
-const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil trailerYaw altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired aaCooldown');
+const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown');
 export function buildWorld(sim) {
   const mode = { scores: { ...sim.mode.scores }, winner: sim.mode.winner };
   if (sim.mode.flags) mode.flags = Object.fromEntries(Object.entries(sim.mode.flags).map(([team, f]) => [team, {
@@ -18,7 +18,7 @@ export function buildWorld(sim) {
     vehicles: sim.vehicles.map(v => ({
       ...take(v, vehicleFields), position: vec(v.position), velocity: vec(v.velocity),
       rotation: vec(v.mesh.quaternion), spawnPos: vec(v.spawnPos), spawnYaw: v.spawnYaw,
-      occupants: v.occupants.map(s => s?.id ?? null), trailerPos: vec(v.trailerPos),
+      occupants: v.occupants.map(s => s?.id ?? null),
       aftYaw: v.aftTurret?.rotation.y, orbitMarker: v.orbitMarker?.visible ? vec(v.orbitMarker.position) : null,
       stores: v.stores ? { loadout: v.stores.loadout, ammo: v.stores.ammo, activeSlot: v.stores.activeSlot,
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,

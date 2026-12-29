@@ -1,248 +1,76 @@
 import * as THREE from '#three';
-import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
+import { BaseVehicle, PickupVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/**
- * Mobile Anti-Air Truck + Articulated Towed Trailer (2 Versions):
- * - Seat 0: 6x6 Military Prime-Mover Utility Truck Driver
- * - Seat 1: Towed AA Operator (SAM Heat-Seeking Missile OR Slow-Traversing Twin Flak Gun!)
- *
- * SAM Version: Aim at enemy helicopter for 4.0 seconds to achieve heat-seeking lock, then launch!
- * Flak Version: Heavy slow-rotating twin autocannon firing proximity airburst flak shells!
- */
-export class AATruckVehicle extends BaseVehicle {
-  constructor({ id, aaKind = 'sam', team, spawnPos, spawnYaw, scene }) {
-    super({
-      id,
-      type: 'aa_truck',
-      team,
-      spawnPos,
-      spawnYaw,
-      maxHp: 380,
-      maxArmor: 200,
-      hitRadius: 3.1,
-      seatCount: 2,
-      scene,
-    });
-    this.aaKind = aaKind; // 'sam' | 'flak'
-    this.speed = 0;
-    this.throttle = 0;
-    this.steer = 0;
-    this.smoothSteer = 0;
-    this.brake = false;
-
-    // Articulated towed trailer state
-    this.trailerYaw = spawnYaw;
-    this.trailerPos = new THREE.Vector3();
-    this.trailerGroup = new THREE.Group();
-    this.turretYawGroup = new THREE.Group();
-    this.turretPitchGroup = new THREE.Group();
-
-    // Turret rotation state
-    this.turretYaw = spawnYaw;
-    this.turretPitch = 0.25;
-    this.desiredTurretYaw = spawnYaw;
-    this.desiredTurretPitch = 0.25;
-
-    // Weapon state
+// The launcher rides on the bed and has its own operator seat.
+export class AATruckVehicle extends PickupVehicle {
+  constructor(options) {
+    super({ ...options, type: 'aa_truck', maxHp: 380, maxArmor: 200 });
+    this.aaKind = 'sam';
+    this.turretYaw = this.desiredTurretYaw = this.yaw;
+    this.turretPitch = this.desiredTurretPitch = 0.25;
     this.fireCooldown = 0;
     this.samAmmo = 4;
     this.samReloadTimer = 0;
     this.lockTarget = null;
     this.lockTimer = 0;
-    this.lockRequired = 4.2; // 4.2-second heat-seeking lock (requires direct LOS)!
+    this.lockRequired = 4.2;
     this.losBlocked = false;
-
-    this.truckWheels = [];
-    this.trailerWheels = [];
-
-    this._buildTruckMesh();
-    this._buildTrailerMesh();
-    this._finishModel();
-    this.scene.add(this.trailerGroup);
-    this._syncTrailerTransform(null);
-  }
-
-  _buildTruckMesh() {
-    const metalTex = getMilitaryMetalTextures();
-    const paintMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({
-        color: 0x5d6468,
-        map: metalTex.map,
-        bumpMap: metalTex.bump,
-        bumpScale: 0.08,
-        roughness: 0.65,
-        metalness: 0.24,
-      }),
-      { neutral: 0x5d6468, blue: 0x36506c, red: 0x6b3835 }
-    );
-    const accentMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x8c959c, map: metalTex.map, roughness: 0.5 }),
-      { neutral: 0x8c959c, blue: 0x2563eb, red: 0xdc2626 }
-    );
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d232a, roughness: 0.72, metalness: 0.32 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x738290, roughness: 0.4, metalness: 0.65 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.36 });
-
-    // 6x6 chassis frame
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.34, 6.2), darkMat);
-    frame.position.set(0, 0.72, 0);
-    this.mesh.add(frame);
-
-    // Armored Truck Cab (+Z front)
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 1.55), paintMat);
-    hood.position.set(0, 1.32, 2.15);
-    hood.castShadow = true;
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.26, 1.48, 1.75), paintMat);
-    cab.position.set(0, 1.72, 0.72);
-    cab.castShadow = true;
-    const ws = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.62, 0.08), glassMat);
-    ws.position.set(0, 2.02, 1.61);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.14, 1.72), accentMat);
-    stripe.position.set(0, 1.45, 0.72);
-    this.mesh.add(hood, cab, ws, stripe);
-    for (const side of [-1, 1]) {
-      const window = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 1.24), darkMat);
-      window.position.set(side * 1.137, 2.06, 0.74);
-      this.mesh.add(window);
-      for (let i = 0; i < 4; i++) {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.93, 0.095), steelMat);
-        rib.position.set(side * 1.18, 1.38, -0.29 - i * 0.9);
-        this.mesh.add(rib);
-      }
-    }
-    for (let i = -4; i <= 4; i++) {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.086, 0.48, 0.08), darkMat);
-      vent.position.set(i * 0.135, 1.32, 2.93);
-      this.mesh.add(vent);
-    }
-
-    // Rear Utility Cargo Bed + Tow Hitch Bar
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.88, 3.05), paintMat);
-    bed.position.set(0, 1.38, -1.65);
-    bed.castShadow = true;
-    const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.75), darkMat);
-    hitch.position.set(0, 0.78, -3.35);
-    this.mesh.add(bed, hitch);
-
-    // 6 Heavy Military Truck Wheels (3 axles)
-    const wheelGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.42, 16).rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.45, 10).rotateZ(Math.PI / 2);
-    for (const wz of [2.15, -1.15, -2.55]) {
-      for (const sx of [-1.22, 1.22]) {
-        const wg = new THREE.Group();
-        wg.position.set(sx, 0.62, wz);
-        const t = new THREE.Mesh(wheelGeo, tireMat);
-        t.castShadow = true;
-        const r = new THREE.Mesh(rimGeo, steelMat);
-        wg.add(t, r);
-        this.mesh.add(wg);
-        this.truckWheels.push(wg);
-      }
-    }
-  }
-
-  _buildTrailerMesh() {
-    const paintMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x626a70, roughness: 0.58, metalness: 0.25 }),
-      { neutral: 0x626a70, blue: 0x3b5878, red: 0x6e3a36 }
-    );
-    const accentMat = this._registerTeamMaterial(
-      new THREE.MeshStandardMaterial({ color: 0x919aa2, roughness: 0.45 }),
-      { neutral: 0x919aa2, blue: 0x3b82f6, red: 0xef4444 }
-    );
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.68, metalness: 0.4 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x8795a2, roughness: 0.32, metalness: 0.75 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.92 });
-
-    // Tow tongue bar connecting forward to truck hitch
-    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 2.55), darkMat);
-    tongue.position.set(0, 0.72, 1.9);
-    this.trailerGroup.add(tongue);
-
-    // Wheeled AA Gun Carriage Platform
-    const base = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.36, 2.55), paintMat);
-    base.position.set(0, 0.76, 0);
-    base.castShadow = true;
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.96, 0.24, 16), darkMat);
-    ring.position.set(0, 1.05, 0);
-    this.trailerGroup.add(base, ring);
-
-    // 2 Trailer Wheels
-    const wheelGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 16).rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.39, 10).rotateZ(Math.PI / 2);
-    for (const sx of [-1.24, 1.24]) {
-      const wg = new THREE.Group();
-      wg.position.set(sx, 0.56, 0);
-      wg.add(new THREE.Mesh(wheelGeo, tireMat), new THREE.Mesh(rimGeo, steelMat));
-      this.trailerGroup.add(wg);
-      this.trailerWheels.push(wg);
-    }
-
-    // Rotating Turret Mount
-    this.turretYawGroup.position.set(0, 1.18, 0);
-    this.trailerGroup.add(this.turretYawGroup);
-
-    const cradle = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.52, 1.05), darkMat);
-    cradle.position.set(0, 0.28, 0);
-    this.turretYawGroup.add(cradle);
-
-    this.turretPitchGroup.position.set(0, 0.65, 0);
+    this.turretYawGroup = new THREE.Group();
+    this.turretYawGroup.position.set(0, 1.22, -1.3);
+    this.turretPitchGroup = new THREE.Group();
+    this.turretPitchGroup.position.y = 1.04;
+    this.mesh.add(this.turretYawGroup);
     this.turretYawGroup.add(this.turretPitchGroup);
-
-    // 4-Tube Heat-Seeking SAM Missile Launcher Box + Tracking Radar Dish!
-    const podMat = new THREE.MeshStandardMaterial({ color: 0x3f5e36, roughness: 0.55, metalness: 0.25 });
-    const rack = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.95, 2.15), podMat);
-    rack.position.set(0, 0.22, 0.15);
-    rack.castShadow = true;
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.16, 1.95), accentMat);
-    stripe.position.set(0, 0.22, 0.15);
-    this.turretPitchGroup.add(rack, stripe);
-
-    // 4 visible missile tube mouths + warhead tips
-    const noseMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
-    for (const tx of [-0.36, 0.36]) {
-      for (const ty of [0.0, 0.44]) {
-        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 2.25, 10).rotateX(Math.PI / 2), darkMat);
-        tube.position.set(tx, ty, 0.18);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.32, 8).rotateX(Math.PI / 2), noseMat);
-        tip.position.set(tx, ty, 1.32);
-        this.turretPitchGroup.add(tube, tip);
-      }
-    }
-
-    // Tracking radar dish atop SAM turret
-    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.12, 0.18, 12).rotateX(Math.PI / 2), steelMat);
-    dish.position.set(0, 0.96, -0.35);
-    this.turretPitchGroup.add(dish);
+    this._buildLauncher();
+    this._finishModel();
+    this.syncMount();
   }
 
-  isNearTrailer(worldPos) {
-    return worldPos.distanceTo(this.trailerPos) < worldPos.distanceTo(this.position);
+  _buildLauncher() {
+    const olive = new THREE.MeshStandardMaterial({ color: 0x626b4f, roughness: 0.6, metalness: .38 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x282e33, roughness: 0.58, metalness: .60 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x878f91, roughness: 0.31, metalness: .66 });
+    const cap = new THREE.MeshStandardMaterial({ color: 0xb86d3f, roughness: 0.48 });
+    const add = (group, geometry, material, x, y, z) => {
+      const part = new THREE.Mesh(geometry, material);
+      part.position.set(x, y, z);
+      part.castShadow = true;
+      group.add(part);
+      return part;
+    };
+
+    add(this.turretYawGroup, new THREE.CylinderGeometry(.52, .58, .17, 16), steel, 0, .1, 0);
+    add(this.turretYawGroup, new THREE.BoxGeometry(.82, .85, .85), dark, 0, .51, 0);
+    add(this.turretPitchGroup, new THREE.BoxGeometry(1.16, .14, 1.28), dark, 0, -.26, -.10);
+    const tube = new THREE.CylinderGeometry(.17, .17, 1.76, 14).rotateX(Math.PI / 2);
+    const rim = new THREE.TorusGeometry(.145, .027, 8, 14);
+    const closure = new THREE.CircleGeometry(.14, 14);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * .38;
+      add(this.turretPitchGroup, tube, olive, x, 0, 0);
+      add(this.turretPitchGroup, rim, steel, x, 0, .88);
+      add(this.turretPitchGroup, rim, dark, x, 0, -.88);
+      add(this.turretPitchGroup, closure, cap, x, 0, .887);
+    }
+    const antenna = add(this.turretYawGroup, new THREE.BoxGeometry(.52, .37, .11), steel, .59, .76, -.42);
+    antenna.rotation.x = -.30;
+    add(this.turretYawGroup, new THREE.BoxGeometry(.11, .52, .12), dark, .59, .48, -.42);
   }
 
   getTurretEyePos(out = new THREE.Vector3()) {
-    out.copy(this.trailerPos);
-    out.y += 2.35;
-    return out;
+    return this.turretPitchGroup.getWorldPosition(out);
   }
 
   getTurretForward(out = new THREE.Vector3()) {
-    out.set(
-      Math.sin(this.turretYaw) * Math.cos(this.turretPitch),
-      Math.sin(this.turretPitch),
-      Math.cos(this.turretYaw) * Math.cos(this.turretPitch)
-    ).normalize();
-    return out;
+    return out.set(0, 0, 1).applyQuaternion(this.turretPitchGroup.getWorldQuaternion(new THREE.Quaternion()));
   }
 
-  setDriveInput(throttle, steer, brake) {
-    this.throttle = throttle;
-    this.steer = steer;
-    this.brake = brake;
+  syncMount() {
+    this.turretYawGroup.rotation.y = this.turretYaw - this.yaw;
+    this.turretPitchGroup.rotation.x = -this.turretPitch;
   }
 
   setTurretAim(yaw, pitch) {
@@ -285,17 +113,9 @@ export class AATruckVehicle extends BaseVehicle {
   }
 
   positionSeatOccupant(soldier) {
-    if (soldier.seatIndex === 0) {
-      const offset = new THREE.Vector3(-0.55, 1.15, 0.72);
-      soldier.position.copy(offset.applyQuaternion(this.mesh.quaternion).add(this.position));
-      soldier.yaw = this.yaw;
-    } else {
-      // Sitting on the towed AA gun carriage!
-      const backX = -Math.sin(this.turretYaw) * 0.78;
-      const backZ = -Math.cos(this.turretYaw) * 0.78;
-      soldier.position.set(this.trailerPos.x + backX, this.trailerPos.y + 1.15, this.trailerPos.z + backZ);
-      soldier.yaw = this.turretYaw;
-    }
+    if (soldier.seatIndex !== 1) return super.positionSeatOccupant(soldier);
+    soldier.position.copy(this.mesh.localToWorld(new THREE.Vector3(.58, 1.24, -1.90)));
+    soldier.yaw = this.turretYaw;
   }
 
   fireAA(engine) {
@@ -321,7 +141,7 @@ export class AATruckVehicle extends BaseVehicle {
     }
 
     const dir = this.getTurretForward();
-    const origin = turretOrigin.addScaledVector(dir, 1.6);
+    const origin = turretOrigin.addScaledVector(dir, 1.08);
 
     // Launch active Heat-Seeking SAM Missile!
     engine.projectiles.spawnExplosive({
@@ -347,118 +167,23 @@ export class AATruckVehicle extends BaseVehicle {
       engine.cameraRig.addShake(0.28);
       engine.hud.showBanner('SAM LAUNCHED! TRACKING TARGET', 1.8);
     } else {
-      engine.sound.playWorldShot('rocket', 0.29, this.trailerPos, 160);
+      engine.sound.playWorldShot('rocket', 0.29, origin, 160);
     }
     return true;
   }
 
-  _syncTrailerTransform(terrain) {
-    // Hitch sits 3.3m behind truck center; trailer axle sits 3.1m behind hitch
-    const hitchX = this.position.x - Math.sin(this.yaw) * 3.3;
-    const hitchZ = this.position.z - Math.cos(this.yaw) * 3.3;
-    this.trailerPos.set(
-      hitchX - Math.sin(this.trailerYaw) * 3.1,
-      terrain ? terrain.getHeight(hitchX - Math.sin(this.trailerYaw) * 3.1, hitchZ - Math.cos(this.trailerYaw) * 3.1) + 0.04 : this.position.y,
-      hitchZ - Math.cos(this.trailerYaw) * 3.1
-    );
-    this.trailerGroup.position.copy(this.trailerPos);
-    this.trailerGroup.rotation.y = this.trailerYaw;
-  }
-
   update(dt, terrain, engine) {
-    if (!this.alive) {
-      this.trailerGroup.visible = false;
-      return;
-    }
-    this.trailerGroup.visible = true;
-
+    if (!this.alive) return;
+    super.update(dt, terrain, engine);
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.samReloadTimer > 0) {
-      this.samReloadTimer -= dt;
-      if (this.samReloadTimer <= 0) this.samAmmo = 4;
+      this.samReloadTimer = Math.max(0, this.samReloadTimer - dt);
+      if (this.samReloadTimer === 0) this.samAmmo = 4;
     }
 
-    // 1. Truck driving physics
-    const hasDriver = Boolean(this.occupants[0]);
-    if (!hasDriver) {
-      this.throttle = 0;
-      this.steer = 0;
-      this.brake = true;
-    }
-    this.smoothSteer = damp(this.smoothSteer, this.steer, 8.0, dt);
-
-    if (this.brake) {
-      this.speed = damp(this.speed, 0, 5.2, dt);
-    } else if (Math.abs(this.throttle) > 0.05) {
-      this.speed = Math.max(-7, Math.min(18, this.speed + this.throttle * 14 * dt));
-    } else {
-      this.speed = damp(this.speed, 0, 2.4, dt);
-    }
-
-    if (Math.abs(this.speed) > 0.35) {
-      const turnDir = this.speed >= 0 ? 1 : -1;
-      this.yaw += this.smoothSteer * turnDir * 1.45 * Math.min(1, Math.abs(this.speed) / 6) * dt;
-      // Articulated trailer follows hitch smoothly!
-      this.trailerYaw = dampAngle(this.trailerYaw, this.yaw, Math.abs(this.speed) * 0.24, dt);
-    }
-
-    const fx = Math.sin(this.yaw);
-    const fz = Math.cos(this.yaw);
-    this.velocity.set(fx * this.speed, 0, fz * this.speed);
-    this.position.x += this.velocity.x * dt;
-    this.position.z += this.velocity.z * dt;
-    terrain.clampToWorld(this.position, 9);
-    terrain.resolveObstacleCollision(this.position, 2.5, this.position.y + 1.0);
-
-    const groundY = terrain.getHeight(this.position.x, this.position.z);
-    this.position.y = damp(this.position.y, groundY + 0.04, 20, dt);
-    this.mesh.position.copy(this.position);
-
-    const normal = terrain.getNormal(this.position.x, this.position.z, new THREE.Vector3());
-    const yawQuat = new THREE.Quaternion().setFromAxisAngle(UP, this.yaw);
-    const tiltQuat = new THREE.Quaternion().setFromUnitVectors(UP, normal);
-    this.mesh.quaternion.slerp(tiltQuat.multiply(yawQuat), 1 - Math.exp(-8 * dt));
-
-    this._syncTrailerTransform(terrain);
-    this._checkRoadkill(dt, engine, {
-      minSpeed: 5.0,
-      hitRadius: 2.85,
-      baseDamage: 74,
-      speedDamageMult: 5.2,
-      weaponName: 'AA Truck Roadkill',
-      extraPos: this.trailerPos,
-      extraRadius: 2.2,
-    });
-
-    for (const w of this.truckWheels) w.rotation.x += this.speed * dt * 1.25;
-    for (const w of this.trailerWheels) w.rotation.x += this.speed * dt * 1.35;
-
-    if (Math.abs(this.speed) > 3.5) {
-      this._dustTimer = (this._dustTimer || 0) - dt;
-      if (this._dustTimer <= 0) {
-        this._dustTimer = 0.11;
-        const dustIntensity = Math.min(1.4, Math.abs(this.speed) / 13);
-        const rx = -fz * 1.1;
-        const rz = fx * 1.1;
-        for (const side of [-1, 1]) {
-          engine.effects.spawnVehicleDust(
-            {
-              x: this.position.x - fx * 2.4 + rx * side,
-              y: this.position.y + 0.12,
-              z: this.position.z - fz * 2.4 + rz * side,
-            },
-            dustIntensity
-          );
-        }
-      }
-    }
-
-    // 2. SAM Turret Rotation
     this.turretYaw = dampAngle(this.turretYaw, this.desiredTurretYaw, 5.5, dt);
     this.turretPitch = damp(this.turretPitch, this.desiredTurretPitch, 5.5, dt);
-
-    this.turretYawGroup.rotation.y = this.turretYaw - this.trailerYaw;
-    this.turretPitchGroup.rotation.x = -this.turretPitch;
+    this.syncMount();
 
     // 3. SAM 4.2-Second Heat-Seeking Lock Logic (STRICTLY requires direct Line-Of-Sight!)
     const gunner = this.occupants[1];
@@ -517,27 +242,17 @@ export class AATruckVehicle extends BaseVehicle {
       this.lockTarget = null;
     }
 
-    this.throttle = 0;
-    this.steer = 0;
-    this.brake = false;
   }
 
   respawn(terrain) {
     super.respawn(terrain);
-    this.trailerYaw = this.spawnYaw;
-    this.speed = this.throttle = this.steer = this.smoothSteer = this.fireCooldown = 0;
-    this.brake = false;
+    this.turretYaw = this.desiredTurretYaw = this.yaw;
+    this.turretPitch = this.desiredTurretPitch = .25;
+    this.fireCooldown = this.samReloadTimer = this.lockTimer = 0;
     this.samAmmo = 4;
-    this.samReloadTimer = 0;
-    this.lockTimer = 0;
     this.lockTarget = null;
-    this.trailerGroup.visible = true;
-    this._syncTrailerTransform(terrain);
-  }
-
-  dispose() {
-    super.dispose();
-    this.scene.remove(this.trailerGroup);
+    this.losBlocked = false;
+    this.syncMount();
   }
 }
 

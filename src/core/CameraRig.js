@@ -182,8 +182,7 @@ export class CameraRig {
     }
 
     const weapon = player.getActiveWeapon();
-    const canAimPersonalWeapon =
-      !player.vehicle || (player.vehicle.type === 'jeep' && player.seatIndex > 0);
+    const canAimPersonalWeapon = !player.vehicle;
     this.isSniperScoped = Boolean(
       canAimPersonalWeapon && weapon && weapon.scoped && isAiming && this.adsAmount > 0.42
     );
@@ -204,14 +203,14 @@ export class CameraRig {
       return;
     }
 
-    // 3. Mobile AA Trailer Gunner (SAM / Flak — clean over-turret 3rd/optic view!)
-    if (player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1) {
-      const aa = player.vehicle;
+    // Bed-mounted launcher or machine gun.
+    if (player.seatIndex === 1 && (player.vehicle?.type === 'aa_truck' || player.vehicle?.type === 'jeep')) {
+      const pickup = player.vehicle;
       const targetFov = isAiming ? 42 : 64;
       this.camera.fov = damp(this.camera.fov, targetFov, 12, dt);
       this.camera.updateProjectionMatrix();
 
-      const turretPos = aa.getTurretEyePos(new THREE.Vector3());
+      const turretPos = pickup.getTurretEyePos(new THREE.Vector3());
       const forward = this.getForwardVector(this._forward);
       const right = this.getFlatRight(this._right);
       const back = isAiming ? 1.8 : 4.6;
@@ -272,11 +271,11 @@ export class CameraRig {
 
       const forward = this.getForwardVector(this._forward);
       const pivot = veh.position.clone();
-      pivot.y += isTruck ? 3.2 : 2.35;
+      pivot.y += isTruck ? 2.65 : 2.35;
 
       this._desiredPos
         .copy(pivot)
-        .addScaledVector(forward, isTruck ? -12.5 : -9.0)
+        .addScaledVector(forward, isTruck ? -9.6 : -9.0)
         .addScaledVector(this._up, isTruck ? 3.2 : 2.0);
       this._clampToTerrain(this._desiredPos, terrain, 0.9);
       this._moveCameraSmooth(dt, 14);

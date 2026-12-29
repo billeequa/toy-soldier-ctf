@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { disposeModel } from '../world/disposeModel.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 function damp(current, target, lambda, dt) {
@@ -278,9 +279,7 @@ export class DroneManager {
       }
     }
 
-    if (drone.mesh && drone.mesh.parent) {
-      drone.mesh.parent.remove(drone.mesh);
-    }
+    this.removeModel(drone);
 
     if (warheadDetonated) {
       const isDelta = drone.kind === 'delta_kamikaze';
@@ -453,8 +452,7 @@ export class DroneManager {
           if (v.occupants.some((o) => o && o.team === d.team)) continue;
           if (!v.occupants.some(Boolean) && v.team === d.team) continue;
           const hitMain = d.position.distanceTo(v.getCenter()) < v.hitRadius + d.hitRadius * 0.7;
-          const hitTrailer = v.type === 'aa_truck' && v.trailerPos && d.position.distanceTo(v.trailerPos) < 3.4;
-          if (hitMain || hitTrailer) {
+          if (hitMain) {
             impacted = true;
             break;
           }
@@ -531,9 +529,14 @@ export class DroneManager {
   clear() {
     for (const d of this.drones) {
       if (d.operator) d.operator.activeDrone = null;
-      if (d.mesh && d.mesh.parent) d.mesh.parent.remove(d.mesh);
+      this.removeModel(d);
     }
     this.drones.length = 0;
     this.deltaCooldown.blue = this.deltaCooldown.red = 0;
+  }
+
+  removeModel(drone) {
+    if (drone.kind === 'delta_kamikaze') disposeModel(drone.mesh);
+    else drone.mesh.removeFromParent();
   }
 }

@@ -470,10 +470,7 @@ export class MatchSimulation {
     for (const v of this.vehicles) {
       if (!v.alive || !v.hasOpenSeat()) continue;
       if (v.hasEnemyOccupant(soldier.team)) continue;
-      let d = soldier.position.distanceTo(v.position);
-      if (v.type === 'aa_truck' && v.trailerPos) {
-        d = Math.min(d, soldier.position.distanceTo(v.trailerPos));
-      }
+      const d = soldier.position.distanceTo(v.position);
       if (d < bestDist) {
         bestDist = d;
         best = v;
@@ -670,8 +667,7 @@ export class MatchSimulation {
         }
         if (v) {
           let preferDriver = true;
-          if (v.type === 'jeep') preferDriver = !v.isNearRearBed(p.position);
-          else if (v.type === 'aa_truck') preferDriver = !v.isNearTrailer(p.position);
+          if (v.type === 'jeep' || v.type === 'aa_truck') preferDriver = !v.isNearRearBed(p.position);
           else if (v.type === 'gunboat') preferDriver = !v.isNearAftGun(p.position);
 
           if (v.addOccupant(p, preferDriver)) {
@@ -694,7 +690,7 @@ export class MatchSimulation {
                 );
               } else {
                 this.cameraRig.yaw = v.yaw;
-                this.hud.showBanner('SAM TOW TRUCK DRIVER — [F] HOP ONTO TOWED SAM LAUNCHER!', 2.4);
+                this.hud.showBanner('SAM PICKUP DRIVER · [F] LAUNCHER SEAT', 2.4);
               }
             } else if (v.type === 'gunboat') {
               this.cameraRig.yaw = v.yaw;
@@ -705,10 +701,10 @@ export class MatchSimulation {
                 2.6
               );
             } else if (p.seatIndex > 0) {
-              this.hud.showBanner('JEEP REAR GUNNER — SPIN 360° & SHOOT! [F] DRIVE', 2.4);
+              this.hud.showBanner('TECHNICAL GUNNER · [LMB] FIRE · [F] DRIVE', 2.4);
             } else {
               this.cameraRig.yaw = v.yaw;
-              this.hud.showBanner('JEEP DRIVER — [F] HOP IN BACK & SHOOT!', 2.2);
+              this.hud.showBanner('TECHNICAL DRIVER · [F] GUNNER SEAT', 2.2);
             }
           }
         }
@@ -720,7 +716,7 @@ export class MatchSimulation {
         this.sound.playVehicleToggle(p.seatIndex > 0);
         if (p.vehicle.type === 'aa_truck') {
           this.hud.showBanner(
-            p.seatIndex === 0 ? 'SWITCHED TO SAM TRUCK DRIVER' : 'SWITCHED TO TOWED SAM LAUNCHER',
+            p.seatIndex === 0 ? 'SWITCHED TO SAM PICKUP DRIVER' : 'SWITCHED TO SAM LAUNCHER',
             1.8
           );
         } else if (p.vehicle.type === 'gunboat') {
@@ -730,7 +726,7 @@ export class MatchSimulation {
           );
         } else {
           this.hud.showBanner(
-            p.seatIndex === 0 ? 'SWITCHED TO DRIVER SEAT' : `SWITCHED TO REAR GUNNER #${p.seatIndex}`,
+            p.seatIndex === 0 ? 'SWITCHED TO DRIVER SEAT' : 'SWITCHED TO REAR GUNNER',
             1.6
           );
         }
@@ -808,7 +804,7 @@ export class MatchSimulation {
       return;
     }
 
-    // Branch 2: Mobile AA Truck (Driver OR Towed SAM/Flak Operator)
+    // Mobile SAM pickup driver and launcher operator.
     if (p.vehicle && p.vehicle.type === 'aa_truck') {
       const aa = p.vehicle;
       const isAiming = this.input.isMouseDown(2);
@@ -901,7 +897,18 @@ export class MatchSimulation {
       return;
     }
 
-    // Branch 5: Jeep Rear Gunner OR On-Foot (with Parachute cut, Ctrl Crouch, Sniper Scope!)
+    if (p.vehicle?.type === 'jeep' && p.seatIndex === 1) {
+      const pickup = p.vehicle;
+      this.cameraRig.applyLook(dx, dy, -0.4, 0.92);
+      const aiming = this.input.isMouseDown(2);
+      p.update(dt, {}, this.terrain, this);
+      this.cameraRig.update(dt, p, this.terrain, aiming);
+      pickup.setTurretAim(this.cameraRig.getInfantryAimPoint(this.terrain));
+      if (this.input.isMouseDown(0) && this.input.isPointerLocked) pickup.fireMountedGun(p, this);
+      return;
+    }
+
+    // On-foot infantry controls.
     this.cameraRig.applyLook(dx, dy);
     const isAiming = this.input.isMouseDown(2);
 
@@ -912,12 +919,8 @@ export class MatchSimulation {
       p.cutParachute();
     }
 
-    if (p.vehicle && p.vehicle.type === 'jeep' && p.seatIndex > 0) {
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
-    } else {
-      const moveInput = infantryMoveInput(this.cameraRig, this.input, p.parachuting, isAiming);
-      p.update(dt, moveInput, this.terrain, this);
-    }
+    const moveInput = infantryMoveInput(this.cameraRig, this.input, p.parachuting, isAiming);
+    p.update(dt, moveInput, this.terrain, this);
 
     this.cameraRig.update(dt, p, this.terrain, isAiming);
 

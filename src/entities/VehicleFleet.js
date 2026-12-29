@@ -62,8 +62,7 @@ export class VehicleFleet {
     const close = (position, extra, height) => Math.abs(pad.y - position.y) < height &&
       Math.hypot(pad.x - position.x, pad.z - position.z) < radius + extra;
     return !soldiers.some((soldier) => soldier.alive && !soldier.vehicle && close(soldier.position, 0.45, 3.5)) &&
-      !vehicles.some((vehicle) => vehicle.alive &&
-        (close(vehicle.position, vehicle.hitRadius, 4.5) || (vehicle.trailerPos && close(vehicle.trailerPos, 2, 3.5))));
+      !vehicles.some((vehicle) => vehicle.alive && close(vehicle.position, vehicle.hitRadius, 4.5));
   }
 
   update(dt) {

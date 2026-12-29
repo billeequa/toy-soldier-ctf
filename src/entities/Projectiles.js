@@ -352,8 +352,8 @@ export class ProjectileManager {
         } else {
           const speed = Math.max(22, e.vel.length());
           const targetPt =
-            e.homingTarget.type === 'aa_truck' && e.homingTarget.trailerPos
-              ? e.homingTarget.trailerPos.clone().add(new THREE.Vector3(0, 1.8, 0))
+            e.homingTarget.type === 'aa_truck'
+              ? e.homingTarget.getTurretEyePos()
               : typeof e.homingTarget.getCenter === 'function'
                 ? e.homingTarget.getCenter()
                 : e.homingTarget.position;
@@ -452,11 +452,6 @@ export class ProjectileManager {
             shouldExplode = true;
           }
         }
-        if (!shouldExplode && e.homingTarget?.type === 'aa_truck' && e.homingTarget.trailerPos) {
-          if (e.pos.distanceTo(e.homingTarget.trailerPos) < 3.6) {
-            shouldExplode = true;
-          }
-        }
         for (const s of soldiers) {
           if (!s.alive || s === e.owner || s.vehicle?.type === 'tank') continue;
           if (e.owner && s.team === e.owner.team) continue;
@@ -473,8 +468,7 @@ export class ProjectileManager {
             if (!v.alive || v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
             if (e.antiArmor && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
             const hitCenter = e.pos.distanceTo(v.getCenter()) < v.hitRadius + 0.85;
-            const hitTrailer = v.type === 'aa_truck' && v.trailerPos && e.pos.distanceTo(v.trailerPos) < 3.0;
-            if (hitCenter || hitTrailer) {
+            if (hitCenter) {
               shouldExplode = true;
               break;
             }

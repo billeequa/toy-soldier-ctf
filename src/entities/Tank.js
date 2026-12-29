@@ -457,15 +457,6 @@ export class TankVehicle extends BaseVehicle {
 
   dispose() {
     this.flagMount.clear();
-    const geometries = new Set();
-    const materials = new Set();
-    this.mesh.traverse((part) => {
-      if (part.geometry) geometries.add(part.geometry);
-      if (part.material) materials.add(part.material);
-      if (part.isInstancedMesh) part.dispose();
-    });
-    for (const geometry of geometries) geometry.dispose();
-    for (const material of materials) material.dispose();
     super.dispose();
   }
 }

@@ -9,6 +9,8 @@ export const ROCK_PLAYLIST = [
   { id: 'punk_metal', title: 'W4CK Garage Punk (Punk Metal)', url: './assets/music/punk_metal.mp3' },
   { id: 'determination', title: 'Determination (Melodic Metal)', url: './assets/music/determination.mp3' },
   { id: 'bravery_demon', title: 'Bravery Demon (Punk Rock)', url: './assets/music/bravery_demon.ogg' },
+  { id: 'bravery_vampire', title: 'Bravery Vampire (Rock)', url: './assets/music/bravery_vampire.ogg' },
+  { id: 'isle_of_avalon', title: 'Isle of Avalon (Gothic Metal)', url: './assets/music/isle_of_avalon.mp3' },
 ];
 
 export function shufflePlaylist(items, previous = null) {

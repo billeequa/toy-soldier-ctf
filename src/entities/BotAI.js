@@ -3,9 +3,9 @@ import * as THREE from '#three';
 /**
  * Full-Spectrum Vehicle-Capable Dumb Bot AI:
  * - Pilots Alouette III Helicopters (strafe, minigun, varied stores, auto-flares vs SAM!)
- * - Operates Mobile AA Trucks & Towed SAM / Flak Trailers against enemy helicopters!
+ * - Operates mobile SAM pickups against enemy helicopters!
  * - Steers & guns Vietnam PBR River Gunboats along waterways!
- * - Drives & rear-guns Jeeps (and chauffeurs the player!)
+ * - Drives technical pickups and operates mounted guns (and chauffeurs the player!)
  * - Still has charmingly imperfect infantry aim & occasional goofy wanders.
  */
 export class BotAI {
@@ -147,10 +147,7 @@ export class BotAI {
     if (!s.carryingFlag && !ordered) {
       const action = this._considerVehicles(engine);
       if (action) {
-        const targetPos =
-          action.veh.type === 'aa_truck' && !action.preferDriver
-            ? action.veh.trailerPos
-            : action.veh.position;
+        const targetPos = action.veh.position;
         const dist = Math.hypot(targetPos.x - s.position.x, targetPos.z - s.position.z);
         if (dist < 6.0) {
           action.veh.addOccupant(s, action.preferDriver);
@@ -261,7 +258,7 @@ export class BotAI {
     }
 
     if (s.seatIndex === 0) {
-      // Truck Driver: move AA truck out to an open midfield overlook, then hop onto AA trailer if empty!
+      // Truck Driver: move AA truck out to an open midfield overlook, then switch to the launcher seat if empty!
       const spot = s.team === 'blue' ? new THREE.Vector3(-28, 0, -55) : new THREE.Vector3(28, 0, 55);
       const dx = spot.x - aa.position.x;
       const dz = spot.z - aa.position.z;
@@ -276,7 +273,7 @@ export class BotAI {
         aa.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.4)), false);
       }
     } else {
-      // SAM Trailer Operator: tracks enemy helicopters with direct LOS and fires once locked!
+      // SAM operator: tracks enemy helicopters with direct LOS and fires once locked!
       const targetPos = enemyAirPos;
 
       if (targetPos) {
@@ -361,9 +358,14 @@ export class BotAI {
       if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
         const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.85);
         aimPos.y += 1.0;
-        this._lookAndFire(dt, aimPos, s.position.distanceTo(aimPos), engine);
-      } else {
-        s.yaw += dt * 1.0;
+        jeep.setTurretAim(aimPos);
+        const origin = jeep.getTurretEyePos();
+        const direction = aimPos.clone().sub(origin);
+        const distance = direction.length();
+        if (distance > 0 && !engine.terrain.traceCover(origin, direction.divideScalar(distance), distance)) {
+          const turret = jeep.turretPitchGroup.getWorldDirection(new THREE.Vector3());
+          if (turret.dot(direction) > 0.98) jeep.fireMountedGun(s, engine);
+        }
       }
       if (!jeep.occupants[0] && !jeep.occupants.some((o) => o && o.isPlayer) && Math.random() < dt * 0.4) {
         jeep.removeOccupant(s, engine);
@@ -410,7 +412,6 @@ export class BotAI {
       if (v === tank || !v.alive || Math.abs(v.position.y - tank.position.y) > 4) return false;
       const r = v.hitRadius + 2.8;
       if (Math.hypot(v.position.x - px, v.position.z - pz) < r) return true;
-      if (v.type === 'aa_truck' && v.trailerPos && Math.hypot(v.trailerPos.x - px, v.trailerPos.z - pz) < 4.5) return true;
       return false;
     });
 
@@ -530,7 +531,7 @@ export class BotAI {
 
       // Leave non-tank vehicles open for player when player is on foot nearby
       if (s.team === 'blue' && playerOnFoot && isHomeSide) {
-        if (v.type === 'aa_truck' && !v.occupants[1] && s.position.distanceTo(v.trailerPos) < 28 && this.vehicleRole === 'aa') {
+        if (v.type === 'aa_truck' && !v.occupants[1] && distToVeh < 28 && this.vehicleRole === 'aa') {
           const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() === 'red' && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
         }

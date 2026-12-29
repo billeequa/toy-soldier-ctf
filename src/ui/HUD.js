@@ -469,7 +469,7 @@ export class HUD {
       }
     }
 
-    // Mobile SAM Trailer HUD (4s Direct-LOS Heat-Seeking Lock Bar)
+    // Bed-mounted SAM lock status.
     const inAAGunner = Boolean(
       player.alive && player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1
     );
@@ -513,15 +513,14 @@ export class HUD {
                 : 'FREE FLIGHT';
         this.elVehicleBanner.textContent = `ALOUETTE III [${st}] — ARMOR ${Math.ceil(v.armor)}/${v.maxArmor} | HULL ${Math.ceil(v.hp)}/${v.maxHp} | [V] FLIR | [H] ${v.gunnerModePref.toUpperCase()} | [R] FLARES | [E] BAIL (CHUTE)`;
       } else if (v.type === 'aa_truck') {
-        const seat = player.seatIndex === 0 ? 'TOW TRUCK DRIVER' : `TOWED ${v.aaKind.toUpperCase()} OPERATOR`;
+        const seat = player.seatIndex === 0 ? 'DRIVER' : 'SAM OPERATOR';
         this.elVehicleBanner.textContent = `MOBILE AA (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH TRUCK / AA | [E] EXIT`;
       } else if (v.type === 'gunboat') {
         const seat = player.seatIndex === 0 ? 'HELMSMAN + BOW TWIN .50' : 'AFT 360° TURRET GUNNER';
         this.elVehicleBanner.textContent = `PBR RIVER GUNBOAT (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH SEAT | [E] EXIT`;
       } else {
-        const seatLabel = player.seatIndex === 0 ? 'DRIVER (3P)' : `REAR GUNNER #${player.seatIndex} (360° AIM)`;
-        const rearCount = v.occupants.slice(1).filter(Boolean).length;
-        this.elVehicleBanner.textContent = `JEEP ${seatLabel} — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | GUNNERS: ${rearCount}/2 | [F] SEAT | [E] EXIT`;
+        const seatLabel = player.seatIndex === 0 ? 'DRIVER' : 'GUNNER · [LMB] FIRE';
+        this.elVehicleBanner.textContent = `TECHNICAL PICKUP · ${seatLabel} · ARMOR ${Math.ceil(v.armor)} · HULL ${Math.ceil(v.hp)} · [F] SEAT · [E] EXIT`;
       }
     } else if (player.parachuting) {
       this.elInteract.classList.add('hidden');
@@ -545,10 +544,10 @@ export class HUD {
         } else if (nearby.type === 'helicopter') {
           this.elInteract.textContent = 'Press [E] to pilot Alouette III Helicopter (1000 RPM Minigun & [R] Flares)';
         } else if (nearby.type === 'aa_truck') {
-          const onTrailer = nearby.isNearTrailer(player.position);
-          this.elInteract.textContent = onTrailer
-            ? 'Press [E] to operate Towed Heat-Seeking SAM Launcher'
-            : 'Press [E] to drive SAM AA Tow Truck';
+          const launcher = nearby.hasOpenRearSeat() && (nearby.isNearRearBed(player.position) || nearby.occupants[0]);
+          this.elInteract.textContent = launcher
+            ? 'Press [E] to operate the SAM launcher'
+            : 'Press [E] to drive the SAM pickup';
         } else if (nearby.type === 'gunboat') {
           const aft = nearby.isNearAftGun(player.position);
           this.elInteract.textContent = aft
@@ -557,10 +556,10 @@ export class HUD {
         } else {
           const seatHint =
             nearby.isNearRearBed(player.position) && nearby.hasOpenRearSeat()
-              ? 'Jump into Jeep Rear Bed (360° Gunner)'
+              ? 'operate the mounted machine gun'
               : nearby.occupants[0] === null
-                ? 'Drive Military Jeep (3rd Person)'
-                : 'Jump into Jeep Rear Bed (360° Gunner)';
+                ? 'drive the technical pickup'
+                : 'operate the mounted machine gun';
           this.elInteract.textContent = `Press [E] to ${seatHint}`;
         }
       } else {
@@ -602,7 +601,7 @@ export class HUD {
       if (!v.alive || v.type !== 'aa_truck' || v.aaKind !== 'sam') continue;
       const enemyTeam = (v.occupants[1]?.team ?? v.occupants[0]?.team ?? v.team) !== engine.player.team;
       if (!enemyTeam) continue;
-      const pos = v.trailerPos ? v.trailerPos.clone().add(new THREE.Vector3(0, 1.8, 0)) : v.getCenter();
+      const pos = v.getTurretEyePos();
       const lockingUs = v.lockTarget === heli && v.lockTimer > 0.2;
       targets.push({ pos, label: lockingUs ? 'SAM LOCK!' : 'SAM', isMissile: lockingUs });
     }

@@ -111,7 +111,7 @@ export class HelicopterStores {
       if (!v.alive || v.type !== 'aa_truck') continue;
       const vTeam = v.occupants[1]?.team ?? v.occupants[0]?.team ?? v.team;
       if (vTeam === pilot.team) continue;
-      const pos = v.trailerPos ?? v.position;
+      const pos = v.getTurretEyePos();
       const dist = origin.distanceTo(pos);
       if (dist > 440) continue;
       // Strongly prioritize SAM launchers currently locking onto us, then any SAM, then Flak AA!
@@ -193,7 +193,7 @@ export class HelicopterStores {
     if (id === 'harm') {
       const radar = this.findHarmTarget(engine, pilot);
       const aimPos = radar
-        ? (radar.trailerPos ? radar.trailerPos.clone().add(new THREE.Vector3(0, 1.8, 0)) : radar.getCenter())
+        ? radar.getTurretEyePos()
         : aim;
       const direction = aimPos.clone().sub(origin).normalize();
       if (direction.lengthSq() === 0) direction.set(0, -0.2, 1).applyQuaternion(quat).normalize();

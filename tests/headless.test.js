@@ -124,6 +124,39 @@ test('a bot pilot can launch an air-to-air missile without interrupting the matc
   assert.doesNotThrow(() => advance(sim, 3));
 });
 
+test('pickup drivers cannot fire the bed weapons and rear operators can', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const technical = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
+  assert.ok(technical.addOccupant(p));
+  assert.equal(technical.fireMountedGun(p, sim), false);
+  assert.ok(technical.switchSeat(p));
+  assert.equal(p.seatIndex, 1);
+  const shots = [];
+  sim.projectiles.fireHitscan = shot => shots.push(shot);
+  assert.ok(technical.fireMountedGun(p, sim));
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].owner, p);
+  assert.ok(shots[0].origin.distanceTo(technical.getTurretEyePos()) < 1.25);
+  technical.removeOccupant(p, sim);
+
+  const aa = sim.vehicles.find(v => v.type === 'aa_truck' && v.team === 'blue');
+  assert.ok(aa.addOccupant(p));
+  assert.equal(aa.fireAA(sim), false);
+  assert.ok(aa.switchSeat(p));
+  const target = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  aa.hasDirectLOS = () => true;
+  aa.lockTarget = target;
+  aa.lockTimer = aa.lockRequired;
+  assert.ok(aa.fireAA(sim));
+  const missile = sim.projectiles.explosives.at(-1);
+  assert.equal(missile.homingTarget, target);
+  assert.ok(missile.pos.distanceTo(aa.getTurretEyePos()) < 1.10);
+  aa.position.addScalar(3);
+  aa.update(DT, sim.terrain, sim);
+  assert.ok(aa.getTurretEyePos().distanceTo(aa.position) < 3);
+});
+
 test('fallen bodies persist across respawns, use shared draws, and reset on rematch', t => {
   const sim = newMatch(t);
   const bodies = new FallenSoldiers(sim.scene);

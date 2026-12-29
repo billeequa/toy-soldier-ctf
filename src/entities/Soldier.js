@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, SKY_PULSE, buildWeaponMesh } from '../registries/weapons.js';
 
@@ -103,7 +104,8 @@ export class Soldier {
     }
 
     if (this.rig) {
-      this.scene.remove(this.rig.root);
+      this.dispose();
+      this.weaponMesh = null;
     }
 
     this.modelDef = def;
@@ -155,7 +157,7 @@ export class Soldier {
   _equipWeaponMesh(weaponId) {
     if (!this.rig) return;
     if (this.weaponMesh) {
-      this.rig.weaponMount.remove(this.weaponMesh);
+      disposeModel(this.weaponMesh);
     }
     this.weaponMesh = buildWeaponMesh(weaponId);
     this.rig.weaponMount.add(this.weaponMesh);
@@ -348,6 +350,8 @@ export class Soldier {
     }
 
     const reloadProgress = this.getReloadProgress();
+    const bedGunner = this.seatIndex === 1 && (this.vehicle?.type === 'jeep' || this.vehicle?.type === 'aa_truck');
+    this.weaponMesh.visible = !bedGunner;
 
     // Inside a vehicle
     if (this.vehicle) {
@@ -372,7 +376,7 @@ export class Soldier {
         moveRatio: 0,
         smoothMove: this.smoothMove,
         onGround: true,
-        inVehicle: true,
+        inVehicle: !bedGunner,
         animPhase: this.animPhase,
         velY: 0,
         crouchBlend: 0,
@@ -880,7 +884,8 @@ export class Soldier {
 
   dispose() {
     if (this.rig) {
-      this.scene.remove(this.rig.root);
+      this.rig.flagMount.clear();
+      disposeModel(this.rig.root);
     }
   }
 }
