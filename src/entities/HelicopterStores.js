@@ -174,20 +174,7 @@ export class HelicopterStores {
       if (pilot.isPlayer) {
         if (!this._isScopedActive() || !this.marker.visible) return false;
         target = this.marker.position.clone();
-      } else if (id === 'aam') {
-      // Twin AIM-9X Sidewinder-style Air-to-Air Missiles with dark IR seeker nose domes & sharp fins!
-      const seekerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
-      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
-      for (const x of [-0.22, 0.22]) {
-        add(barrel(0.085, 0.085, 1.95), accent, x, 0, 0.05);
-        add(new THREE.SphereGeometry(0.085, 8, 8), seekerMat, x, 0, 1.04);
-        add(barrel(0.09, 0.09, 0.12), stripeMat, x, 0, 0.72);
-        add(new THREE.BoxGeometry(0.32, 0.025, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.025, 0.32, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.34), rack, x, 0, -0.78);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.34), rack, x, 0, -0.78);
-      }
-    } else {
+      } else {
         target = aim.clone();
         target.y = engine.terrain.getHeight(target.x, target.z) + 0.2;
       }
@@ -279,19 +266,6 @@ export class HelicopterStores {
         damage: 125, blastRadius: 9.5, fuse: 1.15, shape: 'missile',
       });
       this.clearMarker();
-    } else if (id === 'aam') {
-      // Twin AIM-9X Sidewinder-style Air-to-Air Missiles with dark IR seeker nose domes & sharp fins!
-      const seekerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
-      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
-      for (const x of [-0.22, 0.22]) {
-        add(barrel(0.085, 0.085, 1.95), accent, x, 0, 0.05);
-        add(new THREE.SphereGeometry(0.085, 8, 8), seekerMat, x, 0, 1.04);
-        add(barrel(0.09, 0.09, 0.12), stripeMat, x, 0, 0.72);
-        add(new THREE.BoxGeometry(0.32, 0.025, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.025, 0.32, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.34), rack, x, 0, -0.78);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.34), rack, x, 0, -0.78);
-      }
     } else {
       const napalm = id === 'napalm';
       const velocity = new THREE.Vector3(heli.velocity.x * 0.7, -5, heli.velocity.z * 0.7);
@@ -307,19 +281,6 @@ export class HelicopterStores {
     if (pilot.isPlayer) {
       engine.sound.playShot('rocket', 0.34);
       engine.cameraRig.addShake(0.09);
-    } else if (id === 'aam') {
-      // Twin AIM-9X Sidewinder-style Air-to-Air Missiles with dark IR seeker nose domes & sharp fins!
-      const seekerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
-      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
-      for (const x of [-0.22, 0.22]) {
-        add(barrel(0.085, 0.085, 1.95), accent, x, 0, 0.05);
-        add(new THREE.SphereGeometry(0.085, 8, 8), seekerMat, x, 0, 1.04);
-        add(barrel(0.09, 0.09, 0.12), stripeMat, x, 0, 0.72);
-        add(new THREE.BoxGeometry(0.32, 0.025, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.025, 0.32, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.34), rack, x, 0, -0.78);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.34), rack, x, 0, -0.78);
-      }
     } else {
       engine.sound.playWorldShot('rocket', 0.24, heli.position, 144);
     }

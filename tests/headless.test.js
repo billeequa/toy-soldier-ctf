@@ -112,6 +112,18 @@ test('grenades inherit motion, bounce off a wall and expire on their fuse', t =>
   assert.equal(sim.projectiles.explosives.length, 0);
 });
 
+test('a bot pilot can launch an air-to-air missile without interrupting the match', t => {
+  const sim = newMatch(t);
+  const heli = sim.vehicles.find(vehicle => vehicle.type === 'helicopter' && vehicle.team === 'red');
+  const pilot = sim.soldiers.find(soldier => !soldier.isPlayer);
+  heli.addOccupant(pilot);
+  heli.stores.configure(['aam', 'rockets']);
+  const aim = heli.position.clone().addScalar(25);
+  assert.ok(heli.stores.fire(sim, aim, 'aam'));
+  assert.equal(sim.projectiles.explosives.at(-1).owner, pilot);
+  assert.doesNotThrow(() => advance(sim, 3));
+});
+
 test('fallen bodies persist across respawns, use shared draws, and reset on rematch', t => {
   const sim = newMatch(t);
   const bodies = new FallenSoldiers(sim.scene);
