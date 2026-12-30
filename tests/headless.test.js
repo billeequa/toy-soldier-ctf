@@ -1146,3 +1146,37 @@ test('tank sight, barrel and shell limits follow the hull through uphill, downhi
     }
   }
 });
+
+test('Ctrl+W keeps forward input, guards tab closure and releases fullscreen W on pause', async t => {
+  const events = {};
+  globalThis.window = globalThis.document = { addEventListener(name, cb) { events[name] = cb; } };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  t.after(() => {
+    delete globalThis.window; delete globalThis.document;
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  });
+  const locks = [];
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    keyboard: { async lock(keys) { locks.push(keys); }, unlock() { locks.push(null); } },
+  } });
+  const input = new InputManager({});
+  input.pointerLockEnabled = true;
+  document.pointerLockElement = input.canvas;
+  events.pointerlockchange();
+  events.keydown({ code: 'ControlLeft' });
+  let prevented = 0;
+  const event = { ctrlKey: true, code: 'KeyW', preventDefault() { prevented++; } };
+  events.keydown(event);
+  events.beforeunload(event);
+  assert.equal(prevented, 2);
+  assert.ok(input.isDown('KeyW'));
+  events.keyup({ code: 'ControlLeft' });
+  events.beforeunload(event);
+  assert.equal(prevented, 2);
+  document.fullscreenElement = {};
+  events.fullscreenchange();
+  document.pointerLockElement = null;
+  events.pointerlockchange();
+  assert.deepEqual(locks, [['KeyW'], null]);
+});

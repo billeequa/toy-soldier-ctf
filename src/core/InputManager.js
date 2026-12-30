@@ -53,8 +53,27 @@ export class InputManager extends SimulationInput {
       this.wheelDelta += Math.sign(e.deltaY);
     };
 
+    // Browser-reserved shortcuts can bypass keydown entirely. Request only W
+    // while playing in game fullscreen, leaving Escape and other keys alone.
+    this._syncForwardLock = () => {
+      const keyboard = navigator.keyboard;
+      if (!keyboard?.lock) return;
+      const active = Boolean(document.fullscreenElement && this.isPointerLocked && this.pointerLockEnabled);
+      if (active === this._forwardLock) return;
+      this._forwardLock = active;
+      if (active) keyboard.lock(['KeyW']).catch(() => { this._forwardLock = false; });
+      else keyboard.unlock();
+    };
+    this._forwardLock = false;
+    this._guardClose = event => {
+      if (!this.pointerLockEnabled || !(this.keys.has('ControlLeft') || this.keys.has('ControlRight'))) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+
     this._onPointerLockChange = () => {
       this.isPointerLocked = document.pointerLockElement === this.canvas;
+      this._syncForwardLock();
       if (this.isPointerLocked && !this.pointerLockEnabled) {
         this.exitPointerLock();
         return;
@@ -82,6 +101,8 @@ export class InputManager extends SimulationInput {
     window.addEventListener('wheel', this._onWheel, { passive: false });
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
     window.addEventListener('blur', this._onBlur);
+    window.addEventListener('beforeunload', this._guardClose);
+    document.addEventListener('fullscreenchange', this._syncForwardLock);
     window.addEventListener('contextmenu', this._onContextMenu);
   }
 
