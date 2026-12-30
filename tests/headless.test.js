@@ -12,6 +12,7 @@ import test from 'node:test';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { SimulationInput } from '../src/core/SimulationInput.js';
 import { listMaps } from '../src/registries/maps.js';
+import { WEAPONS } from '../src/registries/weapons.js';
 
 const DT = 1 / 30;
 const MAPS = listMaps().map(map => map.id);

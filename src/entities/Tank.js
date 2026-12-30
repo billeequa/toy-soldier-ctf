@@ -499,8 +499,9 @@ export class TankVehicle extends BaseVehicle {
     if (this.grounded && Math.abs(this.speed) > 4.0 && this.verticalVelocity > slopeVy + 1.8) {
       this.grounded = false;
     }
-    let rem = dt;
-    while (rem > 1e-5) {
+    let rem = Math.min(dt, 0.25);
+    let steps = 0;
+    while (rem > 1e-5 && ++steps <= 12) {
       const sub = Math.min(rem, 0.025);
       rem -= sub;
       const gap = this.position.y - targetY;

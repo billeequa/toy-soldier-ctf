@@ -55,6 +55,8 @@ def run_clients(port):
         a.wait_for_function(f"!!{E}")
         a.fill("#player-name", "Oak")
         a.locator("#player-name").blur()
+        a.wait_for_function("localStorage.getItem('toy_soldier_username') === 'Oak'")
+        a.wait_for_timeout(200)
         a.reload()
         expect(a.locator("#player-name")).to_have_value("Oak")
         a.click("#quick-host")
