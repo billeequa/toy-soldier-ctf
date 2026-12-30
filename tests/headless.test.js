@@ -1446,17 +1446,25 @@ test('bots spread fire across infantry targets while concentrating fire on enemy
   const blueBots = sim.bots.filter(b => b.soldier.team === 'blue').slice(0, 3);
   const redSoldiers = sim.soldiers.filter(s => s.team === 'red').slice(0, 3);
   for (let i = 0; i < 3; i++) {
-    blueBots[i].soldier.spawnAt(new THREE.Vector3(field.x - 4 + i * 2, field.y, field.z));
-    redSoldiers[i].spawnAt(new THREE.Vector3(field.x - 2 + i * 2, field.y, field.z + 25));
+    const bx = field.x - 4 + i * 2;
+    const bz = field.z - 6;
+    const rx = field.x - 4 + i * 4;
+    const rz = field.z + 6;
+    blueBots[i].soldier.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz));
+    redSoldiers[i].spawnAt(new THREE.Vector3(rx, sim.terrain.getHeight(rx, rz), rz));
   }
   for (const b of blueBots) b._pickEnemy(sim);
-  // Three bots facing three similar infantry targets should diversify instead of all 3 piling on 1
+  // Three bots facing three similar visible infantry targets should diversify instead of all 3 piling on 1
+  assert.ok(blueBots.every(b => b.targetEnemy !== null), 'All 3 blue bots acquired visible targets');
   const distinctInfantry = new Set(blueBots.map(b => b.targetEnemy)).size;
   assert.ok(distinctInfantry >= 2, `Expected bots to diversify infantry targets, got ${distinctInfantry}`);
 
   // When an enemy tank rolls in, bots should concentrate fire on the tank!
   const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
-  redTank.position.set(field.x, field.y, field.z + 36);
+  const tx = field.x;
+  const tz = field.z + 9;
+  redTank.position.set(tx, sim.terrain.getHeight(tx, tz) + 0.05, tz);
+  redTank.mesh.position.copy(redTank.position);
   redTank.addOccupant(redSoldiers[0]);
   for (const b of blueBots) {
     b.targetEnemy = null;
