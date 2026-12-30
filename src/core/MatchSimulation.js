@@ -566,7 +566,7 @@ export class MatchSimulation {
   _updatePlayer(dt) {
     const p = this.player;
     this.muzzleBlocked = false;
-    if (p && (!this.input.isDown('KeyY') || this.deployment || this.battlefieldMapOpen ||
+    if (p && (!this._manpadsInputHeld(p) || this.deployment || this.battlefieldMapOpen ||
         this.shopOpen || this.pilotShackOpen || p.vehicle || p.activeDrone || !p.alive ||
         this.input.wasPressed('KeyB') || this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ'))) p.lowerManpads();
     if (p && (this.deployment || this.battlefieldMapOpen || this.pilotShackOpen ||
@@ -645,15 +645,6 @@ export class MatchSimulation {
       ) {
         this.drones.detonateDrone(dr, this);
       }
-      return;
-    }
-
-    // Launch Single-Use FPV Strike Drone on foot with [Q]!
-    if (!p.vehicle && !p.parachuting && p.fpvDrones > 0 && this.input.wasPressed('KeyQ')) {
-      p.fpvDrones--;
-      this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false);
-      this.sound.playVehicleToggle(true);
-      this.hud.showBanner('FPV DRONE LAUNCHED! WASD/SPACE/CTRL FLY | LMB DETONATE | YOUR BODY STAYS IN PLACE', 3.0);
       return;
     }
 
@@ -748,21 +739,22 @@ export class MatchSimulation {
       }
     }
 
-    if (p.vehicle?.type !== 'helicopter') {
+    if (!p.vehicle) {
       for (const weapon of WEAPON_LIST) {
         if (this.input.wasPressed(`Digit${weapon.slot}`)) p.selectWeaponBySlot(weapon.slot);
       }
       if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     }
-    if (!p.vehicle || p.vehicle.type !== 'helicopter') {
-      if (this.input.wasPressed('KeyR')) p.startReload(this);
-    }
+    if (!p.vehicle && !p.equippedGearId && this.input.wasPressed('KeyR')) p.startReload(this);
 
     // Branch 1: AH-1 Cobra Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
       if (this.input.wasPressed('Digit1')) heli.stores.select(0);
       if (this.input.wasPressed('Digit2')) heli.stores.select(1);
+      if (wheel !== 0 && heli.stores.loadout.length > 1) {
+        heli.stores.select((heli.stores.activeSlot + Math.sign(wheel) + heli.stores.loadout.length) % heli.stores.loadout.length);
+      }
       heli.applyLook(
         dx,
         dy,
@@ -813,7 +805,8 @@ export class MatchSimulation {
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this, aimPt);
         }
-        const firingStore = heli.stores.selected === 'rockets' ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
+        const firingStore = ['rockets', 'strafe_rockets'].includes(heli.stores.selected)
+          ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
         if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, aimPt);
       }
       return;
@@ -925,9 +918,9 @@ export class MatchSimulation {
 
     // On-foot infantry controls.
     this.cameraRig.applyLook(dx, dy);
-    const tracking = this.input.isDown('KeyY') && !p.parachuting && p.manpadsAmmo > 0 &&
+    const tracking = this._manpadsInputHeld(p) && !p.parachuting && p.manpadsAmmo > 0 &&
       p.manpadsCooldown <= 0 && !p.manpadsFired;
-    const isAiming = this.input.isMouseDown(2) || tracking;
+    const isAiming = tracking || (!p.equippedGearId && this.input.isMouseDown(2));
 
     p.yaw = this.cameraRig.yaw;
     p.pitch = this.cameraRig.pitch;
@@ -941,7 +934,7 @@ export class MatchSimulation {
 
     this.cameraRig.update(dt, p, this.terrain, isAiming);
 
-    if (!p.vehicle && !p.parachuting) {
+    if (!p.vehicle && !p.parachuting && !p.equippedGearId) {
       const eye = p.getEyeWorldPosition();
       const muzzle = p.getMuzzleWorldPosition();
       const direction = muzzle.clone().sub(eye);
@@ -954,19 +947,36 @@ export class MatchSimulation {
       return;
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
-    if (this.input.isPointerLocked && this.input.wasMousePressed(0)) p.fireBuffer = 0.12;
-    if (!this.input.isPointerLocked) p.fireBuffer = 0;
-    if ((this.input.isMouseDown(0) || p.fireBuffer > 0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
+    if (!p.equippedGearId && this.input.isPointerLocked && this.input.wasMousePressed(0)) p.fireBuffer = 0.12;
+    if (!this.input.isPointerLocked || p.equippedGearId) p.fireBuffer = 0;
+    if (!p.equippedGearId && (this.input.isMouseDown(0) || p.fireBuffer > 0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
       const w = p.getActiveWeapon();
       const target = this.projectiles.aimInfantry(this.camera, p, this, w.id === 'sniper' ? 440 : 300, w.kind !== 'bullet');
       p.fireAt(target, this, isAiming);
     }
-    if (this.input.wasPressed('KeyG')) {
-      const aimDir = this.cameraRig.getForwardVector();
-      p.throwGrenade(aimDir, this);
-    }
-    if (this.input.wasPressed('KeyX')) {
-      p.throwStickyGrenade(this.cameraRig.getForwardVector(), this);
+    let use = this.input.wasMousePressed(0) && this.input.isPointerLocked ? p.equippedGearId : null;
+    if (this.input.wasPressed('KeyG')) use = 'frag';
+    else if (this.input.wasPressed('KeyX')) use = 'sticky';
+    else if (this.input.wasPressed('KeyQ')) use = 'fpv';
+    if (use) this._useInfantryEquipment(use);
+  }
+
+  _manpadsInputHeld(p) {
+    return this.input.isDown('KeyY') || (p.equippedGearId === 'manpads' &&
+      this.input.isPointerLocked && this.input.isMouseDown(0));
+  }
+
+  _useInfantryEquipment(id) {
+    const p = this.player;
+    if (p.vehicle || p.parachuting) return;
+    const direction = this.cameraRig.getForwardVector();
+    if (id === 'frag') p.throwGrenade(direction, this);
+    else if (id === 'sticky') p.throwStickyGrenade(direction, this);
+    else if (id === 'fpv' && p.fpvDrones > 0) {
+      p.fpvDrones--;
+      this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false);
+      this.sound.playVehicleToggle(true);
+      this.hud.showBanner('FPV LINK ACTIVE · WASD FLY · SPACE / CTRL ALTITUDE · LMB DETONATE', 3.0);
     }
   }
 

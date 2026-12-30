@@ -473,7 +473,12 @@ export class DroneManager {
 
   _steerBotDrone(d, dt, engine) {
     const isDelta = d.kind === 'delta_kamikaze';
-    if (!d.botTarget || !d.botTarget.alive) {
+    const targetCenter = unit => unit.getCenter?.() ?? unit.getEyeWorldPosition();
+    if (d.botTarget && (!d.botTarget.alive ||
+        !engine.terrain.hasLineOfSight(d.position, targetCenter(d.botTarget)))) d.botTarget = null;
+    d.targetScanTimer = Math.max(0, (d.targetScanTimer ?? 0) - dt);
+    if (!d.botTarget && d.targetScanTimer <= 0) {
+      d.targetScanTimer = 0.28;
       let best = null;
       let bestDist = isDelta ? 380 : 260;
       // Delta-wing kamikaze bots prioritize enemy-occupied armor/vehicles first, then enemy infantry!
@@ -483,7 +488,7 @@ export class DroneManager {
           const occTeam = v.getOccupiedTeam?.();
           if (!occTeam || occTeam === d.team) continue;
           const dist = d.position.distanceTo(v.position) * 0.72;
-          if (dist < bestDist) {
+          if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(v))) {
             bestDist = dist;
             best = v;
           }
@@ -492,7 +497,7 @@ export class DroneManager {
       for (const s of engine.soldiers) {
         if (!s.alive || s.team === d.team) continue;
         const dist = d.position.distanceTo(s.position);
-        if (dist < bestDist) {
+        if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(s))) {
           bestDist = dist;
           best = s;
         }
@@ -501,13 +506,13 @@ export class DroneManager {
     }
 
     if (!d.botTarget) {
+      d.yaw += dt * 0.38;
+      d.pitch = damp(d.pitch, d.altitudeAGL < 24 ? 0.22 : 0.02, 2.2, dt);
       d.inputForward = 0.6;
       return;
     }
 
-    const targetPos = typeof d.botTarget.getCenter === 'function'
-      ? d.botTarget.getCenter()
-      : d.botTarget.position.clone();
+    const targetPos = targetCenter(d.botTarget);
     const horizDist = Math.hypot(targetPos.x - d.position.x, targetPos.z - d.position.z);
     const groundY = engine.terrain.getHeight(d.position.x, d.position.z);
     const cruiseClearance = isDelta ? 22 : 14;

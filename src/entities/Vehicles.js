@@ -1195,9 +1195,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this.mesh.updateMatrixWorld(true);
     const inFlir = pilot.isPlayer && this.isScopedGunnerActive();
-    const muzzle = inFlir
-      ? new THREE.Vector3(this.position.x, this.position.y - 1.55, this.position.z)
-      : new THREE.Vector3(0, 0.57, 3.84).applyQuaternion(this.mesh.quaternion).add(this.position);
+    const muzzle = new THREE.Vector3(0, 0.57, 3.84).applyQuaternion(this.mesh.quaternion).add(this.position);
 
     const spread = inFlir ? 0.007 : 0.012;
     let dir;
@@ -1225,6 +1223,7 @@ export class HelicopterVehicle extends BaseVehicle {
       weaponName: 'M134 Minigun',
       color: Math.random() < 0.5 ? 0xfef08a : 0x86efac,
       lightImpact: true,
+      preciseCover: true,
       engine,
     });
 

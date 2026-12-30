@@ -13,6 +13,8 @@ export class BotAI {
     this.soldier = soldier;
     this.thinkTimer = Math.random() * 0.6;
     this.targetEnemy = null;
+    this.lastSeenPosition = new THREE.Vector3();
+    this.pursuitTime = 0;
     this.objectivePos = new THREE.Vector3();
     this.fireBurstTimer = 0;
     this.pauseBurstTimer = 0;
@@ -56,6 +58,12 @@ export class BotAI {
     this.thinkTimer -= dt;
     this.shopTimer -= dt;
     this.droneLaunchCooldown -= dt;
+    this.pursuitTime = Math.max(0, this.pursuitTime - dt);
+    if (this.targetEnemy) {
+      const enemy = this.targetEnemy;
+      if (!enemy.alive || !this._canSeeEnemy(enemy, engine.terrain)) this.targetEnemy = null;
+      else this._rememberEnemy(enemy);
+    }
 
     // While piloting an FPV Strike Drone, the bot's character stays stationary in place!
     if (s.activeDrone && s.activeDrone.alive) {
@@ -80,7 +88,7 @@ export class BotAI {
         const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
         if (launched) {
           if (s.team === 'red' && engine.player) {
-            engine.hud.showBanner('⚠ ENEMY FIXED-WING KAMIKAZE DRONE INBOUND! SHOOT IT DOWN!', 3.0);
+            engine.hud.showBanner('⚠ FIXED-WING DRONE INBOUND', 3.0, 'drone');
           }
           return;
         }
@@ -88,7 +96,7 @@ export class BotAI {
       if (s.team === 'red' || Math.random() < 0.35) {
         engine.drones.launchDrone(s, s.yaw, 0.25, true);
         if (s.team === 'red' && engine.player) {
-          engine.hud.showBanner('⚠ ENEMY FPV DRONE INBOUND! LISTEN & SHOOT IT DOWN!', 2.6);
+          engine.hud.showBanner('⚠ ENEMY FPV DRONE INBOUND', 2.6, 'drone');
         }
         return;
       }
@@ -165,7 +173,9 @@ export class BotAI {
 
     const squadTarget = ordered ? squad.getTarget(this) : null;
     const engagingEnemy = !squadTarget && hasEnemy && enemyDist < 48 && !s.carryingFlag;
-    const moveTarget = squadTarget ?? (engagingEnemy ? this.targetEnemy.position : this.objectivePos);
+    const searching = !hasEnemy && this.pursuitTime > 0 && !s.carryingFlag;
+    const moveTarget = squadTarget ?? (engagingEnemy ? this.targetEnemy.position :
+      searching ? this.lastSeenPosition : this.objectivePos);
     const standOff = squadTarget ? 1.5 : engagingEnemy ? 15.0 : 2.2;
     const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff);
     s.update(dt, moveInput, engine.terrain, engine);
@@ -243,7 +253,7 @@ export class BotAI {
 
     // Find any airborne enemy-occupied helicopter with direct LOS!
     let enemyAirPos = null;
-    let bestD = 310;
+    let bestD = aa.lockRange;
     const turretOrigin = aa.getTurretEyePos(new THREE.Vector3());
     for (const v of engine.vehicles) {
       if (v.type !== 'helicopter' || !v.alive) continue;
@@ -380,8 +390,10 @@ export class BotAI {
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Prioritize hunting enemy tanks & pushing aggressively straight into combat!
-    const enemyTank = engine.vehicles.find((v) =>
-      v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team);
+    const enemyTank = engine.vehicles.find(v =>
+      v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team &&
+      tank.position.distanceToSquared(v.position) < 150 ** 2 &&
+      engine.terrain.hasLineOfSight(tank.getCenter(), v.getCenter()));
     const goal = enemyTank && tank.position.distanceTo(enemyTank.position) < 150
       ? enemyTank.position
       : this.targetEnemy?.alive && tank.position.distanceTo(this.targetEnemy.position) < 90
@@ -574,12 +586,27 @@ export class BotAI {
       const d = s.position.distanceTo(other.position);
       if (d > 155) continue;
       const score = d - (other.carryingFlag ? 24 : 0) - (other.vehicle?.type === 'tank' ? 18 : 0);
-      if (score < bestScore) {
+      if (score < bestScore && this._canSeeEnemy(other, engine.terrain)) {
         bestScore = score;
         best = other;
       }
     }
     this.targetEnemy = best;
+    if (best) this._rememberEnemy(best);
+  }
+
+  _canSeeEnemy(enemy, terrain) {
+    const s = this.soldier;
+    const origin = s.vehicle?.type === 'helicopter' ? s.vehicle.getCockpitWorldPos() : s.getEyeWorldPosition();
+    const target = enemy.vehicle?.type === 'tank' ? enemy.vehicle.getCenter() : enemy.getEyeWorldPosition();
+    return terrain.hasLineOfSight(origin, target);
+  }
+
+  _rememberEnemy(enemy) {
+    this.lastSeenPosition.copy(enemy.position);
+    const separation = enemy.position.clone().sub(this.soldier.position).setY(0).normalize();
+    this.pursuitTime = enemy.velocity.dot(separation) > 2.0 ? 2.8 : 0;
+    if (this.pursuitTime > 0) this.lastSeenPosition.addScaledVector(enemy.velocity, 0.35);
   }
 
   _pickObjective(engine) {

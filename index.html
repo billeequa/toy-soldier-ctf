@@ -136,7 +136,7 @@
           <div><kbd>V</kbd> Heli FLIR 1000 RPM Cam</div>
           <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
           <div><kbd>R</kbd> Reload / Helicopter Flares</div>
-          <div><kbd>Q</kbd> Launch FPV Strike Drone</div>
+          <div><kbd>Scroll</kbd> Select weapon or equipment</div>
           <div><kbd>LMB</kbd> Fire / Launch SAM</div>
           <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
           <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
@@ -524,10 +524,6 @@
           <div class="hs-line h"></div>
           <div class="hs-line v"></div>
           <div class="hs-dot"></div>
-          <div class="hs-rec">&bull; FLIR CAM [M134 1000 RPM]</div>
-          <div class="hs-header" id="heli-scope-mode">FLIR HOVER</div>
-          <div class="hs-footer" id="heli-marker-status"></div>
-          <div class="hs-footer" id="heli-scope-stores"></div>
         </div>
       </div>
 
@@ -547,29 +543,44 @@
       </div>
       <div id="damage-direction" class="hidden" aria-hidden="true"><span></span></div>
 
-      <!-- Helicopter 1st-Person Cockpit Overlay -->
       <div id="heli-hud" class="hidden">
         <div class="heli-frame">
-          <div class="heli-readout left">
-            <div>ALT <span id="heli-alt">0</span>m</div>
-            <div>SPD <span id="heli-spd">0</span></div>
-            <div>ARMOR <span id="heli-armor">240</span></div>
-            <div>FLARES <span id="heli-flares">READY [R]</span></div>
-            <div>FLIR: <span id="heli-mode-pref">HOVER</span> [H]</div>
-          </div>
-          <div class="heli-horizon-wrap">
-            <div id="heli-horizon"></div>
-          </div>
-          <div class="heli-readout right">
-            <div>LMB: MINIGUN <span id="heli-minigun-ammo">1000</span></div>
-            <div id="heli-store-status"></div>
-            <div>[V] FLIR <span id="heli-space-label">HOVER</span> CAM</div>
-            <div>[SPACE / CTRL] UP / DOWN</div>
-          </div>
-          <div id="heli-orbit-prompt" class="hidden">
-            AIM AT GROUND TARGET &amp; CLICK (OR PRESS [V]) TO LOCK ORBIT &bull; RMB CANCEL
-          </div>
+          <div class="heli-horizon-wrap"><div id="heli-horizon"></div></div>
         </div>
+        <div id="heli-orbit-prompt" class="hidden">
+          AIM AT GROUND &nbsp; <kbd>LMB</kbd> / <kbd>V</kbd> CONFIRM &nbsp; <kbd>RMB</kbd> CANCEL
+        </div>
+        <section class="heli-panel" aria-label="Helicopter status and controls">
+          <div class="heli-panel-header">
+            <strong id="heli-scope-mode">COCKPIT</strong>
+            <span>ALT <b id="heli-alt">0</b>m · SPD <b id="heli-spd">0</b>m/s</span>
+          </div>
+          <div class="hp-bar-wrap heli-health">
+            <div class="hp-bar-fill" id="heli-hull-fill"></div>
+            <span class="hp-text" id="heli-hull-text"></span>
+          </div>
+          <div class="heli-weapons">
+            <div class="heli-weapon">
+              <span><kbd>LMB</kbd> MINIGUN</span>
+              <strong id="heli-minigun-ammo"></strong>
+            </div>
+            <div class="heli-weapon">
+              <span><kbd>RMB</kbd> <span id="heli-store-status">NO STORE</span></span>
+              <strong id="heli-store-ammo"></strong>
+            </div>
+          </div>
+          <div id="heli-store-slots" class="heli-store-slots"></div>
+          <div id="heli-marker-status" class="heli-status hidden"></div>
+          <div class="heli-controls">
+            <span><kbd>R</kbd> Flares <b id="heli-flares">READY</b></span>
+            <span><kbd>V</kbd> <span id="heli-view-toggle">FLIR</span></span>
+            <span><kbd>H</kbd> <span id="heli-mode-pref">Hover</span></span>
+            <span><kbd>WASD</kbd> Fly</span>
+            <span><kbd>Space</kbd> Up</span>
+            <span><kbd>Ctrl</kbd> Down</span>
+            <span><kbd>E</kbd> Bail out</span>
+          </div>
+        </section>
       </div>
 
       <div id="interact-prompt" class="hidden"></div>
@@ -612,13 +623,10 @@
 
       <div class="hud-bottom-right">
         <div class="match-hud hidden" id="squad-status"></div>
-        <div class="match-hud hidden" id="manpads-status"></div>
         <div class="ammo-box">
           <span id="weapon-name">ASSAULT RIFLE</span>
-          <span class="ammo-numbers"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
-          <span class="grenade-pill">GRENADES [G]: <strong id="grenade-count">2</strong></span>
-          <span class="grenade-pill">STICKY [X]: <strong id="sticky-grenade-count">1</strong></span>
-          <span class="grenade-pill fpv-pill">FPV [Q]: <strong id="fpv-count">0</strong></span>
+          <span class="ammo-numbers" id="ammo-rounds"><span id="ammo-cur">24</span> / <span id="ammo-max">24</span></span>
+          <span id="equipment-use" class="hidden"><kbd>LMB</kbd> Use</span>
         </div>
         <div class="weapon-slots" id="weapon-slots"></div>
       </div>

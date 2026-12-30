@@ -4,6 +4,8 @@ export const MINIGUN_AMMO = 1000;
 export const HELI_STORES = {
   bombs: { name: 'Bombs', ammo: 3, cooldown: 2.6, description: 'Drop a heavy blast directly beneath your flight path.' },
   rockets: { name: 'Rockets', ammo: 6, cooldown: 1.5, description: 'Fire pairs at the crosshair. Ammo counts salvos.' },
+  strafe_rockets: { name: 'Strafing rockets', ammo: 24, cooldown: 0.85, salvo: 3, cockpitOnly: true,
+    description: 'Launch three spread rockets at the crosshair from the cockpit. Ammo counts rockets.' },
   napalm: { name: 'Napalm', ammo: 3, cooldown: 3.2, description: 'Drop a canister that leaves a brief damage zone.' },
   missiles: { name: 'Air-to-surface missiles', ammo: 2, cooldown: 3.4, description: 'Use FLIR to lock a fixed ground marker before firing.' },
   harm: { name: 'HARM Anti-Radiation', ammo: 2, cooldown: 3.6, description: 'Supersonic anti-radar missile that automatically locks onto enemy SAM & AA sites.' },
@@ -31,7 +33,7 @@ export class HelicopterStores {
     );
     this.marker.visible = false;
     scene.add(this.marker);
-    this.configure(maxSlots >= 4 ? ['harm', 'missiles', 'rockets', 'bombs'] : ['rockets']);
+    this.configure(maxSlots >= 4 ? ['harm', 'missiles', 'rockets', 'bombs'] : ['rockets', 'strafe_rockets']);
   }
 
   configure(ids) {
@@ -113,7 +115,7 @@ export class HelicopterStores {
       if (vTeam === pilot.team) continue;
       const pos = v.getTurretEyePos();
       const dist = origin.distanceTo(pos);
-      if (dist > 440) continue;
+      if (dist > 440 || !engine.terrain.hasLineOfSight(origin, pos)) continue;
       // Strongly prioritize SAM launchers currently locking onto us, then any SAM, then Flak AA!
       const lockingUs = v.lockTarget === this.helicopter && v.lockTimer > 0.1;
       const bonus = lockingUs ? -240 : v.aaKind === 'sam' ? -120 : 0;
@@ -134,7 +136,7 @@ export class HelicopterStores {
 
     const consider = (unit, pos, airborne) => {
       const dist = origin.distanceTo(pos);
-      if (dist < 10 || dist > 440) return;
+      if (dist < 10 || dist > 440 || (!pilot.isPlayer && !engine.terrain.hasLineOfSight(origin, pos))) return;
       let alignPenalty = 0;
       if (aimDir && aimDir.lengthSq() > 0.5) {
         const dot = pos.clone().sub(origin).normalize().dot(aimDir);
@@ -167,6 +169,8 @@ export class HelicopterStores {
     const heli = this.helicopter;
     const pilot = this.isDrone ? heli.operator : heli.occupants?.[0];
     if (!pilot || !this.ammo[id] || this.cooldown > 0) return false;
+    const store = HELI_STORES[id];
+    if (store.cockpitOnly && this._isScopedActive()) return false;
     if ((id === 'bombs' || id === 'napalm') && (heli.altitudeAGL ?? 30) < 7) return false;
 
     let target;
@@ -183,7 +187,6 @@ export class HelicopterStores {
 
     const slot = this.loadout.indexOf(id);
     const pylon = this.pylonOffsets[slot] || this.pylonOffsets[0];
-    const store = HELI_STORES[id];
     const quat = heli.mesh.quaternion;
     const origin = new THREE.Vector3(pylon[0], pylon[1] - 0.14, pylon[2] + 0.35).applyQuaternion(quat).add(heli.position);
     const spawn = (options) => engine.projectiles.spawnExplosive({
@@ -250,14 +253,23 @@ export class HelicopterStores {
             : 'FOX-2! AAM LAUNCHED — TRACKING ENEMY DRONE!';
         engine.hud.showBanner(label, 2.2);
       }
-    } else if (id === 'rockets') {
-      for (const offset of [-0.24, 0.24]) {
+    } else if (id === 'rockets' || id === 'strafe_rockets') {
+      const strafing = id === 'strafe_rockets';
+      const offsets = strafing ? [-0.26, 0, 0.26] : [-0.24, 0.24];
+      for (const offset of offsets) {
         const start = origin.clone().add(new THREE.Vector3(offset, 0, 0).applyQuaternion(quat));
         const direction = aim.clone().sub(start).normalize();
         if (direction.lengthSq() === 0) direction.set(0, 0, 1).applyQuaternion(quat);
+        if (strafing) {
+          direction.x += (Math.random() - 0.5) * 0.10;
+          direction.y += (Math.random() - 0.5) * 0.08;
+          direction.z += (Math.random() - 0.5) * 0.10;
+          direction.normalize();
+        }
         spawn({
-          origin: start, velocity: direction.multiplyScalar(54), acceleration: 135,
-          maxSpeed: 175, gravity: 0, damage: 53, blastRadius: 6.8, fuse: 4.2, shape: 'missile',
+          origin: start, velocity: direction.multiplyScalar(strafing ? 47 + Math.random() * 12 : 54),
+          acceleration: 135, maxSpeed: 175, gravity: strafing ? 2 : 0, damage: strafing ? 42 : 53,
+          blastRadius: strafing ? 5.5 : 6.8, fuse: 4.2, shape: 'missile',
         });
       }
     } else if (id === 'missiles') {
@@ -275,7 +287,7 @@ export class HelicopterStores {
       });
     }
 
-    this.ammo[id]--;
+    this.ammo[id] -= store.salvo ?? 1;
     if (this.mounts[slot]) this.mounts[slot].visible = this.ammo[id] > 0;
     this.cooldown = store.cooldown;
     if (pilot.isPlayer) {
@@ -295,7 +307,8 @@ export class HelicopterStores {
     mount.position.set(pylon[0], pylon[1], pylon[2]);
     const rack = new THREE.MeshStandardMaterial({ color: 0x252f39, metalness: 0.55, roughness: 0.48 });
     const accent = new THREE.MeshStandardMaterial({
-      color: { bombs: 0x697e48, rockets: 0x7d8b9a, napalm: 0xf27e30, missiles: 0xd5e6ec, harm: 0xf1f5f9, aam: 0xe2e8f0 }[id],
+      color: { bombs: 0x697e48, rockets: 0x7d8b9a, strafe_rockets: 0x72815e, napalm: 0xf27e30,
+        missiles: 0xd5e6ec, harm: 0xf1f5f9, aam: 0xe2e8f0 }[id],
       metalness: 0.28, roughness: 0.38,
     });
     const bandMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.25 });
@@ -326,7 +339,7 @@ export class HelicopterStores {
       add(new THREE.BoxGeometry(0.14, 0.32, 0.85), rack, 0, 0.2, 0);
     }
 
-    if (id === 'rockets') {
+    if (id === 'rockets' || id === 'strafe_rockets') {
       add(barrel(0.34, 0.28, 1.55), accent, 0, 0, 0);
       for (const [x, y] of [[0, 0.12], [-0.14, -0.10], [0.14, -0.10]]) {
         add(barrel(0.075, 0.075, 0.04), rack, x, y, 0.78);

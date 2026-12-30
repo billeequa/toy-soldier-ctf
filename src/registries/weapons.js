@@ -1,5 +1,12 @@
 import * as THREE from '#three';
 
+export const EQUIPMENT = [
+  { id: 'frag', name: 'Frag grenade', count: 'grenades' },
+  { id: 'sticky', name: 'Sticky grenade', count: 'stickyGrenades' },
+  { id: 'fpv', name: 'FPV drone', count: 'fpvDrones' },
+  { id: 'manpads', name: 'MANPADS', count: 'manpadsAmmo' },
+];
+
 /**
  * PLUGGABLE WEAPONS & POINT SHOP REGISTRY
  * =======================================

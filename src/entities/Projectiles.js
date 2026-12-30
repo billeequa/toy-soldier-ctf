@@ -51,7 +51,7 @@ export class ProjectileManager {
 
   // Pure geometric trace, shared by the camera sight line, muzzle and swept bullets.
   traceShot({ origin, direction, maxRange = 280, owner, infantryShot = false,
-    lightImpact = false, rewind = infantryShot, engine }) {
+    lightImpact = false, preciseCover = false, rewind = infantryShot, engine }) {
     const { terrain, soldiers, vehicles, drones } = engine;
     const dir = direction.clone().normalize();
     let bestDist = maxRange;
@@ -114,7 +114,7 @@ export class ProjectileManager {
     }
 
     // 3. Terrain & destructible props (O(1) spatial grid lookup, coarser 3.2m step for rapid fire!)
-    const cover = terrain.traceCover(origin, dir, bestDist, infantryShot
+    const cover = terrain.traceCover(origin, dir, bestDist, infantryShot || preciseCover
       ? undefined : { nearStep: 0.75, step: lightImpact ? 3.5 : 2.2 });
     if (cover) {
       bestDist = cover.distance;

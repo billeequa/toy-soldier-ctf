@@ -68,12 +68,13 @@ export class Airfield {
     const underRoof = Math.abs(position.x - this.x) < 9.9 && along < -10.65 && along > -27.35;
     const roofBottom = this.y + 7.32;
     const roofTop = this.y + 7.78;
-    if (underRoof && position.y < roofTop && position.y + rotorHeight > roofBottom) {
+    if (this.hangarRoof?.alive && underRoof && position.y < roofTop && position.y + rotorHeight > roofBottom) {
       position.y = previousAltitude >= roofTop ? roofTop : roofBottom - rotorHeight;
       helicopter.velocity.y = 0;
     }
     if (position.y >= roofTop) return;
     for (const wall of this.walls) {
+      if (!wall.alive) continue;
       const dx = position.x - wall.x;
       const dz = position.z - wall.z;
       const overlapX = wall.halfWidth + rotorRadius - Math.abs(dx);
@@ -91,7 +92,8 @@ export class Airfield {
 
   isInsideHangar(x, y, z) {
     const along = (z - this.z) * this.facing;
-    return Math.abs(x - this.x) < 8.8 && along > -26.7 && along < -11 && y >= this.y && y < this.y + 7.3;
+    return Boolean(this.hangarRoof?.alive && Math.abs(x - this.x) < 8.8 &&
+      along > -26.7 && along < -11 && y >= this.y && y < this.y + 7.3);
   }
 
   build(terrain) {
@@ -119,10 +121,11 @@ export class Airfield {
           x: this.x + x, z: this.z + this.facing * z,
           baseY: this.y + y - h / 2, height: h,
           radius: Math.hypot(w, d) / 2, halfWidth: w / 2, halfDepth: d / 2,
-          kind: 'wall', surface: 'metal', fixed: true, alive: true,
+          kind: 'wall', surface: 'metal', alive: true, hp: 1700, maxHp: 1700, mesh, slab: y >= 7.5,
         };
         terrain.obstacles.push(obstacle);
-        if (y < 7.5) this.walls.push(obstacle);
+        if (obstacle.slab) this.hangarRoof = obstacle;
+        else this.walls.push(obstacle);
       }
       return mesh;
     };

@@ -3,6 +3,7 @@ import { BaseVehicle, PickupVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const SAM_LOCK_RANGE = 200;
 
 // The launcher rides on the bed and has its own operator seat.
 export class AATruckVehicle extends PickupVehicle {
@@ -78,38 +79,10 @@ export class AATruckVehicle extends PickupVehicle {
     this.desiredTurretPitch = Math.max(-0.18, Math.min(1.25, pitch));
   }
 
-  /**
-   * Verifies uninterrupted direct Line-Of-Sight from the SAM radar/launcher to an airborne target.
-   * Hills, ridges, buildings/hangars, and heavy cover obstacles block radar lock!
-   */
+  get lockRange() { return SAM_LOCK_RANGE; }
+
   hasDirectLOS(origin, targetPos, terrain) {
-    if (!terrain) return true;
-    const dx = targetPos.x - origin.x;
-    const dy = targetPos.y - origin.y;
-    const dz = targetPos.z - origin.z;
-    const dist = Math.hypot(dx, dy, dz);
-    if (dist < 4) return true;
-
-    // 1. Buildings, bunkers, and hangars block radar LOS
-    if (terrain.structureBetween(origin, targetPos, 0.15)) return false;
-
-    // 2. Raymarch terrain height & heavy obstacles (hills/ridges/boulders/concrete walls block LOS!)
-    const inv = 1 / dist;
-    const ux = dx * inv;
-    const uy = dy * inv;
-    const uz = dz * inv;
-    const samplePt = new THREE.Vector3();
-    const maxAlong = Math.max(4.5, dist - 4.0);
-    for (let along = 4.0; along < maxAlong; along += 3.0) {
-      const px = origin.x + ux * along;
-      const py = origin.y + uy * along;
-      const pz = origin.z + uz * along;
-      if (py <= terrain.getHeight(px, pz) + 0.35) return false;
-      samplePt.set(px, py, pz);
-      const ob = terrain.findHitObstacle(samplePt);
-      if (ob && ob.kind !== 'tree' && ob.kind !== 'barrel') return false;
-    }
-    return true;
+    return terrain.hasLineOfSight(origin, targetPos);
   }
 
   positionSeatOccupant(soldier) {
@@ -127,7 +100,9 @@ export class AATruckVehicle extends PickupVehicle {
       return false;
     }
     const turretOrigin = this.getTurretEyePos(new THREE.Vector3());
-    if (!this.hasDirectLOS(turretOrigin, this.lockTarget.getCenter(), engine.terrain)) {
+    const target = this.lockTarget.getCenter();
+    if (turretOrigin.distanceToSquared(target) > this.lockRange ** 2 ||
+        !this.hasDirectLOS(turretOrigin, target, engine.terrain)) {
       this.lockTimer = 0;
       this.lockTarget = null;
       this.losBlocked = true;
@@ -203,7 +178,7 @@ export class AATruckVehicle extends PickupVehicle {
         const center = v.getCenter();
         const toHeli = new THREE.Vector3().subVectors(center, turretOrigin);
         const dist = toHeli.length();
-        if (dist > 310 || dist < 10) continue;
+        if (dist > this.lockRange || dist < 10) continue;
         const dot = toHeli.normalize().dot(aimDir);
         if (dot > bestDot) {
           if (!this.hasDirectLOS(turretOrigin, center, terrain)) {
@@ -233,9 +208,8 @@ export class AATruckVehicle extends PickupVehicle {
           engine.sound.playVehicleToggle(this.lockTimer >= this.lockRequired);
         }
       } else {
-        // Lose lock immediately if LOS is broken by a hill/building, or decay if aimed away
-        this.lockTimer = this.losBlocked ? 0 : Math.max(0, this.lockTimer - dt * 1.8);
-        if (this.lockTimer <= 0.01) this.lockTarget = null;
+        this.lockTimer = 0;
+        this.lockTarget = null;
       }
     } else {
       this.lockTimer = 0;

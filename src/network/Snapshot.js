@@ -1,7 +1,7 @@
 const take = (obj, keys) => Object.fromEntries(keys.split(' ').filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
 const vec = v => v?.toArray().map(n => Math.round(n * 1000) / 1000);
-const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId manpadsRaised moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex');
-const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown');
+const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId equippedGearId manpadsRaised moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex');
+const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown');
 export function buildWorld(sim) {
   const mode = { scores: { ...sim.mode.scores }, winner: sim.mode.winner };
   if (sim.mode.flags) mode.flags = Object.fromEntries(Object.entries(sim.mode.flags).map(([team, f]) => [team, {
@@ -19,8 +19,8 @@ export function buildWorld(sim) {
       ...take(v, vehicleFields), position: vec(v.position), velocity: vec(v.velocity),
       rotation: vec(v.mesh.quaternion), spawnPos: vec(v.spawnPos), spawnYaw: v.spawnYaw,
       occupants: v.occupants.map(s => s?.id ?? null),
-      aftYaw: v.aftTurret?.rotation.y, orbitMarker: v.orbitMarker?.visible ? vec(v.orbitMarker.position) : null,
-      stores: v.stores ? { loadout: v.stores.loadout, ammo: v.stores.ammo, activeSlot: v.stores.activeSlot,
+      aftYaw: v.aftTurret?.rotation.y, lockTarget: v.lockTarget?.id, orbitMarker: v.orbitMarker?.visible ? vec(v.orbitMarker.position) : null,
+      stores: v.stores ? { loadout: v.stores.loadout, ammo: v.stores.ammo, activeSlot: v.stores.activeSlot, cooldown: v.stores.cooldown,
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,
     })),
     drones: sim.drones.drones.filter(d => d.alive).map(d => ({
@@ -28,7 +28,7 @@ export function buildWorld(sim) {
       position: vec(d.position), velocity: vec(d.velocity), rotation: vec(d.mesh.quaternion),
     })),
     explosives: sim.projectiles.explosives.map(e => ({
-      id: sim.replicaId(e), shape: e.shape, position: vec(e.pos), rotation: vec(e.mesh.quaternion), scale: e.mesh.scale.x,
+      id: sim.replicaId(e), shape: e.shape, position: vec(e.pos), rotation: vec(e.mesh.quaternion), scale: e.mesh.scale.x, homingVehicle: e.homingTarget?.type ? e.homingTarget.id : undefined,
     })),
     napalm: sim.projectiles.napalmZones.map(e => ({ id: sim.replicaId(e), position: vec(e.pos), radius: e.radius, life: e.life })),
     loot: sim.loot.drops.map(d => ({ id: sim.replicaId(d), kind: d.kind, position: vec(d.mesh.position) })),

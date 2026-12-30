@@ -69,7 +69,7 @@ export function galleryHeight(x, z, previous) {
 }
 
 export function buildGallery(terrain, site, group, box, wall, trim, floor, roof) {
-  site.floor = box(0, 0, 11, 20, -0.22, 0.12, floor, 'concrete', true);
+  site.floor = box(0, 0, 11, 20, -0.22, 0.12, floor, 'concrete', true, true);
   site.roof = box(0, 0, 11, 20, 3.65, 4.05, roof, 'metal', true);
   const lumber = terrain.mapDef.id === 'maple_hollow' || terrain.mapDef.id === 'rolling_hills';
   const lining = lumber ? trim : wall;
@@ -94,10 +94,10 @@ export function buildGallery(terrain, site, group, box, wall, trim, floor, roof)
     box(side * 5.24, -side * 7.3, 0.52, 4.6, 4.05, 5.13, lining);
     for (let i = 0; i < steps; i++) {
       const top = 0.12 + rise * (i + 1);
-      box(side * 7, side * (9.75 - i * 0.5), 3, 0.5, -0.16, top, i % 2 ? wall : floor, 'concrete', true);
+      box(side * 7, side * (9.75 - i * 0.5), 3, 0.5, -0.16, top, i % 2 ? wall : floor, 'concrete', true, true);
       if (i % 2 === 0) box(side * 8.46, side * (9.5 - i / 2), 0.28, 1, -0.1, top + 0.86, lining);
     }
-    box(side * 7, -side * 2, 3, 4, -0.1, 4.05, floor, 'concrete', true);
+    box(side * 7, -side * 2, 3, 4, -0.1, 4.05, floor, 'concrete', true, true);
     box(side * 8.46, -side * 2, 0.28, 4, 0, 5, lining);
     box(side * 7, -side * 4, 3, 0.3, 0, 5, lining);
   }

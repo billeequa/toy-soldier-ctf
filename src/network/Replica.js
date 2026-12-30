@@ -11,8 +11,8 @@ import { SIM_HZ } from './Protocol.js';
 import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
-const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintStamina sprintCooldown sprintRegenDelay jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -80,6 +80,7 @@ export class Replica {
       if (s.activeWeaponId !== data.activeWeaponId) {
         s.unlockedWeapons.add(data.activeWeaponId);
         s.selectWeapon(data.activeWeaponId);
+        s.equippedGearId = data.equippedGearId ?? null;
       }
       s.position.fromArray(data.position); s.velocity.fromArray(data.velocity);
       if (killed) e.effects.spawnBody(s.position, s.visualYaw, s.team, e.terrain);
@@ -118,11 +119,15 @@ export class Replica {
       if (v.stores && data.stores) {
         const stores = data.stores;
         if (v.stores.loadout.join(',') !== stores.loadout.join(',')) v.stores.configure(stores.loadout);
-        Object.assign(v.stores, { ammo: stores.ammo, activeSlot: stores.activeSlot, markerCandidate: stores.markerCandidate });
+        Object.assign(v.stores, { ammo: stores.ammo, activeSlot: stores.activeSlot, cooldown: stores.cooldown ?? 0, markerCandidate: stores.markerCandidate });
         v.stores.mounts.forEach((m, i) => { m.visible = stores.ammo[stores.loadout[i]] > 0; });
         v.stores.marker.visible = Boolean(stores.marker && v.occupants[0] === e.player);
         if (stores.marker) v.stores.marker.position.fromArray(stores.marker);
       }
+    }
+
+    for (const data of world.vehicles) {
+      if (data.type === 'aa_truck') vehicleMap.get(data.id).lockTarget = vehicleMap.get(data.lockTarget) ?? null;
     }
 
     // Mode and collision state, replicated without calling gameplay rule methods.
@@ -154,7 +159,7 @@ export class Replica {
     }
 
     this.syncDrones(world.drones, soldierMap);
-    this.syncTransient(world);
+    this.syncTransient(world, vehicleMap);
     e.tick = world.tick; e.elapsed = world.elapsed;
     const wasEnded = e.matchEnded;
     e.matchEnded = world.ended; e.winnerTeam = world.winner;
@@ -250,7 +255,7 @@ export class Replica {
     }
   }
 
-  syncTransient(world) {
+  syncTransient(world, vehicles) {
     const e = this.e;
     const sync = (entries, map, create, update) => {
       const ids = new Set(entries.map(d => d.id));
@@ -270,7 +275,11 @@ export class Replica {
       e.projectiles.spawnExplosive({ origin: matrix(data.position), velocity: new THREE.Vector3(0,0,1), shape: data.shape, radius: data.scale });
       const projectile = e.projectiles.explosives.pop();
       return projectile;
-    }, (obj, data) => { obj.mesh.quaternion.copy(quat(data.rotation)); });
+    }, (obj, data) => {
+      obj.mesh.quaternion.copy(quat(data.rotation));
+      obj.pos.copy(obj.mesh.position);
+      obj.homingTarget = vehicles.get(data.homingVehicle) ?? null;
+    });
     sync(world.napalm, this.napalm, data => {
       const mesh = new THREE.Mesh(e.projectiles._napalmGeo, e.projectiles._napalmMat);
       mesh.scale.setScalar(data.radius);
@@ -354,7 +363,8 @@ export class Replica {
       if (visible) {
         const sin = Math.sin(s.rig.root.rotation.y), cos = Math.cos(s.rig.root.rotation.y);
         const bedGunner = s.seatIndex === 1 && (s.vehicle?.type === 'jeep' || s.vehicle?.type === 'aa_truck');
-        s.weaponMesh.visible = !bedGunner && s.vehicle?.type !== 'helicopter';
+        s.weaponMesh.visible = !bedGunner && s.vehicle?.type !== 'helicopter' &&
+          (!s.equippedGearId || s.manpadsRaised || Boolean(s.vehicle));
         const state = {
           ground: s.onGround && !s.vehicle && (local || e.camera.position.distanceToSquared(s.position) < 28 ** 2)
             ? { terrain: e.terrain, position: s.rig.root.position, sin, cos } : null,
@@ -395,7 +405,7 @@ export class Replica {
     for (const obj of this.loot.values()) obj.mesh.rotation.y += dt * 2.4;
     if ((this.predictable || p.activeDrone?.alive) && p.alive && !e.paused) {
       // Look responds on the very next render frame, independently of packet RTT.
-      e.cameraRig.update(dt, p, e.terrain, p.manpadsRaised || e.input.isMouseDown(2));
+      e.cameraRig.update(dt, p, e.terrain, p.manpadsRaised || (!p.equippedGearId && e.input.isMouseDown(2)));
     } else {
       const camera = this.cameraTarget;
       e.camera.position.lerp(matrix(camera.position), interpolate);

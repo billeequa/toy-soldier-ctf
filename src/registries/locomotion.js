@@ -145,14 +145,14 @@ export function animateRealisticSoldier(rig, state, dt) {
   rig.rightLeg.position.z = -rig.leftLeg.position.z;
   // A soft knee at rest, compression under load, highest in flight.
   const bounce = -Math.cos(2 * state.animPhase - 1.08) * active * (0.012 + 0.025 * run);
-  const height = 0.029 - 0.385 * crouch - 0.039 * run + bounce - g.land;
+  const height = 0.029 - 0.385 * crouch + 0.005 * run + bounce - g.land;
   rig.visual.position.set(sway, Math.min(height,
     maxHeight(rig.leftLeg, g.leftBoot, sway, sitBack),
     maxHeight(rig.rightLeg, g.rightBoot, sway, sitBack)), sitBack);
   leg(rig, 1, rig.leftLeg, rig.leftKnee, rig.leftFoot, g.leftBoot);
   leg(rig, -1, rig.rightLeg, rig.rightKnee, rig.rightFoot, g.rightBoot);
 
-  const lean = 0.035 + 0.28 * crouch + 0.12 * forward * run + 0.11 * sprint - 0.42 * slide + g.land;
+  const lean = 0.035 + 0.28 * crouch + 0.09 * forward * run + 0.075 * sprint - 0.42 * slide + g.land;
   const swing = cycle * (1 - 0.81 * ready);
   const twist = mix(-0.16, -0.34, ready) - (0.12 + 0.07 * sprint) * swing + 0.09 * right * move;
   const chest = rig.upperBody;

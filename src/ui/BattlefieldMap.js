@@ -140,6 +140,8 @@ export function drawMinimap(canvas, engine) {
     if (!vehicle.alive) continue;
     const r = 1.6;
     const occTeam = vehicle.getOccupiedTeam?.() ?? null;
+    if (vehicle.type === 'aa_truck' && (occTeam ?? vehicle.team) !== player.team &&
+        !terrain.hasLineOfSight(engine.camera.position, vehicle.getTurretEyePos())) continue;
     ctx.fillStyle = occTeam
       ? TEAM_COLORS[occTeam]
       : (vehicle.type === 'helicopter' ? '#f0cd80' : '#d4dde1');

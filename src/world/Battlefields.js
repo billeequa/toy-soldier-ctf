@@ -207,16 +207,18 @@ export function addFieldStructures(terrain) {
       if (!instances.has(mat)) instances.set(mat, []);
       instances.get(mat).push(transform.matrix.clone());
     };
-    const box = (x, z, w, d, bottom, top, mat = exterior, surface = 'concrete', slab = false) => {
+    const box = (x, z, w, d, bottom, top, mat = exterior, surface = 'concrete', slab = false, fixed = false) => {
       transform.scale.set(w, top - bottom, d);
       transform.position.set(x, (bottom + top) / 2, z);
       transform.updateMatrix();
       if (!instances.has(mat)) instances.set(mat, []);
-      instances.get(mat).push(transform.matrix.clone());
+      const matrix = transform.matrix.clone();
+      instances.get(mat).push(matrix);
+      const maxHp = slab ? 1550 : mat === partition ? 540 : 950;
       const obstacle = {
         x: site.x + x, z: site.z + z, baseY: site.y + bottom, height: top - bottom,
         radius: Math.hypot(w, d) / 2, halfWidth: w / 2, halfDepth: d / 2,
-        kind: 'wall', surface, fixed: true, alive: true, slab,
+        kind: 'wall', surface, fixed, alive: true, slab, hp: maxHp, maxHp, matrix,
       };
       terrain.obstacles.push(obstacle);
       obstacle.bounds = new THREE.Box3(
@@ -315,14 +317,15 @@ export function addFieldStructures(terrain) {
         box(-3.3, 0, 1.25, 3.2, 0, 0.9, trim, 'wood');
       }
 
-      site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true);
+      site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
       if (site.paint !== undefined) {
         // Shallow courses make the raised roof visible and solid when landing from a parachute.
+        site.roof.dependents = [];
         for (let course = 1; course <= 7; course++) {
           const width = (site.w + 0.86) * (1 - course / 8);
           const base = 4.05 + (course - 1) * 0.27;
-          box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true);
+          site.roof.dependents.push(box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true));
           for (const z of [-hz, hz]) detail(0, base + 0.135, z + Math.sign(z) * 0.435,
             width, 0.27, 0.06, exterior);
         }
@@ -347,9 +350,17 @@ export function addFieldStructures(terrain) {
     }
     site.bounds = new THREE.Box3();
     for (const obstacle of site.boxes) site.bounds.union(obstacle.bounds);
+    const byMatrix = new Map(site.boxes.map(obstacle => [obstacle.matrix, obstacle]));
     for (const [mat, transforms] of instances) {
       const mesh = new THREE.InstancedMesh(boxGeometry, mat, transforms.length);
-      transforms.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+      transforms.forEach((matrix, index) => {
+        mesh.setMatrixAt(index, matrix);
+        const obstacle = byMatrix.get(matrix);
+        if (obstacle) {
+          obstacle.structureInstance = { mesh, index };
+          delete obstacle.matrix;
+        }
+      });
       mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
     }

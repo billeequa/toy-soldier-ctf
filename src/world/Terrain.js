@@ -89,6 +89,7 @@ export class Terrain {
     }
     this._buildBases();
     for (const airfield of this.airfieldList) airfield.build(this);
+    this._standaloneWalls = this.obstacles.filter(obstacle => obstacle.halfWidth !== undefined);
     addFieldStructures(this);
     this._buildCoverAndProps();
     if (!headless) {
@@ -234,12 +235,20 @@ export class Terrain {
     const terrain = this.getHeight(x, z);
     const site = this._structureAt(x, z, 0.43);
     if (!site) return terrain;
-    if (site.plan === 'gallery') return Math.max(terrain, site.y + galleryHeight(x - site.x, z - site.z, previousY - site.y));
-    if (previousY >= site.y + 4.03) return Math.max(terrain, site.y + 4.05);
-    if (Math.abs(site.x - x) <= site.w / 2 + 0.2 && Math.abs(site.z - z) <= site.d / 2 + 0.2) {
-      return Math.max(terrain, site.y + 0.12);
+    if (site.plan === 'gallery') {
+      const previous = site.roof.alive ? previousY - site.y : -Infinity;
+      return Math.max(terrain, site.y + galleryHeight(x - site.x, z - site.z, previous));
     }
-    return terrain;
+    let height = terrain;
+    for (const slab of site.boxes) {
+      if (!slab.alive || !slab.slab) continue;
+      const top = slab.baseY + slab.height;
+      if (slab !== site.floor && previousY < top - 0.025) continue;
+      if (Math.abs(x - slab.x) <= slab.halfWidth && Math.abs(z - slab.z) <= slab.halfDepth) {
+        height = Math.max(height, top);
+      }
+    }
+    return height;
   }
 
   resolveFieldAircraft(aircraft, previousAltitude) {
@@ -248,7 +257,7 @@ export class Terrain {
     const site = this._structureAt(position.x, position.z, rotorRadius + 0.43);
     if (!site) return;
     const tower = site.tower;
-    if (tower && position.y < tower.baseY + tower.height &&
+    if (tower?.alive && position.y < tower.baseY + tower.height &&
         Math.abs(position.x - tower.x) < tower.halfWidth + rotorRadius &&
         Math.abs(position.z - tower.z) < tower.halfDepth + rotorRadius) {
       if (previousAltitude >= tower.baseY + tower.height) {
@@ -258,12 +267,14 @@ export class Terrain {
         this._resolveBoxCollision(position, rotorRadius, tower);
       }
     }
-    if (position.y >= site.y + 4.05) return;
-    if (previousAltitude >= site.y + 4.05) {
-      position.y = site.y + 4.05;
+    const roof = site.roof.alive ? Math.max(site.y + 4.05, this.getStandingHeight(position.x, position.z, Infinity)) : site.y + 3.65;
+    if (position.y >= roof) return;
+    if (site.roof.alive && previousAltitude >= roof) {
+      position.y = roof;
       velocity.y = Math.max(0, velocity.y);
       return;
     }
+    if (!site.roof.alive && !site.boxes.some(box => box.alive && !box.slab)) return;
     const x = position.x;
     const z = position.z;
     this._resolveBoxCollision(position, rotorRadius, {
@@ -275,7 +286,7 @@ export class Terrain {
 
   isSheltered({ x, y, z }) {
     const site = this._structureAt(x, z);
-    if (site && y >= site.y && y < site.y + 3.65 && (site.plan !== 'gallery' || Math.abs(x - site.x) <= 5.5)) return true;
+    if (site?.roof.alive && y >= site.y && y < site.y + 3.65 && (site.plan !== 'gallery' || Math.abs(x - site.x) <= 5.5)) return true;
     return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
   }
 
@@ -346,7 +357,7 @@ export class Terrain {
     if (!site) return Infinity;
     let ceiling = Infinity;
     for (const ob of site.boxes) {
-      if (ob.baseY < feet + bodyHeight - 0.01 || ob.baseY >= ceiling) continue;
+      if (!ob.alive || ob.baseY < feet + bodyHeight - 0.01 || ob.baseY >= ceiling) continue;
       if (Math.abs(ob.x - x) < ob.halfWidth + radius && Math.abs(ob.z - z) < ob.halfDepth + radius) ceiling = ob.baseY;
     }
     return ceiling;
@@ -401,23 +412,32 @@ export class Terrain {
     const ray = this._structureRay.set(origin, direction);
     let nearest = distance;
     let hit = null;
+    const test = (obstacle) => {
+      if (!obstacle.alive) return;
+      const bounds = this._expandedBounds;
+      if (obstacle.bounds) bounds.copy(obstacle.bounds);
+      else {
+        bounds.min.set(obstacle.x - obstacle.halfWidth, obstacle.baseY, obstacle.z - obstacle.halfDepth);
+        bounds.max.set(obstacle.x + obstacle.halfWidth, obstacle.baseY + obstacle.height, obstacle.z + obstacle.halfDepth);
+      }
+      bounds.expandByScalar(clearance);
+      const point = ray.intersectBox(bounds, this._structureHit);
+      if (!point) return;
+      const along = bounds.containsPoint(origin) ? 0 : origin.distanceTo(point);
+      if (along <= nearest) {
+        nearest = along;
+        hit = obstacle;
+      }
+    };
     for (const site of this.structureSites) {
       const bounds = this._expandedBounds.copy(site.bounds).expandByScalar(clearance);
       if (!bounds.containsPoint(origin)) {
         const point = ray.intersectBox(bounds, this._structureHit);
         if (!point || origin.distanceToSquared(point) > nearest * nearest) continue;
       }
-      for (const obstacle of site.boxes) {
-        bounds.copy(obstacle.bounds).expandByScalar(clearance);
-        const point = ray.intersectBox(bounds, this._structureHit);
-        if (!point) continue;
-        const along = bounds.containsPoint(origin) ? 0 : origin.distanceTo(point);
-        if (along <= nearest) {
-          nearest = along;
-          hit = obstacle;
-        }
-      }
+      for (const obstacle of site.boxes) test(obstacle);
     }
+    for (const obstacle of this._standaloneWalls) test(obstacle);
     return hit ? { distance: nearest, obstacle: hit } : null;
   }
 
@@ -425,6 +445,12 @@ export class Terrain {
     const direction = this._structureDirection.subVectors(end, start);
     const distance = direction.length();
     return distance > 0 ? this.traceStructures(start, direction.divideScalar(distance), distance, clearance) : null;
+  }
+
+  hasLineOfSight(start, end) {
+    const direction = this._structureDirection.subVectors(end, start);
+    const distance = direction.length();
+    return distance === 0 || !this.traceCover(start, direction.divideScalar(distance), distance);
   }
 
   traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
@@ -448,7 +474,7 @@ export class Terrain {
    */
   damageObstacle(ob, damage, hitPos, engine, attacker = null) {
     if (!ob || !ob.alive || ob.fixed) return;
-    ob.hp -= damage;
+    ob.hp = Math.max(0, ob.hp - damage);
 
     // Impact chips/sparks
     const chipColor =
@@ -475,10 +501,14 @@ export class Terrain {
       ob.alive = false;
       this.navigation?.clearCache();
       if (ob.treeParts) this._updateTreeInstances(ob);
-      const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
-      if (ob.mesh && ob.mesh.parent) {
-        ob.mesh.parent.remove(ob.mesh);
+      if (ob.structureInstance) {
+        const { mesh, index } = ob.structureInstance;
+        mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+        mesh.instanceMatrix.needsUpdate = true;
       }
+      for (const part of ob.dependents ?? []) this.damageObstacle(part, part.hp);
+      const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
+      if (ob.mesh) ob.mesh.visible = false;
 
       if (engine) {
         if (ob.kind === 'barrel') {
@@ -508,7 +538,8 @@ export class Terrain {
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
       if (!ob.alive) continue;
-      const d = Math.hypot(ob.x - center.x, ob.z - center.z);
+      const dy = Math.max(0, ob.baseY - center.y, center.y - ob.baseY - ob.height);
+      const d = Math.hypot(ob.x - center.x, dy, ob.z - center.z);
       if (d <= radius + ob.radius) {
         const falloff = Math.max(0.3, 1 - d / (radius + ob.radius + 1));
         this.damageObstacle(

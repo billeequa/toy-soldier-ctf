@@ -13,6 +13,7 @@ import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { MatchSimulation } from './MatchSimulation.js';
 
 const FPV_RENDER_SCALE = 0.5;
+const FLIR_RENDER_SCALE = 0.88;
 
 export class GameEngine extends MatchSimulation {
   constructor(canvas, callbacks = {}) {
@@ -424,7 +425,14 @@ export class GameEngine extends MatchSimulation {
   _viewPixelRatio(fpv = this._isFpvView()) {
     if (this.matchEnded) return this._nativePixelRatio;
     const normal = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (this.settings.renderScale || 1)));
-    return fpv ? normal * FPV_RENDER_SCALE : normal;
+    if (fpv) return normal * FPV_RENDER_SCALE;
+    return this._isFlirView() ? normal * FLIR_RENDER_SCALE : normal;
+  }
+
+  _isFlirView() {
+    const p = this.player;
+    return Boolean(this.running && !this.matchEnded && p?.alive &&
+      p.vehicle?.type === 'helicopter' && p.vehicle.isScopedGunnerActive());
   }
 
   _updateRenderScale() {
@@ -432,6 +440,11 @@ export class GameEngine extends MatchSimulation {
     if (this._usingFpvRender !== fpv) {
       this.canvas.classList.toggle('fpv-render', fpv);
       this._usingFpvRender = fpv;
+    }
+    const flir = !fpv && this._isFlirView();
+    if (this._usingFlirRender !== flir) {
+      this.canvas.classList.toggle('flir-render', flir);
+      this._usingFlirRender = flir;
     }
     this._setPixelRatioIfNeeded(this._viewPixelRatio(fpv));
   }

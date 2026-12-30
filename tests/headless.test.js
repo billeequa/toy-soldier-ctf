@@ -141,7 +141,10 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
       aim.z += 100;
       heli.fireMinigun(0.065, sim, aim);
       const shot = shots.at(-1);
-      assert.ok(Math.max(Math.abs(shot.direction.x), Math.abs(shot.direction.y)) <= limit);
+      const gunMuzzle = heli.minigunBarrel.localToWorld(heli.position.clone().set(0, 0, 0.78));
+      assert.ok(shot.origin.distanceTo(gunMuzzle) < 0.001);
+      const offset = shot.direction.clone().sub(aim.sub(gunMuzzle).normalize());
+      assert.ok(Math.max(Math.abs(offset.x), Math.abs(offset.y)) <= limit);
       assert.equal(shot.minDamageMult, 0.6);
     }
   }
@@ -252,6 +255,7 @@ test('pickup drivers cannot fire the bed weapons and rear operators can', t => {
   assert.equal(aa.fireAA(sim), false);
   assert.ok(aa.switchSeat(p));
   const target = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  target.position.copy(aa.position).addScalar(30);
   aa.hasDirectLOS = () => true;
   aa.lockTarget = target;
   aa.lockTimer = aa.lockRequired;
@@ -262,6 +266,97 @@ test('pickup drivers cannot fire the bed weapons and rear operators can', t => {
   aa.position.addScalar(3);
   aa.update(DT, sim.terrain, sim);
   assert.ok(aa.getTurretEyePos().distanceTo(aa.position) < 3);
+});
+
+test('SAMs require clear sight within 200 meters and discard an interrupted lock', t => {
+  const sim = newMatch(t);
+  const aa = sim.vehicles.find(v => v.type === 'aa_truck' && v.team === 'blue');
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  aa.addOccupant(sim.player, false);
+  heli.addOccupant(sim.soldiers.find(s => s.team === 'red'));
+  aa.update(DT, sim.terrain, sim);
+  const origin = aa.getTurretEyePos();
+  const forward = aa.getTurretForward();
+  let clear = true;
+  aa.hasDirectLOS = () => clear;
+  const place = distance => heli.position.copy(origin).addScaledVector(forward, distance)
+    .sub(heli.getCenter().sub(heli.position));
+  place(205);
+  aa.update(DT, sim.terrain, sim);
+  assert.equal(aa.lockTarget, null);
+  place(185);
+  aa.update(DT, sim.terrain, sim);
+  assert.equal(aa.lockTarget, heli);
+  clear = false;
+  aa.update(DT, sim.terrain, sim);
+  assert.equal(aa.lockTarget, null);
+  assert.equal(aa.lockTimer, 0);
+});
+
+test('field walls absorb minigun shots and open a breach when destroyed', t => {
+  const sim = newMatch(t);
+  const site = sim.terrain.structureSites[0];
+  const wall = site.boxes.find(box => box.baseY === site.y && box.height > 3 && box.halfWidth > 1 && box.z < site.z);
+  const muzzle = sim.player.position.clone().set(wall.x, wall.baseY + 1.55, wall.z - 2);
+  const aim = muzzle.clone().setZ(wall.z + 1);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+  heli.addOccupant(sim.player);
+  heli.position.copy(muzzle).sub(muzzle.clone().set(0, 0.57, 3.84));
+  heli.mesh.rotation.set(0, 0, 0);
+  assert.equal(sim.terrain.hasLineOfSight(muzzle, aim), false);
+  heli.fireMinigun(0.08, sim, aim);
+  assert.ok(wall.hp < wall.maxHp && wall.alive);
+  sim.terrain.damageObstacle(wall, wall.hp);
+  assert.equal(wall.alive, false);
+  assert.equal(sim.terrain.hasLineOfSight(muzzle, aim), true);
+});
+
+test('an enemy taking cover is dropped as a target while the bot remembers its escape direction', t => {
+  const sim = newMatch(t);
+  const bot = sim.bots.find(entry => entry.soldier.team === 'red');
+  const p = sim.player;
+  const site = sim.terrain.structureSites[0];
+  const wall = site.boxes.find(box => box.baseY === site.y && box.height > 3 && box.halfWidth > 1 && box.z < site.z);
+  bot.soldier.spawnAt(p.position.clone().set(wall.x, wall.baseY, wall.z - 3));
+  p.spawnAt(p.position.clone().set(wall.x, wall.baseY, wall.z - 1));
+  p.velocity.z = 6;
+  bot._pickEnemy(sim);
+  assert.equal(bot.targetEnemy, p);
+  assert.ok(bot.pursuitTime > 0);
+  const lastSeen = bot.lastSeenPosition.clone();
+  p.position.z = wall.z + 1;
+  bot.thinkTimer = 1;
+  bot.droneLaunchCooldown = 1;
+  bot.update(DT, sim);
+  assert.equal(bot.targetEnemy, null);
+  assert.ok(bot.pursuitTime > 0);
+  assert.deepEqual(bot.lastSeenPosition.toArray(), lastSeen.toArray());
+});
+
+test('cockpit strafing rockets fire in triples and infantry equipment uses the wheel and primary fire', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const rounds = p.ammo.rifle;
+  sim.input.requestPointerLock();
+  advance(sim, 1, { wheel: 1 });
+  assert.equal(p.equippedGearId, 'frag');
+  const count = p.grenades;
+  advance(sim, 1, { buttons: [0] });
+  assert.equal(p.grenades, count - 1);
+  assert.equal(p.ammo.rifle, rounds);
+  advance(sim, 1, { keys: ['Digit1'] });
+  assert.equal(p.equippedGearId, null);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+  heli.addOccupant(p);
+  heli.stores.configure(['strafe_rockets']);
+  const aim = heli.position.clone().addScalar(25);
+  heli.flightState = 'hover';
+  assert.equal(heli.stores.fire(sim, aim), false);
+  heli.flightState = 'free';
+  const before = sim.projectiles.explosives.length;
+  assert.ok(heli.stores.fire(sim, aim));
+  assert.equal(heli.stores.ammo.strafe_rockets, 21);
+  assert.equal(sim.projectiles.explosives.length, before + 3);
 });
 
 test('fallen bodies persist across respawns, use shared draws, and reset on rematch', t => {

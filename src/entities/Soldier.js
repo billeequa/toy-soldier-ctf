@@ -1,7 +1,7 @@
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
-import { WEAPONS, WEAPON_LIST, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
+import { WEAPONS, WEAPON_LIST, EQUIPMENT, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
 
 export const TEAM_COLORS = {
   blue: { primary: 0x5289bc, dark: 0x435467, accent: 0x38bdf8 },
@@ -57,6 +57,7 @@ export class Soldier {
     this.reserveAmmo = {};
     this._refillWeapons();
     this.grenades = 2;
+    this.equippedGearId = null;
     this.stickyGrenades = isPlayer ? 1 : 0;
     this.fpvDrones = 0;
     this.manpadsAmmo = 0;
@@ -174,6 +175,7 @@ export class Soldier {
 
   selectWeapon(weaponId) {
     if (!this.unlockedWeapons.has(weaponId)) return false;
+    this.equippedGearId = null;
     if (this.activeWeaponId === weaponId) return true;
     this.activeWeaponId = weaponId;
     this.reloadTimer = 0;
@@ -190,11 +192,14 @@ export class Soldier {
   }
 
   cycleWeapon(dir) {
-    const owned = WEAPON_LIST.filter((w) => this.unlockedWeapons.has(w.id));
-    if (owned.length <= 1) return;
-    const idx = owned.findIndex((w) => w.id === this.activeWeaponId);
-    const next = owned[(idx + dir + owned.length) % owned.length];
-    this.selectWeapon(next.id);
+    const owned = WEAPON_LIST.filter(w => this.unlockedWeapons.has(w.id));
+    const equipment = EQUIPMENT.filter(item => this[item.count] > 0 || item.id === this.equippedGearId);
+    const slots = [...owned, ...equipment];
+    const current = this.equippedGearId || this.activeWeaponId;
+    const index = slots.findIndex(item => item.id === current);
+    const next = slots[(index + dir + slots.length) % slots.length];
+    if (next.count) this.equippedGearId = next.id;
+    else this.selectWeapon(next.id);
   }
 
   buyWeapon(weaponId) {
@@ -278,6 +283,7 @@ export class Soldier {
 
   spawnAt(pos, yaw = 0) {
     this.lowerManpads();
+    this.equippedGearId = null;
     this.spawnGeneration++;
     if (this.rig) this.rig.gait = null;
     this.jumpBuffer = this.groundGrace = 0;
@@ -361,7 +367,8 @@ export class Soldier {
 
     const reloadProgress = this.getReloadProgress();
     const bedGunner = this.seatIndex === 1 && (this.vehicle?.type === 'jeep' || this.vehicle?.type === 'aa_truck');
-    this.weaponMesh.visible = !bedGunner && this.vehicle?.type !== 'helicopter';
+    this.weaponMesh.visible = !bedGunner && this.vehicle?.type !== 'helicopter' &&
+      (!this.equippedGearId || this.manpadsRaised || Boolean(this.vehicle));
 
     // Inside a vehicle
     if (this.vehicle) {
@@ -771,6 +778,7 @@ export class Soldier {
     this.manpadsLock = Math.min(1, this.manpadsLock + dt / MANPADS.lockTime);
     target.isBeingLocked = true;
     target.samLockProgress = Math.max(target.samLockProgress, this.manpadsLock);
+    target.samLockRemaining = Math.min(target.samLockRemaining || Infinity, MANPADS.lockTime * (1 - this.manpadsLock));
     if (this.manpadsLock < 1) return false;
 
     const dir = target.getCenter().sub(origin).normalize();
