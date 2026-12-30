@@ -887,6 +887,8 @@ test('bot tanks hold a firing position and back off at close range', t => {
 test('auto-lock waits for a click and preserves a heavy drone lock for two shots', t => {
   const sim = newMatch(t);
   const p = sim.player;
+  const field = sim.terrain.airfields.blue;
+  p.spawnAt(p.position.clone().set(field.x, field.y, field.z));
   p.manpadsAmmo = 2;
   p.equippedGearId = 'manpads';
   const other = sim.soldiers.find(s => s.team !== p.team);
@@ -978,6 +980,8 @@ test('Y equips the launcher and two distinct clicks fire at a fixed wing without
   const sim = newMatch(t);
   sim.bots = [];
   const p = sim.player;
+  const field = sim.terrain.airfields.blue;
+  p.spawnAt(p.position.clone().set(field.x, field.y, field.z));
   p.manpadsAmmo = 2;
   const enemy = sim.soldiers.find(s => s.team !== p.team);
   const drone = sim.drones.launchDeltaKamikaze(enemy, sim.terrain.airfields[enemy.team]);

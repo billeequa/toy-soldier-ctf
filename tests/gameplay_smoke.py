@@ -346,6 +346,9 @@ def interactive_original_modes(page):
         page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
         page.evaluate("document.exitPointerLock()")
         expect(page.locator("#menu-overlay")).to_be_visible()
+        # Chromium enforces a ~1.25s cooldown after exitPointerLock before a new lock succeeds;
+        # cached map switching is now fast enough to hit it unless we pause briefly.
+        page.wait_for_timeout(1350)
         page.get_by_role("button", name=mode, exact=True).click()
         page.get_by_role("button", name="RESTART MATCH", exact=True).click()
         expect(page.locator("#mode-name")).to_contain_text(hud_name)
