@@ -957,7 +957,7 @@ export class MatchSimulation {
     let use = this.input.wasMousePressed(0) && this.input.isPointerLocked ? p.equippedGearId : null;
     if (this.input.wasPressed('KeyG')) use = 'frag';
     else if (this.input.wasPressed('KeyX')) use = 'sticky';
-    else if (this.input.wasPressed('KeyQ')) use = 'fpv';
+    else if (this.input.wasPressed('KeyQ')) use = ((p.equippedGearId === 'hex' && p.hexDrones) || !p.fpvDrones) ? 'hex' : 'fpv';
     if (use) this._useInfantryEquipment(use);
   }
 
@@ -972,9 +972,11 @@ export class MatchSimulation {
     const direction = this.cameraRig.getForwardVector();
     if (id === 'frag') p.throwGrenade(direction, this);
     else if (id === 'sticky') p.throwStickyGrenade(direction, this);
-    else if (id === 'fpv' && p.fpvDrones > 0) {
-      p.fpvDrones--;
-      this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false);
+    else if (id === 'fpv' || id === 'hex') {
+      const hex = id === 'hex';
+      const stock = hex ? 'hexDrones' : 'fpvDrones';
+      if (!p[stock] || !this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false, hex)) return;
+      p[stock]--;
       this.sound.playVehicleToggle(true);
       this.hud.showBanner('FPV LINK ACTIVE · WASD FLY · SPACE / CTRL ALTITUDE · LMB DETONATE', 3.0);
     }

@@ -41,7 +41,7 @@ export function buildPrivate(ctx) {
   const s = ctx.state, p = s.player, rig = s.cameraRig;
   return {
     id: p.id, seq: ctx.processedSeq,
-    inventory: { ...take(p, 'ammo reserveAmmo grenades stickyGrenades fpvDrones manpadsAmmo manpadsCooldown manpadsLock grenadeCooldown fireCooldown'), unlocked: [...p.unlockedWeapons] },
+    inventory: { ...take(p, 'ammo reserveAmmo grenades stickyGrenades fpvDrones hexDrones manpadsAmmo manpadsCooldown manpadsLock grenadeCooldown fireCooldown'), unlocked: [...p.unlockedWeapons] },
     camera: { position: vec(s.camera.position), rotation: vec(s.camera.quaternion), fov: s.camera.fov,
       ...take(rig, 'yaw pitch adsAmount isSniperScoped recoilPitch recoilYaw') },
     deployment: s.deployment && { ...s.deployment }, shopOpen: s.shopOpen,

@@ -240,7 +240,7 @@ export class Replica {
         if (data.kind === 'delta_kamikaze') {
           e.drones.deltaCooldown[operator.team] = 0;
           dr = e.drones.launchDeltaKamikaze(operator, e.terrain.airfields[operator.team]);
-        } else dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false);
+        } else dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false, data.kind === 'hex_fpv');
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }

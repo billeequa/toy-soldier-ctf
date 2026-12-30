@@ -60,6 +60,7 @@ export class Soldier {
     this.equippedGearId = null;
     this.stickyGrenades = isPlayer ? 1 : 0;
     this.fpvDrones = 0;
+    this.hexDrones = 0;
     this.manpadsAmmo = 0;
     this.manpadsCooldown = 0;
     this.manpadsRaised = false;

@@ -342,8 +342,8 @@ export class HUD {
         if (botEl) botEl.textContent = 'W/S SPEED • MOUSE STEER • LMB OR IMPACT: HEAVY ANTI-ARMOR WARHEAD • [E / Q] DETONATE';
         this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${dr.battery.toFixed(1)}s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       } else {
-        if (topEl) topEl.textContent = '● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE';
-        if (botEl) botEl.textContent = 'WASD / SPACE / CTRL FLY • LMB OR IMPACT: DETONATE WARHEAD • [E / Q] ABORT';
+        if (topEl) topEl.textContent = dr.kind === 'hex_fpv' ? '● FPV HEX — SHAPED CHARGE' : '● FPV QUAD — STANDARD';
+        if (botEl) botEl.textContent = 'WASD / SPACE / CTRL FLY • LMB / E / Q OR IMPACT: DETONATE';
         this.elFpvStats.textContent = `BAT ${dr.battery.toFixed(1)}s • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       }
     }

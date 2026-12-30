@@ -52,7 +52,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 - **Vehicle supply**: Each team starts with one of each enabled vehicle class. The fleet can spawn one more vehicle per enabled class every 30 seconds of active play when a pad is clear.
 - **FPV and FLIR**. Drone feeds use half the configured render scale. Helicopter FLIR uses 88%. The cockpit uses the configured scale.
 - **Hangar loadouts**. Press `F` near a parked friendly helicopter at its airbase to refill the minigun and fit up to two stores. New helicopters carry standard rockets and 24 strafing rockets. Select a store with `1`, `2` or the scroll wheel. Fire the minigun with the left mouse button and the selected store with the right mouse button. Strafing rockets fire in three-round salvos from the cockpit.
-- **Equipment**. Scroll to select frag grenades, sticky grenades, the FPV drone or MANPADS in your inventory. Use the selected item with the left mouse button. Hold it to lock a MANPADS target.
+- **Equipment**. Scroll to select frag grenades, sticky grenades, the standard FPV quad, the shaped-charge FPV hex or MANPADS in your inventory. Use the selected item with the left mouse button. Hold it to lock a MANPADS target.
 - **Conquest**: Capture three objectives in Mekong Valley, Alpine Fjord, Redrock Oasis, or Coral Lagoon. Ground troops and ground vehicles can capture. Opposing teams inside a capture zone stall progress, and an enemy-owned site must be neutralized before it changes hands. Each death costs one ticket. Every four seconds, the team holding fewer points loses tickets equal to the difference. The first team to run out loses.
 - **Tactical deployment**: At the start of Conquest and after each elimination, the live map shows ticket totals, objective ownership, contest status, and both airbases. Select an uncontested friendly objective or your airbase, then click **Deploy**. If enemies make your selected objective unavailable, the map selects your airbase. CTF and Team Deathmatch keep automatic base respawns.
 
@@ -65,7 +65,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 | `Space` | Tap to jump / Vehicle brake / Hold to ascend in a helicopter / Cut a parachute |
 | `H` / `V` | Select helicopter Hover or Orbit / Open or close FLIR. In Orbit selection, click the ground to set the center. |
 | `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Sprint on foot |
-| `Q` | Launch an equipped FPV drone |
+| `Q` | Launch selected FPV (defaults to quad) or detonate in flight |
 | `Left Click` | Fire / Tank cannon / Helicopter minigun / Confirm orbit center |
 | `Right Click` | Aim or scope / Tank machine gun / Fire selected helicopter store / Cancel orbit selection |
 | `T` | Lock or clear a virtual ground marker with missiles selected in FLIR. Aim at dry ground in range, lock, then fire. |

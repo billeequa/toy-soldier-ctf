@@ -36,10 +36,10 @@ function stride(g, state, side, boot) {
   const { move, crouch, airborne, seated, slide, sprint, forward, right, hz, run, active } = g;
   const lateral = Math.abs(right);
   const speed = move * 7.45;
-  const reach = Math.min(0.28 + run * 0.026, speed * 0.30 / Math.max(0.5, hz));
+  const reach = Math.min(0.28 - run * 0.018, speed * 0.30 / Math.max(0.5, hz));
   // During stance the foot sweeps back at ground speed. At high speeds
   // shorten the contact window, leaving a real flight phase between steps.
-  const contact = clamp(2 * reach * hz / Math.max(0.01, speed), 0.115, 0.60);
+  const contact = clamp(2 * reach * hz / Math.max(0.01, speed), 0.095, 0.60);
   const swing = clamp((phase - contact) / (1 - contact), 0, 1);
   const push = smooth(phase / contact, 0.55, 1) * (1 - smooth(swing, 0, 0.44));
   const arc = Math.sin(Math.PI * swing);
@@ -47,10 +47,15 @@ function stride(g, state, side, boot) {
   // the knee, reach ahead, then pull back just before striking the ground.
   const drive = phase < contact ? 1 - 2 * phase / contact :
     2 * smooth(swing, 0.14, 0.85) - 1 - Math.sin(tau * swing) * (0.24 + run * 0.39);
-  const travel = reach * drive * active;
+  // Strike closer to the hips, then extend behind the body at toe-off.
+  const travel = reach * (drive - 0.20 * run * (1 - crouch)) * active;
   const power = run * (1 - crouch) * (1 - lateral * 0.55);
   const recovery = arc * (1 + 0.48 * Math.cos(Math.PI * swing));
-  const lift = (0.085 * arc + (0.21 + 0.09 * sprint) * power * recovery) * active;
+  // Keep the heel behind the hip during recovery. The toe pivot should
+  // translate the ankle only while the sole is actually in contact.
+  const toeContact = 1 - smooth(swing, 0, 0.17);
+  const trail = power * active * 0.105 * Math.sin(Math.PI * smooth(swing, 0, 0.59));
+  const lift = (0.085 * arc + (0.20 + 0.04 * sprint) * power * recovery) * active;
   const pitch = active * forward * (push * (0.26 + 0.35 * power) +
     (0.27 + 0.65 * power) * recovery * (1 - smooth(swing, 0.35, 0.72)) -
     0.18 * Math.sin(Math.PI * smooth(swing, 0.62, 1)));
@@ -60,7 +65,7 @@ function stride(g, state, side, boot) {
   const rollZ = pivot * (1 - Math.cos(pitch)) + sole * Math.sin(pitch);
   const stance = 0.143 + 0.05 * crouch - 0.036 * run + 0.108 * lateral * active;
   const x = side * stance - clamp(travel * right, -0.16, 0.16);
-  const z = mix(side * -0.068 * (1 - active + lateral * active) + travel * forward + rollZ, side > 0 ? 0.63 : -0.12, slide);
+  const z = mix(side * -0.068 * (1 - active + lateral * active) + (travel - trail) * forward + rollZ * toeContact, side > 0 ? 0.63 : -0.12, slide);
   let ground = 0;
   if (state.ground && seated < 0.01) {
     const { terrain, position, sin, cos } = state.ground;
@@ -88,7 +93,7 @@ function leg(rig, side, hip, knee, foot, boot) {
 function maxHeight(hip, boot, sway, sitBack) {
   const dx = boot.pos.x - hip.position.x - sway;
   const dz = boot.pos.z - hip.position.z - sitBack;
-  return boot.pos.y + Math.sqrt(Math.max(0, (thigh + shin - 0.002) ** 2 - dx * dx - dz * dz)) - hip.position.y;
+  return boot.pos.y + Math.sqrt(Math.max(0, (thigh + shin - 0.009) ** 2 - dx * dx - dz * dz)) - hip.position.y;
 }
 
 function reachGrip(rig, side, shoulder, elbow, reload) {
@@ -141,10 +146,12 @@ export function animateRealisticSoldier(rig, state, dt) {
   const sitBack = -0.117 * crouch;
   const yaw = cycle * (0.063 + 0.11 * run);
   rig.belt.rotation.y = yaw;
+  rig.leftLeg.position.x = 0.109 * Math.cos(yaw);
+  rig.rightLeg.position.x = -rig.leftLeg.position.x;
   rig.leftLeg.position.z = -0.109 * Math.sin(yaw);
   rig.rightLeg.position.z = -rig.leftLeg.position.z;
   // A soft knee at rest, compression under load, highest in flight.
-  const bounce = -Math.cos(2 * state.animPhase - 1.08) * active * (0.012 + 0.025 * run);
+  const bounce = -Math.cos(2 * state.animPhase - 0.74) * active * (0.012 + 0.017 * run);
   const height = 0.029 - 0.385 * crouch + 0.005 * run + bounce - g.land;
   rig.visual.position.set(sway, Math.min(height,
     maxHeight(rig.leftLeg, g.leftBoot, sway, sitBack),

@@ -3,7 +3,8 @@ import * as THREE from '#three';
 export const EQUIPMENT = [
   { id: 'frag', name: 'Frag grenade', count: 'grenades' },
   { id: 'sticky', name: 'Sticky grenade', count: 'stickyGrenades' },
-  { id: 'fpv', name: 'FPV drone', count: 'fpvDrones' },
+  { id: 'fpv', name: 'FPV Quad', count: 'fpvDrones' },
+  { id: 'hex', name: 'FPV Hex', count: 'hexDrones' },
   { id: 'manpads', name: 'MANPADS', count: 'manpadsAmmo' },
 ];
 
@@ -247,12 +248,20 @@ export const SHOP_CONSUMABLES = [
   },
   {
     id: 'fpv_drone',
-    name: 'FPV Strike Drone (1x)',
-    description: 'Single-use 1st-person kamikaze drone [Q]. Massive blast; can be shot down.',
+    name: 'Standard FPV Quad (1x)',
+    description: 'Fast, agile quad [Q]. Wide blast against infantry and light vehicles.',
     cost: 275,
     apply(soldier) {
       soldier.fpvDrones = Math.min(2, (soldier.fpvDrones || 0) + 1);
     },
+  },
+  {
+    id: 'hex_drone',
+    name: 'Shaped Charge FPV Hex (1x)',
+    description: 'Slower six-rotor drone. Strike armor directly for maximum damage. Scroll to equip, LMB to launch.',
+    cost: 475,
+    canBuy: soldier => soldier.hexDrones < 2,
+    apply(soldier) { soldier.hexDrones++; },
   },
   {
     id: 'shield_potion',

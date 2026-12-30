@@ -1,6 +1,73 @@
 import { FallenSoldiers } from './FieldFigures.js';
 import * as THREE from '#three';
 
+// One indexed batch, recycled oldest first. Only sample terrain on impact.
+const CRATERS = 48, SECTORS = 16;
+const profile = [
+  // radius, raised lip, soil color, opacity
+  [0, 0, 0x1e1510, .98], [.49, 0, 0x392619, .96],
+  [.72, .045, 0x64452c, .96], [.81, .055, 0x997454, .91], [1, 0, 0x84684c, 0],
+];
+const vertices = SECTORS * profile.length;
+const indices = SECTORS * (profile.length - 1) * 6;
+
+export class BlastMarks {
+  constructor(scene) {
+    const geo = this.geo = new THREE.BufferGeometry();
+    const positions = new THREE.BufferAttribute(new Float32Array(CRATERS * vertices * 3), 3);
+    geo.setAttribute('position', positions.setUsage(THREE.DynamicDrawUsage));
+    const colors = new THREE.BufferAttribute(new Float32Array(CRATERS * vertices * 4), 4);
+    geo.setAttribute('color', colors);
+    const faces = [];
+    const tint = new THREE.Color();
+    for (let i = 0; i < positions.count; i++) {
+      const ring = Math.floor((i % vertices) / SECTORS);
+      const [, , color, opacity] = profile[ring];
+      tint.setHex(color).multiplyScalar(.75 + Math.random() * .5);
+      colors.setXYZW(i, tint.r, tint.g, tint.b, opacity);
+      if (!ring) continue;
+      const next = i + 1 - ((i + 1) % SECTORS === 0 ? SECTORS : 0);
+      faces.push(i, i - SECTORS, next, next, i - SECTORS, next - SECTORS);
+    }
+    geo.setIndex(faces);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true,
+      polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    }));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    this.clear();
+  }
+
+  clear() {
+    this.cursor = this.count = 0;
+    this.geo.setDrawRange(0, 0);
+  }
+
+  stamp(pos, blast, terrain, eye) {
+    if (!terrain || (eye && eye.distanceToSquared(pos) > 180 ** 2)) return;
+    const height = Math.max(0, pos.y - terrain.getHeight(pos.x, pos.z));
+    const radius = Math.min(5, .32 * blast - .58 * height);
+    if (radius < .38 || terrain.getSurfaceAt(pos) === 'water') return;
+    const attr = this.geo.attributes.position;
+    const start = this.cursor * vertices;
+    for (let i = 0; i < SECTORS; i++) {
+      const angle = i * 2 * Math.PI / SECTORS;
+      const r = radius * (.88 + Math.random() * .24);
+      for (let j = 0; j < profile.length; j++) {
+        const [scale, lip] = profile[j];
+        const x = pos.x + Math.cos(angle) * r * scale;
+        const z = pos.z + Math.sin(angle) * r * scale;
+        attr.setXYZ(start + j * SECTORS + i, x, terrain.getHeight(x, z) + .018 + lip * r, z);
+      }
+    }
+    attr.needsUpdate = true;
+    this.cursor = (this.cursor + 1) % CRATERS;
+    this.count = Math.min(this.count + 1, CRATERS);
+    this.geo.setDrawRange(0, indices * this.count);
+  }
+}
+
 const MAX_TRACERS = 200;
 const MAX_PARTICLES = 640;
 const MAX_FLASHES = 24;
@@ -29,6 +96,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class EffectsManager {
   constructor(scene) {
     this.scene = scene;
+    this.marks = new BlastMarks(scene);
     this.bodies = new FallenSoldiers(scene);
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
@@ -188,6 +256,7 @@ export class EffectsManager {
   }
 
   clear() {
+    this.marks.clear();
     this.bodies.clear();
     this._tracerLife.fill(0);
     this._tracerPositions.fill(0);
@@ -211,6 +280,7 @@ export class EffectsManager {
   setQuality(quality) {
     if (this._quality === quality) return;
     this._quality = quality;
+    if (quality === 'off') this.marks.clear();
     this._puffCursor = 0;
     if (quality === 'off') {
       for (const puff of this._puffs) puff.life = 0;
@@ -220,6 +290,7 @@ export class EffectsManager {
   }
 
   setAtmosphere(terrain) {
+    this.terrain = terrain;
     this._air = AIR[terrain.mapDef.groundStyle] ?? AIR.loam;
     const atmo = terrain.atmosphere;
     this._weatherKind = atmo?.weatherKind ?? 'rain';
@@ -252,6 +323,7 @@ export class EffectsManager {
   }
 
   updateWeather(dt, terrain, camera) {
+    this.eye = camera.position;
     if (this._quality === 'off' || this._weatherKind === 'clear' || this._weatherIntensity <= 0.02) {
       this._precipLines.visible = false;
       return;
@@ -349,7 +421,21 @@ export class EffectsManager {
     }
   }
 
-  spawnSurfaceEffect(pos, surface) {
+  spawnSurfaceEffect(pos, surface, bullet = false) {
+    if (bullet) {
+      const distanceSq = this.eye?.distanceToSquared(pos) ?? 0;
+      if (this._quality === 'off' || distanceSq > 145 ** 2) return;
+      if (distanceSq < 65 ** 2) {
+        const count = this._quality === 'full' ? 5 : 2;
+        for (let i = 0; i < count; i++) {
+          const speed = 2 + Math.random() * 3.6;
+          this._spawnParticle(pos.x, pos.y + .05, pos.z,
+            Math.random() * 4 - 2, speed, Math.random() * 4 - 2,
+            .11 + Math.random() * .16, speed / 10, 20,
+            SURFACE_DUST[surface] ?? (i % 2 ? 0x69462c : 0x977353));
+        }
+      }
+    }
     if (surface === 'metal') return;
     this._spawnPuff(pos, SURFACE_DUST[surface] ?? this._air.dust,
       surface === 'water' ? .32 : .43, .45, .32, surface === 'water' ? .95 : .56);
@@ -459,6 +545,7 @@ export class EffectsManager {
   }
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29) {
+    if (this._quality !== 'off') this.marks.stamp(pos, radius, this.terrain, this.eye);
     const isFlak = color === 0x334155;
     // Stage 1: blinding hot inner core flash
     const core = this._flashes[this._flashCursor];

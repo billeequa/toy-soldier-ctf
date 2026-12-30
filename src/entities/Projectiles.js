@@ -225,7 +225,11 @@ export class ProjectileManager {
         this._infantryImpact(hitPoint, surface, engine);
       }
     } else if (hitGround) {
-      if (infantryShot) this._infantryImpact(hitPoint, terrain.getSurfaceAt(hitPoint), engine);
+      const surface = terrain.getSurfaceAt(hitPoint);
+      if (surface === 'dirt' || surface === 'snow' || surface === 'sand') {
+        effects.spawnSurfaceEffect(hitPoint, surface, true);
+        if (infantryShot) engine.sound.playWorldImpact(surface, hitPoint, 0.25);
+      } else if (infantryShot) this._infantryImpact(hitPoint, surface, engine);
       else effects.spawnImpact(hitPoint, 0xd6d3c4, lightImpact ? 1 : 2);
     }
 
@@ -494,7 +498,7 @@ export class ProjectileManager {
       }
 
       if (!shouldExplode && e.explodeOnImpact) {
-        if (e.homingTarget && e.homingTarget.alive && (e.homingTarget.kind === 'delta_kamikaze' || e.homingTarget.kind === 'quad_fpv')) {
+        if (e.homingTarget && e.homingTarget.alive && (e.homingTarget.kind === 'delta_kamikaze' || e.homingTarget.kind === 'quad_fpv' || e.homingTarget.kind === 'hex_fpv')) {
           if (e.pos.distanceTo(e.homingTarget.position) < e.homingTarget.hitRadius + 1.8) {
             shouldExplode = true;
           }

@@ -20,7 +20,8 @@ function dampAngle(current, target, lambda, dt) {
  * Supports shootable, remote-piloted strike drones (operator stays physically
  * in place — e.g. inside the open hangar Pilot Shack — and remains vulnerable!):
  *  1. `quad_fpv`: Single-use handheld quadcopter FPV strike drone ([Q] from shop)
- *  2. `delta_kamikaze`: Shahed/Geran-style FPV delta-wing pusher-prop kamikaze drone (Pilot Shack)
+ *  2. `hex_fpv`: Heavy shaped-charge hexcopter (inventory)
+ *  3. `delta_kamikaze`: Shahed/Geran-style FPV delta-wing pusher-prop kamikaze drone (Pilot Shack)
  */
 export class DroneManager {
   constructor(scene) {
@@ -28,7 +29,7 @@ export class DroneManager {
     this.drones = [];
     this.deltaCooldown = { blue: 0, red: 0 };
 
-    // Shared quadcopter geometries & materials (zero GPU leaks!)
+    // Shared multicopter geometries & materials (zero GPU leaks!)
     this._armGeo = new THREE.BoxGeometry(0.92, 0.04, 0.07);
     this._bodyGeo = new THREE.BoxGeometry(0.28, 0.14, 0.36);
     this._warheadGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.38, 8).rotateX(Math.PI / 2);
@@ -42,7 +43,7 @@ export class DroneManager {
     this._redLedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   }
 
-  launchDrone(operator, yaw, pitch, isBotControlled = false) {
+  launchDrone(operator, yaw, pitch, isBotControlled = false, hex = false) {
     if (!operator || !operator.alive || operator.activeDrone) return null;
 
     const startPos = operator.getEyeWorldPosition(new THREE.Vector3());
@@ -51,10 +52,6 @@ export class DroneManager {
     startPos.z += Math.cos(yaw) * 1.3;
 
     const group = new THREE.Group();
-    const arm1 = new THREE.Mesh(this._armGeo, this._frameMat);
-    arm1.rotation.y = Math.PI / 4;
-    const arm2 = new THREE.Mesh(this._armGeo, this._frameMat);
-    arm2.rotation.y = -Math.PI / 4;
     const body = new THREE.Mesh(this._bodyGeo, this._frameMat);
     const warhead = new THREE.Mesh(this._warheadGeo, this._warheadMat);
     warhead.position.set(0, -0.12, 0.04);
@@ -62,19 +59,34 @@ export class DroneManager {
     led.position.set(0, 0.12, 0);
 
     const rotors = [];
-    for (const [rx, rz] of [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]]) {
+    const count = hex ? 6 : 4;
+    const span = hex ? 0.59 : 0.46;
+    if (hex) {
+      body.scale.set(1.3, 1.25, 1.2);
+      warhead.scale.set(1.65, 1.65, 1.4);
+      warhead.position.y = -0.20;
+    }
+    for (let i = 0; i < count; i++) {
+      const angle = (i + 0.5) * 2 * Math.PI / count;
+      if (i < count / 2) {
+        const arm = new THREE.Mesh(this._armGeo, this._frameMat);
+        arm.rotation.y = -angle;
+        arm.scale.x = span / 0.46;
+        group.add(arm);
+      }
+      const rx = span * Math.cos(angle), rz = span * Math.sin(angle);
       const r = new THREE.Mesh(this._rotorGeo, this._rotorMat);
       r.position.set(rx, 0.05, rz);
       group.add(r);
       rotors.push(r);
     }
 
-    group.add(arm1, arm2, body, warhead, led);
+    group.add(body, warhead, led);
     group.position.copy(startPos);
     this.scene.add(group);
 
     const drone = {
-      kind: 'quad_fpv',
+      kind: hex ? 'hex_fpv' : 'quad_fpv',
       operator,
       team: operator.team,
       isBotControlled,
@@ -99,6 +111,7 @@ export class DroneManager {
       botTarget: null,
     };
 
+    if (hex) drone.velocity.multiplyScalar(0.7);
     operator.activeDrone = drone;
     this.drones.push(drone);
     return drone;
@@ -284,10 +297,11 @@ export class DroneManager {
 
     if (warheadDetonated) {
       const isDelta = drone.kind === 'delta_kamikaze';
-      const blastRadius = isDelta ? 13.5 : 10.5;
+      const hex = drone.kind === 'hex_fpv';
+      const blastRadius = isDelta ? 13.5 : hex ? 7 : 10.5;
       const blastDamage = isDelta ? 165 : 122;
       const vehDamage = isDelta ? 340 : blastDamage * 1.35;
-      const label = isDelta ? 'Delta Kamikaze Drone' : 'FPV Strike Drone';
+      const label = isDelta ? 'Delta Kamikaze Drone' : hex ? 'Shaped Charge FPV' : 'FPV Quad';
 
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
       engine.sound.playWorldExplosion(drone.position, isDelta ? 0.78 : 0.55, 195);
@@ -320,7 +334,9 @@ export class DroneManager {
         if (dist <= blastRadius + v.hitRadius) {
           if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
-          v.takeDamage(vehDamage * blastDamageFactor(falloff), drone.operator, label, engine, true, isDelta);
+          const direct = hex && dist <= v.hitRadius + drone.hitRadius * 0.7;
+          const damage = direct ? 610 : vehDamage * blastDamageFactor(falloff);
+          v.takeDamage(damage, drone.operator, label, engine, true, isDelta || direct);
         }
       }
     } else {
@@ -396,13 +412,15 @@ export class DroneManager {
         d.velocity.y = damp(d.velocity.y, desiredVy, 4.2, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, 4.2, dt);
       } else {
-        const cruiseSpeed = d.isBotControlled ? 24 : 30;
+        const heavy = d.kind === 'hex_fpv';
+        const response = heavy ? 3.6 : 5.2;
+        const cruiseSpeed = heavy ? 21 : d.isBotControlled ? 24 : 30;
         const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
         const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
-        const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * 16;
-        d.velocity.x = damp(d.velocity.x, desiredVx, 5.2, dt);
-        d.velocity.y = damp(d.velocity.y, desiredVy, 5.2, dt);
-        d.velocity.z = damp(d.velocity.z, desiredVz, 5.2, dt);
+        const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * (heavy ? 11 : 16);
+        d.velocity.x = damp(d.velocity.x, desiredVx, response, dt);
+        d.velocity.y = damp(d.velocity.y, desiredVy, response, dt);
+        d.velocity.z = damp(d.velocity.z, desiredVz, response, dt);
       }
 
       previous.copy(d.position);

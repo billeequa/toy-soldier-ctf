@@ -1,3 +1,6 @@
+import * as THREE from '#three';
+import { CHARACTER_MODELS } from '../src/registries/characterModels.js';
+import { EffectsManager } from '../src/world/Effects.js';
 import { statSync } from 'node:fs';
 import { FallenSoldiers } from '../src/world/FieldFigures.js';
 import { MusicPlayer, ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
@@ -617,4 +620,99 @@ test('MANPADS needs continuous aim, launches a physical missile and reacts to fl
   for (let i = 0; i < 45; i++) sim.projectiles.update(DT, sim);
   assert.ok(heli.armor < armor);
   assert.equal(p.manpadsAmmo, 0);
+});
+
+test('hex inventory, flight and direct vs splash armor damage', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team !== p.team);
+  p.points = 2000;
+  assert.ok(p.buyConsumable('fpv_drone'));
+  assert.ok(p.buyConsumable('hex_drone'));
+  assert.ok(p.buyConsumable('hex_drone'));
+  assert.equal(p.buyConsumable('hex_drone'), false);
+  for (let i = 0; i < 20 && p.equippedGearId !== 'hex'; i++) p.cycleWeapon(1);
+  assert.equal(p.equippedGearId, 'hex');
+  advance(sim, 1, { buttons: [0] });
+  const hex = p.activeDrone;
+  assert.equal(hex.rotors.length, 6);
+  assert.equal(p.fpvDrones, 1);
+  assert.equal(p.hexDrones, 1);
+  hex.position.y += 40;
+  hex.pitch = 0;
+  for (let i = 0; i < 60; i++) {
+    hex.inputForward = 1;
+    sim.drones.update(DT, sim);
+  }
+  assert.ok(Math.abs(hex.velocity.length() - 21) < .1);
+  hex.position.copy(tank.getCenter());
+  hex.position.y += tank.hitRadius + 1;
+  sim.drones.detonateDrone(hex, sim);
+  assert.equal(tank.hp, tank.maxHp);
+  assert.ok(tank.armor < tank.maxArmor);
+  tank.armor = tank.maxArmor;
+  sim._useInfantryEquipment('hex');
+  p.activeDrone.position.copy(tank.getCenter());
+  sim.drones.detonateDrone(p.activeDrone, sim);
+  assert.equal(tank.armor, 0);
+  assert.equal(tank.hp, 65);
+});
+
+test('sprint rig reaches both ankle targets and extends each thigh behind the hip', () => {
+  const model = CHARACTER_MODELS.soldier;
+  const rig = model.buildRig({ primary: 1, dark: 1, accent: 1 });
+  const state = { animPhase: 0, pitch: 0, velY: 0, onGround: true,
+    sprinting: true, moveRatio: 1.4, localForward: 1.4 };
+  const extended = new Set(), planted = new Set();
+  for (let i = 0; i < 240; i++) {
+    model.motionProfile.animate(rig, state, 1 / 120);
+    if (i < 120) continue;
+    rig.root.updateMatrixWorld(true);
+    for (const side of ['left', 'right']) {
+      const ankle = rig[side + 'Foot'].getWorldPosition(new THREE.Vector3());
+      assert.ok(ankle.distanceTo(rig.gait[side + 'Boot'].pos) < .001);
+      assert.ok(ankle.y >= .092);
+      if (ankle.y < .094) planted.add(side);
+      if (rig[side + 'Leg'].rotation.x > .15) extended.add(side);
+      assert.ok(rig[side + 'Knee'].rotation.x > 0);
+    }
+  }
+  assert.equal(planted.size, 2);
+  assert.equal(extended.size, 2);
+});
+
+test('ground effects recycle buffers, skip airbursts and simplify distant hits', t => {
+  const scene = new THREE.Scene();
+  const old = globalThis.document;
+  t.after(() => { if (old) globalThis.document = old; else delete globalThis.document; });
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
+  }) }) };
+  const fx = new EffectsManager(scene);
+  const terrain = { getHeight: x => x * .1, getSurfaceAt: () => 'dirt', mapDef: {} };
+  fx.setAtmosphere(terrain);
+  fx.eye = new THREE.Vector3();
+  const pos = new THREE.Vector3(0, 20, 0);
+  fx.spawnExplosion(pos, 8);
+  assert.equal(fx.marks.count, 0);
+  pos.set(0, 0, 0);
+  const size = scene.children.length;
+  const buffer = fx._pPos;
+  for (let i = 0; i < 10000; i++) fx.spawnSurfaceEffect(pos, 'dirt', true);
+  for (let i = 0; i < 100; i++) fx.spawnExplosion(pos, 8);
+  fx.update(.016);
+  assert.equal(fx.marks.count, 48);
+  assert.equal(scene.children.length, size);
+  assert.equal(fx._pPos, buffer);
+  const cursor = fx._pCursor, puff = fx._puffCursor;
+  pos.z = 90;
+  fx.spawnSurfaceEffect(pos, 'dirt', true);
+  assert.equal(fx._pCursor, cursor);
+  assert.notEqual(fx._puffCursor, puff);
+  pos.z = 200;
+  const distant = fx._puffCursor;
+  fx.spawnSurfaceEffect(pos, 'dirt', true);
+  assert.equal(fx._puffCursor, distant);
+  fx.clear();
+  assert.equal(fx.marks.geo.drawRange.count, 0);
 });
