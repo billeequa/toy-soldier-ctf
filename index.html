@@ -23,8 +23,9 @@
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
       <div class="menu-card menu-card-home" id="menu-card">
-        <div class="menu-brand">
-          <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
+        <div class="menu-brand" id="menu-brand">
+          <h1 class="menu-title" id="menu-title">TOY SOLDIER <span>CTF</span></h1>
+          <p class="pause-match-meta hidden" id="pause-match-meta"></p>
         </div>
 
         <div id="profile-row">
@@ -54,12 +55,16 @@
           <p id="network-menu-error" role="alert" class="network-error"></p>
         </section>
 
-        <!-- Home View: Big PLAY & Big SETTINGS -->
+        <!-- Home / Pause View -->
         <div id="menu-home" class="menu-home">
           <div class="menu-home-actions" id="menu-home-actions">
             <button id="btn-resume" type="button" class="btn-hero btn-hero-resume hidden">RESUME</button>
             <button id="btn-open-play" type="button" class="btn-primary btn-hero btn-hero-play">PLAY</button>
             <button id="btn-settings" type="button" class="btn-secondary btn-hero btn-hero-settings">&#9881; SETTINGS</button>
+          </div>
+          <div class="pause-secondary-row hidden" id="pause-quick-actions">
+            <button id="btn-pause-restart" type="button" class="btn-secondary btn-pause-util">&#8635; Restart</button>
+            <button id="btn-pause-quit" type="button" class="btn-secondary btn-pause-util btn-danger-soft">&larr; Main Menu</button>
           </div>
           <div class="menu-home-footer">
             <button id="btn-open-controls" type="button" class="btn-small">Controls</button>
@@ -195,28 +200,55 @@
         <!-- Clean Controls View -->
         <div id="controls-panel" class="controls-view hidden">
           <div class="wizard-topbar">
-            <button id="btn-controls-back" type="button" class="btn-small">&larr; Menu</button>
+            <button id="btn-controls-back" type="button" class="btn-small">&larr; Back</button>
             <h2 class="wizard-heading" style="margin:0">Controls</h2>
             <span></span>
           </div>
-          <div class="controls-strip">
-            <div><kbd>WASD</kbd> Move / Drive / Steer</div>
-            <div><kbd>Shift</kbd> Sprint / Heli A2A</div>
-            <div><kbd>Ctrl / C</kbd> Crouch / Slide / Heli Down / Tank Cam</div>
-            <div><kbd>N</kbd> Thermal Goggles (Night)</div>
-            <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
-            <div><kbd>V</kbd> Heli FLIR Camera</div>
-            <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
-            <div><kbd>R</kbd> Reload / Helicopter Flares</div>
-            <div><kbd>Scroll</kbd> Select weapon or equipment</div>
-            <div><kbd>LMB</kbd> Fire / Launch SAM</div>
-            <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
-            <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
-            <div><kbd>8</kbd> Follow &bull; <kbd>9</kbd> Defend &bull; <kbd>0</kbd> Capture</div>
-            <div><kbd>Y</kbd> Equip MANPADS</div>
-            <div><kbd>E</kbd> Enter / Exit / Armory Store</div>
-            <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
-            <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
+          <div class="controls-groups">
+            <div class="controls-group">
+              <h3>Infantry &amp; Combat</h3>
+              <div class="controls-list">
+                <div><kbd>WASD</kbd> Move</div>
+                <div><kbd>Space</kbd> Jump / Cut Chute</div>
+                <div><kbd>Shift</kbd> Sprint</div>
+                <div><kbd>Ctrl / C</kbd> Crouch / Slide</div>
+                <div><kbd>LMB</kbd> Fire / Use Gear</div>
+                <div><kbd>RMB</kbd> Aim / Sniper Scope</div>
+                <div><kbd>R</kbd> Reload</div>
+                <div><kbd>Scroll / 1-7</kbd> Switch Weapon</div>
+                <div><kbd>G</kbd> Frag Grenade</div>
+                <div><kbd>X</kbd> Sticky Grenade</div>
+                <div><kbd>Y</kbd> MANPADS AA</div>
+                <div><kbd>N</kbd> Thermal Goggles</div>
+              </div>
+            </div>
+            <div class="controls-group">
+              <h3>Vehicles &amp; Aircraft</h3>
+              <div class="controls-list">
+                <div><kbd>E</kbd> Enter / Exit / Armory</div>
+                <div><kbd>F</kbd> Switch Seat / Hangar</div>
+                <div><kbd>Space / Ctrl</kbd> Heli Altitude</div>
+                <div><kbd>V</kbd> Heli FLIR Camera</div>
+                <div><kbd>H</kbd> Heli Hover / Orbit</div>
+                <div><kbd>Shift</kbd> Heli A2A Missiles</div>
+                <div><kbd>RMB</kbd> Heli Rockets / Stores</div>
+                <div><kbd>R</kbd> Helicopter Flares</div>
+                <div><kbd>Ctrl</kbd> Recenter Tank Cam</div>
+              </div>
+            </div>
+            <div class="controls-group">
+              <h3>Squad &amp; Menus</h3>
+              <div class="controls-list">
+                <div><kbd>B</kbd> Armory Shop</div>
+                <div><kbd>Tab</kbd> Battlefield Map</div>
+                <div><kbd>K</kbd> Scoreboard</div>
+                <div><kbd>8</kbd> Squad: Follow</div>
+                <div><kbd>9</kbd> Squad: Defend</div>
+                <div><kbd>0</kbd> Squad: Capture</div>
+                <div><kbd>Esc</kbd> Pause / Back</div>
+                <div><kbd>F10</kbd> Fullscreen</div>
+              </div>
+            </div>
           </div>
         </div>
 

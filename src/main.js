@@ -48,8 +48,13 @@ const fullscreenStatus = document.getElementById('fullscreen-status');
 let fullscreenStatusTimer;
 const menuOverlay = document.getElementById('menu-overlay');
 const menuCard = document.getElementById('menu-card');
+const menuTitle = document.getElementById('menu-title');
+const pauseMatchMeta = document.getElementById('pause-match-meta');
 const menuHome = document.getElementById('menu-home');
 const menuHomeActions = document.getElementById('menu-home-actions');
+const pauseQuickActions = document.getElementById('pause-quick-actions');
+const btnPauseRestart = document.getElementById('btn-pause-restart');
+const btnPauseQuit = document.getElementById('btn-pause-quit');
 const playWizard = document.getElementById('play-wizard');
 const controlsPanel = document.getElementById('controls-panel');
 const optionsPanel = document.getElementById('options-panel');
@@ -93,6 +98,34 @@ function updateLaunchLabel() {
   }
 }
 
+function syncPauseChrome() {
+  const isRemote = Boolean(engine.remote || connecting);
+  const isPausedSolo = Boolean(engine.running && !isRemote);
+  const isPausedAny = Boolean(engine.running || isRemote);
+  menuCard.classList.toggle('is-paused', isPausedAny);
+  if (isPausedSolo) {
+    menuTitle.innerHTML = 'GAME <span>PAUSED</span>';
+    const mapName = engine.terrain?.mapDef?.name ?? getMap(selectedMapId).name;
+    const mode = listGameModes().find((m) => m.id === (engine.selectedModeId || selectedModeId));
+    const size = engine.teamSize || teamSizeInput?.value || 5;
+    pauseMatchMeta.textContent = `${mapName} · ${mode?.name ?? ''} · ${size}v${size}`;
+    pauseMatchMeta.classList.remove('hidden');
+  } else if (isRemote) {
+    menuTitle.innerHTML = 'MULTIPLAYER <span>LOBBY</span>';
+    pauseMatchMeta.classList.add('hidden');
+  } else {
+    menuTitle.innerHTML = 'TOY SOLDIER <span>CTF</span>';
+    pauseMatchMeta.classList.add('hidden');
+  }
+  const profileEl = document.getElementById('profile-row');
+  if (profileEl) profileEl.classList.toggle('hidden', isPausedAny || menuView !== 'home');
+  if (pauseQuickActions) pauseQuickActions.classList.toggle('hidden', !isPausedSolo);
+  btnOpenPlay.classList.toggle('btn-hero-play', !isPausedAny);
+  btnOpenPlay.classList.toggle('btn-primary', !isPausedAny);
+  btnOpenPlay.classList.toggle('btn-secondary', isPausedAny);
+  btnOpenPlay.classList.toggle('btn-hero-secondary', isPausedAny);
+}
+
 function showMenuView(view, step = 'mode') {
   menuView = view;
   menuHome.classList.toggle('hidden', view !== 'home');
@@ -105,15 +138,20 @@ function showMenuView(view, step = 'mode') {
     btnToggleOptions.textContent = 'Match options ▾';
   }
   if (view === 'wizard') setWizardStep(step);
+  syncPauseChrome();
 }
 
+const STEP_ORDER = ['mode', 'multiplayer', 'map'];
 function setWizardStep(step) {
   wizardStep = step;
+  const activeIdx = STEP_ORDER.indexOf(step);
   for (const [key, pane] of Object.entries(wizardPanes)) {
     pane.classList.toggle('hidden', key !== step);
   }
   for (const btn of wizardStepBtns) {
+    const idx = STEP_ORDER.indexOf(btn.dataset.step);
     btn.classList.toggle('active', btn.dataset.step === step);
+    btn.classList.toggle('completed', idx >= 0 && idx < activeIdx);
   }
   updateLaunchLabel();
 }
@@ -197,6 +235,10 @@ const engine = new GameEngine(canvas, {
     updateLaunchLabel();
     btnOpenPlay.textContent = engine.running ? 'CHANGE MATCH' : 'PLAY';
     if (engine.remote) { btnResume.textContent = 'ENTER MATCH'; } else { btnResume.textContent = 'RESUME'; }
+    syncPauseChrome();
+    if (paused && engine.running && !engine.remote) {
+      requestAnimationFrame(() => btnResume.focus?.({ preventScroll: true }));
+    }
   },
   onShopChange(open) {
     shopOverlay.classList.toggle('hidden', !open);
@@ -233,6 +275,12 @@ function closeSettings() {
 btnSettings.addEventListener('click', openSettings);
 btnSettingsClose.addEventListener('click', closeSettings);
 btnSettingsDone.addEventListener('click', closeSettings);
+settingsOverlay.addEventListener('click', (e) => {
+  if (e.target === settingsOverlay) closeSettings();
+});
+shopOverlay.addEventListener('click', (e) => {
+  if (e.target === shopOverlay && engine.shopOpen) engine.toggleShop(false);
+});
 
 function updateFullscreenButtons() {
   const active = document.fullscreenElement === gameRoot;
@@ -269,6 +317,12 @@ window.addEventListener('keydown', (e) => {
       document.activeElement?.blur?.();
       engine.deployFromShop();
     }
+  } else if ((e.code === 'Space' || e.code === 'Enter') && engine.deployment && !engine.shopOpen && !engine.paused && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    const deployBtn = document.getElementById('btn-deploy');
+    if (deployBtn && !deployBtn.disabled && document.activeElement?.tagName !== 'BUTTON') {
+      e.preventDefault();
+      if (!e.repeat) engine.deployPlayer();
+    }
   } else if (e.code === 'F10' && document.fullscreenEnabled && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     if (!e.repeat) toggleFullscreen();
@@ -278,6 +332,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Escape' && engine.battlefieldMapOpen) {
     e.preventDefault();
     engine.setBattlefieldMapOpen(false);
+  } else if (e.code === 'Escape' && engine.shopOpen) {
+    e.preventDefault();
+    engine.toggleShop(false);
+  } else if (e.code === 'Escape' && engine.loadoutHelicopter) {
+    e.preventDefault();
+    engine.closeHangarLoadout();
   } else if (e.code === 'Escape' && !settingsOverlay.classList.contains('hidden')) {
     e.preventDefault();
     closeSettings();
@@ -287,9 +347,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Escape' && !menuOverlay.classList.contains('hidden') && menuView !== 'home') {
     e.preventDefault();
     if (menuView === 'controls') showMenuView('home');
-    else if (wizardStep === 'map') setWizardStep('multiplayer');
+    else if (wizardStep === 'map') setWizardStep(engine.remote ? 'mode' : 'multiplayer');
     else if (wizardStep === 'multiplayer') setWizardStep('mode');
     else showMenuView('home');
+  } else if (e.code === 'Escape' && !menuOverlay.classList.contains('hidden') && menuView === 'home' && engine.running && engine.paused && !engine.remote) {
+    e.preventDefault();
+    if (!e.repeat) engine.setPaused(false);
   }
 });
 
@@ -649,7 +712,11 @@ btnPlay.addEventListener('click', () => {
     engine.remote.hostAction('restart', { options: { ...saveMatchOptions(), modeId: selectedModeId, mapId: selectedMapId } });
     return;
   }
-  if (!checkName(playerName)) return;
+  if (!validName(playerName.value)) {
+    showMenuView('home');
+    checkName(playerName);
+    return;
+  }
   if (selectedMultiplayer === 'host') {
     rememberName(playerName.value);
     openConnection('host');
@@ -680,6 +747,35 @@ btnResume.addEventListener('click', () => {
   engine.setPaused(false);
 });
 
+function returnToMainMenu() {
+  if (engine.remote) { engine.remote.close(); return; }
+  engine.returnToMenu();
+  victoryOverlay.classList.add('hidden');
+  settingsOverlay.classList.add('hidden');
+  menuOverlay.classList.remove('hidden');
+  btnResume.classList.add('hidden');
+  selectedMultiplayer = 'solo';
+  updateLaunchLabel();
+  btnOpenPlay.textContent = 'PLAY';
+  showMenuView('home');
+}
+
+btnPauseRestart?.addEventListener('click', () => {
+  if (engine.remote) return;
+  menuOverlay.classList.add('hidden');
+  settingsOverlay.classList.add('hidden');
+  victoryOverlay.classList.add('hidden');
+  shopOverlay.classList.add('hidden');
+  engine.startMatch({
+    username: playerName.value.trim(),
+    ...saveMatchOptions(),
+    modeId: engine.selectedModeId || selectedModeId,
+    mapId: engine.terrain?.mapDef?.id || selectedMapId,
+  });
+});
+
+btnPauseQuit?.addEventListener('click', returnToMainMenu);
+
 btnRematch.addEventListener('click', () => {
   if (engine.remote) {
     engine.remote.hostAction('restart', { options: engine.remote.lastState.options });
@@ -694,18 +790,7 @@ btnRematch.addEventListener('click', () => {
   });
 });
 
-btnBackMenu.addEventListener('click', () => {
-  if (engine.remote) { engine.remote.close(); return; }
-  engine.returnToMenu();
-  victoryOverlay.classList.add('hidden');
-  settingsOverlay.classList.add('hidden');
-  menuOverlay.classList.remove('hidden');
-  showMenuView('home');
-  btnResume.classList.add('hidden');
-  selectedMultiplayer = 'solo';
-  updateLaunchLabel();
-  btnOpenPlay.textContent = 'PLAY';
-});
+btnBackMenu.addEventListener('click', returnToMainMenu);
 
 btnOpenShop.addEventListener('click', () => engine.toggleShop(true));
 btnCloseShop.addEventListener('click', () => engine.toggleShop(false));
