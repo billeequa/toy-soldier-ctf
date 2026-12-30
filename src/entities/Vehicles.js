@@ -290,17 +290,45 @@ export class BaseVehicle {
     this.armor = 0;
     this.mesh.visible = false;
 
-    engine.terrain.craters.dig(this.getCenter(), 9.2);
-    const heavy = this.type === 'tank' || this.type === 'helicopter';
-    engine.effects.spawnExplosion(this.getCenter(), heavy ? 13 : 9.2, 0xf97316, this.type);
-    engine.sound.playWorldExplosion(this.position, 0.58, 166);
+    const center = this.getCenter();
+    const isTank = this.type === 'tank';
+    const heavy = isTank || this.type === 'helicopter';
+    engine.terrain.craters.dig(center, isTank ? 11.5 : 9.2);
+    engine.effects.spawnExplosion(center, isTank ? 16 : heavy ? 13 : 9.2, 0xff6b1a, this.type);
+    if (isTank) {
+      // Secondary ammo-rack turret cook-off fireball & shockwave
+      const cookoff = center.clone();
+      cookoff.y += 1.9;
+      engine.effects.spawnExplosion(cookoff, 11.5, 0xfff099, 'tank');
+      engine.sound.playWorldExplosion(this.position, 0.92, 240);
+      if (engine.player) {
+        const d = this.position.distanceTo(engine.player.position);
+        if (d < 55) engine.cameraRig.addShake(0.95 * (1 - d / 55));
+      }
+      // Tank cook-off explosion damages nearby soldiers & vehicles
+      const blastR = 11.5;
+      for (const s of engine.soldiers) {
+        if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
+        if (this.occupants.includes(s)) continue;
+        const sc = new THREE.Vector3(s.position.x, s.position.y + 0.9, s.position.z);
+        const dist = sc.distanceTo(center);
+        if (dist <= blastR && !engine.terrain.structureBetween(center, sc)) {
+          const f = 1 - (dist / blastR) * 0.72;
+          const kb = sc.sub(center).normalize().multiplyScalar(13 * f);
+          kb.y = Math.max(kb.y, 7 * f);
+          s.takeDamage(110 * f, attacker, 'Tank Explosion', kb, engine);
+        }
+      }
+    } else {
+      engine.sound.playWorldExplosion(this.position, 0.58, 166);
+    }
 
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i];
       if (!occ) continue;
       this.removeOccupant(occ, engine);
       // Helicopter destruction lets you survive & parachute down with heavy damage instead of guaranteed instakill!
-      const blastDmg = this.type === 'helicopter' ? 45 : 65;
+      const blastDmg = this.type === 'helicopter' ? 45 : isTank ? 85 : 65;
       occ.takeDamage(blastDmg, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 6, 0), engine);
     }
 
@@ -608,14 +636,21 @@ export class PickupVehicle extends BaseVehicle {
       weaponName: 'Pickup Roadkill',
     });
 
-    // Gravity, crest jumping, suspension & buoyant floating in deep water (all non-tank vehicles float!)
-    const groundY = terrain.getHeight(this.position.x, this.position.z);
-    const newDepth = waterY !== null ? Math.max(0, waterY - groundY) : 0;
+    // Gravity, crest jumping, suspension & buoyant floating in deep water (sample 4 wheel hubs so tires never sink!)
+    const rightX = -moveZ;
+    const rightZ = moveX;
+    const cH = terrain.getHeight(this.position.x, this.position.z);
+    const flH = terrain.getHeight(this.position.x + moveX * 1.55 + rightX * 1.0, this.position.z + moveZ * 1.55 + rightZ * 1.0);
+    const frH = terrain.getHeight(this.position.x + moveX * 1.55 - rightX * 1.0, this.position.z + moveZ * 1.55 - rightZ * 1.0);
+    const rlH = terrain.getHeight(this.position.x - moveX * 1.60 + rightX * 1.0, this.position.z - moveZ * 1.60 + rightZ * 1.0);
+    const rrH = terrain.getHeight(this.position.x - moveX * 1.60 - rightX * 1.0, this.position.z - moveZ * 1.60 - rightZ * 1.0);
+    const wheelFloor = Math.max(cH, (flH + frH + rlH + rrH) * 0.25 * 0.55 + Math.max(flH, frH, rlH, rrH) * 0.45);
+    const newDepth = waterY !== null ? Math.max(0, waterY - cH) : 0;
     const floatY = waterY !== null ? waterY - 0.52 + Math.sin(this.bobPhase) * 0.09 : -Infinity;
     this.floating = waterY !== null && newDepth >= this.maxWaterDepth;
-    const supportY = this.floating ? Math.max(groundY + 0.04, floatY) : groundY + 0.04;
+    const supportY = this.floating ? Math.max(wheelFloor + 0.14, floatY) : wheelFloor + 0.14;
 
-    const slopeVy = (groundY - prevGroundY) / Math.max(0.008, dt);
+    const slopeVy = (wheelFloor - prevGroundY) / Math.max(0.008, dt);
     if (this.grounded && !this.floating && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
       this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.18, 18, dt);
     }
@@ -651,11 +686,11 @@ export class PickupVehicle extends BaseVehicle {
             }
           }
         } else {
-          const spring = (supportY - this.position.y) * 44 - this.verticalVelocity * 9.5;
+          const spring = (supportY - this.position.y) * 48 - this.verticalVelocity * 10.0;
           this.verticalVelocity += spring * sub;
           this.position.y += this.verticalVelocity * sub;
-          if (this.position.y < supportY - 0.25) {
-            this.position.y = supportY - 0.25;
+          if (this.position.y < supportY - 0.04) {
+            this.position.y = supportY - 0.04;
             if (this.verticalVelocity < 0) this.verticalVelocity = 0;
           }
         }

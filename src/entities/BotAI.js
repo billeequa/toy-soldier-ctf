@@ -32,6 +32,9 @@ export class BotAI {
     this.flankWidth = 10 + (soldier.id % 4) * 5.5;
     this.creativityTimer = 8 + Math.random() * 10;
     this.preferredStandOff = this.tactic === 'marksman' ? 30 : this.tactic === 'antitank' ? 24 : this.tactic === 'flanker' ? 17 : 14;
+    this.vehicleSkipTimer = 0;
+    this.idleTimer = 0;
+    this.lastProgressPos = new THREE.Vector3();
     this.path = [];
     this.pathGoal = new THREE.Vector3(Infinity, 0, Infinity);
     this.pathTimer = 0;
@@ -65,6 +68,7 @@ export class BotAI {
     this.thinkTimer -= dt;
     this.shopTimer -= dt;
     this.droneLaunchCooldown -= dt;
+    this.vehicleSkipTimer = Math.max(0, this.vehicleSkipTimer - dt);
     this.creativityTimer -= dt;
     if (this.creativityTimer <= 0) {
       // Periodically rotate flank angle/lane so bots creatively probe different routes instead of swamping one lane
@@ -99,18 +103,10 @@ export class BotAI {
       const deltaReady = Boolean(airfield && engine.drones.deltaCooldown[s.team] <= 0);
       if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.35))) {
         const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
-        if (launched) {
-          if (s.team === 'red' && engine.player) {
-            engine.hud.showBanner('⚠ FIXED-WING DRONE INBOUND', 3.0, 'drone');
-          }
-          return;
-        }
+        if (launched) return;
       }
       if (s.team === 'red' || Math.random() < 0.35) {
         engine.drones.launchDrone(s, s.yaw, 0.25, true);
-        if (s.team === 'red' && engine.player) {
-          engine.hud.showBanner('⚠ ENEMY FPV DRONE INBOUND', 2.6, 'drone');
-        }
         return;
       }
     }
@@ -169,8 +165,8 @@ export class BotAI {
       return;
     }
 
-    // Consider boarding a friendly vehicle (Heli, AA Truck/Trailer, Gunboat, or Jeep!)
-    if (!s.carryingFlag && !ordered) {
+    // Consider boarding a friendly vehicle (only the closest 1-2 bots per vehicle — never swamp or stall!)
+    if (!s.carryingFlag && !ordered && this.vehicleSkipTimer <= 0) {
       const action = this._considerVehicles(engine);
       if (action) {
         const targetPos = action.veh.position;
@@ -179,8 +175,27 @@ export class BotAI {
           action.veh.addOccupant(s, action.preferDriver);
           return;
         }
-        this._moveToward(dt, targetPos, engine, true);
+        this._moveToward(dt, targetPos, engine, true, action.veh.type === 'gunboat');
         return;
+      }
+    }
+
+    // Anti-idle watchdog: if a foot bot is not shooting and barely moved for 2s, break free and push!
+    const movedSinceCheck = Math.hypot(s.position.x - this.lastProgressPos.x, s.position.z - this.lastProgressPos.z);
+    if (movedSinceCheck > 1.2 || this.targetEnemy?.alive) {
+      this.lastProgressPos.copy(s.position);
+      this.idleTimer = 0;
+    } else {
+      this.idleTimer += dt;
+      if (this.idleTimer > 2.0) {
+        this.idleTimer = 0;
+        this.lastProgressPos.copy(s.position);
+        this.path.length = 0;
+        this.pathTimer = 0;
+        this.cover = null;
+        this.vehicleSkipTimer = 6.0;
+        this.flankSign = this.flankSign === 0 ? (Math.random() < 0.5 ? -1 : 1) : -this.flankSign;
+        this._pickObjective(engine);
       }
     }
 
@@ -640,6 +655,18 @@ export class BotAI {
       );
       if (helicopter) return { veh: helicopter, preferDriver: true };
     }
+    const isClosestCrewCandidate = (veh, maxCandidates = 1) => {
+      const myDistSq = s.position.distanceToSquared(veh.position);
+      let closer = 0;
+      for (const b of engine.bots) {
+        if (b === this || !b.soldier.alive || b.soldier.team !== s.team || b.soldier.vehicle) continue;
+        if (b.soldier.position.distanceToSquared(veh.position) < myDistSq) {
+          if (++closer >= maxCandidates) return false;
+        }
+      }
+      return true;
+    };
+
     for (const v of engine.vehicles) {
       if (!v.alive || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
 
@@ -650,12 +677,12 @@ export class BotAI {
       // Priority 1: Player is in the back of a Jeep or Gunboat waiting for a driver!
       if (v.type === 'jeep' || v.type === 'gunboat') {
         const playerGunner = v.occupants.some((o, idx) => idx > 0 && o && o.isPlayer && o.team === s.team);
-        if (playerGunner && !v.occupants[0] && s.position.distanceTo(v.position) < 65) {
+        if (playerGunner && !v.occupants[0] && s.position.distanceTo(v.position) < 65 && isClosestCrewCandidate(v, 1)) {
           return { veh: v, preferDriver: true };
         }
         // Or friendly driver nearby -> hop into gunner seat!
         const friendlyDriver = v.occupants[0] && v.occupants[0].team === s.team;
-        if (friendlyDriver && v.hasOpenRearSeat() && s.position.distanceTo(v.position) < 32) {
+        if (friendlyDriver && v.hasOpenRearSeat() && s.position.distanceTo(v.position) < 32 && isClosestCrewCandidate(v, 1)) {
           return { veh: v, preferDriver: false };
         }
       }
@@ -675,7 +702,7 @@ export class BotAI {
       if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && distToVeh < (isHomeSide ? 88 : 42)) {
         // Leave a tank open only if the player is standing right beside it (< 18m)
         const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
-        if (!playerClaiming) return { veh: v, preferDriver: true };
+        if (!playerClaiming && isClosestCrewCandidate(v, 1)) return { veh: v, preferDriver: true };
       }
 
       // Friendly bots can still fly Helicopter #2 (after 10s, or Helicopter #1 after 10s in 10v10+),
@@ -683,14 +710,14 @@ export class BotAI {
       if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red' || !isHomeSide || (v.padSlot ?? 0) > 0)) {
         if (s.team === 'blue' && isHomeSide && (v.padSlot ?? 0) === 0 && playerOnFoot && engine.player.position.distanceTo(v.position) < 22) continue;
         if (conquest && s.team === 'red' && isHomeSide && (v.padSlot ?? 0) === 0) continue;
-        if (distToVeh < (isHomeSide ? 65 : 42)) {
+        if (distToVeh < (isHomeSide ? 65 : 42) && isClosestCrewCandidate(v, 1)) {
           return { veh: v, preferDriver: true };
         }
       }
 
       // Leave close-by non-tank/non-heli vehicles open when player is standing right near them
       if (s.team === 'blue' && playerOnFoot && isHomeSide && engine.player.position.distanceTo(v.position) < 18) {
-        if (v.type === 'aa_truck' && !v.occupants[1] && distToVeh < 28 && this.vehicleRole === 'aa') {
+        if (v.type === 'aa_truck' && !v.occupants[1] && distToVeh < 28 && this.vehicleRole === 'aa' && isClosestCrewCandidate(v, 1)) {
           const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() === 'red' && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
         }
@@ -699,16 +726,16 @@ export class BotAI {
 
       if (conquest && engine.teamSize < 5 && (v.type === 'aa_truck' || v.type === 'gunboat')) continue;
 
-      if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65) {
+      if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65 && isClosestCrewCandidate(v, 2)) {
         if (!v.occupants[1]) return { veh: v, preferDriver: false };
         if (!v.occupants[0]) return { veh: v, preferDriver: true };
       }
 
-      if (v.type === 'gunboat' && (this.vehicleRole === 'boat' || distToVeh < 55) && s.position.distanceTo(v.position) < 95) {
+      if (v.type === 'gunboat' && this.vehicleRole === 'boat' && s.position.distanceTo(v.position) < 95 && isClosestCrewCandidate(v, 2)) {
         return { veh: v, preferDriver: !v.occupants[0] };
       }
 
-      if (v.type === 'jeep' && this.vehicleRole === 'jeep' && !v.occupants[0] && s.position.distanceTo(v.position) < 42) {
+      if (v.type === 'jeep' && this.vehicleRole === 'jeep' && !v.occupants[0] && s.position.distanceTo(v.position) < 42 && isClosestCrewCandidate(v, 1)) {
         return { veh: v, preferDriver: true };
       }
     }
@@ -847,13 +874,16 @@ export class BotAI {
       this.pathStall = 0;
     }
     if (!waypoint) {
-      if (allowWaterPursuit && remaining > standOff) {
+      // Never freeze motionless when A* fails (e.g. steep ridge, water crossing, or crowded spawn): steer directly!
+      if (remaining > standOff) {
         const dx = target.x - s.position.x;
         const dz = target.z - s.position.z;
         const dist = Math.hypot(dx, dz) || 1;
-        input.x = dx / dist;
-        input.z = dz / dist;
-        input.sprint = true;
+        const steerAngle = Math.atan2(dx, dz) + (this.pathStall > 0.6 ? this.flankSign * 0.55 : 0);
+        input.x = Math.sin(steerAngle);
+        input.z = Math.cos(steerAngle);
+        input.sprint = remaining > 22 || Boolean(s.carryingFlag);
+        input.jump = this.pathStall > 0.8 && Math.random() < 0.08;
       }
       return input;
     }
@@ -893,9 +923,9 @@ export class BotAI {
     return input;
   }
 
-  _moveToward(dt, target, engine, sprint) {
+  _moveToward(dt, target, engine, sprint, allowWater = false) {
     const s = this.soldier;
-    const movement = this._computeMoveInput(dt, target, engine, 2);
+    const movement = this._computeMoveInput(dt, target, engine, 2, allowWater);
     s.update(dt, { ...movement, sprint }, engine.terrain, engine);
     if (movement.x || movement.z) {
       s.yaw = this._lerpAngle(s.yaw, Math.atan2(movement.x, movement.z), Math.min(1, dt * 7));

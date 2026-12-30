@@ -18,7 +18,7 @@ export class TankVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
     super({
       id, type: 'tank', team, spawnPos, spawnYaw, scene,
-      maxHp: 480, maxArmor: 240, hitRadius: 3.0, seatCount: 3,
+      maxHp: 600, maxArmor: 300, hitRadius: 3.0, seatCount: 3,
     });
     this.speed = 0;
     this.turnRate = 0;
@@ -380,7 +380,8 @@ export class TankVehicle extends BaseVehicle {
     if (engine && this.alive && amount > 4) {
       engine.sound.playWorldImpact('metal', this.getCenter(), antiArmor || isExplosive ? 0.82 : 0.56, 110);
     }
-    super.takeDamage(amount * (antiArmor ? 1 : isExplosive ? 0.40 : 0.12), attacker, weaponName, engine, isExplosive || antiArmor);
+    // Anti-tank weapons scale +15% higher against tank hulls/armor!
+    super.takeDamage(amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.12), attacker, weaponName, engine, isExplosive || antiArmor);
   }
 
   respawn(terrain) {
@@ -550,9 +551,18 @@ export class TankVehicle extends BaseVehicle {
       this.speed *= 0.45;
     }
 
-    // Gravity, crest jumping, & heavy torsion-bar suspension (tanks sink to riverbed — never float!)
-    const floor = terrain.getHeight(this.position.x, this.position.z);
-    const targetY = floor + 0.05;
+    // Gravity, crest jumping, & heavy torsion-bar suspension (sample track footprint so hull never sinks into hills!)
+    const rx = -fz;
+    const rz = fx;
+    const cH = terrain.getHeight(this.position.x, this.position.z);
+    const flH = terrain.getHeight(this.position.x + fx * 2.1 + rx * 1.45, this.position.z + fz * 2.1 + rz * 1.45);
+    const frH = terrain.getHeight(this.position.x + fx * 2.1 - rx * 1.45, this.position.z + fz * 2.1 - rz * 1.45);
+    const rlH = terrain.getHeight(this.position.x - fx * 2.1 + rx * 1.45, this.position.z - fz * 2.1 + rz * 1.45);
+    const rrH = terrain.getHeight(this.position.x - fx * 2.1 - rx * 1.45, this.position.z - fz * 2.1 - rz * 1.45);
+    const avgCorner = (flH + frH + rlH + rrH) * 0.25;
+    const maxCorner = Math.max(flH, frH, rlH, rrH);
+    const floor = Math.max(cH, avgCorner * 0.55 + maxCorner * 0.45);
+    const targetY = floor + 0.14;
     const slopeVy = (floor - prevFloor) / Math.max(0.008, dt);
     if (this.grounded && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
       this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.12, 16, dt);
@@ -580,11 +590,11 @@ export class TankVehicle extends BaseVehicle {
           }
         }
       } else {
-        const springAccel = (targetY - this.position.y) * 34 - this.verticalVelocity * 8.2;
+        const springAccel = (targetY - this.position.y) * 38 - this.verticalVelocity * 9.0;
         this.verticalVelocity += springAccel * sub;
         this.position.y += this.verticalVelocity * sub;
-        if (this.position.y < targetY - 0.35) {
-          this.position.y = targetY - 0.35;
+        if (this.position.y < targetY - 0.05) {
+          this.position.y = targetY - 0.05;
           if (this.verticalVelocity < 0) this.verticalVelocity = 0;
         }
       }

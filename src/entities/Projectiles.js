@@ -742,10 +742,17 @@ export class ProjectileManager {
 
     engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner, e.shape === 'shell');
 
+    // Tank shells and rockets inflict real friendly fire on allies & friendly vehicles!
+    const friendlyFire = Boolean(
+      e.friendlyFire ||
+      e.shape === 'shell' ||
+      /tank cannon|rocket|bazooka|strafing/i.test(e.weaponName || '')
+    );
+
     for (const s of engine.soldiers) {
       if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
       const isSelf = s === e.owner;
-      if (!isSelf && e.owner && s.team === e.owner.team) continue;
+      if (!isSelf && !friendlyFire && e.owner && s.team === e.owner.team) continue;
 
       const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
       const dist = center.distanceTo(e.pos);
@@ -765,7 +772,7 @@ export class ProjectileManager {
     for (const v of engine.vehicles) {
       if (!v.alive) continue;
       if (v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
-      if ((e.antiArmor || v.type === 'tank') && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
+      if (!friendlyFire && (e.antiArmor || v.type === 'tank') && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
       const center = v.getCenter();
       const dist = center.distanceTo(e.pos);
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
@@ -777,10 +784,10 @@ export class ProjectileManager {
       }
     }
 
-    // Also damage shootable enemy drones caught in blast!
+    // Also damage shootable drones caught in blast!
     if (engine.drones) {
       for (const dr of engine.drones.drones) {
-        if (!dr.alive || (e.owner && dr.team === e.owner.team)) continue;
+        if (!dr.alive || (!friendlyFire && e.owner && dr.team === e.owner.team)) continue;
         if (dr.position.distanceTo(e.pos) <= e.blastRadius + dr.hitRadius) {
           engine.drones.damageDrone(dr, e.vehicleDamage ?? e.damage, e.owner, e.weaponName, engine);
         }

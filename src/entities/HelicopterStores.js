@@ -387,8 +387,12 @@ export class HelicopterStores {
         }
         spawn({
           origin: start, velocity: direction.multiplyScalar(strafing ? 47 + Math.random() * 12 : 54),
-          acceleration: 135, maxSpeed: 175, gravity: strafing ? 2 : 0, damage: strafing ? 42 : 53,
-          blastRadius: strafing ? 5.5 : 6.8, fuse: 4.2, shape: 'missile',
+          acceleration: 135, maxSpeed: 175, gravity: strafing ? 2 : 0,
+          damage: strafing ? 74 : 98,
+          vehicleDamage: strafing ? 118 : 165,
+          antiArmor: true,
+          friendlyFire: true,
+          blastRadius: strafing ? 6.8 : 8.4, fuse: 4.2, shape: 'missile',
         });
       }
     } else if (id === 'missiles') {

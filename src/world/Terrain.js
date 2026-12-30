@@ -1144,7 +1144,7 @@ export class Terrain {
     for (let slot = 0; slot < 2; slot++) {
       const tankSpot = this.getTankPadPos(teamId, slot);
       const tankPad = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.12, 8.4), concreteMat);
-      tankPad.position.set(tankSpot.x, tankSpot.y - 0.08, tankSpot.z);
+      tankPad.position.set(tankSpot.x, tankSpot.y - 0.13, tankSpot.z);
       tankPad.receiveShadow = true;
       this.group.add(tankPad);
     }
@@ -1187,7 +1187,7 @@ export class Terrain {
     // Pad 0: front central apron; Pad 1: staggered forward-flank pad (clear of both base walls, jeep, and SAM!)
     const x = slot === 0 ? center.x : center.x + dir * 9.5;
     const z = center.z + dir * (slot === 0 ? 12 : 21);
-    return new THREE.Vector3(x, this.getHeight(x, z) + 0.09, z);
+    return new THREE.Vector3(x, this.getHeight(x, z) + 0.14, z);
   }
 
   getAASpawnPos(team, kind = 'sam', slot = 0) {

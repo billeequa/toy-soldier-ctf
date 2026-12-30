@@ -314,10 +314,10 @@ export class DroneManager {
 
       engine.terrain.damageObstaclesInRadius(drone.position, blastRadius, blastDamage, engine, drone.operator);
 
+      // FPV drones deal friendly fire to nearby allies & friendly vehicles as well!
       for (const s of engine.soldiers) {
         if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
         const isSelf = s === drone.operator;
-        if (!isSelf && s.team === drone.team) continue;
         const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
         const dist = center.distanceTo(drone.position);
         if (dist <= blastRadius) {
@@ -337,7 +337,7 @@ export class DroneManager {
           if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
           const direct = (hex || isDelta) && dist <= v.hitRadius + drone.hitRadius * 0.7;
-          const damage = direct ? (isDelta ? 720 : 610) : vehDamage * blastDamageFactor(falloff);
+          const damage = direct ? (isDelta ? 840 : 610) : vehDamage * blastDamageFactor(falloff);
           v.takeDamage(damage, drone.operator, label, engine, true, isDelta || direct);
         }
       }
@@ -464,6 +464,36 @@ export class DroneManager {
       if (engine.player) {
         if (isPlayerView) engine.sound.playDroneBuzz(d.kind === 'delta_kamikaze' ? 0.12 : 0.08);
         else engine.sound.playWorldDrone(d.position, d.kind === 'delta_kamikaze' ? 0.28 : 0.18);
+      }
+
+      // Drone inbound warning only fires 1.5s after an alive teammate has direct LOS to the enemy drone!
+      if (engine.player && d.team !== engine.player.team && !d.alertShown) {
+        if (d.spottedElapsed !== undefined) {
+          d.spottedElapsed += dt;
+          if (d.spottedElapsed >= 1.5) {
+            d.alertShown = true;
+            const fixed = d.kind === 'delta_kamikaze';
+            engine.hud.showBanner(
+              fixed ? '⚠ FIXED-WING DRONE INBOUND' : '⚠ ENEMY FPV DRONE INBOUND',
+              fixed ? 3.0 : 2.6,
+              'drone'
+            );
+          }
+        } else {
+          d.spotCheckTimer = (d.spotCheckTimer ?? 0) - dt;
+          if (d.spotCheckTimer <= 0) {
+            d.spotCheckTimer = 0.2;
+            const maxSpotDistSq = (d.kind === 'delta_kamikaze' ? 210 : 145) ** 2;
+            for (const ally of soldiers) {
+              if (!ally.alive || ally.team !== engine.player.team) continue;
+              if (ally.position.distanceToSquared(d.position) > maxSpotDistSq) continue;
+              if (terrain.hasLineOfSight(ally.getEyeWorldPosition(), d.position)) {
+                d.spottedElapsed = 0;
+                break;
+              }
+            }
+          }
+        }
       }
 
       // Impact detection

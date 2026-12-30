@@ -676,7 +676,7 @@ test('hex inventory, flight and direct vs splash armor damage', t => {
   p.activeDrone.position.copy(tank.getCenter());
   sim.drones.detonateDrone(p.activeDrone, sim);
   assert.equal(tank.armor, 0);
-  assert.equal(tank.hp, 110);
+  assert.ok(Math.abs(tank.hp - 198.5) < 0.5);
 });
 
 test('sprint rig reaches both ankle targets and extends each thigh behind the hip', () => {
@@ -1472,4 +1472,107 @@ test('bots spread fire across infantry targets while concentrating fire on enemy
   }
   const tankFocus = blueBots.filter(b => b.targetEnemy === redSoldiers[0]).length;
   assert.ok(tankFocus >= 2, `Expected bots to concentrate fire on enemy tank, got ${tankFocus}`);
+});
+
+test('tank +25% HP, +15% AT scaling, strong rockets, ground clearance, tank explosion + hulk, FF for shells/rockets/FPV, and 1.5s LOS drone alert', t => {
+  const sim = newMatch(t, { teamSize: 10, modeId: 'tdm', mapId: 'rolling_hills' });
+  sim.bots = [];
+  const p = sim.player;
+  const ally = sim.soldiers.find(s => s.team === 'blue' && !s.isPlayer);
+  const red = sim.soldiers.find(s => s.team === 'red');
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  const jeep = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
+
+  // 1. Tank +25% health & armor (600 HP / 300 Armor) + 15% anti-armor scaling
+  assert.equal(tank.maxHp, 600);
+  assert.equal(tank.maxArmor, 300);
+  tank.takeDamage(100, p, 'Anti-Tank Rifle', sim, false, true);
+  assert.ok(Math.abs((tank.maxArmor - tank.armor) - 115) < 0.1, 'AT damage scales 1.15x against tanks');
+
+  // 2. Tanks & trucks do not sink below terrain surface
+  const field = sim.terrain.airfields.blue;
+  tank.position.set(field.x, field.y, field.z);
+  jeep.position.set(field.x + 5, field.y, field.z);
+  for (let i = 0; i < 30; i++) {
+    tank.update(DT, sim.terrain, sim);
+    jeep.update(DT, sim.terrain, sim);
+  }
+  assert.ok(tank.position.y >= sim.terrain.getHeight(tank.position.x, tank.position.z) + 0.08);
+  assert.ok(jeep.position.y >= sim.terrain.getHeight(jeep.position.x, jeep.position.z) + 0.08);
+
+  // 3. Tank explodes upon destruction (damaging nearby infantry) AND leaves charred hulk
+  const hulksBefore = sim.terrain.hulks.length;
+  red.spawnAt(new THREE.Vector3(tank.position.x + 5, sim.terrain.getHeight(tank.position.x + 5, tank.position.z), tank.position.z));
+  const redHpBefore = red.hp + red.shield;
+  tank.destroy(p, 'Bazooka', sim);
+  assert.equal(sim.terrain.hulks.length, hulksBefore + 1);
+  assert.ok(red.hp + red.shield < redHpBefore, 'Tank destruction explosion hurts nearby soldier');
+
+  // 4. Friendly fire for tank shells, rockets, and FPV drones
+  ally.spawnAt(new THREE.Vector3(field.x, field.y, field.z));
+  const allyBeforeShell = ally.hp + ally.shield;
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(field.x, field.y + 1, field.z + 2),
+    velocity: new THREE.Vector3(0, 0, -1),
+    owner: p, weaponName: 'Tank Cannon', damage: 90, blastRadius: 8, fuse: 0.01, shape: 'shell',
+  });
+  sim.projectiles.update(0.05, sim);
+  assert.ok(ally.hp + ally.shield < allyBeforeShell, 'Tank shell deals friendly fire');
+
+  ally.spawnAt(new THREE.Vector3(field.x, field.y, field.z));
+  const allyBeforeRocket = ally.hp + ally.shield;
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(field.x, field.y + 1, field.z + 2),
+    velocity: new THREE.Vector3(0, 0, -1),
+    owner: p, weaponName: 'Bazooka', damage: 112, blastRadius: 6.8, fuse: 0.01, shape: 'missile',
+  });
+  sim.projectiles.update(0.05, sim);
+  assert.ok(ally.hp + ally.shield < allyBeforeRocket, 'Rocket deals friendly fire');
+
+  ally.spawnAt(new THREE.Vector3(field.x, field.y, field.z));
+  const allyBeforeFpv = ally.hp + ally.shield;
+  const fpv = sim.drones.launchDrone(p, 0, 0, false);
+  fpv.position.set(field.x, field.y + 1.2, field.z + 1.5);
+  sim.drones.detonateDrone(fpv, sim);
+  assert.ok(ally.hp + ally.shield < allyBeforeFpv, 'FPV drone deals friendly fire');
+
+  // 5. Drone inbound alert ONLY fires 1.5s after a teammate sees the enemy drone
+  const banners = [];
+  sim.hud.showBanner = (msg) => banners.push(msg);
+  ally.spawnAt(new THREE.Vector3(field.x, field.y, field.z));
+  p.spawnAt(new THREE.Vector3(field.x - 2, field.y, field.z));
+  const enemyDrone = sim.drones.launchDrone(red, 0, 0, true);
+  // Start out of visual range (>145m) -> no alert even after 2s
+  enemyDrone.position.set(field.x, field.y + 40, field.z + 220);
+  enemyDrone.velocity.set(0, 0, 0);
+  for (let i = 0; i < 65; i++) {
+    enemyDrone.position.set(field.x, field.y + 40, field.z + 220);
+    sim.drones.update(DT, sim);
+  }
+  assert.equal(banners.length, 0, 'No drone alert before teammate sees it');
+  // Move into clear teammate LOS (45m) -> still no alert at 1.0s, appears at >= 1.5s!
+  for (let i = 0; i < 30; i++) {
+    enemyDrone.position.set(field.x, field.y + 18, field.z + 45);
+    sim.drones.update(DT, sim);
+  }
+  assert.equal(banners.length, 0, 'No drone alert before 1.5s after spotting');
+  for (let i = 0; i < 25; i++) {
+    enemyDrone.position.set(field.x, field.y + 18, field.z + 45);
+    sim.drones.update(DT, sim);
+  }
+  assert.ok(banners.some(m => m.includes('DRONE INBOUND')), 'Drone inbound alert fires 1.5s after teammate sees it');
+});
+
+test('all 32v32 friendly bots actively advance into battle without standing idle near boats or blocked paths', t => {
+  for (const mapId of ['rolling_hills', 'lagoon_islands']) {
+    const sim = newMatch(t, { teamSize: 32, modeId: 'tdm', mapId });
+    const blueBots = sim.bots.filter(b => b.soldier.team === 'blue');
+    const starts = new Map(blueBots.map(b => [b.soldier.id, b.soldier.position.clone()]));
+    for (let i = 0; i < 240; i++) sim.step(DT); // 8s of full simulation
+    const stuck = blueBots.filter(b => {
+      if (!b.soldier.alive || b.soldier.vehicle) return false;
+      return b.soldier.position.distanceTo(starts.get(b.soldier.id)) < 4.0;
+    });
+    assert.equal(stuck.length, 0, `Expected 0 stuck blue bots on ${mapId}, found ${stuck.length}`);
+  }
 });
