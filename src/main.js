@@ -305,6 +305,18 @@ async function toggleFullscreen() {
   }
 }
 
+function enterMatchFullscreen() {
+  if (!document.fullscreenElement) void toggleFullscreen();
+}
+
+function startLocalMatch(options) {
+  // Request pointer lock first, before fullscreen consumes the click activation.
+  engine.startMatch(options);
+  enterMatchFullscreen();
+}
+
+let enteringRemoteMatch = false;
+
 for (const button of fullscreenButtons) button.addEventListener('click', toggleFullscreen);
 document.addEventListener('fullscreenchange', updateFullscreenButtons);
 updateFullscreenButtons();
@@ -730,7 +742,7 @@ btnPlay.addEventListener('click', () => {
   shopOverlay.classList.add('hidden');
   mapTransition?.classList.remove('active');
   previewSeq++;
-  engine.startMatch({
+  startLocalMatch({
     username: playerName.value.trim(),
     ...saveMatchOptions(),
     modeId: selectedModeId,
@@ -745,6 +757,10 @@ btnResume.addEventListener('click', () => {
     session.hostAction('pause', { paused: false });
   }
   engine.setPaused(false);
+  if (session && enteringRemoteMatch) {
+    enteringRemoteMatch = false;
+    enterMatchFullscreen();
+  }
 });
 
 function returnToMainMenu() {
@@ -766,7 +782,7 @@ btnPauseRestart?.addEventListener('click', () => {
   settingsOverlay.classList.add('hidden');
   victoryOverlay.classList.add('hidden');
   shopOverlay.classList.add('hidden');
-  engine.startMatch({
+  startLocalMatch({
     username: playerName.value.trim(),
     ...saveMatchOptions(),
     modeId: engine.selectedModeId || selectedModeId,
@@ -782,7 +798,7 @@ btnRematch.addEventListener('click', () => {
     return;
   }
   victoryOverlay.classList.add('hidden');
-  engine.startMatch({
+  startLocalMatch({
     username: playerName.value.trim(),
     ...saveMatchOptions(),
     modeId: selectedModeId,
@@ -996,6 +1012,7 @@ function updateConnected(session, packet, changed) {
     transferLabel.classList.add('hidden');
   }
   if (changed) {
+    enteringRemoteMatch = true;
     victoryOverlay.classList.add('hidden'); networkError.textContent = '';
     showMenuView('home');
     selectedMapId = packet.options.mapId; selectedModeId = packet.options.modeId;

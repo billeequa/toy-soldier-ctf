@@ -47,6 +47,7 @@ def map_and_display_controls(page):
     settings.get_by_role("button", name="MINIMAP: ON", exact=True).click()
     settings.get_by_role("button", name="DONE", exact=True).click()
     start_from_menu(page)
+    page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     expect(page.locator("#minimap-wrap")).to_be_hidden()
 
@@ -69,8 +70,6 @@ def map_and_display_controls(page):
       place(e.player, -84, -100);
       e.mode.flags.red.position.set(33, 10, 31);
     }""")
-    large_map.get_by_role("button", name="Fullscreen", exact=True).click()
-    page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
     expect(large_map).to_be_visible()
     large_map.get_by_role("button", name="Exit fullscreen", exact=True).click()
     page.wait_for_function("() => !document.fullscreenElement")
