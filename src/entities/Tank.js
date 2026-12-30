@@ -318,7 +318,7 @@ export class TankVehicle extends BaseVehicle {
     const direction = aimPoint.clone().sub(origin).normalize();
     engine.projectiles.spawnExplosive({
       origin, velocity: direction.clone().multiplyScalar(235), owner: driver,
-      weaponName: 'Tank Cannon', damage: 100, vehicleDamage: 282, antiArmor: true,
+      weaponName: 'Tank Cannon', damage: 135, vehicleDamage: 350, antiArmor: true,
       blastRadius: 10.5, gravity: 9.81, fuse: 3.2, explodeOnImpact: true, shape: 'shell', radius: 0.17,
     });
     engine.effects.spawnMuzzleFlash(origin, direction, true);

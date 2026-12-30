@@ -152,6 +152,7 @@ export function gradeBattlefield(terrain, x, z, height) {
     if (distance < 22) height = THREE.MathUtils.lerp(height, y, 1 - THREE.MathUtils.smoothstep(distance, 10, 22));
   }
   for (const site of terrain.structureSites) {
+    if (site.plan === 'armory') continue;
     const distance = Math.max(Math.abs(x - site.x) - site.w / 2, Math.abs(z - site.z) - site.d / 2);
     if (distance < 14) height = THREE.MathUtils.lerp(height, site.y, 1 - THREE.MathUtils.smoothstep(distance, 2, 14));
   }
@@ -162,6 +163,7 @@ export function initializeBattlefield(terrain, bz) {
   const design = terrain.battlefield;
   terrain.structureSites = [];
   terrain.travelRoutes = [];
+  terrain.trenches = [];
   if (!design) return;
   const base = (z) => [0, z, terrain.mapDef.getHeight(0, z)];
   const start = base(-bz);
@@ -178,6 +180,40 @@ export function initializeBattlefield(terrain, bz) {
   terrain.structureSites = sites.map(([name, x, z, y, plan, paint]) => ({
     name, x, z, y, plan, paint, ...PLANS[plan], doors: [], boxes: [],
   }));
+  for (const { z, y, facing, team } of terrain.airfieldList) {
+    const room = { plan: 'armory', name: team === 'blue' ? 'Blue Armory' : 'Red Armory',
+      x: 0, z: z - facing * 14, y: y - 2.45, w: 16, d: 8, facing, doors: [], boxes: [] };
+    terrain.structureSites.push(room);
+    terrain.trenches.push(room);
+    // Short, staggered firing lines leave the central armor lane open.
+    for (const side of [-1, 1]) {
+      for (const [advance, offset] of [[44, 35], [56, 35], [36, 35], [68, 35], [45, 66], [60, 66]]) {
+        const tx = side * offset, tz = z + facing * advance;
+        if (terrain.structureSites.some(s => Math.abs(s.x - tx) < s.w / 2 + 21 && Math.abs(s.z - tz) < s.d / 2 + 10)) continue;
+        if (design.objectives.some(([, ox, oz]) => Math.abs(ox - tx) < 26 && Math.abs(oz - tz) < 14)) continue;
+        if ([-12, 0, 12].some(dx => terrain.mapDef.getHeight(tx + dx, tz) < (terrain.mapDef.waterLevel ?? -Infinity) + 2)) continue;
+        terrain.trenches.push({ x: tx, z: tz, facing });
+        break;
+      }
+    }
+  }
+}
+
+export function cutTrenches(terrain, x, z, height, water) {
+  for (const line of terrain.trenches) {
+    const dx = Math.abs(x - line.x), dz = Math.abs(z - line.z);
+    if (dx > 24 || dz > 11) continue;
+    const smooth = THREE.MathUtils.smoothstep;
+    if (line.plan === 'armory') {
+      const room = (1 - smooth(dx, 10, 14)) * (1 - smooth(dz, 6, 11));
+      const trench = (1 - smooth(dx, 17, 23)) * (1 - smooth(dz, 2.2, 5.6));
+      return THREE.MathUtils.lerp(height, line.y, Math.max(room, trench));
+    }
+    const across = Math.abs(z - line.z - line.facing * smooth(dx, 4, 10) * 3);
+    const depth = 2.1 * (1 - smooth(dx, 12, 19)) * (1 - smooth(across, 1.65, 5));
+    return Math.min(height, Math.max((water ?? -Infinity) + .6, height - depth));
+  }
+  return height;
 }
 
 export function addFieldStructures(terrain) {
@@ -296,7 +332,29 @@ export function addFieldStructures(terrain) {
         group.add(panel);
       }
     };
-    if (site.plan === 'gallery') {
+    if (site.plan === 'armory') {
+      const f = site.facing;
+      wallLine('x', -hz * f, -hx, hx, [], exterior);
+      for (const [axis, side] of [['x', f], ['z', -1], ['z', 1]]) {
+        const front = axis === 'x';
+        const span = front ? hx : hz;
+        wallLine(axis, side * (front ? hz : hx), -span, span, [[0, 4, 0, 2.9]], exterior);
+        const door = new THREE.Vector3(front ? 0 : side * hx, site.y, site.z + (front ? side * hz : 0));
+        const step = new THREE.Vector3(front ? 0 : side * 2.25, 0, front ? side * 2.25 : 0);
+        site.doors.push({ outside: door.clone().add(step), inside: door.sub(step) });
+      }
+      for (const side of [-1, 1]) {
+        box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
+        detail(side * 2.12, 1.48, f * hz, .24, 2.96, .7);
+        const sign = fieldSign('FIELD ARMORY', '[B] SUPPLIES', '#ffd052', 3.6);
+        sign.position.set(0, side === f ? 3.28 : 2.1, side * (side === f ? 4.28 : 3.72));
+        sign.rotation.y = f > 0 ? 0 : Math.PI;
+        group.add(sign);
+      }
+      for (let x = -6; x <= 6; x += 3) detail(x, 3.5, 0, .32, .3, 8.5);
+      site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
+      site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
+    } else if (site.plan === 'gallery') {
       buildGallery(terrain, site, group, box, exterior, trim, floor, roof);
       buildSkyline(terrain, site, group, box, trim);
     } else {

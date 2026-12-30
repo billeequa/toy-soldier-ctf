@@ -7,6 +7,10 @@ export class InputManager extends SimulationInput {
 
     this._onKeyDown = (e) => {
       if (e.target?.matches?.('input, select, textarea, [contenteditable]')) return;
+      // Ctrl is slide/descent and D is strafe. Keep both movement inputs.
+      if (this.pointerLockEnabled && e.ctrlKey && e.code === 'KeyD' && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+      }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         if (this.pointerLockEnabled) e.preventDefault();
       }
@@ -62,6 +66,7 @@ export class InputManager extends SimulationInput {
     this._onBlur = () => {
       this.keys.clear();
       this.mouseButtons.clear();
+      this.endFrame();
     };
 
     this._onContextMenu = (e) => {

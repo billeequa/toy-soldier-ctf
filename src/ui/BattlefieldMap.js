@@ -51,6 +51,19 @@ function getTerrainImage(terrain) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
+  for (const line of terrain.trenches) {
+    ctx.beginPath();
+    for (const dx of [-17, -10, -4, 4, 10, 17]) {
+      const offset = !line.plan && Math.abs(dx) >= 10 ? 3 * line.facing : 0;
+      ctx.lineTo(plot(line.x + dx), plot(line.z + offset));
+    }
+    ctx.lineWidth = 5 * unit;
+    ctx.strokeStyle = '#493427';
+    ctx.stroke();
+    ctx.lineWidth = 2 * unit;
+    ctx.strokeStyle = '#ba9165';
+    ctx.stroke();
+  }
   for (const site of terrain.structureSites) {
     const box = [plot(site.x - site.w / 2), plot(site.z - site.d / 2), site.w * unit, site.d * unit];
     ctx.fillStyle = site.plan === 'gallery' ? '#ffcc54' : '#efdcc0';

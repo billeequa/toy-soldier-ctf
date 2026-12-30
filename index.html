@@ -29,6 +29,11 @@
           <button class="btn-secondary" id="quick-host" type="button">HOST GAME</button>
           <button class="btn-secondary" id="quick-join" type="button">JOIN GAME</button>
         </div>
+        <details id="game-error" hidden>
+          <summary>Last game error (saved locally)</summary>
+          <pre style="max-height:12em;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
+          <button type="button" class="btn-secondary">Clear report</button>
+        </details>
         <p id="quick-notice" class="network-error hidden" role="status"></p>
         <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
           <div id="network-menu-status" class="network-label"></div>
@@ -483,7 +488,12 @@
           <div class="fpv-top">● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE</div>
           <div class="fpv-stats" id="fpv-stats">BAT 26.0s • SPD 0 • DIST 0m</div>
           <div class="fpv-reticle">+</div>
-          <div class="fpv-bottom">WASD / SPACE / CTRL FLY &bull; LMB OR IMPACT: DETONATE WARHEAD &bull; [E / Q] ABORT</div>
+          <div class="fpv-bottom">
+            <strong><kbd>LEFT CLICK</kbd> DETONATE</strong>
+            <span>Also <kbd>E</kbd> / <kbd>Q</kbd> or impact</span>
+            <div class="rotor-controls"><kbd>WASD</kbd> Fly &nbsp; <kbd>SPACE</kbd> Rise &nbsp; <kbd>CTRL</kbd> Dive</div>
+            <div class="wing-controls"><kbd>W/S</kbd> Speed &nbsp; <kbd>A/D</kbd> Bank &nbsp; <kbd>Mouse</kbd> Steer</div>
+          </div>
         </div>
       </div>
 

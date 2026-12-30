@@ -76,15 +76,10 @@ export class EffectsManager {
     this._pMaxLife = new Float32Array(MAX_PARTICLES);
     this._pCursor = 0;
 
-    // Initialize all particle instances hidden (scale 0)
-    this._dummy.scale.set(0, 0, 0);
-    this._dummy.updateMatrix();
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      this._particleMesh.setMatrixAt(i, this._dummy.matrix);
-      this._particleMesh.setColorAt(i, this._tmpColor.setHex(0xffffff));
-    }
-    this._particleMesh.instanceMatrix.needsUpdate = true;
-    if (this._particleMesh.instanceColor) this._particleMesh.instanceColor.needsUpdate = true;
+    this._pColors = new Float32Array(MAX_PARTICLES * 3);
+    this._particleMesh.setColorAt(0, this._tmpColor);
+    this._particleMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this._particleMesh.count = 0;
     this.scene.add(this._particleMesh);
 
     // 3. Fixed pool of explosion flash spheres (shared geometry)
@@ -204,13 +199,8 @@ export class EffectsManager {
     this._tracerLife.fill(0);
     this._tracerPositions.fill(0);
     this._tracerLines.geometry.attributes.position.needsUpdate = true;
-    this._dummy.scale.setScalar(0);
-    this._dummy.updateMatrix();
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      if (this._pLife[i] > 0) this._particleMesh.setMatrixAt(i, this._dummy.matrix);
-    }
+    this._particleMesh.count = 0;
     this._pLife.fill(0);
-    this._particleMesh.instanceMatrix.needsUpdate = true;
     for (const flash of this._flashes) {
       flash.life = 0;
       flash.mesh.visible = false;
@@ -250,7 +240,7 @@ export class EffectsManager {
     this._precipLines.visible = this._quality !== 'off' && this._weatherIntensity > 0.05 && this._weatherKind !== 'clear';
   }
 
-  _spawnPuff(pos, color, size, time, opacity, lift, drift = 1) {
+  _spawnPuff(pos, color, size, time, opacity, lift, drift = 1, pushX = 0, pushZ = 0) {
     if (this._quality === 'off') return;
     const puff = this._puffs[this._puffCursor];
     this._puffCursor = (this._puffCursor + 1) % (this._quality === 'reduced' ? 40 : MAX_PUFFS);
@@ -263,6 +253,8 @@ export class EffectsManager {
     puff.opacity = opacity;
     puff.lift = lift;
     puff.drift = drift;
+    puff.pushX = pushX;
+    puff.pushZ = pushZ;
   }
 
   updateWeather(dt, terrain, camera) {
@@ -463,7 +455,9 @@ export class EffectsManager {
       if (puff.life <= 0) continue;
       const age = 1 - puff.life / puff.duration;
       const t = puff.duration - puff.life;
-      this._dummy.position.set(puff.x + t * this._air.wind * puff.drift, puff.y + t * puff.lift, puff.z + t * .30);
+      const spread = 1 - (1 - age) ** 4;
+      this._dummy.position.set(puff.x + t * this._air.wind * puff.drift + spread * puff.pushX,
+        puff.y + t * puff.lift, puff.z + t * .30 + spread * puff.pushZ);
       this._dummy.rotation.set(0, 0, 0);
       this._dummy.scale.setScalar(puff.size * (.52 + age * 1.35));
       this._dummy.updateMatrix();
@@ -549,14 +543,22 @@ export class EffectsManager {
     this._pLife[i] = life;
     this._pMaxLife[i] = life;
 
-    this._tmpColor.setHex(hexColor);
-    this._particleMesh.setColorAt(i, this._tmpColor);
-    if (this._particleMesh.instanceColor) this._particleMesh.instanceColor.needsUpdate = true;
+    this._tmpColor.setHex(hexColor).toArray(this._pColors, p3);
   }
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
     if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank');
     if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < radius * .45) {
+      if (vehicle === 'shell' && this._quality !== 'off') {
+        const count = this._quality === 'full' && (!this.eye || this.eye.distanceToSquared(pos) < 120 ** 2) ? 10 : 4;
+        const ground = this.terrain.getHeight(pos.x, pos.z);
+        for (let i = 0; i < count; i++) {
+          const angle = (i + Math.random() * .45) * Math.PI * 2 / count;
+          const reach = radius * (.55 + Math.random() * .3);
+          this._spawnPuff({ x: pos.x, y: ground + .35, z: pos.z }, this._air.dust,
+            radius * .42, 1.6 + Math.random(), .55, .42, .8, Math.sin(angle) * reach, Math.cos(angle) * reach);
+        }
+      }
       for (let i = 0; i < 9; i++) {
         const a = i * 2.4, r = radius * (.04 + Math.random() * .23);
         this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, .32, .35 + Math.random() * .75);
@@ -803,43 +805,45 @@ export class EffectsManager {
         }
       }
     }
+    this._tracerLines.visible = tracersDirty;
     if (tracersDirty) {
       this._tracerLines.geometry.attributes.position.needsUpdate = true;
       this._tracerLines.geometry.attributes.color.needsUpdate = true;
     }
 
     // 2. Update pooled instanced particles
-    let particlesDirty = false;
+    // Compact the live ring entries into a contiguous GPU draw.
+    let active = 0;
     const dummy = this._dummy;
     for (let i = 0; i < MAX_PARTICLES; i++) {
       if (this._pLife[i] > 0) {
         this._pLife[i] -= dt;
-        particlesDirty = true;
-        if (this._pLife[i] <= 0) {
-          dummy.scale.set(0, 0, 0);
-          dummy.position.set(0, -9999, 0);
-          dummy.updateMatrix();
-          this._particleMesh.setMatrixAt(i, dummy.matrix);
-        } else {
-          const p3 = i * 3;
-          this._pVel[p3 + 1] -= this._pGrav[i] * dt;
-          this._pPos[p3] += this._pVel[p3] * dt;
-          this._pPos[p3 + 1] += this._pVel[p3 + 1] * dt;
-          this._pPos[p3 + 2] += this._pVel[p3 + 2] * dt;
-          this._pRot[i * 2] += dt * 5;
-          this._pRot[i * 2 + 1] += dt * 4;
+        if (this._pLife[i] <= 0) continue;
+        const p3 = i * 3;
+        this._pVel[p3 + 1] -= this._pGrav[i] * dt;
+        this._pPos[p3] += this._pVel[p3] * dt;
+        this._pPos[p3 + 1] += this._pVel[p3 + 1] * dt;
+        this._pPos[p3 + 2] += this._pVel[p3 + 2] * dt;
+        this._pRot[i * 2] += dt * 5;
+        this._pRot[i * 2 + 1] += dt * 4;
 
-          const s = this._pScale[i] * Math.min(1, (this._pLife[i] / this._pMaxLife[i]) * 1.4);
-          dummy.position.set(this._pPos[p3], this._pPos[p3 + 1], this._pPos[p3 + 2]);
-          dummy.rotation.set(this._pRot[i * 2], this._pRot[i * 2 + 1], 0);
-          dummy.scale.set(s, s, s);
-          dummy.updateMatrix();
-          this._particleMesh.setMatrixAt(i, dummy.matrix);
-        }
+        const s = this._pScale[i] * Math.min(1, (this._pLife[i] / this._pMaxLife[i]) * 1.4);
+        dummy.position.set(this._pPos[p3], this._pPos[p3 + 1], this._pPos[p3 + 2]);
+        dummy.rotation.set(this._pRot[i * 2], this._pRot[i * 2 + 1], 0);
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        this._particleMesh.setMatrixAt(active, dummy.matrix);
+        this._particleMesh.setColorAt(active++, this._tmpColor.fromArray(this._pColors, p3));
       }
     }
-    if (particlesDirty) {
-      this._particleMesh.instanceMatrix.needsUpdate = true;
+    this._particleMesh.count = active;
+    if (active) {
+      const { instanceMatrix, instanceColor } = this._particleMesh;
+      instanceMatrix.clearUpdateRanges();
+      instanceColor.clearUpdateRanges();
+      instanceMatrix.addUpdateRange(0, active * 16);
+      instanceColor.addUpdateRange(0, active * 3);
+      instanceMatrix.needsUpdate = instanceColor.needsUpdate = true;
     }
 
     // 3. Update pooled explosion flash spheres

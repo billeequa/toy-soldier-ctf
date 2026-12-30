@@ -919,18 +919,28 @@ kbd {
   color: rgba(255, 255, 255, 0.85);
 }
 
+.piloting-drone :is(.hud-bottom-right, .hud-bottom-left),
+.fixed-wing .rotor-controls, :not(.fixed-wing) > .fpv-frame .wing-controls { display: none; }
+
 .fpv-bottom {
   position: absolute;
-  bottom: 14px;
+  bottom: 3%;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 12px;
+  width: max-content;
+  max-width: 95%;
+  text-align: center;
+  font-size: clamp(14px, 1.35vw, 23px);
+  line-height: 1.9;
   font-weight: 800;
-  background: rgba(15, 23, 34, 0.65);
-  padding: 5px 14px;
-  border-radius: 6px;
-  white-space: nowrap;
+  background: rgba(8, 17, 26, .88);
+  color: white;
+  padding: .45em 1em;
+  border-radius: 8px;
 }
+.fpv-bottom strong { color: #ffd365; font-size: 1.13em; }
+.fpv-bottom span { font-size: .8em; margin-left: .6em; }
+.fpv-bottom kbd { font: inherit; padding: .1em .35em; border: 1px solid; border-radius: 4px; }
 
 .fpv-pill {
   background: rgba(56, 189, 248, 0.18);

@@ -1,3 +1,4 @@
+import { InfantryBatches } from '../world/InfantryBatches.js';
 import { updateDetail } from '../world/FieldFigures.js';
 import * as THREE from '#three';
 import { InputManager } from './InputManager.js';
@@ -70,12 +71,33 @@ export class GameEngine extends MatchSimulation {
     this._setupLighting();
 
     this.loadMap(this.selectedMapId);
+    this.infantryBatches = new InfantryBatches(this.scene);
+    this.scene.onBeforeRender = (renderer, scene, camera) => {
+      const shadows = renderer.shadowMap;
+      this.infantryBatches.update(this.soldiers, camera, shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate),
+        this._thermalView && this._thermalMaterial);
+    };
     this.effects = new EffectsManager(this.scene);
     this.effects.setAtmosphere(this.terrain);
 
     this._lastTime = performance.now();
     this._previewAngle = 0;
 
+    // Three restores the WebGL state first. Regenerate render-target contents
+    // (reflections and shadows) that have no surviving CPU-side copy.
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault();
+      this._graphicsLost = true;
+      this.input._onBlur();
+      if (this.running && !this.paused && !this.matchEnded) this.setPaused(true);
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      this._graphicsLost = false;
+      this._lastTime = this._lastRenderTime = performance.now();
+      this._updateEnvironmentMap(this.terrain.mapDef);
+      this.renderer.shadowMap.needsUpdate = true;
+      this._onResize();
+    });
     window.addEventListener('resize', () => this._onResize());
     document.addEventListener('pointerlockchange', () => {
       if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.pilotShackOpen && !this.battlefieldMapOpen && !this.matchEnded) {
@@ -175,6 +197,11 @@ export class GameEngine extends MatchSimulation {
     if (!this.remote) return super.closeHangarLoadout(restoreInput);
     this.remote.action('closeLoadout');
   }
+  _clearMatch() {
+    this.infantryBatches?.clear();
+    super._clearMatch();
+  }
+
   returnToMenu() {
     if (this.remote) return this.remote.close();
     super.returnToMenu();
@@ -467,7 +494,10 @@ export class GameEngine extends MatchSimulation {
     this.effects.update(dt);
     this.effects.updateContactShadows(this.soldiers, this.terrain);
     const detailRange = this.settings.drawDistance === 'short' ? 21 : 38;
-    for (const soldier of this.soldiers) updateDetail(soldier, this.camera, detailRange);
+    for (const soldier of this.soldiers) {
+      updateDetail(soldier, this.camera, detailRange);
+      this.infantryBatches.prepare(soldier);
+    }
     for (const vehicle of this.vehicles) vehicle.updateHealthBar(this.camera, this.player);
   }
 
@@ -506,7 +536,7 @@ export class GameEngine extends MatchSimulation {
     for (const soldier of this.soldiers) {
       if (!soldier.alive || !soldier.rig.root.visible) continue;
       soldier.rig.visual.traverseVisible(mesh => {
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || !mesh.layers.test(this.camera.layers)) return;
         replaced.push([mesh, mesh.material]);
         mesh.material = this._thermalMaterial;
       });
@@ -524,6 +554,7 @@ export class GameEngine extends MatchSimulation {
   _loop(now) {
     requestAnimationFrame(this._loop);
 
+    if (this._graphicsLost) return;
     const cap = this.settings.targetFps || 0;
     if (!this._shouldRender(now, cap)) return;
     const frameDeltaMs = Math.max(0.5, now - this._lastRenderTime);

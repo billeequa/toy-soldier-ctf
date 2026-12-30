@@ -157,10 +157,12 @@ export class HUD {
     el.className = `dmg-pop ${kind}${isKill ? ' kill' : ''}`;
     el.textContent = kind === 'headshot' ? `${amount}!` : String(amount);
     this.elDamageNumbers.appendChild(el);
+    const angle = (Math.random() - .5) * 2.12;
+    const speed = 82 + Math.random() * 32;
     this._damageNumbers.push({
       worldPos: worldPos.clone(),
-      side: (this._damageSide = -(this._damageSide || 1)),
-      lift: 42 + Math.random() * 25,
+      vx: Math.sin(angle) * speed,
+      vy: Math.cos(angle) * speed + 36,
       life: 0.82,
       maxLife: 0.82,
       el,
@@ -188,11 +190,13 @@ export class HUD {
       const sx = (this._dmgProj.x * 0.5 + 0.5) * w;
       const sy = (-this._dmgProj.y * 0.5 + 0.5) * h;
       const age = 1 - d.life / d.maxLife;
-      const scale = age < 0.14 ? 0.72 + (age / 0.14) * 0.52 : Math.max(0.88, 1.24 - (age - 0.14) * 0.4);
+      const scale = 0.91 + 0.21 * Math.min(age / .16, 1);
+      const dx = d.vx * (.13 + age * .69);
+      const dy = 12 + d.vy * age - 126 * age * age;
       const alpha = age > 0.6 ? Math.max(0, 1 - (age - 0.6) / 0.4) : 1;
       d.el.style.display = 'block';
-      d.el.style.left = `${Math.round(sx + (sx < 90 ? 1 : sx > w - 90 ? -1 : d.side) * (42 + 34 * Math.sqrt(age)))}px`;
-      d.el.style.top = `${Math.round(sy - 16 - d.lift * Math.sin(age * 2.1))}px`;
+      d.el.style.left = Math.round(sx + (sx < 75 ? Math.abs(dx) : sx > w - 75 ? -Math.abs(dx) : dx)) + 'px';
+      d.el.style.top = Math.round(sy - dy) + 'px';
       d.el.style.opacity = alpha.toFixed(2);
       d.el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(2)})`;
     }
@@ -328,6 +332,7 @@ export class HUD {
     }
     const activeDrone = player.alive && player.activeDrone && player.activeDrone.alive ? player.activeDrone : null;
     const inFpv = Boolean(activeDrone);
+    this.elHud.classList.toggle('piloting-drone', inFpv);
 
     this.elFpvHud.classList.toggle('hidden', !inFpv);
     if (inFpv) {
@@ -335,14 +340,12 @@ export class HUD {
       const dist = Math.round(dr.position.distanceTo(player.position));
       const spd = Math.round(dr.velocity.length());
       const topEl = this.elFpvHud.querySelector('.fpv-top');
-      const botEl = this.elFpvHud.querySelector('.fpv-bottom');
+      this.elFpvHud.classList.toggle('fixed-wing', dr.kind === 'delta_kamikaze');
       if (dr.kind === 'delta_kamikaze') {
         if (topEl) topEl.textContent = '● DELTA-WING PUSHER-PROP KAMIKAZE DRONE — LIVE LINK';
-        if (botEl) botEl.textContent = 'W/S SPEED • MOUSE STEER • LMB OR IMPACT: HEAVY ANTI-ARMOR WARHEAD • [E / Q] DETONATE';
         this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${dr.battery.toFixed(1)}s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       } else {
         if (topEl) topEl.textContent = dr.kind === 'hex_fpv' ? '● FPV HEX — SHAPED CHARGE' : '● FPV QUAD — STANDARD';
-        if (botEl) botEl.textContent = 'WASD / SPACE / CTRL FLY • LMB / E / Q OR IMPACT: DETONATE';
         this.elFpvStats.textContent = `BAT ${dr.battery.toFixed(1)}s • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       }
     }
@@ -612,7 +615,8 @@ export class HUD {
     this.elHeliOrbitPrompt.classList.toggle('hidden', heli.flightState !== 'select_orbit');
     this.elHeliScope.dataset.marker = stores.marker.visible ? 'locked' : 'none';
     let status = '';
-    if (store && ammo <= 0) status = 'SELECT ANOTHER STORE · [1 / 2]';
+    if (heli.rearmTime > 0) status = 'REARMING ' + (2 - heli.rearmTime).toFixed(1) + 's';
+    else if (store && ammo <= 0) status = 'SELECT ANOTHER STORE · [1 / 2]';
     else if (store?.cockpitOnly && scoped) status = 'PRESS [V] FOR COCKPIT TO FIRE STRAFING ROCKETS';
     else if (stores.cooldown > 0) status = `READY IN ${stores.cooldown.toFixed(1)}s`;
     else if (selected === 'missiles') {

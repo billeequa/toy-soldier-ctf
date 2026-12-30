@@ -6,7 +6,7 @@ import { resolveAtmosphere } from './Atmosphere.js';
 import { batchRigidParts } from './RigidParts.js';
 import { galleryHeight } from './Landmarks.js';
 import { Airfield } from './Airfield.js';
-import { addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
+import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
 import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish } from './SurfaceFinish.js';
 import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
@@ -220,7 +220,7 @@ export class Terrain {
       }
     }
     for (const airfield of this.airfieldList) height = airfield.grade(x, z, height);
-    return height;
+    return cutTrenches(this, x, z, height, water);
   }
 
   groundLaneX(z) {
@@ -238,6 +238,10 @@ export class Terrain {
     const lane = this.groundLaneX(z);
     if (lane === null || Math.abs(x - lane) >= 7.5) return x;
     return lane + (x < lane ? -7.5 : 7.5);
+  }
+
+  _inTrench(x, z) {
+    return this.trenches.some(line => Math.abs(line.x - x) < 23 && Math.abs(line.z - z) < 8);
   }
 
   _structureAt(x, z, extra = 0) {
@@ -851,7 +855,6 @@ export class Terrain {
     const wallSpecs = [
       { ox: -13, oz: facingDir * 11, w: 9, h: 2.8, d: 2.2 },
       { ox: 13, oz: facingDir * 11, w: 9, h: 2.8, d: 2.2 },
-      { ox: 0, oz: -facingDir * 14, w: 14, h: 3.2, d: 2.4 },
     ];
     for (const w of wallSpecs) {
       const wx = center.x + w.ox;
@@ -895,43 +898,6 @@ export class Terrain {
       });
     }
 
-    // Armored Spawn Armory Bunker Canopy + Overhead Sign right at team spawn!
-    const bunkerZ = center.z - facingDir * 11.2;
-    const bunkerY = this.getHeight(center.x, bunkerZ);
-    const roofMat = new THREE.MeshStandardMaterial({
-      color: 0x3b444c,
-      map: getConcreteTexture(),
-      roughness: 0.62,
-      metalness: 0.35,
-    });
-    const bunkerRoof = new THREE.Mesh(new THREE.BoxGeometry(17.4, 0.42, 6.2), roofMat);
-    bunkerRoof.position.set(center.x, bunkerY + 3.35, bunkerZ);
-    bunkerRoof.castShadow = true;
-    bunkerRoof.receiveShadow = true;
-    this.group.add(bunkerRoof);
-    for (const px of [-8.2, 8.2]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.35, 0.42), roofMat);
-      pillar.position.set(center.x + px, bunkerY + 1.65, bunkerZ + facingDir * 2.75);
-      pillar.castShadow = true;
-      this.group.add(pillar);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.72, 0.66), concreteMat);
-      foot.position.copy(pillar.position).y = bunkerY + 0.36;
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.46), stripeMat);
-      band.position.copy(pillar.position).y = bunkerY + 0.88;
-      this.group.add(foot, band);
-      this.obstacles.push({ x: pillar.position.x, z: pillar.position.z, radius: 0.32,
-        baseY: bunkerY, height: 3.35, fixed: true, kind: 'wall', surface: 'metal', alive: true });
-    }
-    const armoryBand = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.72, 0.18), teamMat);
-    armoryBand.position.set(center.x, bunkerY + 3.55, bunkerZ + facingDir * 3.12);
-    const armoryTrim = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.12, 0.22), stripeMat);
-    armoryTrim.position.set(center.x, bunkerY + 3.16, bunkerZ + facingDir * 3.14);
-    this.group.add(armoryBand, armoryTrim);
-    const placard = fieldSign('FIELD ARMORY', 'SUPPLY  /  REARM', '#ffcb50', 3.05);
-    placard.position.copy(armoryBand.position).z += facingDir * 0.1;
-    placard.rotation.y = facingDir > 0 ? 0 : Math.PI;
-    this.group.add(placard);
-
     // Jeep spawn pad
     const jeepX = center.x + facingDir * 20;
     const jeepZ = center.z + facingDir * 4;
@@ -949,13 +915,13 @@ export class Terrain {
 
     // Tall team beacon tower
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.62, 18, 10), teamMat);
-    spire.position.set(center.x, center.y + 9.0, center.z - facingDir * 14);
+    spire.position.set(center.x + 6, center.y + 10.6, center.z - facingDir * 14);
     this.group.add(spire);
     const beacon = new THREE.Mesh(
       new THREE.SphereGeometry(1.25, 12, 10),
       new THREE.MeshBasicMaterial({ color: glowHex })
     );
-    beacon.position.set(center.x, center.y + 18.5, center.z - facingDir * 14);
+    beacon.position.set(center.x + 6, center.y + 20.1, center.z - facingDir * 14);
     this.group.add(beacon);
   }
 
@@ -1147,7 +1113,7 @@ export class Terrain {
 
     for (const [plannedX, z, kind] of tacticalSpots) {
       const x = this._coverX(plannedX, z);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
+      if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
@@ -1225,7 +1191,7 @@ export class Terrain {
     for (let i = 0; i < propCount; i++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 22);
       const z = (rand() * 2 - 1) * (this.halfSize - 24);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4.5)) continue;
+      if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4.5)) continue;
       if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5.5)) continue;
       if (Math.hypot(x, z + bz) < 35 || Math.hypot(x, z - bz) < 35) continue;
       const lane = this.groundLaneX(z);
@@ -1476,7 +1442,7 @@ export class Terrain {
           const z = point.z + approach * 13.5;
           const x = this._coverX(point.x + flank * 11.5, z);
           const y = this.getHeight(x, z);
-          if (this._inAirfield(x, z) || this._structureAt(x, z, 4) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
+          if (this._inTrench(x, z) || this._inAirfield(x, z) || this._structureAt(x, z, 4) || y < (this.getWaterLevel() ?? -Infinity) + 0.65 ||
               this.getNormal(x, z).y < 0.85 ||
               this.obstacles.some((obstacle) => Math.hypot(obstacle.x - x, obstacle.z - z) < obstacle.radius + 3.8)) continue;
           const isConcrete = flank > 0;
@@ -1538,7 +1504,7 @@ export class Terrain {
     for (let attempt = 0; attempt < bushCount * 2 && placed < bushCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 18);
       const z = (rand() * 2 - 1) * (this.halfSize - 18);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
+      if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       if (Math.hypot(x, z + bz) < 28 || Math.hypot(x, z - bz) < 28) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY + 0.15) continue;
@@ -1573,7 +1539,7 @@ export class Terrain {
     for (let attempt = 0; attempt < stoneCount * 2 && sPlaced < stoneCount; attempt++) {
       const x = (rand() * 2 - 1) * (this.halfSize - 16);
       const z = (rand() * 2 - 1) * (this.halfSize - 16);
-      if (this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
+      if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
       if (Math.hypot(x, z + bz) < 24 || Math.hypot(x, z - bz) < 24) continue;
       const y = this.getHeight(x, z);
       if (waterY !== null && y < waterY - 0.3) continue;

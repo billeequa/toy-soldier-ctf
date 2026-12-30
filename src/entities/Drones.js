@@ -438,6 +438,7 @@ export class DroneManager {
       }
 
       previous.copy(d.position);
+      (d.frameStart ??= new THREE.Vector3()).copy(previous);
       d.position.addScaledVector(d.velocity, dt);
       terrain.clampToWorld(d.position, 6);
       const structure = terrain.structureBetween(previous, d.position, d.hitRadius * 0.35);
@@ -499,6 +500,26 @@ export class DroneManager {
       if (impacted) {
         this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Strike Drone');
         this.drones.splice(i, 1);
+      }
+    }
+
+    // Sweep relative motion so fast opposing aircraft cannot cross between ticks.
+    for (let i = this.drones.length - 1; i > 0; i--) {
+      const a = this.drones[i];
+      for (let j = i - 1; j >= 0; j--) {
+        const b = this.drones[j];
+        const offset = previous.subVectors(a.frameStart, b.frameStart);
+        const travel = fwd.subVectors(a.position, b.position).sub(offset);
+        const t = THREE.MathUtils.clamp(-offset.dot(travel) / (travel.lengthSq() || 1), 0, 1);
+        if (offset.addScaledVector(travel, t).lengthSq() > (a.hitRadius + b.hitRadius) ** 2) continue;
+        a.position.lerpVectors(a.frameStart, a.position, t);
+        b.position.lerpVectors(b.frameStart, b.position, t);
+        this._destroyDrone(a, engine, true, a.operator, 'Drone collision');
+        this._destroyDrone(b, engine, true, b.operator, 'Drone collision');
+        this.drones.splice(i, 1);
+        this.drones.splice(j, 1);
+        i--;
+        break;
       }
     }
   }

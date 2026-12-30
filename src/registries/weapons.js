@@ -1,3 +1,4 @@
+import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
 
 export const EQUIPMENT = [
@@ -398,6 +399,7 @@ export function buildWeaponMesh(weaponId) {
     }
   }
 
+  batchRigidParts(g);
   return g;
 }
 

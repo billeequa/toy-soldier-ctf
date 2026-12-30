@@ -730,7 +730,7 @@ export class ProjectileManager {
       }
     }
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
-    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
+    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' ? 'shell' : '');
     engine.sound.playWorldExplosion(e.pos, 0.85, 220);
 
     if (engine.player) {
@@ -771,7 +771,9 @@ export class ProjectileManager {
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
         if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center)) continue;
         const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
-        v.takeDamage((e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff), e.owner, e.weaponName, engine, true, e.antiArmor);
+        const lethal = e.shape === 'shell' && v === e.directVehicle && v.type === 'helicopter';
+        const damage = lethal ? v.hp + v.armor : (e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff);
+        v.takeDamage(damage, e.owner, e.weaponName, engine, true, e.antiArmor);
       }
     }
 

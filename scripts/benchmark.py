@@ -21,8 +21,11 @@ def run():
     args.add_argument("--scale", type=float, default=1)
     args.add_argument("--capture")
     args.add_argument("--move", action="store_true", help="Sprint and turn through the battlefield")
+    args.add_argument("--battle", action="store_true", help="Run 20v20 TDM until victory or the 10-minute timeout")
     args.add_argument("--performance", action="store_true", help="Use the in-game Performance preset, uncapped")
     options = vars(args.parse_args())
+    if options["battle"]:
+        options.update(team=20, move=True, seconds=600)
     handler = functools.partial(Handler, directory=Path(__file__).resolve().parents[1])
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -42,16 +45,19 @@ def run():
             document.getElementById('menu-overlay').classList.add('hidden');
             e.applySettings(cfg.performance ? {targetFps:0} :
                 { targetFps:0, shadowQuality:cfg.shadow, renderScale:cfg.scale });
-            e.startMatch({teamSize:cfg.team, mapId:cfg.map, weather:'clear', timeOfDay:'day'});
+            if (cfg.battle && !cfg.performance) {
+                e.applySettings({drawDistance:'far', foliageDensity:'high', effectQuality:'full'});
+            }
+            e.startMatch({modeId:cfg.battle ? 'tdm' : 'ctf', teamSize:cfg.team, mapId:cfg.map, weather:'clear', timeOfDay:'day'});
             const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
-            await sleep(2500);
+            await sleep(cfg.battle ? 3000 : 2500);
             const origin = e.player.position.clone();
             if (cfg.move) {
                 e.input.keys.add('KeyW');
                 e.input.keys.add('ShiftLeft');
             }
-            const stats = {step:0, hud:0, render:0, calls:0, triangles:0};
-            for (const [obj, key, field] of [[e,'step','step'], [e.hud,'update','hud'], [r,'render','render']]) {
+            const stats = {step:0, hud:0, render:0, effects:0, calls:0, triangles:0};
+            for (const [obj, key, field] of [[e,'step','step'], [e,'_presentEffects','effects'], [e.hud,'update','hud'], [r,'render','render']]) {
                 const fn = obj[key];
                 obj[key] = function(...args) {
                     const t = performance.now();
@@ -60,20 +66,31 @@ def run():
                     return out;
                 };
             }
-            const frame = () => new Promise(requestAnimationFrame);
+            const frame = () => new Promise(done => requestAnimationFrame(() => done(performance.now())));
             const times = [];
             let start = await frame(), prev = start;
-            while (prev-start < cfg.seconds*1000) {
-                if (cfg.move) e.cameraRig.yaw = -0.15 + 0.38 * Math.sin((prev-start)/1350);
+            while (!e.matchEnded && prev-start < cfg.seconds*1000) {
+                if (cfg.battle && prev-start > 10000) {
+                    e.input.keys.delete('KeyW');
+                    e.input.keys.delete('ShiftLeft');
+                }
+                if (e.deployment?.remaining <= 0) e.deployPlayer();
+                if (cfg.move) e.cameraRig.yaw = -0.15 + 0.38 * Math.sin(((prev-start) % (cfg.battle ? 10000 : Infinity))/1350);
                 const now = await frame();
                 times.push(now-prev);
                 prev=now;
                 stats.calls+=r.info.render.calls;
                 stats.triangles+=r.info.render.triangles;
             }
+            if (!times.length) throw Error('No frames recorded');
             times.sort((a,b)=>a-b);
             for(const k in stats) stats[k]=+(stats[k]/times.length).toFixed(2);
             return {gpu, size:[gl.drawingBufferWidth,gl.drawingBufferHeight], ticks:e.tick, shadow:e.settings.shadowQuality,
+                actors:e.soldiers.length, bots:e.bots.length, ended:e.matchEnded, score:e.mode.scores,
+                seconds:+((prev-start)/1000).toFixed(2), frames:times.length,
+                bodies:e.effects.bodies.order.length, scars:e.effects.scars.count, craters:e.terrain.craters.revision,
+                overBudgetPct:+(100*times.filter(t=>t>1000/144).length/times.length).toFixed(2),
+                p99ms:+times[Math.floor(times.length*.99)].toFixed(2),
                 displacement:Math.round(e.player.position.distanceTo(origin)),
                 fps:Math.round(times.length*1000/(prev-start)), p95ms:+times[Math.floor(times.length*.95)].toFixed(2), ...stats};
         }""", options))

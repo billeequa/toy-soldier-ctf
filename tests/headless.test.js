@@ -1,3 +1,5 @@
+import { InputManager } from '../src/core/InputManager.js';
+import { InfantryBatches } from '../src/world/InfantryBatches.js';
 import { resolveVehicleContacts } from '../src/entities/VehicleContacts.js';
 import * as THREE from '#three';
 import { CHARACTER_MODELS } from '../src/registries/characterModels.js';
@@ -559,6 +561,17 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
     const { terrain, player } = sim;
     const site = terrain.structureSites.find(s => s.plan === 'gallery');
     names.add(site.name);
+    const rooms = terrain.structureSites.filter(s => s.plan === 'armory');
+    assert.equal(rooms.length, 2);
+    for (const room of rooms) {
+      assert.ok(terrain.isSheltered({ x: room.x, y: room.y + 1, z: room.z }));
+      assert.equal(room.doors.length, 3);
+      assert.ok(terrain.getHeight(13, room.z) < room.y + .35);
+      for (const door of room.doors) {
+        const lift = new THREE.Vector3(0, 1.5, 0);
+        assert.ok(!terrain.structureBetween(door.inside.clone().add(lift), door.outside.clone().add(lift)));
+      }
+    }
     assert.equal(terrain.travelRoutes.length, 4);
     for (const [points] of terrain.travelRoutes) {
       for (let i = 1; i < points.length; i++) {
@@ -708,6 +721,9 @@ test('ground effects recycle buffers and simplify distant hits', t => {
   fx.update(.016);
   assert.equal(scene.children.length, size);
   assert.equal(fx._pPos, buffer);
+  assert.equal(fx._particleMesh.count, fx._pLife.filter(life => life > 0).length);
+  fx.update(10);
+  assert.equal(fx._particleMesh.count, 0);
   const cursor = fx._pCursor, puff = fx._puffCursor;
   pos.z = 90;
   fx.spawnSurfaceEffect(pos, 'dirt', true);
@@ -1001,4 +1017,86 @@ test('minigun converges on a close drone under the reticle in both camera modes'
     heli.fireMinigun(.07, sim);
     assert.ok(drone.hp < hp);
   }
+});
+
+test('airborne drone collisions break both control links', t => {
+  const sim = newMatch(t);
+  const enemy = sim.soldiers.find(s => s.team !== sim.player.team);
+  const a = sim.drones.launchDrone(sim.player, 0, 0);
+  const b = sim.drones.launchDeltaKamikaze(enemy, sim.terrain.airfields[enemy.team]);
+  a.position.set(0, 48, 0);
+  b.position.set(0, 48, 1);
+  sim.drones.update(DT, sim);
+  assert.equal(sim.drones.drones.length, 0);
+  assert.ok(!a.alive && !b.alive && !enemy.activeDrone && !sim.player.activeDrone);
+});
+
+test('stationary friendly landing restores gun and ordnance without changing selection', t => {
+  const sim = newMatch(t);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === sim.player.team);
+  heli.addOccupant(sim.player);
+  heli.applyLoadout(['rockets', 'strafe_rockets']);
+  heli.stores.activeSlot = 1;
+  const full = heli.minigunAmmo;
+  heli.minigunAmmo = heli.stores.ammo.strafe_rockets = 0;
+  heli.velocity.setScalar(0);
+  heli.position.copy(sim.terrain.redBase);
+  heli._rearm(3, sim.terrain, heli.position.y);
+  assert.equal(heli.minigunAmmo, 0);
+  heli.position.copy(sim.terrain.blueBase);
+  heli._rearm(3, sim.terrain, heli.position.y - 2);
+  assert.equal(heli.minigunAmmo, 0);
+  for (let i = 0; i < 65; i++) heli.update(DT, sim.terrain, sim);
+  assert.equal(heli.minigunAmmo, full);
+  assert.equal(heli.stores.selected, 'strafe_rockets');
+  assert.equal(heli.stores.ammo.strafe_rockets, 24);
+});
+
+test('direct main gun hit destroys a fully armored enemy helicopter', t => {
+  const sim = newMatch(t);
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== sim.player.team);
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  tank.addOccupant(sim.player);
+  tank.fireCannon(sim, heli.getCenter());
+  const shell = sim.projectiles.explosives.at(-1);
+  shell.pos.copy(heli.getCenter());
+  shell.directVehicle = heli;
+  sim.projectiles._detonate(shell, sim);
+  assert.equal(heli.alive, false);
+});
+
+test('infantry batches follow animated joints and drop hidden soldiers', t => {
+  const sim = newMatch(t);
+  const s = sim.soldiers.find(s => !s.isPlayer);
+  const batches = new InfantryBatches(sim.scene);
+  batches.prepare(s);
+  sim.scene.updateMatrixWorld();
+  batches.update([s], sim.camera, true);
+  const [{ node, mesh }] = batches.bindings.get(s.rig.visual);
+  assert.equal(mesh.count, 1);
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  assert.ok(matrix.elements.every((n, i) => Math.abs(node.matrixWorld.elements[i] - n) < .0001));
+  s.rig.root.visible = false;
+  batches.update([s], sim.camera, true);
+  assert.equal(mesh.count, 0);
+  batches.clear();
+  assert.equal(mesh.parent, null);
+});
+
+test('Ctrl+D cancels the bookmark shortcut only during play and still strafes', t => {
+  globalThis.window = globalThis.document = { addEventListener() {} };
+  t.after(() => { delete globalThis.window; delete globalThis.document; });
+  const input = new InputManager({});
+  let blocked = 0;
+  const event = { code: 'KeyD', ctrlKey: true, preventDefault() { blocked++; } };
+  input._onKeyDown(event);
+  assert.equal(blocked, 0);
+  input._onKeyUp(event);
+  input.pointerLockEnabled = true;
+  input._onKeyDown(event);
+  assert.equal(blocked, 1);
+  assert.ok(input.isDown('KeyD'));
+  input._onBlur();
+  assert.ok(!input.isDown('KeyD') && !input.wasPressed('KeyD'));
 });

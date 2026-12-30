@@ -3,7 +3,7 @@ import { batchRigidParts } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
-import { HelicopterStores, MINIGUN_AMMO } from './HelicopterStores.js';
+import { HelicopterStores, HELI_STORES, MINIGUN_AMMO } from './HelicopterStores.js';
 
 const barGeometry = new THREE.PlaneGeometry();
 const barColors = [0x101827, 0x54d788, 0x5cbaff, 0xff7849].map(color =>
@@ -716,6 +716,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this.minigunAccum = 0;
     this.minigunSoundCooldown = 0;
+    this.rearmTime = 0;
     this.minigunAmmo = MINIGUN_AMMO;
     this.botOutfitted = false;
     this.sorties = 0;
@@ -1301,6 +1302,26 @@ export class HelicopterVehicle extends BaseVehicle {
       this.velocity.lengthSq() < 2.25 && this.position.distanceToSquared(soldier.position) < 7 ** 2;
   }
 
+  _rearm(dt, terrain, ground) {
+    const pilot = this.occupants[0];
+    const team = pilot?.team;
+    const base = team === 'blue' ? terrain.blueBase : terrain.redBase;
+    const stores = this.stores;
+    if (!pilot || this.position.y > ground + .12 || this.velocity.lengthSq() > 2.25 ||
+        !(terrain.airfields[team]?.isServiceArea(this.position) || this.position.distanceToSquared(base) <= 25 ** 2) ||
+        (this.minigunAmmo >= MINIGUN_AMMO && stores.loadout.every(id => stores.ammo[id] >= HELI_STORES[id].ammo))) {
+      this.rearmTime = 0;
+      return;
+    }
+    this.rearmTime += dt;
+    if (this.rearmTime >= 2) {
+      const slot = stores.activeSlot;
+      this.applyLoadout(stores.loadout);
+      stores.activeSlot = slot;
+      this.rearmTime = 0;
+    }
+  }
+
   applyLoadout(ids) {
     if (!this.stores.configure(ids)) return false;
     this.minigunAmmo = MINIGUN_AMMO;
@@ -1490,6 +1511,7 @@ export class HelicopterVehicle extends BaseVehicle {
       engine.sound.playWorldExplosion(this.position, .72, 180);
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
     }
+    this._rearm(dt, terrain, newGround);
     const maxAlt = newGround + 78;
     if (this.position.y > maxAlt) {
       this.position.y = maxAlt;
