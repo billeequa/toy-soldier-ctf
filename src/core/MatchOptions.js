@@ -10,7 +10,7 @@ export const BOT_DIFFICULTIES = Object.freeze({
 });
 
 export const DEFAULT_MATCH_OPTIONS = Object.freeze({
-  teamSize: 5,
+  teamSize: 20,
   difficulty: 'standard',
   tickets: null,
   timeOfDay: 'auto',

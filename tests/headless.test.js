@@ -118,7 +118,7 @@ test('expanded battlefields keep dry armor routes, open water and a path between
   for (const map of listMaps()) {
     sim.startMatch({ mapId: map.id, teamSize: 1, modeId: 'conquest' });
     const terrain = sim.terrain;
-    assert.equal(terrain.halfSize, map.id === 'pacific_island' ? 206.25 : 250);
+    assert.equal(terrain.halfSize, map.id === 'pacific_island' ? 309.375 : 375);
     assert.ok(terrain.navigation.findPath(terrain.blueBase, terrain.redBase).at(-1)?.distanceTo(terrain.redBase) < 1, map.id);
     const boatZ = terrain.getBoatSpawnPos('red').z;
     for (let z = -map.baseZ; z <= map.baseZ; z++) {
@@ -164,7 +164,7 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
   assert.ok(shell.pos.distanceTo(muzzle) < 0.001);
   assert.equal(shell.shape, 'shell');
   assert.ok(shell.mesh.children.length >= 3);
-  assert.ok(Math.abs(shell.vel.length() - 235) < .01);
+  assert.ok(Math.abs(shell.vel.length() - 1500) < .01);
   assert.equal(shell.blastRadius, 10.5);
 });
 
@@ -743,21 +743,21 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
   const ground = sim.terrain;
   ground._buildTerrainMesh();
   const field = ground.craters;
-  const y = ground.getHeight(20, 20);
-  const target = new THREE.Vector3(20, y + 1.2, 20);
-  const shooter = new THREE.Vector3(20, ground.getHeight(20, 40) + 1.6, 40);
+  const y = ground.getHeight(30, 20);
+  const target = new THREE.Vector3(30, y + 1.2, 20);
+  const shooter = new THREE.Vector3(30, ground.getHeight(30, 32) + 1.6, 32);
   assert.ok(ground.hasLineOfSight(shooter, target));
-  field.dig(new THREE.Vector3(20, y + 20, 20), 10.5);
+  field.dig(new THREE.Vector3(30, y + 30, 20), 10.5);
   assert.equal(field.revision, 0);
   sim.projectiles.spawnExplosive({
-    origin: new THREE.Vector3(20, y + 6, 20), velocity: new THREE.Vector3(0, -235, 0),
+    origin: new THREE.Vector3(30, y + 6, 20), velocity: new THREE.Vector3(0, -1500, 0),
     owner: sim.player, antiArmor: true, shape: 'shell', damage: 100,
     blastRadius: 10.5, gravity: 9.81, explodeOnImpact: true, radius: .17,
   });
   sim.projectiles.update(DT, sim);
   assert.equal(sim.projectiles.explosives.length, 0);
   assert.equal(field.revision, 1);
-  const floor = ground.getStandingHeight(20, 20, y);
+  const floor = ground.getStandingHeight(30, 20, y);
   assert.ok(floor < y - 1.6);
   target.y = floor + 1.2;
   assert.equal(ground.hasLineOfSight(shooter, target), false);
@@ -765,30 +765,30 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
   replica.craters.sync(field.revision, JSON.parse(JSON.stringify(field.entries)));
   const mesh = ground.group.children.find(m => m.geometry === field.geo);
   for (let i = -10; i <= 10; i++) {
-    const x = 20 + i * .412, z = 20.017;
+    const x = 30 + i * .412, z = 20.017;
     const ray = new THREE.Raycaster(new THREE.Vector3(x, 100, z), new THREE.Vector3(0, -1, 0));
     const hit = ray.intersectObjects([ground.groundMesh, mesh])[0];
     assert.ok(Math.abs(ground.getHeight(x, z) - hit.point.y) < .001);
     assert.equal(replica.getHeight(x, z), ground.getHeight(x, z));
   }
   // A long simulation step must catch the rising rim even with both ends above ground.
-  const start = new THREE.Vector3(20, floor + .6, 20);
+  const start = new THREE.Vector3(30, floor + .6, 20);
   const shell = { pos: start.clone().add(new THREE.Vector3(0, 2, 12)), shape: 'shell',
     owner: sim.player, radius: .17 };
   assert.equal(sim.projectiles._armorProjectileContact(shell, start, sim), 'impact');
   assert.ok(shell.pos.z < 24);
   const positions = field.geo.attributes.position.array;
   for (let i = 0; i < 120; i++) {
-    const x = 100 + (i % 8) * .1;
+    const x = 45 + (i % 8) * .1;
     field.dig(new THREE.Vector3(x, ground.getHeight(x, 20), 20), 10.5);
   }
   assert.equal(field.entries.length, 48);
   assert.ok(field.used <= field.capacity);
   assert.equal(field.geo.attributes.position.array, positions);
-  assert.equal(ground.getHeight(20, 20), y);
+  assert.equal(ground.getHeight(30, 20), y);
   replica.craters.sync(field.revision, field.entries);
-  assert.equal(replica.getHeight(20, 20), y);
-  assert.equal(replica.getHeight(100, 20), ground.getHeight(100, 20));
+  assert.equal(replica.getHeight(30, 20), y);
+  assert.equal(replica.getHeight(45, 20), ground.getHeight(45, 20));
 });
 
 test('Q prefers the standard quad, then launches the heavy hex', t => {
@@ -956,8 +956,8 @@ test('pilot death triggers a spinning descent, impact damage and a single dust b
 test('fallen models recycle the oldest body across both teams', t => {
   const sim = newMatch(t);
   const bodies = new FallenSoldiers(sim.scene);
-  for (let i = 0; i < 220; i++) bodies.add(sim.player.position, i, i % 3 ? 'red' : 'blue', sim.terrain);
-  assert.equal(bodies.batches.reduce((n, b) => n + b.count, 0), 100);
+  for (let i = 0; i < 520; i++) bodies.add(sim.player.position, i, i % 3 ? 'red' : 'blue', sim.terrain);
+  assert.equal(bodies.batches.reduce((n, b) => n + b.count, 0), 400);
   assert.equal(bodies.batches.length, 2);
   bodies.clear();
 });
@@ -1428,6 +1428,9 @@ test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank sl
   // 8. Destroyed vehicles leave charred hulks on the battlefield that can be destroyed by shooting further
   const hulksBefore = sim32.terrain.hulks.length;
   redHeli.destroy(p, 'Test', sim32);
+  assert.ok(redHeli.falling && redHeli.mesh.visible);
+  assert.equal(sim32.terrain.hulks.length, hulksBefore);
+  for (let i = 0; i < 200 && redHeli.falling; i++) redHeli.update(DT, sim32.terrain, sim32);
   assert.equal(sim32.terrain.hulks.length, hulksBefore + 1);
   const hulk = sim32.terrain.hulks.at(-1);
   assert.equal(hulk.alive, true);

@@ -348,7 +348,7 @@ export class HUD {
       if (this.elSquad.textContent !== status) this.elSquad.textContent = status;
     }
     const activeDrone = player.alive && player.activeDrone && player.activeDrone.alive ? player.activeDrone : null;
-    const inFpv = Boolean(activeDrone);
+    const inFpv = Boolean(activeDrone && !activeDrone.throwTime);
     this.elHud.classList.toggle('piloting-drone', inFpv);
 
     this.elFpvHud.classList.toggle('hidden', !inFpv);
@@ -500,9 +500,10 @@ export class HUD {
       const shack = engine.findNearestPilotShack?.(player);
       const service = engine.findServiceableHelicopter(player);
       const nearby = engine.findNearestEnterableVehicle(player);
-      if (shack && (!nearby || player.position.distanceTo(shack.shackPos) < player.position.distanceTo(nearby.position))) {
+      if (shack) {
         this.elInteract.classList.remove('hidden');
-        this.elInteract.textContent = '[E] UAV PILOT SHACK — Launch Delta-Wing Kamikaze Drone';
+        const remaining = engine.drones.deltaCooldown[player.team];
+        this.elInteract.textContent = remaining > 0 ? 'DRONE READY IN ' + Math.ceil(remaining) + 's' : '[E] LAUNCH FIXED WING';
       } else if (service) {
         this.elInteract.classList.remove('hidden');
         this.elInteract.textContent = '[F] HANGAR LOADOUT · [E] BOARD HELICOPTER';

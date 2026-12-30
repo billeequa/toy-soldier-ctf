@@ -346,26 +346,26 @@ export function addFieldStructures(terrain) {
         group.add(panel);
       }
     };
-    if (site.plan === 'armory') {
+    if (site.plan === 'armory' || site.plan === 'shelter') {
       const f = site.facing;
       wallLine('x', -hz * f, -hx, hx, [], exterior);
       for (const [axis, side] of [['x', f], ['z', -1], ['z', 1]]) {
         const front = axis === 'x';
         const span = front ? hx : hz;
         wallLine(axis, side * (front ? hz : hx), -span, span, [[0, 4, 0, 2.9]], exterior);
-        const door = new THREE.Vector3(front ? 0 : side * hx, site.y, site.z + (front ? side * hz : 0));
+        const door = new THREE.Vector3(site.x + (front ? 0 : side * hx), site.y, site.z + (front ? side * hz : 0));
         const step = new THREE.Vector3(front ? 0 : side * 2.25, 0, front ? side * 2.25 : 0);
         site.doors.push({ outside: door.clone().add(step), inside: door.sub(step) });
       }
       for (const side of [-1, 1]) {
-        box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
+        if (site.plan === 'armory') box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
         detail(side * 2.12, 1.48, f * hz, .24, 2.96, .7);
-        const sign = fieldSign('FIELD ARMORY', '[B / E] SUPPLIES', '#ffd052', 3.6);
-        sign.position.set(0, side === f ? 3.28 : 2.1, side * (side === f ? 4.28 : 3.72));
+        const sign = fieldSign(site.plan === 'armory' ? 'FIELD ARMORY' : 'DRONE BUNKER', site.plan === 'armory' ? '[B / E] SUPPLIES' : '[Q] FPV', '#ffd052', 3.6);
+        sign.position.set(0, side === f ? 3.28 : 2.1, side * (hz + (side === f ? .28 : -.28)));
         sign.rotation.y = f > 0 ? 0 : Math.PI;
         group.add(sign);
       }
-      for (let x = -6; x <= 6; x += 3) detail(x, 3.5, 0, .32, .3, 8.5);
+      for (let x = -hx + 2; x < hx; x += 3) detail(x, 3.5, 0, .32, .3, site.d + .5);
       site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
     } else if (site.plan === 'gallery') {

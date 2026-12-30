@@ -290,38 +290,9 @@ export class BaseVehicle {
     this.armor = 0;
     this.mesh.visible = false;
 
-    const center = this.getCenter();
     const isTank = this.type === 'tank';
-    const heavy = isTank || this.type === 'helicopter';
-    engine.terrain.craters.dig(center, isTank ? 11.5 : 9.2);
-    engine.effects.spawnExplosion(center, isTank ? 16 : heavy ? 13 : 9.2, 0xff6b1a, this.type);
-    if (isTank) {
-      // Secondary ammo-rack turret cook-off fireball & shockwave
-      const cookoff = center.clone();
-      cookoff.y += 1.9;
-      engine.effects.spawnExplosion(cookoff, 11.5, 0xfff099, 'tank');
-      engine.sound.playWorldExplosion(this.position, 0.92, 240);
-      if (engine.player) {
-        const d = this.position.distanceTo(engine.player.position);
-        if (d < 55) engine.cameraRig.addShake(0.95 * (1 - d / 55));
-      }
-      // Tank cook-off explosion damages nearby soldiers & vehicles
-      const blastR = 11.5;
-      for (const s of engine.soldiers) {
-        if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
-        if (this.occupants.includes(s)) continue;
-        const sc = new THREE.Vector3(s.position.x, s.position.y + 0.9, s.position.z);
-        const dist = sc.distanceTo(center);
-        if (dist <= blastR && !engine.terrain.structureBetween(center, sc)) {
-          const f = 1 - (dist / blastR) * 0.72;
-          const kb = sc.sub(center).normalize().multiplyScalar(13 * f);
-          kb.y = Math.max(kb.y, 7 * f);
-          s.takeDamage(110 * f, attacker, 'Tank Explosion', kb, engine);
-        }
-      }
-    } else {
-      engine.sound.playWorldExplosion(this.position, 0.58, 166);
-    }
+    const airborne = this.type === 'helicopter' && this.position.y > engine.terrain.getHeight(this.position.x, this.position.z) + 1.5;
+    const crewTeam = this.occupants[0]?.team ?? this.team;
 
     const directTankShot = this.type === 'helicopter' && /tank cannon/i.test(weaponName || '');
     for (let i = 0; i < this.occupants.length; i++) {
@@ -335,7 +306,42 @@ export class BaseVehicle {
       occ.takeDamage(blastDmg, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 6, 0), engine);
     }
 
-    // Leave a charred, smoking destructible battlefield hulk where this vehicle went down!
+    if (airborne) {
+      this.falling = this.uncontrolled = this.mesh.visible = true;
+      this.crashAttacker = attacker;
+      this.crashTeam = crewTeam;
+      engine.effects.spawnExplosion(this.getCenter(), 5, 0xff7622);
+      return;
+    }
+    this._wreck(engine, attacker, crewTeam);
+  }
+
+  _wreck(engine, attacker, team) {
+    this.mesh.visible = false;
+    const center = this.getCenter();
+    const tank = this.type === 'tank', heli = this.type === 'helicopter';
+    if (tank && attacker) team = attacker.team;
+    const radius = tank ? 6.5 : heli ? 12 : 9.2;
+    engine.terrain.craters.dig(this.position, radius);
+    engine.effects.spawnExplosion(center, radius, 0xff6b1a, this.type);
+    engine.sound.playWorldExplosion(this.position, .8, 200);
+    if (tank || heli) {
+      for (const s of engine.soldiers) {
+        if (!s.alive || s.team === team || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
+        const point = s.getEyeWorldPosition();
+        const d = point.distanceTo(center);
+        if (d >= radius || engine.terrain.structureBetween(center, point)) continue;
+        const force = 1 - .7 * d / radius;
+        s.takeDamage((tank ? 100 : 150) * force, attacker, tank ? 'Tank Explosion' : 'Helicopter crash',
+          point.sub(center).normalize().multiplyScalar(11 * force), engine);
+      }
+      for (const v of engine.vehicles) {
+        if (v === this || !v.alive || (v.occupants[0]?.team ?? v.team) === team) continue;
+        const point = v.getCenter(), d = point.distanceTo(center);
+        if (d < radius && !engine.terrain.structureBetween(center, point))
+          v.takeDamage(160 * (1 - d / radius), attacker, 'Wreck explosion', engine, true);
+      }
+    }
     engine.terrain?.spawnVehicleHulk?.(this, engine);
   }
 
@@ -1572,7 +1578,7 @@ export class HelicopterVehicle extends BaseVehicle {
   }
 
   update(dt, terrain, engine) {
-    if (!this.alive) return;
+    if (!this.alive && !this.falling) return;
 
     this.minigunSoundCooldown = Math.max(0, this.minigunSoundCooldown - dt);
     this.stores.update(dt);
@@ -1729,6 +1735,13 @@ export class HelicopterVehicle extends BaseVehicle {
       this.velocity.set(0, 0, 0);
       this.visualPitch = this.visualRoll = 0;
       engine.effects.spawnSurfaceEffect(this.position, 'crash');
+      if (this.falling) {
+        this.falling = false;
+        this.mesh.position.copy(this.position);
+        this._wreck(engine, this.crashAttacker, this.crashTeam);
+        this.crashAttacker = null;
+        return;
+      }
       engine.sound.playWorldExplosion(this.position, .72, 180);
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
     }

@@ -660,6 +660,10 @@ export class Soldier {
       parachuting: this.parachuting,
     };
     const tookStep = this.modelDef.motionProfile.animate(this.rig, animState, dt);
+    if (this.activeDrone?.throwTime && this.rig.rightArm) {
+      const lift = Math.sin(Math.PI * (1 - this.activeDrone.throwTime / .42));
+      this.rig.rightArm.rotation.x = -lift * (this.activeDrone.underRoof ? 1.55 : 2.55);
+    }
     this.animPhase = animState.animPhase;
     this.smoothMove = animState.smoothMove;
 

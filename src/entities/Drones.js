@@ -395,6 +395,10 @@ export class DroneManager {
       }
 
       const fixedWing = d.kind === 'delta_kamikaze';
+      if (d.throwTime > 0) {
+        d.throwTime = Math.max(0, d.throwTime - dt);
+        d.velocity.y = d.underRoof ? .4 : 2 + d.throwTime * 12;
+      }
       if (!d.isBotControlled) {
         const blend = -Math.expm1(-dt * (fixedWing ? 9 : 13));
         const dx = (d.lookX || 0) * blend, dy = (d.lookY || 0) * blend;
@@ -452,7 +456,7 @@ export class DroneManager {
       }
 
       const isPlayerView = Boolean(d.operator?.isPlayer);
-      d.mesh.visible = fixedWing || !isPlayerView;
+      d.mesh.visible = fixedWing || !isPlayerView || d.throwTime > 0;
       d.mesh.position.copy(d.position);
       d.mesh.rotation.order = 'YXZ';
       d.mesh.rotation.y = d.yaw;

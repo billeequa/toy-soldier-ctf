@@ -220,7 +220,7 @@ const toggleKillfeed = document.getElementById('toggle-killfeed');
 const toggleMute = document.getElementById('toggle-mute');
 
 let selectedMapId = 'rolling_hills';
-let selectedModeId = 'ctf';
+let selectedModeId = 'conquest';
 let selectedTimeOfDay = 'auto';
 let selectedWeather = 'dynamic';
 let currentSettings = { ...DEFAULT_SETTINGS };

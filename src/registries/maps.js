@@ -454,7 +454,7 @@ function expandMap(map, scale) {
   };
 }
 
-export const MAPS = Object.fromEntries(Object.entries(DESIGNS).map(([id, map]) => [id, expandMap(map, 1.25)]));
+export const MAPS = Object.fromEntries(Object.entries(DESIGNS).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;

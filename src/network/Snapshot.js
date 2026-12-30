@@ -1,7 +1,7 @@
 const take = (obj, keys) => Object.fromEntries(keys.split(' ').filter(k => obj[k] !== undefined).map(k => [k, obj[k]]));
 const vec = v => v?.toArray().map(n => Math.round(n * 1000) / 1000);
 const soldierFields = ('name team yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points activeWeaponId equippedGearId manpadsRaised moveRatio smoothMove onGround animPhase crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex');
-const vehicleFields = ('id type team fleetClass aaKind alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown');
+const vehicleFields = ('id type team fleetClass aaKind alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown');
 export function buildWorld(sim) {
   const mode = { scores: { ...sim.mode.scores }, winner: sim.mode.winner };
   if (sim.mode.flags) mode.flags = Object.fromEntries(Object.entries(sim.mode.flags).map(([team, f]) => [team, {
@@ -24,8 +24,9 @@ export function buildWorld(sim) {
       stores: v.stores ? { loadout: v.stores.loadout, ammo: v.stores.ammo, activeSlot: v.stores.activeSlot, cooldown: v.stores.cooldown,
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,
     })),
+    deltaCooldown: { ...sim.drones.deltaCooldown },
     drones: sim.drones.drones.filter(d => d.alive).map(d => ({
-      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery altitudeAGL alive team'),
+      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery throwTime underRoof altitudeAGL alive team'),
       position: vec(d.position), velocity: vec(d.velocity), rotation: vec(d.mesh.quaternion),
     })),
     explosives: sim.projectiles.explosives.map(e => ({

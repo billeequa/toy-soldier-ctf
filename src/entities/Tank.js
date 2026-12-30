@@ -419,7 +419,7 @@ export class TankVehicle extends BaseVehicle {
     }
     this._limitShot(direction);
     engine.projectiles.spawnExplosive({
-      origin, velocity: direction.clone().multiplyScalar(235), owner: driver,
+      origin, velocity: direction.clone().multiplyScalar(1500), owner: driver,
       weaponName: 'Tank Cannon', damage: 135, vehicleDamage: 350, antiArmor: true,
       blastRadius: 10.5, gravity: 9.81, fuse: 3.2, explodeOnImpact: true, shape: 'shell', radius: 0.17,
     });

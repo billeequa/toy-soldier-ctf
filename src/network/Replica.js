@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
-const V_FIELDS = 'alive yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
+const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
 const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
@@ -110,7 +110,7 @@ export class Replica {
       v.occupants = data.occupants.map(id => soldierMap.get(id) ?? null);
       v.occupants.forEach((s, seat) => { if (s) { s.vehicle = v; s.seatIndex = seat; } });
       v.syncTeamVisuals();
-      v.mesh.visible = v.alive && !(v.occupants[0] === e.player && v.type === 'helicopter' && v.isScopedGunnerActive());
+      v.mesh.visible = (v.alive || v.falling) && !(v.occupants[0] === e.player && v.type === 'helicopter' && v.isScopedGunnerActive());
       if (v.type === 'tank') v._syncMesh();
       if (v.aftTurret && data.aftYaw !== undefined) v.aftTurret.rotation.y = data.aftYaw;
       if (v.orbitMarker) {
@@ -160,6 +160,7 @@ export class Replica {
     }
 
     this.syncDrones(world.drones, soldierMap);
+    Object.assign(e.drones.deltaCooldown, world.deltaCooldown);
     this.syncTransient(world, vehicleMap);
     e.tick = world.tick; e.elapsed = world.elapsed;
     const wasEnded = e.matchEnded;
@@ -245,9 +246,9 @@ export class Replica {
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }
-      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery altitudeAGL alive'.split(' '));
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery throwTime underRoof altitudeAGL alive'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
-      dr.mesh.visible = operator !== e.player || dr.kind === 'delta_kamikaze';
+      dr.mesh.visible = dr.throwTime > 0 || operator !== e.player || dr.kind === 'delta_kamikaze';
       dr.targetRotation = quat(data.rotation);
       if (dr.mesh.position.distanceToSquared(dr.position) > 144) {
         dr.mesh.position.copy(dr.position);

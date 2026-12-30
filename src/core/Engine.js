@@ -497,7 +497,7 @@ export class GameEngine extends MatchSimulation {
   }
 
   _isFpvView() {
-    return Boolean(this.running && !this.matchEnded && this.player?.alive && this.player.activeDrone?.alive);
+    return Boolean(this.running && !this.matchEnded && this.player?.alive && this.player.activeDrone?.alive && !this.player.activeDrone.throwTime);
   }
 
   _viewPixelRatio(fpv = this._isFpvView()) {

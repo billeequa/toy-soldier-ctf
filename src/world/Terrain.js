@@ -19,7 +19,7 @@ import {
   getMilitaryMetalTextures,
 } from './Textures.js';
 
-const TERRAIN_SEGMENTS = 240;
+const TERRAIN_SEGMENTS = 360;
 const SKY_CACHE = new Map();
 let SHARED_WATER_TEX = null;
 
@@ -79,6 +79,25 @@ export class Terrain {
     this.groundRoute = this.travelRoutes[0]?.[0].map(([x, z]) => ({ x, z })) ||
       [this.blueBase, ...this.conquestPoints, this.redBase];
     this.conquestRoute = conquest ? this.groundRoute : null;
+    // Scatter shelters deterministically so network clients share obstacle IDs.
+    let seed = [...this.mapDef.id].reduce((s, c) => s * 31 + c.charCodeAt(0) | 0, 17);
+    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+    for (const field of this.airfieldList) for (const side of [-1, 1]) for (const near of [true, false]) {
+      for (let attempt = 0; attempt < 36; attempt++) {
+        const x = side * (near ? 30 + random() * 23 : 48 + random() * 94);
+        const z = field.z + field.facing * (near ? 27 + random() * 5 : 80 + random() * (bz - 95));
+        const y = near ? field.y : this.mapDef.getHeight(x, z);
+        if (y < (this.mapDef.waterLevel ?? -Infinity) + 1.6 ||
+            Math.abs(this.mapDef.riverCenterX(z) - x) < (near ? 19 : 28) ||
+            Math.abs(this.groundLaneX(z) - x) < 24 ||
+            this.trenches.some(t => Math.abs(t.x - x) < 25 && Math.abs(t.z - z) < 12) ||
+            this.structureSites.some(s => Math.abs(s.x - x) < s.w / 2 + 18 && Math.abs(s.z - z) < s.d / 2 + 18) ||
+            this.conquestPoints.some(p => Math.hypot(p.x - x, p.z - z) < 24)) continue;
+        this.structureSites.push({ plan: 'shelter', name: 'Drone bunker', x, z, y,
+          w: 10, d: 7, facing: field.facing, doors: [], boxes: [] });
+        break;
+      }
+    }
 
     // The client and server sample the same two triangles as the rendered
     // ground. Cache vertices lazily so headless matches only grade used cells.
@@ -170,6 +189,26 @@ export class Terrain {
     const spacing = this.halfSize * 2 / TERRAIN_SEGMENTS;
     this._heights[index] = this._grade(ix * spacing - this.halfSize, iz * spacing - this.halfSize);
     return this._heights[index];
+  }
+
+  // Cosmetic soil compression only. Keep physics and network height samples stable.
+  wearTrack(x, z) {
+    const attr = this.groundMesh?.geometry.attributes;
+    if (!attr || this.getSurfaceAt({ x, z }) === 'concrete') return;
+    const step = this.craters.step;
+    const i = Math.round((x + this.halfSize) / step);
+    const j = Math.round((z + this.halfSize) / step);
+    const k = j * (TERRAIN_SEGMENTS + 1) + i;
+    if (i < 0 || j < 0 || i > TERRAIN_SEGMENTS || j > TERRAIN_SEGMENTS) return;
+    const y = attr.position.getY(k);
+    if (y <= this._heights[k] - .065) return;
+    attr.position.setY(k, y - .024);
+    const color = attr.color;
+    color.setXYZ(k, color.getX(k) * .89, color.getY(k) * .82, color.getZ(k) * .8);
+    for (const buffer of [attr.position, color]) {
+      buffer.addUpdateRange(k * 3, 3);
+      buffer.needsUpdate = true;
+    }
   }
 
   getHeight(x, z) {

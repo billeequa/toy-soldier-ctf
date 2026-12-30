@@ -92,8 +92,8 @@ export class MatchSimulation {
     this.paused = true;
     this.shopOpen = false;
     this.matchEnded = false;
-    this.teamSize = 5;
-    this.selectedModeId = 'ctf';
+    this.teamSize = 20;
+    this.selectedModeId = 'conquest';
     this.selectedModelId = 'soldier';
 
     this.soldiers = [];
@@ -125,7 +125,7 @@ export class MatchSimulation {
   _presentEffects(_dt) {}
   _presentEndMatch() {}
 
-  startMatch({ modeId = 'ctf', mapId = 'rolling_hills', ...options } = {}) {
+  startMatch({ modeId = 'conquest', mapId = 'rolling_hills', ...options } = {}) {
     this.matchOptions = normalizeMatchOptions(options);
     const { teamSize, difficulty, timeOfDay, weather } = this.matchOptions;
     this.botDifficulty = BOT_DIFFICULTIES[difficulty];
@@ -567,7 +567,7 @@ export class MatchSimulation {
       drone = this.drones.launchDeltaKamikaze(this.player, field);
       if (drone) {
         this.sound.playVehicleToggle(true);
-        this.hud.showBanner('DELTA-WING KAMIKAZE LAUNCHED! W/S SPEED · MOUSE STEER · LMB DETONATE (YOUR BODY STAYS IN SHACK!)', 3.4);
+        this.hud.showBanner('DELTA-WING KAMIKAZE LAUNCHED! W/S SPEED · MOUSE STEER · LMB DETONATE (OPERATOR REMAINS EXPOSED!)', 3.4);
       }
     }
     if (drone) {
@@ -684,8 +684,8 @@ export class MatchSimulation {
         (this.input.isDown('Space') ? 1 : 0) -
         (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
 
-      // Character stays physically standing/vulnerable at the Pilot Shack (or launch spot)!
-      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: p.isCrouching }, this.terrain, this);
+      // Settle into cover as the camera transfers to the aircraft.
+      p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !dr.throwTime }, this.terrain, this);
       if (
         (this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
         this.input.wasPressed('KeyE') ||
@@ -715,8 +715,10 @@ export class MatchSimulation {
       } else {
         const shack = this.findNearestPilotShack(p);
         const v = this.findNearestEnterableVehicle(p);
-        if (shack && (!v || p.position.distanceTo(shack.shackPos) < p.position.distanceTo(v.position))) {
-          this.openPilotShack();
+        if (shack) {
+          const remaining = this.drones.deltaCooldown[p.team];
+          if (remaining > 0) this.hud.showBanner('DRONE READY IN ' + Math.ceil(remaining) + 's', 1.5);
+          else this.launchFromPilotShack('delta_kamikaze');
           return;
         }
         if (v) {
@@ -1073,6 +1075,14 @@ export class MatchSimulation {
       const hex = id === 'hex';
       const stock = hex ? 'hexDrones' : 'fpvDrones';
       if (!p[stock] || !this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false, hex)) return;
+      const dr = p.activeDrone;
+      dr.throwTime = .42;
+      dr.underRoof = this.terrain.isSheltered(p.position);
+      dr.position.copy(p.getEyeWorldPosition());
+      dr.position.y -= .25;
+      const speed = dr.underRoof ? 14 : 7;
+      dr.velocity.set(Math.sin(dr.yaw) * speed, dr.underRoof ? .4 : 7, Math.cos(dr.yaw) * speed);
+      dr.mesh.position.copy(dr.position);
       p[stock]--;
       this.sound.playVehicleToggle(true);
       this.hud.showBanner('FPV LINK ACTIVE · WASD FLY · SPACE / CTRL ALTITUDE · LMB DETONATE', 3.0);

@@ -65,9 +65,9 @@ export class VehicleFleet {
     const padPos = group.pad(engine.terrain, team, slot);
     engine.terrain?.clearHulksNear?.(padPos, group.radius + 3.0);
     const spare = engine.vehicles.find((vehicle) =>
-      !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team && (vehicle.padSlot ?? 0) === slot
+      !vehicle.alive && !vehicle.falling && vehicle.fleetClass === group.kind && vehicle.team === team && (vehicle.padSlot ?? 0) === slot
     ) || engine.vehicles.find((vehicle) =>
-      !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team
+      !vehicle.alive && !vehicle.falling && vehicle.fleetClass === group.kind && vehicle.team === team
     );
     if (spare) {
       spare.padSlot = slot;

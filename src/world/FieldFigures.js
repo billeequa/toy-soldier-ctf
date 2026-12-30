@@ -113,6 +113,8 @@ export function updateDetail(s, camera, detailRange) {
   }
 }
 
+const BODY_LIMIT = 400;
+
 export class FallenSoldiers {
   constructor(scene) {
     this.scene = scene;
@@ -121,7 +123,7 @@ export class FallenSoldiers {
   }
 
   add(position, yaw, team, terrain) {
-    if (this.order.length === 100) {
+    if (this.order.length === BODY_LIMIT) {
       const entry = this.order.shift();
       const old = entry.batch;
       const last = --old.count;
@@ -134,7 +136,7 @@ export class FallenSoldiers {
     const { fallen } = uniform(team);
     let batch = this.batches.find(b => b.geometry === fallen.geometry && b.count < b.instanceMatrix.count);
     if (!batch) {
-      batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, 100);
+      batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, BODY_LIMIT);
       batch.count = 0;
       batch.receiveShadow = true;
       this.batches.push(batch);

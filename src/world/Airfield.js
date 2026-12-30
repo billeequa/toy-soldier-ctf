@@ -33,7 +33,7 @@ export class Airfield {
   isNearPilotShack(soldier) {
     if (!soldier || !soldier.alive || soldier.vehicle || soldier.parachuting || soldier.activeDrone) return false;
     if (soldier.team !== this.team) return false;
-    return soldier.position.distanceTo(this.shackPos) <= 4.6;
+    return soldier.position.distanceTo(this.shackPos) <= 4.6 || soldier.position.distanceTo(this.droneBayPos) <= 4.6;
   }
 
   grade(x, z, height) {

@@ -107,7 +107,7 @@ export class CameraRig {
     }
 
     // Keep the fixed-wing camera attached just ahead of the tail-top housing.
-    if (player.activeDrone?.alive) {
+    if (player.activeDrone?.alive && !player.activeDrone.throwTime) {
       const dr = player.activeDrone;
       this.isSniperScoped = false;
       this.camera.fov = damp(this.camera.fov, Math.min(105, this.baseFov + 10), 12, dt);

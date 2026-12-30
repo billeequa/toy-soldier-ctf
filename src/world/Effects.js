@@ -31,7 +31,7 @@ export class EffectsManager {
   constructor(scene) {
     this.scene = scene;
     this.bodies = new FallenSoldiers(scene);
-    // One fixed pool for tread impressions, impact scars and blast soot.
+    // Keep tread impressions independent of the bullet and blast mark budget.
     this.scars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x241b12, transparent: true, opacity: .58,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }), 768);
@@ -40,7 +40,10 @@ export class EffectsManager {
     this.stamp = new THREE.Object3D();
     this.stampNormal = new THREE.Vector3();
     this.trails = new WeakMap();
-    scene.add(this.scars);
+    this.treads = new THREE.InstancedMesh(this.scars.geometry, this.scars.material, 8192);
+    this.treads.count = this.treadCursor = 0;
+    this.treads.frustumCulled = false;
+    scene.add(this.scars, this.treads);
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
 
@@ -196,6 +199,7 @@ export class EffectsManager {
   clear() {
     this.bodies.clear();
     this.scars.count = this.scarCursor = 0;
+    this.treads.count = this.treadCursor = 0;
     this.trails = new WeakMap();
     this._tracerLife.fill(0);
     this._tracerPositions.fill(0);
@@ -214,7 +218,7 @@ export class EffectsManager {
   setQuality(quality) {
     if (this._quality === quality) return;
     this._quality = quality;
-    this.scars.visible = quality !== 'off';
+    this.treads.visible = this.scars.visible = quality !== 'off';
     this._puffCursor = 0;
     if (quality === 'off') {
       for (const puff of this._puffs) puff.life = 0;
@@ -357,21 +361,25 @@ export class EffectsManager {
     }
   }
 
-  _scar(x, z, yaw, width, length) {
+  _scar(x, z, yaw, width, length, tread = false) {
     const t = this.terrain;
     if (!t?.getNormal || this._quality === 'off') return;
     const y = t.getHeight(x, z);
     if (y <= (t.getWaterLevel() ?? -Infinity)) return;
+    if (tread) t.wearTrack?.(x, z);
     const obj = this.stamp;
     obj.position.set(x, y + .024, z);
     obj.quaternion.setFromUnitVectors(UP, t.getNormal(x, z, this.stampNormal));
     obj.rotateY(yaw);
     obj.scale.set(width, 1, length);
     obj.updateMatrix();
-    const pool = this.scars;
-    pool.setMatrixAt(this.scarCursor, obj.matrix);
+    const pool = tread ? this.treads : this.scars;
+    const cursor = tread ? this.treadCursor : this.scarCursor;
+    pool.setMatrixAt(cursor, obj.matrix);
     pool.count = Math.min(pool.instanceMatrix.count, pool.count + 1);
-    this.scarCursor = (this.scarCursor + 1) % pool.instanceMatrix.count;
+    if (tread) this.treadCursor = (cursor + 1) % pool.instanceMatrix.count;
+    else this.scarCursor = (cursor + 1) % pool.instanceMatrix.count;
+    pool.instanceMatrix.addUpdateRange(cursor * 16, 16);
     pool.instanceMatrix.needsUpdate = true;
   }
 
@@ -380,13 +388,18 @@ export class EffectsManager {
     const rev = this.terrain.craters.revision;
     if (rev !== this.scarRevision) {
       this.scarRevision = rev;
-      const buffer = this.scars.instanceMatrix;
-      for (let i = 0; i < this.scars.count; i++) {
-        const n = i * 16;
-        const y = this.terrain.getHeight(buffer.array[n + 12], buffer.array[n + 14]);
-        if (Math.abs(y - buffer.array[n + 13]) > .10) buffer.array[n + 13] = y - 2;
+      for (const pool of [this.scars, this.treads]) {
+        const buffer = pool.instanceMatrix;
+        for (let i = 0; i < pool.count; i++) {
+          const n = i * 16;
+          const y = this.terrain.getHeight(buffer.array[n + 12], buffer.array[n + 14]);
+          if (Math.abs(y - buffer.array[n + 13]) > .10) {
+            buffer.array[n + 13] = y + .024;
+            buffer.addUpdateRange(n + 13, 1);
+            buffer.needsUpdate = true;
+          }
+        }
       }
-      buffer.needsUpdate = true;
     }
     for (const v of vehicles) {
       if (v.type !== 'tank' || !v.alive) continue;
@@ -398,7 +411,7 @@ export class EffectsManager {
         state.x = p.x;
         state.z = p.z;
         for (const side of [-1.82, 1.82]) {
-          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .62, .71);
+          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .75, .87, true);
         }
       }
       state.exhaust -= dt;
