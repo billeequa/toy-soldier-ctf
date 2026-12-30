@@ -642,6 +642,11 @@ function checkName(input) {
   return input.reportValidity();
 }
 playerName.addEventListener('change', () => rememberName(playerName.value));
+playerName.addEventListener('input', () => {
+  if (validName(playerName.value)) {
+    try { localStorage.setItem(nameKey, playerName.value.trim()); } catch {}
+  }
+});
 for (const input of [playerName, usernameInput, codeInput]) {
   input.addEventListener('input', () => input.setCustomValidity(''));
 }

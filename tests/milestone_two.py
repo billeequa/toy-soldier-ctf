@@ -182,6 +182,7 @@ def balance_and_large_match(page):
       player.position.x += 22;
       ally.position.copy(drone.position);
       ally.position.x += 6;
+      drone.position.y += 12;
       e.drones._steerBotDrone(drone, 0.02, e);
       check(drone.botTarget === ally, 'NPC drone picks closer teammate even when player is within the old bias');
 
