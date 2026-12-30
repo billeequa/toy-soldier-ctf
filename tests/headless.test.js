@@ -1005,7 +1005,7 @@ test('Y equips the launcher and two distinct clicks fire at a fixed wing without
 });
 
 test('minigun converges on a close drone under the reticle in both camera modes', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const p = sim.player;
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === p.team);
   heli.addOccupant(p);
@@ -1038,7 +1038,7 @@ test('airborne drone collisions break both control links', t => {
 });
 
 test('stationary friendly landing restores gun and ordnance without changing selection', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === sim.player.team);
   heli.addOccupant(sim.player);
   heli.applyLoadout(['rockets', 'strafe_rockets']);
@@ -1059,7 +1059,7 @@ test('stationary friendly landing restores gun and ordnance without changing sel
 });
 
 test('direct main gun hit destroys a fully armored enemy helicopter', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== sim.player.team);
   const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
   tank.addOccupant(sim.player);
@@ -1424,4 +1424,44 @@ test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank sl
   redHeli.position.set(blueBoat.position.x, blueBoat.position.y + 45, blueBoat.position.z + 60);
   const boatTarget = blueBot._pickGunboatTarget(blueBoat, sim32, 155);
   assert.ok(boatTarget && boatTarget.distanceTo(redHeli.getCenter()) < 2.0);
+
+  // 8. Destroyed vehicles leave charred hulks on the battlefield that can be destroyed by shooting further
+  const hulksBefore = sim32.terrain.hulks.length;
+  redHeli.destroy(p, 'Test', sim32);
+  assert.equal(sim32.terrain.hulks.length, hulksBefore + 1);
+  const hulk = sim32.terrain.hulks.at(-1);
+  assert.equal(hulk.alive, true);
+  assert.equal(hulk.kind, 'hulk');
+  const hpBefore = hulk.hp;
+  sim32.terrain.damageObstacle(hulk, 80, null, sim32, p);
+  assert.ok(hulk.alive && hulk.hp === hpBefore - 80);
+  sim32.terrain.damageObstacle(hulk, hulk.hp + 10, null, sim32, p);
+  assert.equal(hulk.alive, false);
+  assert.equal(sim32.terrain.hulks.includes(hulk), false);
+});
+
+test('bots spread fire across infantry targets while concentrating fire on enemy tanks', t => {
+  const sim = newMatch(t, { teamSize: 6, modeId: 'tdm', mapId: 'rolling_hills' });
+  const field = sim.terrain.airfields.blue;
+  const blueBots = sim.bots.filter(b => b.soldier.team === 'blue').slice(0, 3);
+  const redSoldiers = sim.soldiers.filter(s => s.team === 'red').slice(0, 3);
+  for (let i = 0; i < 3; i++) {
+    blueBots[i].soldier.spawnAt(new THREE.Vector3(field.x - 4 + i * 2, field.y, field.z));
+    redSoldiers[i].spawnAt(new THREE.Vector3(field.x - 2 + i * 2, field.y, field.z + 25));
+  }
+  for (const b of blueBots) b._pickEnemy(sim);
+  // Three bots facing three similar infantry targets should diversify instead of all 3 piling on 1
+  const distinctInfantry = new Set(blueBots.map(b => b.targetEnemy)).size;
+  assert.ok(distinctInfantry >= 2, `Expected bots to diversify infantry targets, got ${distinctInfantry}`);
+
+  // When an enemy tank rolls in, bots should concentrate fire on the tank!
+  const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  redTank.position.set(field.x, field.y, field.z + 36);
+  redTank.addOccupant(redSoldiers[0]);
+  for (const b of blueBots) {
+    b.targetEnemy = null;
+    b._pickEnemy(sim);
+  }
+  const tankFocus = blueBots.filter(b => b.targetEnemy === redSoldiers[0]).length;
+  assert.ok(tankFocus >= 2, `Expected bots to concentrate fire on enemy tank, got ${tankFocus}`);
 });

@@ -303,6 +303,9 @@ export class BaseVehicle {
       const blastDmg = this.type === 'helicopter' ? 45 : 65;
       occ.takeDamage(blastDmg, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 6, 0), engine);
     }
+
+    // Leave a charred, smoking destructible battlefield hulk where this vehicle went down!
+    engine.terrain?.spawnVehicleHulk?.(this, engine);
   }
 
   respawn(terrain) {

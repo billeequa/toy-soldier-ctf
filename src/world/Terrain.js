@@ -52,6 +52,8 @@ export class Terrain {
     this.blueBase = new THREE.Vector3(0, 0, -bz);
     this.redBase = new THREE.Vector3(0, 0, bz);
     this.obstacles = [];
+    this.hulks = [];
+    this._hulkMat = null;
     this._cellSize = 18;
     this._obstacleGrid = new Map();
     this._tracePoint = new THREE.Vector3();
@@ -118,30 +120,34 @@ export class Terrain {
     return `${cx},${cz}`;
   }
 
+  _indexObstacle(ob) {
+    const cs = this._cellSize;
+    const extentX = (ob.halfWidth ?? ob.radius) + 3.2;
+    const extentZ = (ob.halfDepth ?? ob.radius) + 3.2;
+    const minX = Math.floor((ob.x - extentX) / cs);
+    const maxX = Math.floor((ob.x + extentX) / cs);
+    const minZ = Math.floor((ob.z - extentZ) / cs);
+    const maxZ = Math.floor((ob.z + extentZ) / cs);
+    for (let gx = minX; gx <= maxX; gx++) {
+      for (let gz = minZ; gz <= maxZ; gz++) {
+        const key = this._gridKey(gx, gz);
+        let bucket = this._obstacleGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          this._obstacleGrid.set(key, bucket);
+        }
+        bucket.push(ob);
+      }
+    }
+  }
+
   _rebuildObstacleGrid() {
     this._obstacleGrid.clear();
     this.navigation?.clearCache();
-    const cs = this._cellSize;
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
       if (!ob.alive) continue;
-      const extentX = (ob.halfWidth ?? ob.radius) + 3.2;
-      const extentZ = (ob.halfDepth ?? ob.radius) + 3.2;
-      const minX = Math.floor((ob.x - extentX) / cs);
-      const maxX = Math.floor((ob.x + extentX) / cs);
-      const minZ = Math.floor((ob.z - extentZ) / cs);
-      const maxZ = Math.floor((ob.z + extentZ) / cs);
-      for (let gx = minX; gx <= maxX; gx++) {
-        for (let gz = minZ; gz <= maxZ; gz++) {
-          const key = this._gridKey(gx, gz);
-          let bucket = this._obstacleGrid.get(key);
-          if (!bucket) {
-            bucket = [];
-            this._obstacleGrid.set(key, bucket);
-          }
-          bucket.push(ob);
-        }
-      }
+      this._indexObstacle(ob);
     }
   }
 
@@ -540,11 +546,13 @@ export class Terrain {
     const chipColor =
       ob.kind === 'rock' || ob.kind === 'wall'
         ? 0x94a3b8
-        : ob.kind === 'barrel'
-          ? 0xf97316
-          : ob.kind === 'tree'
-            ? 0x4d7c3f
-            : 0xc2935b;
+        : ob.kind === 'hulk'
+          ? 0xf59e0b
+          : ob.kind === 'barrel'
+            ? 0xf97316
+            : ob.kind === 'tree'
+              ? 0x4d7c3f
+              : 0xc2935b;
     if (hitPos && engine && engine.effects) {
       engine.effects.spawnImpact(hitPos, chipColor, 4);
     }
@@ -552,8 +560,8 @@ export class Terrain {
     // Visual stress tilt/scale feedback when damaged
     if (ob.mesh && ob.hp > 0) {
       const dmgFrac = 1 - Math.max(0, ob.hp / ob.maxHp);
-      const wobble = ob.kind === 'rock' || ob.kind === 'wall' ? 0.045 : 0.12;
-      ob.mesh.rotation.z = Math.sin(ob.hp * 0.7) * dmgFrac * wobble;
+      const wobble = ob.kind === 'rock' || ob.kind === 'wall' || ob.kind === 'hulk' ? 0.045 : 0.12;
+      ob.mesh.rotation.z = (ob.baseRoll || 0) + Math.sin(ob.hp * 0.7) * dmgFrac * wobble;
       if (ob.treeParts) this._updateTreeInstances(ob);
     }
 
@@ -591,10 +599,139 @@ export class Terrain {
               s.takeDamage(78 * blastDamageFactor(f), attacker, 'Fuel Barrel', kb, engine);
             }
           }
+        } else if (ob.kind === 'hulk') {
+          engine.effects.spawnExplosion(center, 6.2, 0xf97316);
+          engine.sound.playWorldExplosion(center, 0.36, 125);
+          this._removeHulk(ob);
         } else {
           engine.effects.spawnImpact(center, chipColor, ob.kind === 'rock' ? 16 : 12);
           engine.sound.playWorldBreak(ob.kind, center, 0.38);
         }
+      } else if (ob.kind === 'hulk') {
+        this._removeHulk(ob);
+      }
+    }
+  }
+
+  /**
+   * Leaves a charred, smoking destructible wreck hulk on the battlefield when a vehicle is destroyed.
+   * Hulks act as hard cover and can be shattered completely by shooting/blasting them further!
+   */
+  spawnVehicleHulk(vehicle, _engine) {
+    if (!vehicle || !vehicle.mesh) return null;
+    const MAX_HULKS = 12;
+    while (this.hulks.length >= MAX_HULKS) {
+      this._removeHulk(this.hulks[0]);
+    }
+
+    if (!this._hulkMat) {
+      this._hulkMat = new THREE.MeshStandardMaterial({
+        color: 0x22201e,
+        roughness: 0.94,
+        metalness: 0.38,
+        emissive: 0x3b1204,
+        emissiveIntensity: 0.32,
+      });
+    }
+
+    const x = vehicle.position.x;
+    const z = vehicle.position.z;
+    const waterY = this.getWaterLevel();
+    let groundY = this.getHeight(x, z);
+    if (vehicle.type === 'gunboat' && waterY !== null) {
+      groundY = Math.max(groundY, waterY - 0.55);
+    }
+
+    const hulkGroup = new THREE.Group();
+    hulkGroup.name = `${vehicle.type}_hulk`;
+    hulkGroup.userData.isHulk = true;
+    hulkGroup.position.set(x, groundY + (vehicle.type === 'helicopter' ? 0.12 : 0.02), z);
+
+    // Clone visual silhouette (skipping InstancedMesh/Sprite/flag mounts) with scorched metal material
+    const cloneParts = (src, dst) => {
+      for (const child of src.children) {
+        if (!child.visible || child.isSprite || child.isInstancedMesh) continue;
+        if (child === vehicle.healthBar || child === vehicle.flagMount) continue;
+        let copy;
+        if (child.isMesh) {
+          copy = new THREE.Mesh(child.geometry, this._hulkMat);
+          copy.castShadow = true;
+          copy.receiveShadow = true;
+        } else {
+          copy = new THREE.Group();
+        }
+        copy.position.copy(child.position);
+        copy.quaternion.copy(child.quaternion);
+        copy.scale.copy(child.scale);
+        dst.add(copy);
+        if (child.children?.length) cloneParts(child, copy);
+      }
+    };
+    cloneParts(vehicle.mesh, hulkGroup);
+
+    const baseRoll = (vehicle.type === 'helicopter' ? 0.24 : 0.07) * (((Math.round(x + z) & 1) === 0) ? 1 : -1);
+    const basePitch = vehicle.type === 'helicopter' ? -0.14 : 0.05;
+    hulkGroup.rotation.order = 'YXZ';
+    hulkGroup.rotation.set(basePitch, vehicle.yaw || 0, baseRoll);
+    this.group.add(hulkGroup);
+
+    const hpByType = { tank: 520, helicopter: 320, gunboat: 280, aa_truck: 260, jeep: 240 };
+    const heightByType = { tank: 2.7, helicopter: 2.6, gunboat: 2.3, aa_truck: 2.5, jeep: 2.1 };
+    const radiusByType = { tank: 2.85, helicopter: 2.7, gunboat: 2.65, aa_truck: 2.45, jeep: 2.3 };
+    const hp = hpByType[vehicle.type] ?? 260;
+
+    const ob = {
+      x,
+      z,
+      baseY: groundY,
+      height: heightByType[vehicle.type] ?? 2.3,
+      radius: radiusByType[vehicle.type] ?? 2.4,
+      kind: 'hulk',
+      vehicleType: vehicle.type,
+      surface: 'metal',
+      hp,
+      maxHp: hp,
+      mesh: hulkGroup,
+      baseRoll,
+      smokeTimer: 0.2,
+      alive: true,
+    };
+    this.obstacles.push(ob);
+    this.hulks.push(ob);
+    this._indexObstacle(ob);
+    this.navigation?.clearCache();
+    return ob;
+  }
+
+  _removeHulk(ob) {
+    if (!ob) return;
+    ob.alive = false;
+    ob.mesh?.removeFromParent();
+    const idx = this.hulks.indexOf(ob);
+    if (idx !== -1) this.hulks.splice(idx, 1);
+    this.navigation?.clearCache();
+  }
+
+  clearHulksNear(pos, radius = 5.5) {
+    for (let i = this.hulks.length - 1; i >= 0; i--) {
+      const h = this.hulks[i];
+      if (Math.hypot(h.x - pos.x, h.z - pos.z) <= radius) {
+        this._removeHulk(h);
+      }
+    }
+  }
+
+  updateHulks(dt, engine) {
+    if (this.headless || !this.hulks.length || !engine?.effects) return;
+    for (const h of this.hulks) {
+      if (!h.alive) continue;
+      h.smokeTimer -= dt;
+      if (h.smokeTimer <= 0) {
+        h.smokeTimer = 0.75 + Math.random() * 0.45;
+        engine.effects.spawnVehicleDust(
+          { x: h.x + (Math.random() - 0.5) * 1.2, y: h.baseY + h.height * 0.75, z: h.z + (Math.random() - 0.5) * 1.2 },
+          1.15
+        );
       }
     }
   }
@@ -605,7 +742,7 @@ export class Terrain {
     const bucket = this._obstacleGrid.get(this._gridKey(Math.floor(x / this._cellSize), Math.floor(z / this._cellSize)));
     let smashed = null;
     for (const ob of bucket ?? []) {
-      if (!ob.alive || ob.fixed || ob.slab || ob.kind === 'rock' ||
+      if (!ob.alive || ob.fixed || ob.slab || ob.kind === 'rock' || ob.kind === 'hulk' ||
           ob.baseY > y + 2.75 || ob.baseY + ob.height < y + .18) continue;
       const heavy = ob.kind === 'wall' && ob.surface !== 'dirt' && ob.surface !== 'wood';
       if (heavy && speed < (ob.height > 2.75 ? 7 : 5)) continue;
@@ -1697,6 +1834,11 @@ export class Terrain {
   }
 
   dispose() {
+    // Detach hulks before traversing so shared vehicle geometries are never prematurely disposed
+    for (const h of this.hulks) h.mesh?.removeFromParent();
+    this.hulks.length = 0;
+    this._hulkMat?.dispose();
+    this._hulkMat = null;
     this.scene.remove(this.group);
     const geometries = new Set();
     const materials = new Set();

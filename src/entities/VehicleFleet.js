@@ -62,6 +62,8 @@ export class VehicleFleet {
 
   _spawn(group, team, slot = 0) {
     const { engine } = this;
+    const padPos = group.pad(engine.terrain, team, slot);
+    engine.terrain?.clearHulksNear?.(padPos, group.radius + 3.0);
     const spare = engine.vehicles.find((vehicle) =>
       !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team && (vehicle.padSlot ?? 0) === slot
     ) || engine.vehicles.find((vehicle) =>
@@ -69,7 +71,7 @@ export class VehicleFleet {
     );
     if (spare) {
       spare.padSlot = slot;
-      spare.spawnPos.copy(group.pad(engine.terrain, team, slot));
+      spare.spawnPos.copy(padPos);
       spare.respawn(engine.terrain);
       spare.abandonedTime = 0;
       return;
@@ -81,7 +83,7 @@ export class VehicleFleet {
       id: `${team}_${group.kind}${suffix}`,
       team,
       scene: engine.scene,
-      spawnPos: group.pad(engine.terrain, team, slot),
+      spawnPos: padPos,
       spawnYaw: team === 'blue' ? 0 : Math.PI,
       aaKind: group.kind,
     });

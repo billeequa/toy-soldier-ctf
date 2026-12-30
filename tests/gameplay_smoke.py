@@ -414,7 +414,7 @@ def regression_scenarios(page):
             check(e.terrain.hitsObstacle({ x: field.x, y: field.y + 1, z: field.z - field.facing * 27 }),
               map + ': solid rear hangar wall');
           }
-          const bot = e.bots[0];
+          const bot = e.bots.find((b) => b.soldier.team === 'red');
           if (modeId === 'ctf') {
             for (let i = 0; i < 3; i++) {
               e.player.position.copy(e.mode.flags.red.position);
@@ -444,7 +444,7 @@ def regression_scenarios(page):
 
       start('rolling_hills', 'conquest');
       const [a, b, c] = e.mode.points;
-      const red = e.bots[0].soldier;
+      const red = e.bots.find((b) => b.soldier.team === 'red').soldier;
       e.deployPlayer();
       check(e.player.alive && !e.deployment, 'base deployment restores player');
       atPoint(e.player, a);
@@ -498,7 +498,7 @@ def regression_scenarios(page):
       check(e.mode.scores.red === 0 && e.mode.winner === 'blue' && e.matchEnded,
         'majority drains tickets, ticket depletion wins');
 
-      start('rolling_hills', 'conquest', 3);
+      start('rolling_hills', 'conquest', 10);
       const [blueHeli, redHeli] = e.vehicles.filter((v) => v.type === 'helicopter');
       const pilot = e.bots.find((b) => b.soldier.team === 'red').soldier;
       const stepRespawn = (seconds) => e.fleet.update(seconds);

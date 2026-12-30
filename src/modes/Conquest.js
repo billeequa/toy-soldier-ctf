@@ -172,8 +172,11 @@ export class ConquestMode extends BaseMode {
       }
       return target.position;
     }
-    // Several rally positions spread squads through the capture zone and its interiors.
-    const offset = [[0, 0], [3, 3], [-3, 3], [5, -3], [-5, -3]][Math.floor(soldier.id / 3) % 5];
+    // Wide rally positions spread squads across capture zones, flanks, and interiors without clumping.
+    const offset = [
+      [0, 0], [5, 5], [-5, 5], [7, -4], [-7, -4],
+      [9, 1], [-9, 1], [2, 8], [-2, -8],
+    ][soldier.id % 9];
     const { terrain } = this.engine;
     const x = target.x + offset[0];
     const z = target.z + offset[1];

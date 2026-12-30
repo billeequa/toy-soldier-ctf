@@ -368,19 +368,24 @@ export class MatchSimulation {
       center.z += this.terrain.airfields[this.player.team].facing * 6.5;
     }
     const offsets = armory
-      ? [[0, 0], [2.4, 0], [-2.4, 0], [0, armory.facing * 1.6], [2.4, armory.facing * 1.6], [-2.4, armory.facing * 1.6]]
+      ? [[0, 0], [2.4, 0], [-2.4, 0], [0, armory.facing * 1.6], [2.4, armory.facing * 1.6], [-2.4, armory.facing * 1.6], [0, -armory.facing * 1.6]]
       : [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5, -5]];
+    const minDistSq = armory ? 2.25 : 9;
     let spawn;
     for (const [dx, dz] of offsets) {
       const x = center.x + dx;
       const z = center.z + dz;
       const y = this.terrain.getStandingHeight(x, z);
       const pos = new THREE.Vector3(x, y, z);
-      if (!this.terrain.navigation.isClear(x, z, y) || (this.terrain.getWaterLevel() ?? -Infinity) >= y) continue;
-      if (this.soldiers.some((s) => s.alive && pos.distanceToSquared(s.position) < 9)) continue;
+      if (!this.terrain.navigation.isClear(x, z, y) || (!armory && (this.terrain.getWaterLevel() ?? -Infinity) >= y)) continue;
+      if (this.soldiers.some((s) => s.alive && pos.distanceToSquared(s.position) < minDistSq)) continue;
       if (this.vehicles.some((v) => v.alive && pos.distanceTo(v.position) < v.hitRadius + 1.2)) continue;
       spawn = pos;
       break;
+    }
+    if (!spawn && armory) {
+      // Base armory bunker is always a valid fallback even in dense 32v32 battles
+      spawn = new THREE.Vector3(armory.x, this.terrain.getStandingHeight(armory.x, armory.z), armory.z);
     }
     if (!spawn) {
       if (!isBase) {
@@ -1146,6 +1151,7 @@ export class MatchSimulation {
       this.drones.update(dt, this);
       this._updateControlledCameras(dt);
       if (!this.matchEnded) this.fleet.update(dt);
+      this.terrain?.updateHulks?.(dt, this);
       this.loot.update(dt, this);
       this._presentEffects(dt);
       if (this.mode) this.mode.onUpdate(dt);

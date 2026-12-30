@@ -28,14 +28,30 @@ export class TeamDeathmatchMode extends BaseMode {
   }
 
   getBotObjective(soldier, engine) {
-    // Head toward the rolling hill center or nearest enemy
+    // Spread TDM bots across distinct enemy targets & battlefield landmarks instead of swamping one soldier!
+    const enemies = engine.soldiers.filter((o) => o.alive && o.team !== soldier.team);
+    if (!enemies.length) return new THREE.Vector3(0, 0, 0);
+
+    // Every 4th bot creatively contests high-value landmarks/structures to control flanks
+    if (soldier.id % 4 === 0 && engine.terrain?.structureSites?.length) {
+      const sites = engine.terrain.structureSites.filter((st) => st.plan !== 'armory');
+      if (sites.length) {
+        const site = sites[Math.floor((soldier.id + Math.floor((engine.elapsed || 0) / 22)) % sites.length)];
+        const dSite = Math.hypot(soldier.position.x - site.x, soldier.position.z - site.z);
+        if (dSite > 14) return new THREE.Vector3(site.x, site.y, site.z);
+      }
+    }
+
+    // Score enemies with strong per-bot diversity + armor threat priority
     let best = null;
-    let bestD = Infinity;
-    for (const other of engine.soldiers) {
-      if (!other.alive || other.team === soldier.team) continue;
+    let bestScore = Infinity;
+    for (const other of enemies) {
       const d = soldier.position.distanceTo(other.position);
-      if (d < bestD) {
-        bestD = d;
+      const armorBonus = other.vehicle?.type === 'tank' ? -45 : 0;
+      const spreadBias = ((soldier.id * 17 + other.id * 31) % 37) * 1.4;
+      const score = d + armorBonus + spreadBias;
+      if (score < bestScore) {
+        bestScore = score;
         best = other;
       }
     }
