@@ -18,6 +18,7 @@
 <body>
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
+    <div id="underwater-tint" hidden aria-hidden="true"></div>
     <div id="map-transition" aria-hidden="true"></div>
 
     <!-- Main Menu / Pause Overlay -->
@@ -178,6 +179,9 @@
                 </label>
                 <label>Conquest tickets per team
                   <input id="match-tickets" class="match-input" type="number" min="25" max="500" placeholder="Auto">
+                </label>
+                <label>Hardcore lives per soldier
+                  <input id="match-hardcore-lives" class="match-input" type="number" min="1" max="25" value="2">
                 </label>
                 <fieldset id="match-vehicles">
                   <legend>Vehicles available to both teams</legend>

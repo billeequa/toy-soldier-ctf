@@ -20,6 +20,13 @@ html, body, #game-root {
   height: 100%;
 }
 
+#underwater-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(6, 94, 109, .41);
+}
+
 #game-canvas.fpv-render {
   image-rendering: auto;
 }

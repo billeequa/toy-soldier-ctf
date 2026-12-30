@@ -321,25 +321,28 @@ export class BaseVehicle {
     const center = this.getCenter();
     const tank = this.type === 'tank', heli = this.type === 'helicopter';
     if (tank && attacker) team = attacker.team;
-    const radius = tank ? 6.5 : heli ? 12 : 9.2;
+    const dive = heli && this.diveCrash;
+    this.diveCrash = false;
+    const radius = dive ? 24 : tank ? 6.5 : heli ? 12 : 9.2;
+    if (dive) engine.terrain.damageObstaclesInRadius(center, radius, 440, engine, attacker);
     engine.terrain.craters.dig(this.position, radius);
     engine.effects.spawnExplosion(center, radius, 0xff6b1a, this.type);
     engine.sound.playWorldExplosion(this.position, .8, 200);
     if (tank || heli) {
       for (const s of engine.soldiers) {
-        if (!s.alive || s.team === team || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
+        if (!s.alive || (!dive && s.team === team) || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
         const point = s.getEyeWorldPosition();
         const d = point.distanceTo(center);
         if (d >= radius || engine.terrain.structureBetween(center, point)) continue;
         const force = 1 - .7 * d / radius;
-        s.takeDamage((tank ? 100 : 150) * force, attacker, tank ? 'Tank Explosion' : 'Helicopter crash',
+        s.takeDamage((dive ? 430 : tank ? 100 : 150) * force, attacker, tank ? 'Tank Explosion' : 'Helicopter crash',
           point.sub(center).normalize().multiplyScalar(11 * force), engine);
       }
       for (const v of engine.vehicles) {
-        if (v === this || !v.alive || (v.occupants[0]?.team ?? v.team) === team) continue;
+        if (v === this || !v.alive || (!dive && (v.occupants[0]?.team ?? v.team) === team)) continue;
         const point = v.getCenter(), d = point.distanceTo(center);
         if (d < radius && !engine.terrain.structureBetween(center, point))
-          v.takeDamage(160 * (1 - d / radius), attacker, 'Wreck explosion', engine, true);
+          v.takeDamage((dive ? 580 : 160) * (1 - d / radius), attacker, 'Wreck explosion', engine, true, dive);
       }
     }
     engine.terrain?.spawnVehicleHulk?.(this, engine);
@@ -961,8 +964,8 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputStrafe = 0;
     this.inputLift = 0;
 
-    this._cockpitLocal = new THREE.Vector3(0, 2.27, 0.66);
-    this._seatLocal = new THREE.Vector3(0, 0.63, 0.62);
+    this._cockpitLocal = new THREE.Vector3(0, 1.94, 1.88);
+    this._seatLocal = new THREE.Vector3(0, 0.43, 1.79);
 
     this._buildCobraMesh();
     this._finishModel();
@@ -1088,8 +1091,7 @@ export class HelicopterVehicle extends BaseVehicle {
       [-0.49, 1.88, 2.71, 0.46], [0.12, 1.7, 2.56, 0.4]]);
     tube(steelMat, 0.288, [0, 1.96, -2.42], [0, 2.05, -2.92]);
     tube(darkMat, 0.248, [0, 2.05, -2.92], [0, 2.054, -2.94]);
-    const canopy = [[0.04, 1.47, 2.58, 0.545], [0.82, 1.46, 2.57, 0.536],
-      [1.53, 1.36, 2.125, 0.505], [2.22, 1.29, 2.09, 0.48], [3.13, 1.17, 1.22, 0.34]];
+    const canopy = [[0.96, 1.43, 2.11, 0.53], [1.53, 1.36, 2.125, 0.505], [2.22, 1.29, 2.09, 0.48], [3.13, 1.17, 1.22, 0.34]];
     shell(glassMat, canopy, true);
     for (const [i, [z, base, top, w]] of canopy.entries()) {
       tube(armorMat, 0.034, [-w * 0.73, top, z], [w * 0.73, top, z]);
@@ -1103,8 +1105,8 @@ export class HelicopterVehicle extends BaseVehicle {
         }
       }
     }
-    box(armorMat, 0, 2.565, 0.41, 0.77, 0.04, 0.81);
-    for (const [z, y] of [[0.24, 1.86], [1.67, 1.58]]) {
+    shell(bodyMat, [[-0.49, 1.52, 2.36, .58], [.32, 1.46, 2.27, .55], [.96, 1.43, 2.11, .53]]);
+    for (const [z, y] of [[1.48, 1.58]]) {
       box(darkMat, 0, y, z, 0.59, 0.64, 0.15).rotation.x = -0.12;
       box(armorMat, 0, y + 0.33, z, 0.36, 0.18, 0.17);
     }
@@ -1390,9 +1392,16 @@ export class HelicopterVehicle extends BaseVehicle {
     this.orbitMarker.position.set(x, y, z);
   }
 
-  removeOccupant(soldier, engine = null) {
+  removeOccupant(soldier, engine = null, { bailOut = false } = {}) {
+    if (soldier.vehicle !== this) return;
     const highEnough = this.altitudeAGL > 5.5;
-    this.uncontrolled = this.alive && !soldier.alive && this.altitudeAGL > 1.5;
+    const deliberateDive = this.alive && soldier.alive && bailOut && highEnough;
+    this.uncontrolled = this.alive && (!soldier.alive || deliberateDive) && this.altitudeAGL > 1.5;
+    if (deliberateDive) {
+      this.crashAttacker = soldier;
+      this.crashTeam = soldier.team;
+      this.diveCrash = true;
+    }
     super.removeOccupant(soldier, engine);
     this.flightState = 'free';
     this.orbitMarker.visible = false;
@@ -1402,7 +1411,9 @@ export class HelicopterVehicle extends BaseVehicle {
 
     // Automatically deploy 3D parachute when jumping out of or losing a helicopter in the air!
     if (highEnough && soldier.alive) {
-      soldier.deployParachute(engine);
+      soldier.velocity.copy(this.velocity);
+      if (deliberateDive) soldier.canOpenChute = true;
+      else soldier.deployParachute(engine);
     }
   }
 
@@ -1566,6 +1577,8 @@ export class HelicopterVehicle extends BaseVehicle {
     this.turretPitch = -0.35;
     this.visualPitch = this.visualRoll = this.scopeBlend = 0;
     this.uncontrolled = false;
+    this.diveCrash = false;
+    this.crashAttacker = null;
     this.minigunAccum = this.minigunSoundCooldown = 0;
     this.inputForward = this.inputStrafe = this.inputLift = 0;
     this.flareCooldown = this.flaresActiveTimer = this.warningBeepTimer = 0;
@@ -1696,10 +1709,9 @@ export class HelicopterVehicle extends BaseVehicle {
         this.visualPitch = damp(this.visualPitch, Math.max(-0.48, Math.min(0.45, this.pitch + this.inputForward * 0.08)), 5.0, dt);
       }
     } else if (this.uncontrolled) {
-      this.yaw += 2.6 * dt;
-      this.velocity.x += Math.sin(this.yaw) * 7 * dt;
-      this.velocity.z += Math.cos(this.yaw) * 7 * dt;
-      this.velocity.y = Math.max(-38, Math.min(2, this.velocity.y) - 15 * dt);
+      this.yaw += (this.diveCrash ? 1.2 : 2.6) * dt;
+      // Keep the horizontal velocity the aircraft had when it lost the pilot.
+      this.velocity.y = Math.max(-64, this.velocity.y - (this.diveCrash ? 22 : 15) * dt);
       this.visualPitch = damp(this.visualPitch, .34 + .19 * Math.sin(this.yaw), 3, dt);
     } else {
       this.orbitMarker.visible = false;
@@ -1735,8 +1747,9 @@ export class HelicopterVehicle extends BaseVehicle {
       this.velocity.set(0, 0, 0);
       this.visualPitch = this.visualRoll = 0;
       engine.effects.spawnSurfaceEffect(this.position, 'crash');
-      if (this.falling) {
-        this.falling = false;
+      if (this.falling || this.diveCrash) {
+        this.alive = this.falling = false;
+        this.hp = this.armor = 0;
         this.mesh.position.copy(this.position);
         this._wreck(engine, this.crashAttacker, this.crashTeam);
         this.crashAttacker = null;
@@ -1746,7 +1759,7 @@ export class HelicopterVehicle extends BaseVehicle {
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
     }
     this._rearm(dt, terrain, newGround);
-    const maxAlt = newGround + 78;
+    const maxAlt = newGround + 180;
     if (this.position.y > maxAlt) {
       this.position.y = maxAlt;
       if (this.velocity.y > 0) this.velocity.y = 0;

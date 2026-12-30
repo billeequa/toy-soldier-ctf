@@ -12,7 +12,7 @@ import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting parachuting reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -83,6 +83,8 @@ export class Replica {
         s.selectWeapon(data.activeWeaponId);
         s.equippedGearId = data.equippedGearId ?? null;
       }
+      s.machineGunDeploy = data.machineGunDeploy ?? 0;
+      if (s.weaponBipod) s.weaponBipod.rotation.x = s.machineGunDeploy >= .4 ? 0 : -Math.PI / 2;
       s.position.fromArray(data.position); s.velocity.fromArray(data.velocity);
       if (killed) e.effects.spawnBody(s.position, s.visualYaw, s.team, e.terrain);
       s.vehicle = null; s.carryingFlag = null;
@@ -321,7 +323,7 @@ export class Replica {
   predictShotFeedback(active) {
     const e = this.e, p = e.player, input = e.input;
     const now = performance.now();
-    if (!active || !this.predictable || !p?.alive || p.vehicle || p.parachuting || p.manpadsRaised ||
+    if (!active || !this.predictable || !p?.alive || p.vehicle || p.manpadsRaised ||
         input.isDown('KeyY') || p.activeDrone || e.shopOpen || e.loadoutHelicopter || !input.isPointerLocked) {
       this.localFireBuffer = 0;
       return;
@@ -330,6 +332,7 @@ export class Replica {
     if (!input.isMouseDown(0) && now > this.localFireBuffer) return;
     if (now < this.nextLocalShot || p.reloadTimer > 0 || e.muzzleBlocked) return;
     const weapon = p.getActiveWeapon();
+    if (weapon.id === 'heavy_mg' && p.machineGunDeploy < .4) return;
     const pending = [...this.predictedShots.values()].filter(s => s.generation === p.spawnGeneration && s.serial > p.shotSerial);
     if (p.ammo[weapon.id] <= pending.filter(s => s.weapon === weapon.id).length) return;
     // Local sound, flash and view recoil are cosmetic only. All collision,

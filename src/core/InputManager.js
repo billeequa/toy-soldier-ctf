@@ -84,9 +84,7 @@ export class InputManager extends SimulationInput {
     };
 
     this._onBlur = () => {
-      this.keys.clear();
-      this.mouseButtons.clear();
-      this.endFrame();
+      this.reset();
     };
 
     this._onContextMenu = (e) => {

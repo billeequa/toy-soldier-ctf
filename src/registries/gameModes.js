@@ -1,5 +1,6 @@
 import { ConquestMode } from '../modes/Conquest.js';
 import { CaptureTheFlagMode } from '../modes/CaptureTheFlag.js';
+import { HardcoreMode } from '../modes/Hardcore.js';
 import { TeamDeathmatchMode } from '../modes/TeamDeathmatch.js';
 
 /**
@@ -20,6 +21,12 @@ export const GAME_MODES = {
     name: 'Conquest',
     description: 'Capture and hold three objectives, deploy from friendly positions, and deplete enemy tickets.',
     create: (engine) => new ConquestMode(engine),
+  },
+  hardcore: {
+    id: 'hardcore',
+    name: 'Hardcore',
+    description: 'Limited lives per soldier. Eliminate the entire opposing team to win.',
+    create: (engine) => new HardcoreMode(engine),
   },
   tdm: {
     id: 'tdm',

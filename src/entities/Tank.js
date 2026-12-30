@@ -382,7 +382,7 @@ export class TankVehicle extends BaseVehicle {
       engine.sound.playWorldImpact('metal', this.getCenter(), antiArmor || isExplosive ? 0.82 : 0.56, 110);
     }
     // Anti-tank weapons scale +15% higher against tank hulls/armor!
-    super.takeDamage(amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.12), attacker, weaponName, engine, isExplosive || antiArmor);
+    super.takeDamage(amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.055), attacker, weaponName, engine, isExplosive || antiArmor);
   }
 
   respawn(terrain) {

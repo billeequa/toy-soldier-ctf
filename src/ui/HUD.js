@@ -327,7 +327,7 @@ export class HUD {
 
     if (!player.alive && !engine.deployment) {
       this.elRespawn.classList.remove('hidden');
-      this.elRespawnTimer.textContent = `Respawning in ${Math.max(1, Math.ceil(player.respawnTimer))}...`;
+      this.elRespawnTimer.textContent = player.eliminated ? 'No lives remaining. Your team is still fighting.' : `Respawning in ${Math.max(1, Math.ceil(player.respawnTimer))}...`;
     } else {
       this.elRespawn.classList.add('hidden');
     }
@@ -491,10 +491,10 @@ export class HUD {
         const seatLabel = player.seatIndex === 0 ? 'DRIVER · MG ' + v.machineGunAmmo : 'GUNNER · [LMB] FIRE';
         this.elVehicleBanner.textContent = `TECHNICAL PICKUP · ${seatLabel} · ARMOR ${Math.ceil(v.armor)} · HULL ${Math.ceil(v.hp)} · [F] SEAT · [E] EXIT`;
       }
-    } else if (player.parachuting) {
+    } else if (player.parachuting || player.canOpenChute) {
       this.elInteract.classList.add('hidden');
       this.elVehicleBanner.classList.remove('hidden');
-      this.elVehicleBanner.textContent = 'PARACHUTE DEPLOYED — WASD TO STEER LANDING | [SPACE] CUT CHUTE';
+      this.elVehicleBanner.textContent = player.canOpenChute ? '[SPACE] OPEN CHUTE' : 'PARACHUTE DEPLOYED — WASD TO STEER LANDING | [SPACE] CUT CHUTE';
     } else {
       this.elVehicleBanner.classList.add('hidden');
       const shack = engine.findNearestPilotShack?.(player);
@@ -568,7 +568,9 @@ export class HUD {
     const tag = player.isSwimming ? ' · SWIMMING' : player.parachuting ? ' · PARACHUTE' : player.slideTimer > 0 ? ' · SLIDE' :
       player.isCrouching ? ' · CROUCH' : '';
     const label = gear ? gear.name : player.reloadTimer > 0 ? `${weapon.name} · Reloading` : weapon.name;
-    this.elWeaponName.textContent = label.toUpperCase() + tag;
+    const bipod = !gear && weapon.id === 'heavy_mg' && player.reloadTimer <= 0
+      ? player.machineGunDeploy >= .4 ? ' · DEPLOYED' : ' · CROUCH + AIM TO DEPLOY' : tag;
+    this.elWeaponName.textContent = label.toUpperCase() + bipod;
     this.elAmmoRounds.classList.toggle('hidden', Boolean(gear));
     this.elEquipmentUse.classList.toggle('hidden', !gear);
     this.elEquipmentUse.lastChild.textContent = gear?.id === 'manpads' ? (player.manpadsLock >= 1 ? ' Fire' : ' Auto-lock') : ' Use';
@@ -591,7 +593,7 @@ export class HUD {
       }
       chip.className = `w-slot${item.id === selected ? ' active' : ''}${item.count ? ' gear' : ''}`;
       chip.dataset.item = item.id;
-      chip.textContent = item.count ? item.name + ' · ' : `${item.slot} ${item.shortName}`;
+      chip.textContent = item.count ? item.name + ' · ' : `${item.scrollOnly ? '' : item.slot + ' '}${item.shortName}`;
       if (item.count) {
         const count = document.createElement('strong');
         if (countIds[item.id]) count.id = countIds[item.id];
@@ -914,7 +916,7 @@ export class HUD {
       return card;
     };
 
-    const HEAVY_IDS = new Set(['grenade_launcher', 'anti_tank_rifle', 'bazooka']);
+    const HEAVY_IDS = new Set(['grenade_launcher', 'anti_tank_rifle', 'bazooka', 'heavy_mg']);
     const SURVIVAL_IDS = new Set(['shield_potion', 'medkit', 'thermal_goggles']);
 
     const droneIds = new Set(['fpv_drone', 'hex_drone']);

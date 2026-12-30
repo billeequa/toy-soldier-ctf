@@ -30,6 +30,8 @@ export class CameraRig {
     this._shoulderFraction = 1;
 
     this._desiredPos = new THREE.Vector3();
+    this._cameraSweep = new THREE.Vector3();
+    this._cameraAnchor = new THREE.Vector3();
     this._lookTarget = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
@@ -117,6 +119,7 @@ export class CameraRig {
         this.camera.quaternion.copy(dr.mesh.quaternion);
         this.camera.rotateY(Math.PI);
         this.camera.rotateX(-0.085);
+        this._clipCamera(terrain, dr.mesh.position, .13);
       } else {
         this.camera.position.copy(dr.mesh.position);
         this.camera.rotation.set(dr.pitch, dr.yaw + Math.PI, -dr.roll * 0.60, 'YXZ');
@@ -157,6 +160,8 @@ export class CameraRig {
         this.camera.position.x += (Math.random() - 0.5) * this.shake * amp;
         this.camera.position.y += (Math.random() - 0.5) * this.shake * amp;
       }
+      if (inFlir) this._clipCamera(terrain, heli.getCockpitWorldPos(this._cameraAnchor), .17);
+      this._clampToTerrain(this.camera.position, terrain, .16);
       this._smoothPos.copy(this.camera.position);
       this._smoothPivotY = heli.position.y;
       this._initialized = true;
@@ -188,6 +193,7 @@ export class CameraRig {
       this._lookTarget.copy(this.camera.position).addScaledVector(forward, 80);
       this.camera.lookAt(this._lookTarget);
       this._applyShakeOffset(0.11);
+      if (this.shake > .001) this._clipCamera(terrain, pivot, .23);
       return;
     }
 
@@ -210,6 +216,7 @@ export class CameraRig {
       this._smoothPos.copy(this.camera.position);
       this._smoothPivotY = eye.y;
       this._applyShakeOffset(0.06);
+      this._clipCamera(terrain, eye, .14);
       return;
     }
 
@@ -237,6 +244,7 @@ export class CameraRig {
       this._lookTarget.copy(turretPos).addScaledVector(forward, 90);
       this.camera.lookAt(this._lookTarget);
       this._applyShakeOffset(0.14);
+      this._clipCamera(terrain, player.getEyeWorldPosition(this._cameraAnchor), .24);
       return;
     }
 
@@ -269,6 +277,7 @@ export class CameraRig {
       this._lookTarget.copy(pivot).addScaledVector(right, side * 0.4).addScaledVector(forward, 75);
       this.camera.lookAt(this._lookTarget);
       this._applyShakeOffset(0.14);
+      this._clipCamera(terrain, player.getEyeWorldPosition(this._cameraAnchor), .24);
       return;
     }
 
@@ -293,6 +302,7 @@ export class CameraRig {
       this._lookTarget.copy(pivot).addScaledVector(forward, 22);
       this.camera.lookAt(this._lookTarget);
       this._applyShakeOffset(0.16);
+      this._clipCamera(terrain, player.getEyeWorldPosition(this._cameraAnchor), .24);
       return;
     }
 
@@ -353,6 +363,19 @@ export class CameraRig {
     }
 
     this._applyShakeOffset(0.12 * this._shoulderFraction);
+    if (this.shake > .001 || Math.abs(rawPivot.y - pivot.y) > .08) {
+      this._clipCamera(terrain, rawPivot, .21);
+    }
+  }
+
+  _clipCamera(terrain, anchor, clearance) {
+    const position = this.camera.position;
+    const sweep = this._cameraSweep.subVectors(position, anchor);
+    const length = sweep.length();
+    if (length < 1e-4) return;
+    sweep.divideScalar(length);
+    const obstruction = terrain.traceCover(anchor, sweep, length, { clearance, nearStep: .22, step: .45 });
+    if (obstruction) position.copy(anchor).addScaledVector(sweep, Math.max(0, obstruction.distance - .08));
   }
 
   _clampToTerrain(pos, terrain, clearance) {

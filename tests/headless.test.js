@@ -1658,3 +1658,101 @@ test('32v32 infantry batch capacity, no vehicle slope jumping, lethal tank-vs-he
   assert.ok(blueField._dronePrep.crewClear > 0.95, `Crew should step away when drone is ready, got crewClear=${blueField._dronePrep.crewClear}`);
   assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
 });
+
+test('freefall over deep water accelerates until entry, then permits diving without impact damage', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const terrain = sim.terrain;
+  terrain.getWaterLevel = () => 9;
+  terrain.getStandingHeight = terrain.getHeight = () => 0;
+  terrain.getCeiling = () => Infinity;
+  terrain.resolveObstacleCollision = () => {};
+  p.spawnAt(new THREE.Vector3(0, 60, 0));
+  p.onGround = false;
+  p.deployParachute(sim);
+  assert.ok(p.canShoot(), 'pilot can shoot even with the chute out');
+  p.cutParachute();
+  for (let i = 0; i < 15; i++) p.update(DT, {}, terrain, sim);
+  assert.ok(p.velocity.y < -12 && !p.isSwimming);
+  for (let i = 0; i < 100 && !p.isSwimming; i++) p.update(DT, {}, terrain, sim);
+  assert.ok(p.isSwimming);
+  assert.equal(p.hp, p.maxHp);
+  assert.equal(p.shield, 50);
+  for (let i = 0; i < 90; i++) p.update(DT, {}, terrain, sim);
+  const surface = p.position.y;
+  for (let i = 0; i < 30; i++) p.update(DT, { crouch: true }, terrain, sim);
+  assert.ok(p.position.y < surface - 1);
+});
+
+test('hardcore exhausts individual lives and ends when the last soldier on a team falls', t => {
+  const sim = newMatch(t, { modeId: 'hardcore', hardcoreLives: 2 });
+  const enemy = sim.soldiers.find(s => s.team !== sim.player.team);
+  enemy.takeDamage(10000, sim.player, 'Test', null, sim);
+  assert.ok(!enemy.eliminated && !sim.matchEnded);
+  sim.respawnSoldier(enemy);
+  enemy.takeDamage(10000, sim.player, 'Test', null, sim);
+  assert.ok(enemy.eliminated && sim.matchEnded);
+  sim.respawnSoldier(enemy);
+  assert.equal(enemy.alive, false);
+});
+
+test('heavy machine gun supports purchase and requires a settled bipod', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  p.points = 300;
+  assert.ok(p.buyWeapon('heavy_mg'));
+  assert.ok(!p.canShoot());
+  for (let i = 0; i < 20; i++) p.update(DT, { crouch: true, aiming: true }, sim.terrain, sim);
+  assert.ok(p.canShoot() && p.weaponBipod.rotation.x === 0);
+  p.update(DT, { z: 1, crouch: true, aiming: true }, sim.terrain, sim);
+  assert.ok(!p.canShoot());
+});
+
+test('bailing from a moving helicopter releases a pilot in freefall and carries the aircraft into a damaging crash', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const pilot = sim.player;
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === pilot.team);
+  const enemy = sim.soldiers.find(s => s.team !== pilot.team);
+  heli.addOccupant(pilot);
+  assert.equal(heli.occupants.length, 1);
+  const ground = sim.terrain.getHeight(25, 35);
+  heli.position.set(25, ground + 24, 35);
+  heli.altitudeAGL = 24;
+  heli.velocity.set(13, -3, 0);
+  heli.removeOccupant(pilot, sim, { bailOut: true });
+  assert.ok(pilot.canOpenChute && !pilot.parachuting && pilot.canShoot());
+  assert.equal(pilot.velocity.x, 13);
+  assert.ok(heli.diveCrash && heli.uncontrolled);
+  enemy.spawnAt(new THREE.Vector3(44, sim.terrain.getHeight(44, 35), 35));
+  for (let i = 0; i < 120 && heli.alive; i++) heli.update(DT, sim.terrain, sim);
+  assert.ok(!heli.alive && heli.position.x > 37);
+  assert.ok(enemy.hp < enemy.maxHp);
+});
+
+test('player spawning clears held commands, edges and pending mouse movement', t => {
+  const sim = newMatch(t);
+  sim.input.setFrame({ keys: ['KeyW', 'KeyE'], buttons: [0], dx: 30, wheel: 2 });
+  sim.respawnSoldier(sim.player);
+  assert.equal(sim.input.keys.size, 0);
+  assert.equal(sim.input.justPressed.size, 0);
+  assert.equal(sim.input.mouseButtons.size, 0);
+  assert.equal(sim.input.mouseJustPressed.size, 0);
+  assert.deepEqual(sim.input.consumeMouseDelta(), { dx: 0, dy: 0 });
+  assert.equal(sim.input.consumeWheel(), 0);
+});
+
+test('walking speed changes with travel direction on a natural slope', t => {
+  const sim = newMatch(t);
+  const p = sim.player, terrain = sim.terrain;
+  terrain.getWaterLevel = () => null;
+  terrain.getStandingHeight = terrain.getHeight = (_x, z) => z * .28;
+  terrain.resolveObstacleCollision = () => {};
+  terrain._structureAt = () => null;
+  const speeds = [];
+  for (const z of [1, -1]) {
+    p.spawnAt(new THREE.Vector3());
+    for (let i = 0; i < 30; i++) p.update(DT, { z }, terrain, sim);
+    speeds.push(Math.abs(p.velocity.z));
+  }
+  assert.ok(speeds[0] < 7.45 && speeds[1] > 7.45);
+});

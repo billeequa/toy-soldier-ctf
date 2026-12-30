@@ -233,6 +233,7 @@ export class MatchSimulation {
   }
 
   respawnSoldier(soldier) {
+    if (soldier.eliminated) return;
     const base = soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase;
     const direction = soldier.team === 'blue' ? 1 : -1;
     const spawn = base.clone();
@@ -278,6 +279,7 @@ export class MatchSimulation {
     }
     const yaw = soldier.team === 'blue' ? 0 : Math.PI;
     soldier.spawnAt(spawn, yaw);
+    if (soldier === this.player) this.input.reset();
     if (soldier.isPlayer) this.cameraFor(soldier).resetView(yaw);
   }
 
@@ -398,6 +400,7 @@ export class MatchSimulation {
     }
     const yaw = this.player.team === 'blue' ? 0 : Math.PI;
     this.player.spawnAt(spawn, yaw);
+    this.input.reset();
     this.cameraRig.resetView(yaw);
     this.cameraRig.update(0.05, this.player, this.terrain, false);
     this.deployment = null;
@@ -708,7 +711,7 @@ export class MatchSimulation {
     if (this.input.wasPressed('KeyE')) {
       if (p.vehicle) {
         const oldVeh = p.vehicle;
-        oldVeh.removeOccupant(p, this);
+        oldVeh.removeOccupant(p, this, { bailOut: oldVeh.type === 'helicopter' });
         this.cameraRig.yaw = oldVeh.yaw;
         this.cameraRig.pitch = -0.12;
         this.sound.playVehicleToggle(false);
@@ -798,7 +801,7 @@ export class MatchSimulation {
 
     if (!p.vehicle) {
       for (const weapon of WEAPON_LIST) {
-        if (this.input.wasPressed(`Digit${weapon.slot}`)) p.selectWeaponBySlot(weapon.slot);
+        if (!weapon.scrollOnly && this.input.wasPressed(`Digit${weapon.slot}`)) p.selectWeaponBySlot(weapon.slot);
       }
       if (this.input.wasPressed('KeyY') && p.manpadsAmmo) p.equippedGearId = 'manpads';
       if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
@@ -1025,8 +1028,9 @@ export class MatchSimulation {
     p.yaw = this.cameraRig.yaw;
     p.pitch = this.cameraRig.pitch;
 
-    if (p.parachuting && this.input.wasPressed('Space')) {
-      p.cutParachute();
+    if (this.input.wasPressed('Space')) {
+      if (p.parachuting) p.cutParachute();
+      else if (p.canOpenChute) p.deployParachute(this);
     }
 
     const moveInput = infantryMoveInput(this.cameraRig, this.input, p.parachuting, isAiming);
@@ -1034,7 +1038,7 @@ export class MatchSimulation {
 
     this.cameraRig.update(dt, p, this.terrain, isAiming);
 
-    if (!p.vehicle && !p.parachuting && !p.equippedGearId) {
+    if (!p.vehicle && !p.equippedGearId) {
       const eye = p.getEyeWorldPosition();
       const muzzle = p.getMuzzleWorldPosition();
       const direction = muzzle.clone().sub(eye);

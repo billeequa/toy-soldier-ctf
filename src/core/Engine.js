@@ -567,7 +567,40 @@ export class GameEngine extends MatchSimulation {
     return true;
   }
 
+  _updateWaterTint() {
+    const water = this.terrain?.getWaterLevel() ?? null;
+    const camera = this.camera;
+    const relative = water === null ? Infinity : camera.position.y - water;
+    const near = camera.near;
+    const halfHeight = Math.tan(camera.fov * Math.PI / 360) * near;
+    const halfWidth = halfHeight * camera.aspect;
+    const overlay = this._waterTint ??= document.getElementById('underwater-tint');
+    const edge = near + halfHeight + halfWidth;
+    if (Math.abs(relative) > edge) {
+      if (overlay.hidden !== (relative > 0)) overlay.hidden = relative > 0;
+      if (!overlay.hidden && overlay.style.clipPath) overlay.style.clipPath = '';
+      return;
+    }
+    const corner = this._waterCorner ??= new THREE.Vector3();
+    const corners = [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => {
+      corner.set((x / 50 - 1) * halfWidth, (1 - y / 50) * halfHeight, -near).applyQuaternion(camera.quaternion);
+      return { x, y, height: relative + corner.y };
+    });
+    const polygon = [];
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i], b = corners[(i + 1) % corners.length];
+      if (a.height <= 0) polygon.push(a.x + '% ' + a.y + '%');
+      if ((a.height <= 0) !== (b.height <= 0)) {
+        const t = a.height / (a.height - b.height);
+        polygon.push((a.x + (b.x - a.x) * t) + '% ' + (a.y + (b.y - a.y) * t) + '%');
+      }
+    }
+    overlay.hidden = polygon.length < 3;
+    if (!overlay.hidden) overlay.style.clipPath = 'polygon(' + polygon.join(',') + ')';
+  }
+
   _renderScene() {
+    this._updateWaterTint();
     if (this.terrain?.sky) this.terrain.sky.position.copy(this.camera.position);
     const p = this.player;
     const thermal = Boolean(this.running && this.terrain?.atmosphere.isNight &&

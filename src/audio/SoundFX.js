@@ -604,7 +604,7 @@ export class SoundFX {
       return;
     }
 
-    if (weaponId === 'minigun') {
+    if (weaponId === 'minigun' || weaponId === 'heavy_mg') {
       const ok = this._playSample('minigun', { gain: v * 0.92, rate: 1.14, rateJitter: 0.1, lowpass: lpRemote, distort: true, reverb: 0.28, dur: 0.16, pan });
       this._punch(ctx, { start: now, dur: 0.05, f0: 130, f1: 42, gain: v * 0.42, type: 'sawtooth', distort: true, pan });
       if (!ok) {

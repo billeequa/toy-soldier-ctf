@@ -387,7 +387,7 @@ export class HelicopterStores {
         }
         spawn({
           origin: start, velocity: direction.multiplyScalar(strafing ? 47 + Math.random() * 12 : 54),
-          acceleration: 135, maxSpeed: 175, gravity: strafing ? 2 : 0,
+          acceleration: 780, maxSpeed: 350, gravity: strafing ? 2 : 0,
           damage: strafing ? 74 : 98,
           vehicleDamage: strafing ? 118 : 165,
           antiArmor: true,

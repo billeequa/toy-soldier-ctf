@@ -60,6 +60,12 @@ export class SimulationInput {
     return w;
   }
 
+  reset() {
+    this.keys.clear();
+    this.mouseButtons.clear();
+    this.endFrame();
+  }
+
   endFrame() {
     this.justPressed.clear();
     this.mouseJustPressed.clear();

@@ -13,6 +13,7 @@ export const DEFAULT_MATCH_OPTIONS = Object.freeze({
   teamSize: 20,
   difficulty: 'standard',
   tickets: null,
+  hardcoreLives: 2,
   timeOfDay: 'auto',
   weather: 'dynamic',
   vehicles: Object.freeze(Object.fromEntries(VEHICLE_CLASSES.map((kind) => [kind, true]))),
@@ -43,6 +44,7 @@ export function normalizeMatchOptions(options) {
   return {
     teamSize: boundedInteger(options?.teamSize, 1, MAX_TEAM_SIZE, DEFAULT_MATCH_OPTIONS.teamSize),
     difficulty: Object.hasOwn(BOT_DIFFICULTIES, options?.difficulty) ? options.difficulty : DEFAULT_MATCH_OPTIONS.difficulty,
+    hardcoreLives: boundedInteger(options?.hardcoreLives, 1, 25, DEFAULT_MATCH_OPTIONS.hardcoreLives),
     tickets: boundedInteger(options?.tickets, 25, 500, DEFAULT_MATCH_OPTIONS.tickets),
     timeOfDay: TIME_OF_DAY_OPTIONS.includes(options?.timeOfDay) ? options.timeOfDay : DEFAULT_MATCH_OPTIONS.timeOfDay,
     weather: WEATHER_OPTIONS.includes(options?.weather) ? options.weather : DEFAULT_MATCH_OPTIONS.weather,

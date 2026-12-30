@@ -55,6 +55,10 @@ export class RemoteSession {
           const changed = msg.epoch !== this.lastState?.epoch;
           const localData = msg.world.soldiers.find(s => s.id === msg.self.id);
           const oldData = this.lastState?.world.soldiers.find(s => s.id === this.lastState.self.id);
+          if (changed || localData?.spawnGeneration !== oldData?.spawnGeneration) {
+            this.engine.input.reset();
+            this.sample = empty();
+          }
           if (changed || localData?.spawnGeneration !== oldData?.spawnGeneration || msg.world.paused ||
               localData?.vehicle !== oldData?.vehicle || msg.self.deployment || msg.world.ended) {
             this.pending.length = 0;
@@ -84,7 +88,8 @@ export class RemoteSession {
   neutral() {
     this.sample = empty();
     this.pending.length = 0;
-    this.send({ type: 'input', seq: ++this.seq, viewTick: this.lastState?.world.tick, ...this.sample });
+    this.send({ type: 'input', seq: ++this.seq, viewTick: this.lastState?.world.tick,
+      generation: this.engine.player?.spawnGeneration, ...this.sample });
   }
   frame(dt) {
     const e = this.engine, input = e.input;
@@ -107,7 +112,8 @@ export class RemoteSession {
     } else this.sample = empty();
     if (now - this.lastSend >= 1000 / SIM_HZ - 1) {
       this.lastSend = now;
-      const frame = { type: 'input', seq: ++this.seq, viewTick: this.lastState.world.tick, ...this.sample };
+      const frame = { type: 'input', seq: ++this.seq, viewTick: this.lastState.world.tick,
+        generation: e.player?.spawnGeneration, ...this.sample };
       if (active && this.replica.predictable) {
         this.pending.push(frame);
         if (this.pending.length > 12) this.pending.shift();

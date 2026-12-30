@@ -199,6 +199,16 @@ export const WEAPONS = {
     color: 0x6f754a,
     barrelLen: 1.25,
   },
+  heavy_mg: {
+    id: 'heavy_mg', slot: 8, scrollOnly: true,
+    name: 'Heavy Machine Gun', shortName: 'Heavy MG',
+    description: 'Belt-fed support weapon. Stop, crouch and hold aim to deploy the bipod. Scroll to equip.',
+    cost: 260, kind: 'hitscan', damage: 31, headshotMultiplier: 1.35,
+    bloomPerShot: .1, falloffStart: 95, falloffEnd: 200, minDamageMult: .62,
+    fireRate: 10, magSize: 75, reserveAmmo: 225, reloadTime: 3.8,
+    spread: .032, adsSpread: .009, adsFov: 48, scoped: false, pellets: 1,
+    color: 0x444b46, barrelLen: 1.1,
+  },
 };
 
 export const WEAPON_LIST = Object.values(WEAPONS).sort((a, b) => a.slot - b.slot);
@@ -385,6 +395,22 @@ export function buildWeaponMesh(weaponId) {
       const fore = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.12, 0.44), bodyMat);
       fore.position.set(0, 0.018, 0.62);
       g.add(brake, fore);
+    }
+    if (weaponId === 'heavy_mg') {
+      const beltBox = new THREE.Mesh(new THREE.BoxGeometry(.22, .22, .29), bodyMat);
+      beltBox.position.set(-.11, -.08, .28);
+      g.add(beltBox);
+      const bipod = new THREE.Group();
+      bipod.name = 'Bipod';
+      bipod.position.set(0, .035, .98);
+      for (const side of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(.026, .39, .026), metalMat);
+        leg.rotation.z = side * .34;
+        leg.position.set(side * .067, -.19, 0);
+        bipod.add(leg);
+      }
+      bipod.rotation.x = -Math.PI / 2;
+      g.add(bipod);
     }
     if (weaponId === 'sniper') {
       const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.42, 12).rotateX(Math.PI / 2), metalMat);

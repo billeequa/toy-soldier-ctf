@@ -125,6 +125,15 @@ export class MultiplayerSimulation extends MatchSimulation {
     old.alive = false;
     old.dispose();
     const soldier = new Soldier({ id: old.id, name, team: old.team, isPlayer, modelId: 'soldier', scene: this.scene });
+    if (this.selectedModeId === 'hardcore') {
+      soldier.deaths = old.deaths;
+      soldier.eliminated = old.eliminated;
+      if (soldier.eliminated) {
+        soldier.alive = false;
+        soldier.hp = soldier.shield = 0;
+        soldier.rig.root.visible = false;
+      }
+    }
     this.soldiers[this.soldiers.indexOf(old)] = soldier;
     const bot = this.bots.find(b => b.soldier === old);
     this.bots = this.bots.filter(b => b !== bot);
@@ -177,8 +186,9 @@ export class MultiplayerSimulation extends MatchSimulation {
       ctx.pendingViewTick = Math.max(ctx.pendingViewTick ?? 0, ctx.viewTick ?? 0, msg.viewTick);
     }
     const input = ctx.state.input;
-    if (this.paused || this.matchEnded) {
-      input.setFrame(); input.endFrame(); ctx.processedSeq = ctx.seq; return true;
+    if (this.paused || this.matchEnded ||
+        (msg.generation !== undefined && msg.generation !== ctx.state.player.spawnGeneration)) {
+      input.reset(); ctx.processedSeq = ctx.seq; return true;
     }
     input.setFrame({
       keys: keyList(msg.keys, INPUT_KEYS), buttons: keyList(msg.buttons, INPUT_BUTTONS),

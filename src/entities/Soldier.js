@@ -173,6 +173,8 @@ export class Soldier {
     }
     this.weaponMesh = buildWeaponMesh(this.manpadsRaised ? 'manpads' : weaponId);
     this.rig.weaponMount.add(this.weaponMesh);
+    this.weaponBipod = this.weaponMesh.getObjectByName('Bipod');
+    this.machineGunDeploy = 0;
   }
 
   syncGrenadeModel() {
@@ -324,6 +326,8 @@ export class Soldier {
     this.isCrouching = false;
     this.isSwimming = false;
     this.parachuting = false;
+    this.canOpenChute = false;
+    this.machineGunDeploy = 0;
     this.sprintToggled = false;
     this.sprintStamina = 1.0;
     this.sprintCooldown = 0;
@@ -350,6 +354,7 @@ export class Soldier {
   deployParachute(engine = null) {
     if (!this.alive || this.onGround || this.vehicle) return;
     this.parachuting = true;
+    this.canOpenChute = false;
     if (this.velocity.y < -4.5) this.velocity.y = -4.5;
     if (this.isPlayer && engine) {
       engine.sound.playGrenadeThrow();
@@ -363,6 +368,7 @@ export class Soldier {
 
   update(dt, moveInput, terrain, engine) {
     if (!this.alive) {
+      if (this.eliminated) return;
       this.respawnTimer -= dt;
       if (this.respawnTimer <= 0) {
         engine.respawnSoldier(this);
@@ -508,7 +514,7 @@ export class Soldier {
     const swimSurfaceY = waterY !== null ? waterY - 0.68 : -Infinity;
     const waterDepthHere = waterY !== null ? waterY - curFloorY : 0;
     this.isSwimming = Boolean(
-      waterY !== null && !this.parachuting && (waterDepthHere > 0.85 || this.position.y < waterY - 0.62)
+      waterDepthHere > .85 && this.position.y <= waterY - .25
     );
     if (this.isSwimming) {
       this.isCrouching = false;
@@ -520,7 +526,23 @@ export class Soldier {
     const speedMul = this.isSwimming
       ? (this.isSprinting ? 0.72 : 0.58)
       : this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.48 : 1.0;
-    const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.74 : 1);
+    let slopeSpeed = 1;
+    if (this.onGround && !this.isSwimming && !sliding && wishLen > .05 &&
+        !terrain._structureAt?.(this.position.x, this.position.z, 1.5)) {
+      const ahead = terrain.getHeight(this.position.x + nx, this.position.z + nz);
+      const grade = ahead - curFloorY;
+      // Ignore small mesh irregularities and discrete steps at doors and stairs.
+      if (Math.abs(grade) > .04 && Math.abs(grade) < .85) {
+        slopeSpeed = THREE.MathUtils.clamp(1 - grade * .58, .58, 1.26);
+      }
+    }
+    const bracing = this.activeWeaponId === 'heavy_mg' && this.isCrouching && this.onGround &&
+      !sliding && !this.isSwimming && !moveInput.jump && wishLen < .05 && speed < .65 && moveInput.aiming;
+    this.machineGunDeploy = bracing ? Math.min(.4, (this.machineGunDeploy || 0) + dt) : 0;
+    if (this.weaponBipod) this.weaponBipod.rotation.x = this.machineGunDeploy >= .4 ? 0 : -Math.PI / 2;
+
+    const maxSpeed = baseSpeed * speedMul * slopeSpeed *
+      (moveInput.aiming && !this.parachuting ? 0.74 : 1) * (this.activeWeaponId === 'heavy_mg' ? .87 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
     const groundResponse = wishLen < 0.05 ? 32 : reversing ? 34 : 24;
@@ -559,7 +581,7 @@ export class Soldier {
     const oldVy = this.velocity.y;
     // Buoyant swimming / floating to surface vs parachute vs normal gravity
     if (this.isSwimming) {
-      const targetSwimY = swimSurfaceY + (moveInput.jump ? 0.18 : 0);
+      const targetSwimY = moveInput.crouch ? Math.max(curFloorY, this.position.y - 1.8) : swimSurfaceY;
       const buoyAccel = (targetSwimY - this.position.y) * 18.0 - this.velocity.y * 4.6;
       this.velocity.y = THREE.MathUtils.clamp(this.velocity.y + buoyAccel * dt, -5.5, 6.8);
     } else if (this.parachuting) {
@@ -584,6 +606,12 @@ export class Soldier {
     }
     terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y, bodyHeight, previousY);
     const groundY = terrain.getStandingHeight(this.position.x, this.position.z, previousY);
+    // Enter the water on the crossing frame, before testing for a ground impact.
+    if (waterY !== null && waterY - groundY > .85 && this.position.y <= waterY - .25) {
+      this.isSwimming = true;
+      this.parachuting = this.canOpenChute = false;
+      this.velocity.y = Math.max(this.velocity.y, -4.5);
+    }
     if (this.isSwimming) {
       if (this.position.y < groundY) {
         this.position.y = groundY;
@@ -603,6 +631,7 @@ export class Soldier {
     } else if (this.position.y <= groundY) {
       this.position.y = groundY;
       if (this.parachuting) {
+        this.velocity.y = 0;
         this.parachuting = false;
         engine.effects.spawnHopDust(this.position, terrain.getSurfaceAt(this.position));
       } else if (this.velocity.y < -6.5) {
@@ -612,8 +641,14 @@ export class Soldier {
           engine.cameraRig.addShake(0.06);
         }
       }
+      const impactSpeed = -this.velocity.y;
       this.velocity.y = 0;
       this.onGround = true;
+      this.canOpenChute = false;
+      if (impactSpeed > 16) {
+        this.takeDamage((impactSpeed - 16) * 5.5, null, 'Fall', null, engine);
+        if (!this.alive) return;
+      }
     } else if (wasOnGround && !jumpedThisFrame && !this.parachuting && this.velocity.y <= 0 && this.position.y - groundY < 0.9) {
       this.position.y = groundY;
       this.velocity.y = 0;
@@ -700,9 +735,9 @@ export class Soldier {
   }
 
   canShoot() {
-    if (!this.alive || this.parachuting || this.fireCooldown > 1e-8 || this.reloadTimer > 0) return false;
+    if (!this.alive || this.fireCooldown > 1e-8 || this.reloadTimer > 0) return false;
     if (this.vehicle && (this.vehicle.type !== 'jeep' || this.seatIndex === 0)) return false;
-    return true;
+    return this.activeWeaponId !== 'heavy_mg' || this.machineGunDeploy >= .4;
   }
 
   fireAt(aimPoint, engine, isAiming = false, extraSpread = 0) {

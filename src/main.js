@@ -180,6 +180,7 @@ const teamSizePills = document.getElementById('team-size-pills');
 const teamSizeInput = document.getElementById('match-team-size');
 const difficultyInput = document.getElementById('match-difficulty');
 const ticketInput = document.getElementById('match-tickets');
+const hardcoreLivesInput = document.getElementById('match-hardcore-lives');
 const vehicleInputs = [...document.querySelectorAll('#match-vehicles input')];
 const gameModePills = document.getElementById('game-mode-pills');
 const timeOfDayPills = document.getElementById('time-of-day-pills');
@@ -615,6 +616,7 @@ function renderMatchOptions(options) {
   setActivePill(teamSizePills, 'size', options.teamSize);
   difficultyInput.value = options.difficulty;
   ticketInput.value = options.tickets ?? '';
+  hardcoreLivesInput.value = options.hardcoreLives;
   selectedTimeOfDay = options.timeOfDay || 'auto';
   selectedWeather = options.weather || 'dynamic';
   if (timeOfDayPills) setActivePill(timeOfDayPills, 'time', selectedTimeOfDay);
@@ -627,6 +629,7 @@ function readMatchOptions() {
     teamSize: teamSizeInput.value,
     difficulty: difficultyInput.value,
     tickets: ticketInput.value,
+    hardcoreLives: hardcoreLivesInput.value,
     timeOfDay: selectedTimeOfDay,
     weather: selectedWeather,
     vehicles: Object.fromEntries(vehicleInputs.map((input) => [input.value, input.checked])),
@@ -674,7 +677,7 @@ if (weatherPills) {
     });
   });
 }
-for (const input of [teamSizeInput, difficultyInput, ticketInput, ...vehicleInputs]) {
+for (const input of [teamSizeInput, difficultyInput, ticketInput, hardcoreLivesInput, ...vehicleInputs]) {
   input.addEventListener('change', () => saveMatchOptions());
 }
 document.getElementById('match-reset').addEventListener('click', () => saveMatchOptions(normalizeMatchOptions()));
