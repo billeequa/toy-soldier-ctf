@@ -1325,9 +1325,9 @@ test('vehicle gravity/jump, water stall depths, buoyancy, swimming, gunboat fron
   assert.equal(tank.stalled, false);
   assert.equal(tank.floating, false);
 
-  // 2.2m deep water: tank stalls and exiting floats player up toward surface
-  terrain.getHeight = () => waterY - 2.2;
-  tank.position.set(0, waterY - 2.15, 0);
+  // 2.4m deep water: tank stalls and exiting floats player up toward surface
+  terrain.getHeight = () => waterY - 2.4;
+  tank.position.set(0, waterY - 2.35, 0);
   for (let i = 0; i < 60; i++) { tank.setDriveInput(1, 0, false); tank.update(DT, terrain, sim); }
   assert.equal(tank.stalled, true);
   tank.removeOccupant(player, sim);
