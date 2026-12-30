@@ -1,8 +1,9 @@
 import * as THREE from '#three';
+import { MAX_TEAM_SIZE } from '../core/MatchOptions.js';
 
 // Batch the same joint across soldiers of each team. The animation and
 // hit-testing rigs stay independent, including attachments and weapons.
-const CAPACITY = 20; // MatchOptions caps each team at 20.
+const CAPACITY = MAX_TEAM_SIZE;
 
 function updateVisibleBranch(force) {
   if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
@@ -65,7 +66,7 @@ export class InfantryBatches {
     const parts = this.bindings.get(branch);
     if (!parts) return;
     for (const { node, mesh } of parts) {
-      if (node.visible) mesh.setMatrixAt(mesh.count++, node.matrixWorld);
+      if (node.visible && mesh.count < CAPACITY) mesh.setMatrixAt(mesh.count++, node.matrixWorld);
     }
   }
 

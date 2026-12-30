@@ -1400,13 +1400,13 @@ test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank sl
   assert.equal(sim32.canUseShop(p), true);
   sim32.respawnSoldier(p);
 
-  // 5. Tank turret slews toward crosshair at fixed 45 deg/s (PI/4 rad/s)
+  // 5. Tank turret slews toward crosshair at 1.5x faster rate (67.5 deg/s)
   sim32.bots = [];
   blueTank0.addOccupant(p);
   blueTank0.turretYaw = 0;
   blueTank0.targetTurretYaw = Math.PI / 2;
   blueTank0.update(1.0, sim32.terrain, sim32);
-  assert.ok(Math.abs(blueTank0.turretYaw - Math.PI / 4) < 0.03, `Expected ~45 deg slew in 1s, got ${blueTank0.turretYaw}`);
+  assert.ok(Math.abs(blueTank0.turretYaw - (Math.PI / 4) * 1.5) < 0.03, `Expected ~67.5 deg slew in 1s, got ${blueTank0.turretYaw}`);
   blueTank0.removeOccupant(p, sim32);
 
   // 6. Fixed-wing kamikaze CPU drone strictly prioritizes enemy vehicle over closer infantry
@@ -1541,6 +1541,7 @@ test('tank +25% HP, +15% AT scaling, strong rockets, ground clearance, tank expl
   sim.hud.showBanner = (msg) => banners.push(msg);
   ally.spawnAt(new THREE.Vector3(field.x, field.y, field.z));
   p.spawnAt(new THREE.Vector3(field.x - 2, field.y, field.z));
+  if (!red.alive) sim.respawnSoldier(red);
   const enemyDrone = sim.drones.launchDrone(red, 0, 0, true);
   // Start out of visual range (>145m) -> no alert even after 2s
   enemyDrone.position.set(field.x, field.y + 40, field.z + 220);
@@ -1575,4 +1576,82 @@ test('all 32v32 friendly bots actively advance into battle without standing idle
     });
     assert.equal(stuck.length, 0, `Expected 0 stuck blue bots on ${mapId}, found ${stuck.length}`);
   }
+});
+
+test('32v32 infantry batch capacity, no vehicle slope jumping, lethal tank-vs-heli kill, pilot shack cooldown & prep crew', t => {
+  const sim = newMatch(t, { teamSize: 32, modeId: 'tdm', mapId: 'rolling_hills' });
+  sim.bots = [];
+
+  // 1. InfantryBatches allocates capacity for full 32v32 without overflowing GPU instanceMatrix
+  const batches = new InfantryBatches(sim.scene);
+  for (const s of sim.soldiers) batches.prepare(s);
+  sim.scene.updateMatrixWorld();
+  batches.update(sim.soldiers, sim.camera, true);
+  for (const { mesh } of batches.groups.values()) {
+    assert.ok(mesh.instanceMatrix.count >= 32, `Expected batch capacity >= 32, got ${mesh.instanceMatrix.count}`);
+    assert.ok(mesh.count <= mesh.instanceMatrix.count, `Batch count ${mesh.count} must not overflow capacity ${mesh.instanceMatrix.count}`);
+  }
+  batches.clear();
+
+  // 2. Tanks & pickups drive across hills without violent jumping/bouncing glitches
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  const jeep = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
+  const p = sim.player;
+  const ally = sim.soldiers.find(s => s.team === 'blue' && !s.isPlayer);
+  tank.addOccupant(p);
+  jeep.addOccupant(ally);
+  tank.position.set(10, sim.terrain.getHeight(10, -25) + 0.14, -25);
+  jeep.position.set(22, sim.terrain.getHeight(22, -25) + 0.14, -25);
+  tank._prevFloor = null;
+  jeep._prevFloor = null;
+  let maxTankAirGap = 0;
+  let maxJeepAirGap = 0;
+  for (let i = 0; i < 120; i++) {
+    tank.setDriveInput(1, 0, false);
+    jeep.setDriveInput(1, 0, false);
+    tank.update(DT, sim.terrain, sim);
+    jeep.update(DT, sim.terrain, sim);
+    maxTankAirGap = Math.max(maxTankAirGap, tank.position.y - sim.terrain.getHeight(tank.position.x, tank.position.z));
+    maxJeepAirGap = Math.max(maxJeepAirGap, jeep.position.y - sim.terrain.getHeight(jeep.position.x, jeep.position.z));
+  }
+  assert.ok(maxTankAirGap < 1.1, `Tank jumped unexpectedly high off terrain (${maxTankAirGap.toFixed(2)}m)`);
+  assert.ok(maxJeepAirGap < 1.1, `Pickup jumped unexpectedly high off terrain (${maxJeepAirGap.toFixed(2)}m)`);
+
+  // 3. Tank round hitting an occupied helicopter is an instant kill (destroys heli AND kills pilot!)
+  const redHeli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  const redPilot = sim.soldiers.find(s => s.team === 'red');
+  redHeli.addOccupant(redPilot);
+  const killsBefore = p.kills;
+  tank.cannonCooldown = 0;
+  tank.fireCannon(sim, redHeli.getCenter());
+  const shell = sim.projectiles.explosives.at(-1);
+  shell.pos.copy(redHeli.getCenter());
+  shell.directVehicle = redHeli;
+  sim.projectiles._detonate(shell, sim);
+  assert.equal(redHeli.alive, false, 'Tank shell destroys helicopter');
+  assert.equal(redPilot.alive, false, 'Tank shell kills helicopter pilot instead of letting them parachute away');
+  assert.equal(p.kills, killsBefore + 1, 'Tanker receives credit for the kill');
+  tank.removeOccupant(p, sim);
+  jeep.removeOccupant(ally, sim);
+
+  // 4. Pilot shack floating cooldown marker + ground crew working on fixed-wing drone & stepping away when ready
+  const blueField = sim.terrain.airfields.blue;
+  assert.ok(blueField._dronePrep && blueField._dronePrep.crew.length === 2, 'Airfield has 2 drone prep technicians');
+  assert.equal(blueField._dronePrep.crewClear, 1, 'Crew starts stepped away when drone is ready');
+  assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
+
+  const delta = sim.drones.launchDeltaKamikaze(p, blueField, false);
+  assert.ok(delta && sim.drones.deltaCooldown.blue > 40);
+  const shackCd = sim.fleet.getPadCooldowns().find(e => e.key === 'blue_pilot_shack');
+  assert.ok(shackCd && shackCd.mode === 'prep' && shackCd.remaining > 40, 'Pilot shack exposes floating cooldown');
+
+  // Tick 2.5s while on cooldown -> crew walks up to the drone and actively works on it
+  for (let i = 0; i < 75; i++) sim.drones.update(DT, sim);
+  assert.ok(blueField._dronePrep.crewClear < 0.05, `Crew should be working at drone during prep, got crewClear=${blueField._dronePrep.crewClear}`);
+
+  // Fast-forward to ready -> crew steps cleanly away to safety stand-back line & cooldown disappears
+  sim.drones.deltaCooldown.blue = 1.8;
+  for (let i = 0; i < 80; i++) sim.drones.update(DT, sim);
+  assert.ok(blueField._dronePrep.crewClear > 0.95, `Crew should step away when drone is ready, got crewClear=${blueField._dronePrep.crewClear}`);
+  assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
 });

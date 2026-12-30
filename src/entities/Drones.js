@@ -359,6 +359,10 @@ export class DroneManager {
   update(dt, engine) {
     this.deltaCooldown.blue = Math.max(0, this.deltaCooldown.blue - dt);
     this.deltaCooldown.red = Math.max(0, this.deltaCooldown.red - dt);
+    if (engine.terrain?.airfields) {
+      engine.terrain.airfields.blue?.updateDronePrep?.(dt, this.deltaCooldown.blue, 45);
+      engine.terrain.airfields.red?.updateDronePrep?.(dt, this.deltaCooldown.red, 45);
+    }
 
     const { terrain, soldiers, vehicles } = engine;
     const fwd = new THREE.Vector3();

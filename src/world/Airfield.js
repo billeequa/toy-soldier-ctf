@@ -21,6 +21,9 @@ export class Airfield {
     this.spawns = [this.spawn, this.spawn2];
     // Open UAV Pilot Shack positioned in the back-right of the hangar (open to hangar bay so pilot stays vulnerable!)
     this.shackPos = new THREE.Vector3(this.x + 6.45, this.y + 0.16, this.z + this.facing * -23.6);
+    // Fixed-wing delta drone launch rail & ground-crew prep bay right in front of the Pilot Shack
+    this.droneBayPos = new THREE.Vector3(this.x + 5.6, this.y + 0.16, this.z + this.facing * -15.2);
+    this._dronePrep = null;
   }
 
   getPadPos(slot = 0) {
@@ -210,6 +213,302 @@ export class Airfield {
 
     this._buildAccess(terrain, asphalt, paint);
     batchRigidParts(group, destructible);
+    this._buildDronePrepBay(group, blue, trim, insignia, paint);
+  }
+
+  _buildCrewTech(blue, hasWrench = true) {
+    const root = new THREE.Group();
+    const coverallMat = new THREE.MeshStandardMaterial({ color: blue ? 0x2e4c66 : 0x6b3a30, roughness: 0.78 });
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.55 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd6a684, roughness: 0.72 });
+    const gearMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.52, metalness: 0.45 });
+    const toolMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.85 });
+
+    const makeLimb = (w, h, d, mat) => {
+      const pivot = new THREE.Group();
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.y = -h * 0.5;
+      mesh.castShadow = true;
+      pivot.add(mesh);
+      return pivot;
+    };
+
+    const leftLeg = makeLimb(0.18, 0.78, 0.19, coverallMat);
+    leftLeg.position.set(-0.12, 0.82, 0);
+    const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.14, 0.27), gearMat);
+    leftBoot.position.set(0, -0.76, 0.04);
+    leftLeg.add(leftBoot);
+
+    const rightLeg = makeLimb(0.18, 0.78, 0.19, coverallMat);
+    rightLeg.position.set(0.12, 0.82, 0);
+    const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.14, 0.27), gearMat);
+    rightBoot.position.set(0, -0.76, 0.04);
+    rightLeg.add(rightBoot);
+
+    const torso = new THREE.Group();
+    torso.position.set(0, 0.84, 0);
+    const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.28), coverallMat);
+    chest.position.y = 0.29;
+    chest.castShadow = true;
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.44, 0.31), vestMat);
+    vest.position.y = 0.31;
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.64, 0);
+    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.155, 1), skinMat);
+    head.position.y = 0.13;
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), gearMat);
+    helmet.position.y = 0.17;
+    const earL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.06, 8).rotateZ(Math.PI / 2), vestMat);
+    earL.position.set(-0.18, 0.13, 0);
+    const earR = earL.clone();
+    earR.position.x = 0.18;
+    headGroup.add(head, helmet, earL, earR);
+
+    const leftArm = makeLimb(0.14, 0.56, 0.14, coverallMat);
+    leftArm.position.set(-0.30, 0.52, 0);
+    const rightArm = makeLimb(0.14, 0.56, 0.14, coverallMat);
+    rightArm.position.set(0.30, 0.52, 0);
+
+    if (hasWrench) {
+      const wrench = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.34), toolMat);
+      wrench.position.set(0, -0.52, 0.14);
+      rightArm.add(wrench);
+    } else {
+      const tablet = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.03, 0.28), gearMat);
+      tablet.position.set(0, -0.50, 0.14);
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.035, 0.22), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      screen.position.copy(tablet.position);
+      leftArm.add(tablet, screen);
+      const spanner = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.28), toolMat);
+      spanner.position.set(0, -0.52, 0.12);
+      rightArm.add(spanner);
+    }
+
+    torso.add(chest, vest, headGroup, leftArm, rightArm);
+    root.add(leftLeg, rightLeg, torso);
+    return { root, leftLeg, rightLeg, torso, headGroup, leftArm, rightArm };
+  }
+
+  _buildDronePrepBay(group, blue, trim, insignia, paint) {
+    const bay = new THREE.Group();
+    bay.position.set(5.6, 0.16, this.facing * -15.2);
+    bay.rotation.y = this.facing > 0 ? 0 : Math.PI;
+    group.add(bay);
+
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x2a323b, roughness: 0.45, metalness: 0.68 });
+    const hazardMat = new THREE.MeshBasicMaterial({ color: 0xeab308 });
+    const hullMat = new THREE.MeshStandardMaterial({ color: blue ? 0x4b5d6c : 0x62443a, roughness: 0.42, metalness: 0.42 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: blue ? 0x2563eb : 0xdc2626, roughness: 0.36, metalness: 0.35 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b222a, roughness: 0.48, metalness: 0.62 });
+
+    // Caution perimeter border on the concrete bay floor around the launch catapult
+    const borderL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.02, 4.4), hazardMat);
+    borderL.position.set(-2.35, 0.015, -0.2);
+    const borderR = borderL.clone();
+    borderR.position.x = 2.35;
+    const borderB = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.02, 0.10), hazardMat);
+    borderB.position.set(0, 0.015, -2.35);
+    bay.add(borderL, borderR, borderB);
+
+    // Inclined pneumatic launch catapult rail + support legs
+    const railGroup = new THREE.Group();
+    railGroup.position.set(0, 0.92, 0);
+    railGroup.rotation.x = -0.22; // Nose pitched cleanly upward toward hangar exit!
+    for (const sx of [-0.26, 0.26]) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 3.4), railMat);
+      beam.position.set(sx, 0, 0);
+      beam.castShadow = true;
+      railGroup.add(beam);
+    }
+    for (const sz of [-1.2, 0, 1.2]) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.07, 0.12), railMat);
+      rung.position.set(0, -0.02, sz);
+      railGroup.add(rung);
+    }
+    bay.add(railGroup);
+
+    for (const [lx, lh, lz] of [[-0.36, 0.66, -1.15], [0.36, 0.66, -1.15], [-0.36, 1.18, 1.15], [0.36, 1.18, 1.15]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, lh, 0.09), railMat);
+      leg.position.set(lx, lh * 0.5, lz);
+      leg.castShadow = true;
+      bay.add(leg);
+    }
+
+    // Ground starter battery cart + status beacon lamp beside the launch rail
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.85), trim);
+    cart.position.set(-1.35, 0.34, -1.55);
+    cart.castShadow = true;
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), beaconMat);
+    beacon.position.set(-1.35, 0.72, -1.55);
+    bay.add(cart, beacon);
+
+    // Staged Fixed-Wing Delta-Wing Kamikaze Drone resting on the launch catapult
+    const drone = new THREE.Group();
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 1.55);
+    wingShape.lineTo(1.75, -1.15);
+    wingShape.lineTo(1.32, -1.35);
+    wingShape.lineTo(-1.32, -1.35);
+    wingShape.lineTo(-1.75, -1.15);
+    wingShape.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.12, bevelEnabled: false });
+    wingGeo.rotateX(Math.PI / 2);
+    const wingMesh = new THREE.Mesh(wingGeo, hullMat);
+    wingMesh.position.set(0, 0.06, 0);
+    wingMesh.castShadow = true;
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.23, 2.65, 8).rotateX(Math.PI / 2), hullMat);
+    spine.position.set(0, 0.08, 0.08);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.60, 8).rotateX(Math.PI / 2), darkMat);
+    nose.position.set(0, 0.08, 1.70);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.15, 0.22), accentMat);
+    stripe.position.set(0, 0.04, -0.58);
+    drone.add(wingMesh, spine, nose, stripe);
+    for (const sx of [-1.62, 1.62]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.58, 0.62), hullMat);
+      fin.position.set(sx, 0.12, -1.02);
+      drone.add(fin);
+    }
+    const prop = new THREE.Group();
+    prop.position.set(0, 0.08, -1.58);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.03), darkMat);
+    prop.add(blade);
+    drone.add(prop);
+    drone.position.set(0, 0.24, 0.05);
+    railGroup.add(drone);
+
+    // 2 Ground Crew Technician NPCs who actively work on the fixed-wing drone during cooldown & step away when ready!
+    const crewDefs = [
+      {
+        tech: this._buildCrewTech(blue, true),
+        workPos: new THREE.Vector3(-1.68, 0, 0.42),
+        workYaw: 1.28,
+        clearPos: new THREE.Vector3(-3.15, 0, -2.15),
+        clearYaw: 0.58,
+        phase: 0,
+      },
+      {
+        tech: this._buildCrewTech(blue, false),
+        workPos: new THREE.Vector3(1.58, 0, -0.88),
+        workYaw: -1.22,
+        clearPos: new THREE.Vector3(2.45, 0, -2.85),
+        clearYaw: -0.45,
+        phase: 1.8,
+      },
+    ];
+    for (const c of crewDefs) {
+      c.tech.root.position.copy(c.clearPos);
+      c.tech.root.rotation.y = c.clearYaw;
+      bay.add(c.tech.root);
+    }
+
+    this._dronePrep = {
+      bay,
+      drone,
+      prop,
+      beaconMat,
+      crew: crewDefs,
+      crewClear: 1, // Starts stepped away because drone is READY at match start
+      time: 0,
+    };
+    this.updateDronePrep(0, 0, 45);
+  }
+
+  updateDronePrep(dt, cooldown = 0, totalCooldown = 45) {
+    const prep = this._dronePrep;
+    if (!prep) return;
+    prep.time += dt;
+
+    // Step away as the drone finishes arming (<= 2.5s left) and stay stepped back while READY!
+    const ready = cooldown <= 0.05;
+    const steppingClear = cooldown <= 2.5;
+    const targetClear = steppingClear ? 1 : 0;
+    const prevClear = prep.crewClear;
+    if (dt > 0) {
+      const step = Math.min(Math.abs(targetClear - prep.crewClear), dt * 0.85);
+      prep.crewClear += Math.sign(targetClear - prep.crewClear) * step;
+    } else {
+      prep.crewClear = targetClear;
+    }
+    const isMoving = Math.abs(targetClear - prevClear) > 0.015;
+
+    // Staged drone disappears briefly right after launch, then gets wheeled onto the rail & armed
+    const justLaunched = cooldown > totalCooldown - 2.6;
+    prep.drone.visible = !justLaunched;
+    if (!justLaunched) {
+      const loadSlide = cooldown > totalCooldown - 5.2
+        ? THREE.MathUtils.clamp((totalCooldown - 2.6 - cooldown) / 2.6, 0, 1)
+        : 1;
+      prep.drone.position.set(0, 0.24, -1.15 * (1 - loadSlide) + 0.05);
+      if (ready) {
+        prep.prop.rotation.z += dt * 7.5; // Ready idle tick
+      } else if (cooldown < 5.0) {
+        prep.prop.rotation.z += dt * 16.0; // Pre-flight prop spin test!
+      }
+    }
+
+    // Status beacon: green when ready, pulsing amber while crew is working / arming
+    if (ready) {
+      prep.beaconMat.color.setHex(0x4ade80);
+    } else {
+      const pulse = Math.sin(prep.time * 5.0) > 0;
+      prep.beaconMat.color.setHex(pulse ? 0xf59e0b : 0xef4444);
+    }
+
+    const t = prep.time;
+    const smoothClear = prep.crewClear * prep.crewClear * (3 - 2 * prep.crewClear);
+    for (const c of prep.crew) {
+      const { root, leftLeg, rightLeg, torso, headGroup, leftArm, rightArm } = c.tech;
+      root.position.lerpVectors(c.workPos, c.clearPos, smoothClear);
+
+      if (isMoving) {
+        const dirX = (targetClear > prevClear ? 1 : -1) * (c.clearPos.x - c.workPos.x);
+        const dirZ = (targetClear > prevClear ? 1 : -1) * (c.clearPos.z - c.workPos.z);
+        const walkYaw = Math.atan2(dirX, dirZ);
+        let diff = walkYaw - root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        root.rotation.y += diff * Math.min(1, dt * 12);
+
+        const stride = Math.sin(t * 9.5 + c.phase);
+        leftLeg.rotation.x = stride * 0.52;
+        rightLeg.rotation.x = -stride * 0.52;
+        leftArm.rotation.x = -stride * 0.42;
+        rightArm.rotation.x = stride * 0.42;
+        torso.rotation.x = 0.08;
+        torso.position.y = 0.84 + Math.abs(Math.cos(t * 9.5 + c.phase)) * 0.035;
+        headGroup.rotation.set(0, 0, 0);
+      } else if (prep.crewClear < 0.1) {
+        // Actively wrenching, inspecting & arming the fixed-wing drone!
+        let diff = c.workYaw - root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        root.rotation.y += diff * Math.min(1, dt * 10);
+
+        leftLeg.rotation.x = -0.08;
+        rightLeg.rotation.x = 0.10;
+        torso.position.y = 0.83;
+        torso.rotation.x = 0.24 + Math.sin(t * 2.2 + c.phase) * 0.05;
+        rightArm.rotation.x = -1.15 + Math.sin(t * 7.8 + c.phase) * 0.32;
+        leftArm.rotation.x = -0.82 + Math.cos(t * 3.1 + c.phase) * 0.12;
+        headGroup.rotation.x = 0.18 + Math.sin(t * 1.9 + c.phase) * 0.08;
+        headGroup.rotation.y = Math.sin(t * 1.4 + c.phase) * 0.18;
+      } else {
+        // Stepped back at safe distance facing the armed drone, waiting for launch!
+        let diff = c.clearYaw - root.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        root.rotation.y += diff * Math.min(1, dt * 10);
+
+        leftLeg.rotation.x = 0;
+        rightLeg.rotation.x = 0;
+        torso.position.y = 0.84;
+        torso.rotation.x = 0.02;
+        leftArm.rotation.x = -0.08;
+        rightArm.rotation.x = c.phase === 0 ? -0.45 + Math.sin(t * 2.0) * 0.05 : -0.10;
+        headGroup.rotation.set(-0.04, Math.sin(t * 0.9 + c.phase) * 0.08, 0);
+      }
+    }
   }
 
   _buildPilotShack(group, terrain, box, blue, trim, insignia, paint) {

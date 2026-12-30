@@ -1,10 +1,11 @@
 import { FallenSoldiers } from './FieldFigures.js';
+import { MAX_TEAM_SIZE } from '../core/MatchOptions.js';
 import * as THREE from '#three';
 
 const MAX_TRACERS = 200;
 const MAX_PARTICLES = 640;
 const MAX_FLASHES = 24;
-const MAX_CONTACT_SHADOWS = 48;
+const MAX_CONTACT_SHADOWS = MAX_TEAM_SIZE * 2;
 const MAX_PUFFS = 128;
 const MAX_PRECIP = 520;
 const SURFACE_DUST = {

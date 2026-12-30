@@ -7,8 +7,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const MIN_ELEVATION = -0.43;
 const MAX_ELEVATION = 0.33;
-export const TANK_TURRET_SLEW_RATE = Math.PI / 4; // Fixed 45 deg/s turret traverse rate
-const GUN_PITCH_SLEW_RATE = THREE.MathUtils.degToRad(34);
+export const TANK_TURRET_SLEW_RATE = (Math.PI / 4) * 1.5; // 67.5 deg/s responsive turret traverse rate (1.5x faster)
+const GUN_PITCH_SLEW_RATE = THREE.MathUtils.degToRad(51);
 const TRACK_RADIUS = 0.61;
 const TRACK_STRAIGHT = 4.72;
 const TRACK_LOOP = 2 * TRACK_STRAIGHT + Math.PI * 2 * TRACK_RADIUS;
@@ -30,6 +30,7 @@ export class TankVehicle extends BaseVehicle {
     this.stalled = false;
     this.floating = false;
     this.suspensionPitch = 0;
+    this._prevFloor = null;
     this.trackPhase = [0, 0];
     this.driveThrottle = 0;
     this.driveSteer = 0;
@@ -394,6 +395,7 @@ export class TankVehicle extends BaseVehicle {
     this.floodTimer = 0;
     this.stalled = false;
     this.suspensionPitch = 0;
+    this._prevFloor = null;
     this._smoothedNormal.set(0, 1, 0);
     this.cannonAmmo = 32;
     this.machineGunAmmo = 200;
@@ -535,7 +537,18 @@ export class TankVehicle extends BaseVehicle {
 
     const oldX = this.position.x;
     const oldZ = this.position.z;
-    const prevFloor = hHere;
+    const rx = -fz;
+    const rz = fx;
+    const sampleFloor = (px, pz) => {
+      const cH = terrain.getHeight(px, pz);
+      const flH = terrain.getHeight(px + fx * 2.1 + rx * 1.45, pz + fz * 2.1 + rz * 1.45);
+      const frH = terrain.getHeight(px + fx * 2.1 - rx * 1.45, pz + fz * 2.1 - rz * 1.45);
+      const rlH = terrain.getHeight(px - fx * 2.1 + rx * 1.45, pz - fz * 2.1 + rz * 1.45);
+      const rrH = terrain.getHeight(px - fx * 2.1 - rx * 1.45, pz - fz * 2.1 - rz * 1.45);
+      const avgCorner = (flH + frH + rlH + rrH) * 0.25;
+      return Math.max(cH, avgCorner + 0.04);
+    };
+    const prevFloor = this._prevFloor ?? sampleFloor(oldX, oldZ);
     const x = oldX + fx * this.speed * dt;
     const z = oldZ + fz * this.speed * dt;
     this.position.set(x, this.position.y, z);
@@ -551,23 +564,15 @@ export class TankVehicle extends BaseVehicle {
       this.speed *= 0.45;
     }
 
-    // Gravity, crest jumping, & heavy torsion-bar suspension (sample track footprint so hull never sinks into hills!)
-    const rx = -fz;
-    const rz = fx;
-    const cH = terrain.getHeight(this.position.x, this.position.z);
-    const flH = terrain.getHeight(this.position.x + fx * 2.1 + rx * 1.45, this.position.z + fz * 2.1 + rz * 1.45);
-    const frH = terrain.getHeight(this.position.x + fx * 2.1 - rx * 1.45, this.position.z + fz * 2.1 - rz * 1.45);
-    const rlH = terrain.getHeight(this.position.x - fx * 2.1 + rx * 1.45, this.position.z - fz * 2.1 + rz * 1.45);
-    const rrH = terrain.getHeight(this.position.x - fx * 2.1 - rx * 1.45, this.position.z - fz * 2.1 - rz * 1.45);
-    const avgCorner = (flH + frH + rlH + rrH) * 0.25;
-    const maxCorner = Math.max(flH, frH, rlH, rrH);
-    const floor = Math.max(cH, avgCorner * 0.55 + maxCorner * 0.45);
+    // Gravity, crest jumping, & heavy torsion-bar suspension (consistent prev/curr floor sampling prevents jumping!)
+    const floor = sampleFloor(this.position.x, this.position.z);
+    this._prevFloor = floor;
     const targetY = floor + 0.14;
-    const slopeVy = (floor - prevFloor) / Math.max(0.008, dt);
-    if (this.grounded && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
-      this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.12, 16, dt);
+    const slopeVy = THREE.MathUtils.clamp((floor - prevFloor) / Math.max(0.008, dt), -10, 6.5);
+    if (this.grounded && Math.abs(this.speed) > 4.5 && slopeVy > 0.25 && slopeVy > this.verticalVelocity) {
+      this.verticalVelocity = damp(this.verticalVelocity, slopeVy, 12, dt);
     }
-    if (this.grounded && Math.abs(this.speed) > 4.0 && this.verticalVelocity > slopeVy + 1.8) {
+    if (this.grounded && Math.abs(this.speed) > 6.5 && slopeVy < -1.2 && this.verticalVelocity > slopeVy + 2.8) {
       this.grounded = false;
     }
     let rem = Math.min(dt, 0.25);
@@ -576,7 +581,7 @@ export class TankVehicle extends BaseVehicle {
       const sub = Math.min(rem, 0.025);
       rem -= sub;
       const gap = this.position.y - targetY;
-      if (!this.grounded || gap > 0.16) {
+      if (!this.grounded || gap > 0.35) {
         this.grounded = false;
         this.verticalVelocity -= 20.0 * sub;
         this.position.y += this.verticalVelocity * sub;
@@ -584,17 +589,17 @@ export class TankVehicle extends BaseVehicle {
           const impactVy = -this.verticalVelocity;
           this.position.y = targetY;
           this.grounded = true;
-          this.verticalVelocity = Math.max(0, impactVy * 0.06);
-          if (impactVy > 4.2 && this.occupants[0]?.isPlayer) {
+          this.verticalVelocity = 0;
+          if (impactVy > 4.5 && this.occupants[0]?.isPlayer) {
             engine.cameraRig.addShake(Math.min(0.28, impactVy * 0.03));
           }
         }
       } else {
-        const springAccel = (targetY - this.position.y) * 38 - this.verticalVelocity * 9.0;
+        const springAccel = (targetY - this.position.y) * 42 - this.verticalVelocity * 13.5;
         this.verticalVelocity += springAccel * sub;
         this.position.y += this.verticalVelocity * sub;
-        if (this.position.y < targetY - 0.05) {
-          this.position.y = targetY - 0.05;
+        if (this.position.y < targetY - 0.04) {
+          this.position.y = targetY - 0.04;
           if (this.verticalVelocity < 0) this.verticalVelocity = 0;
         }
       }

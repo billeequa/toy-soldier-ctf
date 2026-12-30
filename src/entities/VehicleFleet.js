@@ -225,6 +225,28 @@ export class VehicleFleet {
         }
       }
     }
+
+    // Pilot Shack fixed-wing drone cooldown markers (same floating 3D HUD style as vehicle pads!)
+    const deltaCooldown = this.engine.drones?.deltaCooldown;
+    if (deltaCooldown && terrain.airfields) {
+      for (const team of TEAMS) {
+        const remaining = deltaCooldown[team] ?? 0;
+        const airfield = terrain.airfields[team];
+        if (!airfield || remaining <= 0.05) continue;
+        entries.push({
+          key: `${team}_pilot_shack`,
+          kind: 'pilot_shack',
+          label: 'PILOT SHACK',
+          team,
+          slot: 0,
+          pad: airfield.shackPos,
+          remaining,
+          total: 45,
+          mode: 'prep',
+          blocked: false,
+        });
+      }
+    }
     return entries;
   }
 
@@ -287,7 +309,9 @@ export class VehicleFleet {
     ctx.textBaseline = 'middle';
     ctx.font = '800 15px Consolas, monospace';
     ctx.fillStyle = '#e2e8f0';
-    const sub = entry.blocked ? 'PAD BLOCKED' : entry.mode === 'return' ? 'AUTO-RETURN' : 'SPAWNING IN';
+    const sub = entry.blocked ? 'PAD BLOCKED'
+      : entry.mode === 'prep' ? 'DRONE PREP'
+        : entry.mode === 'return' ? 'AUTO-RETURN' : 'SPAWNING IN';
     ctx.fillText(`${entry.label} · ${sub}`, w / 2, 19);
 
     // Big crisp timer value
@@ -318,7 +342,7 @@ export class VehicleFleet {
       activeKeys.add(entry.key);
       const rec = this._getOrCreateMarker(entry);
       this._drawMarker(rec, entry);
-      const hoverH = entry.kind === 'heli' ? 5.8 : 4.5;
+      const hoverH = entry.kind === 'heli' ? 5.8 : entry.kind === 'pilot_shack' ? 4.5 : 4.5;
       const bob = Math.sin(this._markerTime * 2.4 + entry.pad.x * 0.1) * 0.22;
       rec.sprite.position.set(entry.pad.x, entry.pad.y + hoverH + bob, entry.pad.z);
       rec.sprite.visible = true;

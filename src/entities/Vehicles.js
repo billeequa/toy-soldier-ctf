@@ -323,12 +323,15 @@ export class BaseVehicle {
       engine.sound.playWorldExplosion(this.position, 0.58, 166);
     }
 
+    const directTankShot = this.type === 'helicopter' && /tank cannon/i.test(weaponName || '');
     for (let i = 0; i < this.occupants.length; i++) {
       const occ = this.occupants[i];
       if (!occ) continue;
       this.removeOccupant(occ, engine);
-      // Helicopter destruction lets you survive & parachute down with heavy damage instead of guaranteed instakill!
-      const blastDmg = this.type === 'helicopter' ? 45 : isTank ? 85 : 65;
+      // Direct tank-round hits on a helicopter are an instant kill for the crew; other heli losses still let you parachute!
+      const blastDmg = directTankShot
+        ? occ.hp + occ.shield + 100
+        : this.type === 'helicopter' ? 45 : isTank ? 85 : 65;
       occ.takeDamage(blastDmg, attacker, weaponName || `${this.type} Blast`, new THREE.Vector3(0, 6, 0), engine);
     }
 
@@ -366,6 +369,7 @@ export class PickupVehicle extends BaseVehicle {
     this.brake = false;
     this.grounded = true;
     this.verticalVelocity = 0;
+    this._prevFloor = null;
     this.maxWaterDepth = 1.15;
     this.waterDepth = 0;
     this.floodTimer = 0;
@@ -526,6 +530,7 @@ export class PickupVehicle extends BaseVehicle {
     this.brake = false;
     this.grounded = true;
     this.verticalVelocity = 0;
+    this._prevFloor = null;
     this.waterDepth = 0;
     this.floodTimer = 0;
     this.stalled = false;
@@ -636,26 +641,32 @@ export class PickupVehicle extends BaseVehicle {
       weaponName: 'Pickup Roadkill',
     });
 
-    // Gravity, crest jumping, suspension & buoyant floating in deep water (sample 4 wheel hubs so tires never sink!)
+    // Gravity, crest jumping, suspension & buoyant floating in deep water (consistent floor sampling prevents jumping!)
     const rightX = -moveZ;
     const rightZ = moveX;
+    const sampleWheelFloor = (px, pz) => {
+      const cH = terrain.getHeight(px, pz);
+      const flH = terrain.getHeight(px + moveX * 1.55 + rightX * 1.0, pz + moveZ * 1.55 + rightZ * 1.0);
+      const frH = terrain.getHeight(px + moveX * 1.55 - rightX * 1.0, pz + moveZ * 1.55 - rightZ * 1.0);
+      const rlH = terrain.getHeight(px - moveX * 1.60 + rightX * 1.0, pz - moveZ * 1.60 + rightZ * 1.0);
+      const rrH = terrain.getHeight(px - moveX * 1.60 - rightX * 1.0, pz - moveZ * 1.60 - rightZ * 1.0);
+      return Math.max(cH, (flH + frH + rlH + rrH) * 0.25 + 0.04);
+    };
     const cH = terrain.getHeight(this.position.x, this.position.z);
-    const flH = terrain.getHeight(this.position.x + moveX * 1.55 + rightX * 1.0, this.position.z + moveZ * 1.55 + rightZ * 1.0);
-    const frH = terrain.getHeight(this.position.x + moveX * 1.55 - rightX * 1.0, this.position.z + moveZ * 1.55 - rightZ * 1.0);
-    const rlH = terrain.getHeight(this.position.x - moveX * 1.60 + rightX * 1.0, this.position.z - moveZ * 1.60 + rightZ * 1.0);
-    const rrH = terrain.getHeight(this.position.x - moveX * 1.60 - rightX * 1.0, this.position.z - moveZ * 1.60 - rightZ * 1.0);
-    const wheelFloor = Math.max(cH, (flH + frH + rlH + rrH) * 0.25 * 0.55 + Math.max(flH, frH, rlH, rrH) * 0.45);
+    const wheelFloor = sampleWheelFloor(this.position.x, this.position.z);
+    const prevFloor = this._prevFloor ?? wheelFloor;
+    this._prevFloor = wheelFloor;
     const newDepth = waterY !== null ? Math.max(0, waterY - cH) : 0;
     const floatY = waterY !== null ? waterY - 0.52 + Math.sin(this.bobPhase) * 0.09 : -Infinity;
     this.floating = waterY !== null && newDepth >= this.maxWaterDepth;
     const supportY = this.floating ? Math.max(wheelFloor + 0.14, floatY) : wheelFloor + 0.14;
 
-    const slopeVy = (wheelFloor - prevGroundY) / Math.max(0.008, dt);
-    if (this.grounded && !this.floating && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
-      this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.18, 18, dt);
+    const slopeVy = THREE.MathUtils.clamp((wheelFloor - prevFloor) / Math.max(0.008, dt), -10, 7.5);
+    if (this.grounded && !this.floating && Math.abs(this.speed) > 4.5 && slopeVy > 0.25 && slopeVy > this.verticalVelocity) {
+      this.verticalVelocity = damp(this.verticalVelocity, slopeVy, 12, dt);
     }
-    // Launch cleanly into the air whenever cresting a hill/ledge faster than ground drops away!
-    if (this.grounded && !this.floating && Math.abs(this.speed) > 4.5 && this.verticalVelocity > slopeVy + 1.6) {
+    // Launch cleanly into the air ONLY when cresting a steep drop-off at speed!
+    if (this.grounded && !this.floating && Math.abs(this.speed) > 7.0 && slopeVy < -1.4 && this.verticalVelocity > slopeVy + 2.8) {
       this.grounded = false;
     }
 
@@ -672,7 +683,7 @@ export class PickupVehicle extends BaseVehicle {
         this.grounded = false;
       } else {
         const gap = this.position.y - supportY;
-        if (!this.grounded || gap > 0.14) {
+        if (!this.grounded || gap > 0.35) {
           this.grounded = false;
           this.verticalVelocity -= 21.0 * sub;
           this.position.y += this.verticalVelocity * sub;
@@ -680,13 +691,13 @@ export class PickupVehicle extends BaseVehicle {
             const impactVy = -this.verticalVelocity;
             this.position.y = supportY;
             this.grounded = true;
-            this.verticalVelocity = Math.max(0, impactVy * 0.1);
+            this.verticalVelocity = 0;
             if (impactVy > 5.0 && this.occupants[0]?.isPlayer) {
               engine.cameraRig.addShake(Math.min(0.24, impactVy * 0.025));
             }
           }
         } else {
-          const spring = (supportY - this.position.y) * 48 - this.verticalVelocity * 10.0;
+          const spring = (supportY - this.position.y) * 44 - this.verticalVelocity * 14.0;
           this.verticalVelocity += spring * sub;
           this.position.y += this.verticalVelocity * sub;
           if (this.position.y < supportY - 0.04) {

@@ -77,8 +77,10 @@ export function updateDetail(s, camera, detailRange) {
   const rig = s.rig;
   if (!rig.root.visible || s.isPlayer || s.modelDef.id !== 'soldier') return;
   const range = detailRange * 70 / camera.fov;
+  const wasFar = Boolean(rig.distant?.model.visible);
+  const threshold = wasFar ? range * 0.90 : range;
   const far = !s.vehicle && !s.carryingFlag && !s.parachuting &&
-    camera.position.distanceToSquared(s.position) > range * range;
+    camera.position.distanceToSquared(s.position) > threshold * threshold;
   if (!far && !rig.distant) return;
   if (!rig.distant) {
     const { torso, thigh, head, rifle } = uniform(s.team);

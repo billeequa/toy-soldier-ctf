@@ -648,7 +648,8 @@ export class ProjectileManager {
       const team = vehicle.occupants[0]?.team ?? vehicle.team;
       if (explosive.owner?.team === team) continue;
       const center = vehicle.getCenter();
-      const radius = vehicle.hitRadius + (explosive.sticky ? 0.03 : 0.33);
+      const shellHeli = explosive.shape === 'shell' && vehicle.type === 'helicopter';
+      const radius = vehicle.hitRadius + (explosive.sticky ? 0.03 : shellHeli ? 1.15 : 0.33);
       const travel = previous.distanceToSquared(center) <= radius * radius ? 0 :
         this._raySphereDist(previous, direction, center, radius);
       if (travel === null || travel > hitDistance) continue;
@@ -778,8 +779,9 @@ export class ProjectileManager {
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
         if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center)) continue;
         const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
-        const lethal = e.shape === 'shell' && v === e.directVehicle && v.type === 'helicopter';
-        const damage = lethal ? v.hp + v.armor : (e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff);
+        const lethal = e.shape === 'shell' && v.type === 'helicopter' &&
+          (v === e.directVehicle || dist <= v.hitRadius + 2.4);
+        const damage = lethal ? v.hp + v.armor + 100 : (e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff);
         v.takeDamage(damage, e.owner, e.weaponName, engine, true, e.antiArmor);
       }
     }
