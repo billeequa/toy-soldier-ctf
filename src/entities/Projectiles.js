@@ -1,3 +1,4 @@
+import { grenadeModel } from './GrenadeModel.js';
 import { blastDamageFactor } from './Blast.js';
 import { damageAtRange } from '../registries/weapons.js';
 import * as THREE from '#three';
@@ -32,20 +33,8 @@ export class ProjectileManager {
     this._mFinMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.5 });
     this._mFlameMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
     this._flakMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    this._grenadeMat = new THREE.MeshStandardMaterial({ color: 0x566338, roughness: 0.76, metalness: 0.26 });
-    this._frag = new THREE.Group();
-    const casing = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 9), this._grenadeMat);
-    casing.scale.y = 1.1;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.5, 0.42, 10), this._mFinMat);
-    cap.position.y = 1;
-    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.55, 0.22), this._mFinMat);
-    lever.position.set(0.68, 0.58, 0);
-    lever.rotation.z = 0.46;
-    const stripe = new THREE.Mesh(new THREE.TorusGeometry(0.83, 0.065, 5, 14).rotateX(Math.PI / 2), this._mFlameMat);
-    stripe.position.y = 0.43;
-    this._frag.add(casing, cap, lever, stripe);
-    this._stickyGeo = new THREE.BoxGeometry(1.35, 0.66, 1.35);
-    this._stickyMat = new THREE.MeshStandardMaterial({ color: 0xce953e, roughness: 0.74 });
+    this._frag = grenadeModel();
+    this._sticky = grenadeModel(true);
     // Shared shell geometry, authored nose-first along local +Z.
     this._shell = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CylinderGeometry(.84, .84, 3.4, 10).rotateX(Math.PI / 2),
@@ -305,9 +294,8 @@ export class ProjectileManager {
       mesh.position.copy(origin);
       mesh.lookAt(origin.clone().add(velocity));
     } else {
-      const material = shape === 'flak' ? this._flakMat :
-        shape === 'sticky' ? this._stickyMat : this._grenadeMat;
-      mesh = shape === 'grenade' ? this._frag.clone() : new THREE.Mesh(shape === 'sticky' ? this._stickyGeo : this._sphereGeo, material);
+      mesh = shape === 'grenade' ? this._frag.clone() : shape === 'sticky' ? this._sticky.clone()
+        : new THREE.Mesh(this._sphereGeo, this._flakMat);
       mesh.scale.setScalar(radius);
       mesh.position.copy(origin);
     }

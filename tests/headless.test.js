@@ -1,3 +1,4 @@
+import { resolveVehicleContacts } from '../src/entities/VehicleContacts.js';
 import * as THREE from '#three';
 import { CHARACTER_MODELS } from '../src/registries/characterModels.js';
 import { EffectsManager } from '../src/world/Effects.js';
@@ -770,4 +771,98 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
   replica.craters.sync(field.revision, field.entries);
   assert.equal(replica.getHeight(20, 20), y);
   assert.equal(replica.getHeight(100, 20), ground.getHeight(100, 20));
+});
+
+test('Q prefers the standard quad, then launches the heavy hex', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  p.fpvDrones = p.hexDrones = 1;
+  p.equippedGearId = 'hex';
+  advance(sim, 1, { keys: ['KeyQ'] });
+  assert.equal(p.activeDrone.kind, 'quad_fpv');
+  assert.equal(p.hexDrones, 1);
+  sim.drones.clear();
+  advance(sim, 1);
+  advance(sim, 1, { keys: ['KeyQ'] });
+  assert.equal(p.activeDrone.kind, 'hex_fpv');
+});
+
+test('slide after releasing shift and display a grenade in hand and in flight', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  p.spawnAt(sim.terrain.blueBase.clone());
+  for (let i = 0; i < 13; i++) p.update(DT, { z: 1, sprint: true }, sim.terrain, sim);
+  for (let i = 0; i < 5; i++) p.update(DT, { z: 1 }, sim.terrain, sim);
+  assert.equal(p.isSprinting, false);
+  p.update(DT, { z: 1, crouch: true }, sim.terrain, sim);
+  assert.ok(p.slideTimer > .6);
+  p.equippedGearId = 'frag';
+  p.update(DT, {}, sim.terrain, sim);
+  assert.ok(p.rig.heldGrenade.visible && !p.weaponMesh.visible);
+  assert.ok(p.throwGrenade(new THREE.Vector3(0, 0, 1), sim));
+  assert.equal(sim.projectiles.explosives.at(-1).mesh.name, 'Fragmentation grenade');
+  p.grenadeCooldown = 0;
+  p.stickyGrenades = 1;
+  assert.ok(p.throwStickyGrenade(new THREE.Vector3(0, 0, 1), sim));
+  assert.equal(sim.projectiles.explosives.at(-1).mesh.name, 'Magnetic grenade');
+});
+
+test('technical tracks the sight on a slope and reloads after the last round', t => {
+  const sim = newMatch(t);
+  const jeep = sim.vehicles.find(v => v.type === 'jeep');
+  assert.ok(jeep.addOccupant(sim.player, false));
+  jeep.mesh.rotation.set(.2, .4, -.15);
+  const target = jeep.getTurretEyePos().add(new THREE.Vector3(28, 4, 26));
+  let shot;
+  sim.projectiles.fireHitscan = data => { shot = data; };
+  jeep.setTurretAim(target);
+  jeep.machineGunAmmo = 1;
+  assert.ok(jeep.fireMountedGun(sim.player, sim));
+  assert.ok(shot.direction.angleTo(target.sub(shot.origin)) < .00001);
+  assert.equal(jeep.machineGunAmmo, 0);
+  assert.ok(!jeep.fireMountedGun(sim.player, sim));
+  jeep.setTurretAim(jeep.getTurretEyePos().add(new THREE.Vector3(1, 50, 0)));
+  assert.ok(jeep.turretPitch <= Math.PI / 6);
+  assert.ok(jeep.turretPitchGroup.getWorldDirection(new THREE.Vector3()).y <= .50001);
+  for (let i = 0; i < 110; i++) jeep.update(DT, sim.terrain, sim);
+  assert.equal(jeep.machineGunAmmo, 120);
+});
+
+test('tank and pickup hulls separate without stopping vehicles moving apart', t => {
+  const sim = newMatch(t);
+  const tank = sim.vehicles.find(v => v.type === 'tank');
+  const truck = sim.vehicles.find(v => v.type === 'jeep');
+  tank.position.copy(sim.terrain.blueBase);
+  truck.position.copy(tank.position);
+  tank.yaw = truck.yaw = 0;
+  truck.position.z += 5;
+  truck.speed = -10;
+  resolveVehicleContacts([tank, truck], sim.terrain);
+  assert.ok(truck.position.z - tank.position.z >= 6.11);
+  assert.equal(Math.abs(truck.speed), 0);
+  truck.speed = 10;
+  truck.position.z -= .25;
+  resolveVehicleContacts([tank, truck], sim.terrain);
+  assert.equal(truck.speed, 10);
+});
+
+test('bot tanks hold a firing position and back off at close range', t => {
+  const sim = newMatch(t);
+  const bot = sim.bots.find(b => b.soldier.team !== sim.player.team);
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === bot.soldier.team);
+  const enemy = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  assert.ok(tank.addOccupant(bot.soldier));
+  assert.ok(enemy.addOccupant(sim.player));
+  tank.position.copy(sim.terrain.blueBase);
+  tank.yaw = 0;
+  enemy.position.copy(tank.position);
+  enemy.position.z += 62;
+  sim.terrain.hasLineOfSight = () => true;
+  sim.terrain.findHitObstacle = () => null;
+  sim.vehicles = [tank, enemy];
+  bot._updateInTank(DT, sim);
+  assert.ok(tank.brake && !tank.driveThrottle);
+  enemy.position.z -= 40;
+  bot._updateInTank(DT, sim);
+  assert.ok(tank.driveThrottle < 0);
 });

@@ -1,3 +1,4 @@
+import { resolveChassis } from './VehicleContacts.js';
 import * as THREE from '#three';
 import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
@@ -23,6 +24,8 @@ export class TankVehicle extends BaseVehicle {
     this.targetTurretYaw = spawnYaw;
     this.gunPitch = -0.09;
     this.targetGunPitch = this.gunPitch;
+    this.cannonAmmo = 32;
+    this.machineGunAmmo = 200;
     this.cannonCooldown = 0;
     this.machineGunCooldown = 0;
     this.recoil = 0;
@@ -271,6 +274,8 @@ export class TankVehicle extends BaseVehicle {
   respawn(terrain) {
     super.respawn(terrain);
     this.speed = 0;
+    this.cannonAmmo = 32;
+    this.machineGunAmmo = 200;
     this.cannonCooldown = this.machineGunCooldown = this.recoil = 0;
     this.turretYaw = this.targetTurretYaw = this.spawnYaw;
     this.gunPitch = this.targetGunPitch = -0.09;
@@ -280,7 +285,7 @@ export class TankVehicle extends BaseVehicle {
   fireCannon(engine, aimPoint) {
     const driver = this.occupants[0];
     if (!this.alive || !driver || this.cannonCooldown > 0) return false;
-    this.cannonCooldown = 2.7;
+    this.cannonCooldown = --this.cannonAmmo ? 2.7 : 8;
     this.recoil = 0.46;
     const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 4.36));
     const direction = aimPoint.clone().sub(origin).normalize();
@@ -302,7 +307,7 @@ export class TankVehicle extends BaseVehicle {
   fireMachineGun(engine, aimPoint) {
     const driver = this.occupants[0];
     if (!this.alive || !driver || this.machineGunCooldown > 0) return false;
-    this.machineGunCooldown = 0.117;
+    this.machineGunCooldown = --this.machineGunAmmo ? 0.117 : 4;
     const origin = this.gunPivot.localToWorld(this._machineGunMuzzle.set(-0.45, 0.04, 0.86));
     const direction = aimPoint.clone().sub(origin).normalize();
     direction.x += (Math.random() - 0.5) * 0.014;
@@ -349,16 +354,11 @@ export class TankVehicle extends BaseVehicle {
         terrain.damageObstacle(hitOb, hitOb.hp + 10, this.position, engine, this.occupants[0]);
       }
     }
-    terrain.resolveObstacleCollision(this.position, 2.4, this.position.y + 1.0);
+    resolveChassis(this, terrain);
     const water = terrain.getWaterLevel() ?? -Infinity;
     const ground = terrain.getHeight(this.position.x, this.position.z);
     const oldGround = terrain.getHeight(oldX, oldZ);
-    const blocked = engine.vehicles.some((vehicle) => vehicle !== this && vehicle.alive &&
-      Math.abs(vehicle.position.y - this.position.y) < 3 &&
-      Math.hypot(vehicle.position.x - this.position.x, vehicle.position.z - this.position.z) < vehicle.hitRadius + 2.4 &&
-      Math.hypot(vehicle.position.x - oldX, vehicle.position.z - oldZ) >
-        Math.hypot(vehicle.position.x - this.position.x, vehicle.position.z - this.position.z));
-    if (blocked || (ground < water - 0.85 && ground < oldGround)) {
+    if (ground < water - 0.85 && ground < oldGround) {
       this.position.x = oldX;
       this.position.z = oldZ;
       this.speed = 0;
@@ -423,6 +423,8 @@ export class TankVehicle extends BaseVehicle {
     this.recoil = damp(this.recoil, 0, 11, dt);
     this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
     this.machineGunCooldown = Math.max(0, this.machineGunCooldown - dt);
+    if (!this.cannonCooldown && !this.cannonAmmo) this.cannonAmmo = 32;
+    if (!this.machineGunCooldown && !this.machineGunAmmo) this.machineGunAmmo = 200;
     this._syncMesh();
     this.driveThrottle = this.driveSteer = 0;
     this.brake = false;

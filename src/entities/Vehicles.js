@@ -1,3 +1,4 @@
+import { resolveChassis } from './VehicleContacts.js';
 import { batchRigidParts } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
@@ -369,13 +370,23 @@ export class PickupVehicle extends BaseVehicle {
     windshield.rotation.x = -.61;
     const rearWindow = box(1.50, 0.55, 0.035, 0, 1.81, -.47, glass);
     rearWindow.rotation.x = -.04;
-    box(1.08, 0.28, .065, 0, 1.07, 2.585, trim);
+    // Square single cab, rolled gutters, louvered grille and inset sealed beams.
+    box(1.94, .09, 1.26, 0, 2.19, .105, paint);
+    box(1.81, .075, 1.19, 0, 1.375, 1.83, paint).rotation.x = .055;
+    box(1.97, .39, .08, 0, 1.105, 2.56, trim);
+    box(1.04, .34, .07, 0, 1.095, 2.585, trim);
+    box(1.97, .043, .08, 0, 1.29, 2.566, steel);
+    box(.36, .145, .048, 0, .84, 2.74, trim);
+    box(.18, .10, .035, 0, 1.09, 2.677, steel);
+    for (let n = 0; n < 7; n++) box(.09, .045, 1.73, (n - 3) * .24, 1.243, -1.45, trim);
+    const stripe = new THREE.MeshStandardMaterial({ color: 0xd7bd89, roughness: .54 });
     box(1.96, .12, .23, 0, .84, 2.61, steel);
     box(1.96, .13, .23, 0, .75, -2.48, steel);
     box(1.94, .40, .12, 0, 1.36, -2.39, paint);
     box(.55, .065, .06, 0, 1.40, -2.468, trim);
-    for (let n = 0; n < 5; n++) box(.055, .22, .051, (n - 2) * .145, 1.07, 2.625, steel);
+    for (let n = 0; n < 4; n++) box(.99, .026, .052, 0, .98 + n * .074, 2.628, steel);
 
+    box(1.79, .095, .095, 0, 2.15, -.58, trim);
     const tireGeo = new THREE.CylinderGeometry(.50, .50, .32, 20).rotateZ(Math.PI / 2);
     const hubGeo = new THREE.CylinderGeometry(.28, .28, .345, 12).rotateZ(Math.PI / 2);
     const treadGeo = new THREE.BoxGeometry(.31, .036, .079);
@@ -395,7 +406,19 @@ export class PickupVehicle extends BaseVehicle {
       box(.047, .39, 1.83, side * 1.00, 1.37, -1.45, paint);
       box(.099, .047, 1.91, side * 1.00, 1.59, -1.45, trim);
       box(.13, .08, 1.42, side * .96, .75, .34, trim);
-      box(.37, .22, .06, side * .76, 1.11, 2.575, headlights);
+      box(.41, .28, .05, side * .73, 1.105, 2.61, steel);
+      box(.35, .21, .06, side * .73, 1.11, 2.63, headlights);
+      box(.19, .07, .055, side * .78, .95, 2.63, marker);
+      box(.055, .58, .08, side * .995, 1.82, -.33, trim);
+      box(.045, .52, .038, side * .99, 1.81, .57, trim);
+      box(.05, .085, 1.28, side * .974, 2.145, .10, trim);
+      box(.026, .62, .027, side * 1.045, 1.11, -.44, trim);
+      box(.035, .09, 1.5, side * 1.043, 1.15, .31, stripe);
+      box(.035, .095, 1.88, side * 1.042, 1.265, -1.43, stripe).rotation.x = .12;
+      box(.035, .038, 1.88, side * 1.043, 1.365, -1.43, steel).rotation.x = .12;
+      box(.26, .052, 1.97, side * 1.083, .65, 0, steel);
+      box(.085, .59, .09, side * .85, 1.87, -.58, trim);
+      box(.31, .43, .047, side * 1.0, .46, -2.16, rubber);
       box(.125, .12, .052, side * .96, 1.12, 2.548, marker);
       box(.19, .23, .055, side * .87, 1.28, -2.471, tailLights);
 
@@ -409,6 +432,9 @@ export class PickupVehicle extends BaseVehicle {
         const tire = new THREE.Mesh(tireGeo, rubber);
         tire.castShadow = true;
         wheel.add(tire, new THREE.Mesh(hubGeo, steel));
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(.115, .115, .085, 10).rotateZ(Math.PI / 2), trim);
+        cap.position.x = side * .18;
+        wheel.add(cap);
         for (let j = 0; j < 14; j++) {
           const angle = j * 2 * Math.PI / 14;
           const tread = new THREE.Mesh(treadGeo, rubber);
@@ -490,7 +516,7 @@ export class PickupVehicle extends BaseVehicle {
 
     const beforeX = this.position.x;
     const beforeZ = this.position.z;
-    terrain.resolveObstacleCollision(this.position, 2.2, this.position.y + 1.0);
+    resolveChassis(this, terrain);
     if (Math.hypot(this.position.x - beforeX, this.position.z - beforeZ) > 0.05) {
       this.speed *= 0.45;
     }
@@ -547,6 +573,7 @@ export class JeepVehicle extends PickupVehicle {
     super({ ...options, type: 'jeep', maxHp: 320, maxArmor: 150 });
     this.turretYaw = this.desiredTurretYaw = this.yaw;
     this.turretPitch = this.desiredTurretPitch = 0;
+    this.machineGunAmmo = 120;
     this.machineGunCooldown = 0;
     this.turretYawGroup = new THREE.Group();
     this.turretYawGroup.position.set(0, 1.24, -1.30);
@@ -580,12 +607,24 @@ export class JeepVehicle extends PickupVehicle {
   setTurretAim(point) {
     const direction = point.clone().sub(this.getTurretEyePos());
     this.desiredTurretYaw = Math.atan2(direction.x, direction.z);
-    this.desiredTurretPitch = Math.atan2(direction.y, Math.hypot(direction.x, direction.z));
+    this.desiredTurretPitch = THREE.MathUtils.clamp(Math.atan2(direction.y, Math.hypot(direction.x, direction.z)), -.38, Math.PI / 6);
+    if (this.occupants[1]?.isPlayer) {
+      this.turretYaw = this.desiredTurretYaw;
+      this.turretPitch = this.desiredTurretPitch;
+      this.aimPoint = point;
+      this.syncMount();
+    }
   }
 
   syncMount() {
-    this.turretYawGroup.rotation.y = this.turretYaw - this.yaw;
-    this.turretPitchGroup.rotation.x = -this.turretPitch;
+    // Convert world aim to chassis space, including slope and suspension tilt.
+    const local = this._localAim ??= new THREE.Vector3();
+    const inverse = this._inverseBody ??= new THREE.Quaternion();
+    const c = Math.cos(this.turretPitch);
+    local.set(Math.sin(this.turretYaw) * c, Math.sin(this.turretPitch), Math.cos(this.turretYaw) * c)
+      .applyQuaternion(inverse.copy(this.mesh.quaternion).invert());
+    this.turretYawGroup.rotation.y = Math.atan2(local.x, local.z);
+    this.turretPitchGroup.rotation.x = -Math.atan2(local.y, Math.hypot(local.x, local.z));
   }
 
   positionSeatOccupant(soldier) {
@@ -597,10 +636,18 @@ export class JeepVehicle extends PickupVehicle {
 
   fireMountedGun(operator, engine) {
     if (!this.alive || !operator?.alive || this.occupants[1] !== operator || this.machineGunCooldown > 0) return false;
-    this.machineGunCooldown = 0.12;
+    this.machineGunCooldown = --this.machineGunAmmo ? 0.12 : 3.5;
     const origin = this.turretPitchGroup.localToWorld(new THREE.Vector3(0, .02, 1.22));
     const direction = new THREE.Vector3(0, 0, 1).applyQuaternion(
       this.turretPitchGroup.getWorldQuaternion(new THREE.Quaternion()));
+    if (operator.isPlayer && this.aimPoint) {
+      const aim = this.aimPoint.clone().sub(origin);
+      if (aim.dot(direction) > 0) {
+        const pitch = THREE.MathUtils.clamp(Math.atan2(aim.y, Math.hypot(aim.x, aim.z)), -.38, Math.PI / 6);
+        const yaw = Math.atan2(aim.x, aim.z);
+        direction.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      }
+    }
     if (!operator.isPlayer) {
       const spread = engine.terrain.atmosphere?.isNight ? .075 : .038;
       direction.x += (Math.random() - .5) * spread;
@@ -611,7 +658,7 @@ export class JeepVehicle extends PickupVehicle {
     engine.projectiles.fireHitscan({
       origin, direction, maxRange: 300, damage: 30, vehicleDamage: 14, owner: operator,
       falloffStart: 55, falloffEnd: 238, minDamageMult: 0.61,
-      weaponName: 'Technical Machine Gun', color: 0xffdc9d, engine,
+      weaponName: 'Technical Machine Gun', preciseCover: true, color: 0xffdc9d, engine,
     });
     engine.effects.spawnMuzzleFlash(origin, direction, true);
     if (operator.isPlayer) {
@@ -627,11 +674,11 @@ export class JeepVehicle extends PickupVehicle {
     if (!this.alive) return;
     super.update(dt, terrain, engine);
     this.machineGunCooldown = Math.max(0, this.machineGunCooldown - dt);
+    if (!this.machineGunCooldown && !this.machineGunAmmo) this.machineGunAmmo = 120;
     const yaw = this.occupants[1] ? this.desiredTurretYaw : this.yaw;
     this.turretYaw = dampAngle(this.turretYaw, yaw, 15, dt);
-    const overCab = Math.cos(this.turretYaw - this.yaw) > 0.59;
     const pitch = this.occupants[1] ? this.desiredTurretPitch : 0;
-    this.turretPitch = damp(this.turretPitch, THREE.MathUtils.clamp(pitch, overCab ? 0.05 : -0.38, 0.92), 15, dt);
+    this.turretPitch = damp(this.turretPitch, THREE.MathUtils.clamp(pitch, -0.38, Math.PI / 6), 15, dt);
     this.syncMount();
   }
 
@@ -639,6 +686,8 @@ export class JeepVehicle extends PickupVehicle {
     super.respawn(terrain);
     this.desiredTurretYaw = this.turretYaw = this.yaw;
     this.desiredTurretPitch = this.turretPitch = this.machineGunCooldown = 0;
+    this.machineGunAmmo = 120;
+    this.aimPoint = null;
     this.syncMount();
   }
 }

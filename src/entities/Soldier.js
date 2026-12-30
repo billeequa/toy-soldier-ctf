@@ -1,3 +1,4 @@
+import { grenadeModel } from './GrenadeModel.js';
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
@@ -33,6 +34,7 @@ export class Soldier {
     this.onGround = true;
     this.crouchBlend = 0;
     this.isCrouching = false;
+    this.slideGrace = 0;
     this.slideTimer = 0;
     this.rifleBloom = 0;
     this.hasThermalGoggles = false;
@@ -170,6 +172,23 @@ export class Soldier {
     this.rig.weaponMount.add(this.weaponMesh);
   }
 
+  syncGrenadeModel() {
+    const id = !this.vehicle && !this.activeDrone && !this.manpadsRaised ? this.equippedGearId : null;
+    const rig = this.rig;
+    if (rig.heldGrenade?.userData.gear !== id) {
+      if (rig.heldGrenade) rig.heldGrenade.visible = false;
+      if (id !== 'frag' && id !== 'sticky') return;
+      rig.grenades ??= {};
+      const model = rig.grenades[id] ??= grenadeModel(id === 'sticky');
+      model.userData.gear = id;
+      model.position.set(0, -.025, .06);
+      model.scale.setScalar(id === 'sticky' ? .125 : .09);
+      rig.weaponMount.add(model);
+      rig.heldGrenade = model;
+    }
+    if (rig.heldGrenade) rig.heldGrenade.visible = true;
+  }
+
   getActiveWeapon() {
     return WEAPONS[this.activeWeaponId] || WEAPONS.rifle;
   }
@@ -194,7 +213,7 @@ export class Soldier {
 
   cycleWeapon(dir) {
     const owned = WEAPON_LIST.filter(w => this.unlockedWeapons.has(w.id));
-    const equipment = EQUIPMENT.filter(item => this[item.count] > 0 || item.id === this.equippedGearId);
+    const equipment = EQUIPMENT.filter(item => this[item.count] > 0);
     const slots = [...owned, ...equipment];
     const current = this.equippedGearId || this.activeWeaponId;
     const index = slots.findIndex(item => item.id === current);
@@ -304,6 +323,7 @@ export class Soldier {
     this.sprintStamina = 1.0;
     this.sprintCooldown = 0;
     this.sprintRegenDelay = 0;
+    this.slideGrace = 0;
     this.slideTimer = 0;
     this.rifleBloom = 0;
     this.isSprinting = false;
@@ -368,6 +388,11 @@ export class Soldier {
 
     const reloadProgress = this.getReloadProgress();
     const bedGunner = this.seatIndex === 1 && (this.vehicle?.type === 'jeep' || this.vehicle?.type === 'aa_truck');
+    if (this.equippedGearId) {
+      const gear = EQUIPMENT.find(item => item.id === this.equippedGearId);
+      if (!gear || !this[gear.count]) this.equippedGearId = null;
+    }
+    this.syncGrenadeModel();
     this.weaponMesh.visible = !bedGunner && this.vehicle?.type !== 'helicopter' &&
       (!this.equippedGearId || this.manpadsRaised || Boolean(this.vehicle));
 
@@ -376,6 +401,7 @@ export class Soldier {
       this.crouchBlend = 0;
       this.isCrouching = false;
       this.isSprinting = false;
+      this.slideGrace = 0;
       this.slideTimer = 0;
       this.rifleBloom *= Math.exp(-4.8 * dt);
       this.parachuting = false;
@@ -414,7 +440,13 @@ export class Soldier {
     const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     this.slideTimer = this.onGround && moveInput.crouch ? Math.max(0, this.slideTimer - dt) : 0;
-    if (this.isSprinting && this.onGround && moveInput.crouch && speed > baseSpeed) {
+    this.slideGrace = this.isSprinting && speed > baseSpeed ? .25 : Math.max(0, this.slideGrace - dt);
+    if (!this.onGround || moveInput.jump || this.parachuting) this.slideGrace = 0;
+    if (this.slideGrace > 0 && moveInput.crouch && speed > baseSpeed * .72) {
+      this.slideGrace = 0;
+      const boost = Math.max(1, baseSpeed * 1.28 / speed);
+      this.velocity.x *= boost;
+      this.velocity.z *= boost;
       this.slideTimer = 0.72;
     }
     if (moveInput.jump || this.parachuting) this.slideTimer = 0;

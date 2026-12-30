@@ -550,10 +550,10 @@
         <div id="heli-orbit-prompt" class="hidden">
           AIM AT GROUND &nbsp; <kbd>LMB</kbd> / <kbd>V</kbd> CONFIRM &nbsp; <kbd>RMB</kbd> CANCEL
         </div>
-        <section class="heli-panel" aria-label="Helicopter status and controls">
+        <section class="heli-panel" aria-label="Vehicle status and controls">
           <div class="heli-panel-header">
             <strong id="heli-scope-mode">COCKPIT</strong>
-            <span>ALT <b id="heli-alt">0</b>m · SPD <b id="heli-spd">0</b>m/s</span>
+            <span class="air-only">ALT <b id="heli-alt">0</b>m · SPD <b id="heli-spd">0</b>m/s</span>
           </div>
           <div class="hp-bar-wrap heli-health">
             <div class="hp-bar-fill" id="heli-hull-fill"></div>
@@ -561,7 +561,7 @@
           </div>
           <div class="heli-weapons">
             <div class="heli-weapon">
-              <span><kbd>LMB</kbd> MINIGUN</span>
+              <span><kbd>LMB</kbd> <span id="vehicle-primary">Minigun</span></span>
               <strong id="heli-minigun-ammo"></strong>
             </div>
             <div class="heli-weapon">
@@ -571,13 +571,12 @@
           </div>
           <div id="heli-store-slots" class="heli-store-slots"></div>
           <div id="heli-marker-status" class="heli-status hidden"></div>
+          <div class="ground-controls"></div>
           <div class="heli-controls">
             <span><kbd>R</kbd> Flares <b id="heli-flares">READY</b></span>
             <span><kbd>V</kbd> <span id="heli-view-toggle">FLIR</span></span>
             <span><kbd>H</kbd> <span id="heli-mode-pref">Hover</span></span>
-            <span><kbd>WASD</kbd> Fly</span>
-            <span><kbd>Space</kbd> Up</span>
-            <span><kbd>Ctrl</kbd> Down</span>
+            <span><kbd>Space</kbd> / <kbd>Ctrl</kbd> Altitude</span>
             <span><kbd>E</kbd> Bail out</span>
           </div>
         </section>

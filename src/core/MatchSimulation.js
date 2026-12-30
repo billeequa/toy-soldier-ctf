@@ -1,3 +1,4 @@
+import { resolveVehicleContacts } from '../entities/VehicleContacts.js';
 // Match lifecycle, player commands and gameplay tick shared by browser and Node.
 import * as THREE from '#three';
 import { CameraRig } from './CameraRig.js';
@@ -907,11 +908,11 @@ export class MatchSimulation {
 
     if (p.vehicle?.type === 'jeep' && p.seatIndex === 1) {
       const pickup = p.vehicle;
-      this.cameraRig.applyLook(dx, dy, -0.4, 0.92);
+      this.cameraRig.applyLook(dx, dy, -0.38, Math.PI / 6);
       const aiming = this.input.isMouseDown(2);
       p.update(dt, {}, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, aiming);
-      pickup.setTurretAim(this.cameraRig.getInfantryAimPoint(this.terrain));
+      pickup.setTurretAim(this.projectiles.aimInfantry(this.camera, p, this, 300, false));
       if (this.input.isMouseDown(0) && this.input.isPointerLocked) pickup.fireMountedGun(p, this);
       return;
     }
@@ -957,7 +958,7 @@ export class MatchSimulation {
     let use = this.input.wasMousePressed(0) && this.input.isPointerLocked ? p.equippedGearId : null;
     if (this.input.wasPressed('KeyG')) use = 'frag';
     else if (this.input.wasPressed('KeyX')) use = 'sticky';
-    else if (this.input.wasPressed('KeyQ')) use = ((p.equippedGearId === 'hex' && p.hexDrones) || !p.fpvDrones) ? 'hex' : 'fpv';
+    else if (this.input.wasPressed('KeyQ')) use = p.fpvDrones > 0 ? 'fpv' : 'hex';
     if (use) this._useInfantryEquipment(use);
   }
 
@@ -1038,6 +1039,7 @@ export class MatchSimulation {
       for (const v of this.vehicles) {
         v.update(dt, this.terrain, this);
       }
+      resolveVehicleContacts(this.vehicles, this.terrain);
 
       for (const s of this.soldiers) {
         if (s.alive && s.vehicle) {

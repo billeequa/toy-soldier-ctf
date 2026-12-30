@@ -389,11 +389,16 @@ export class BotAI {
     const tank = s.vehicle;
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
-    // Prioritize hunting enemy tanks & pushing aggressively straight into combat!
-    const enemyTank = engine.vehicles.find(v =>
-      v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team &&
-      tank.position.distanceToSquared(v.position) < 150 ** 2 &&
-      engine.terrain.hasLineOfSight(tank.getCenter(), v.getCenter()));
+    // Pick the nearest visible armor and fight from a firing position.
+    let enemyTank = null, tankRange = 150;
+    for (const v of engine.vehicles) {
+      if (v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team &&
+          tank.position.distanceToSquared(v.position) < tankRange ** 2 &&
+          engine.terrain.hasLineOfSight(tank.getCenter(), v.getCenter())) {
+        enemyTank = v;
+        tankRange = tank.position.distanceTo(v.position);
+      }
+    }
     const goal = enemyTank && tank.position.distanceTo(enemyTank.position) < 150
       ? enemyTank.position
       : this.targetEnemy?.alive && tank.position.distanceTo(this.targetEnemy.position) < 90
@@ -410,7 +415,10 @@ export class BotAI {
 
     // Automatic unstick recovery if a tank ever gets wedged against a wreck, wall, or allied vehicle!
     this._tankReverseTimer = Math.max(0, (this._tankReverseTimer || 0) - dt);
-    if (distance > 14 && Math.abs(tank.speed) < 0.8 && this._tankReverseTimer <= 0) {
+    const hold = tankRange < 82;
+    if (hold) {
+      this._tankStuckTimer = this._tankReverseTimer = 0;
+    } else if (distance > 14 && Math.abs(tank.speed) < 0.8 && this._tankReverseTimer <= 0) {
       this._tankStuckTimer = (this._tankStuckTimer || 0) + dt;
       if (this._tankStuckTimer > 1.0) {
         this._tankReverseTimer = 1.15;
@@ -428,7 +436,20 @@ export class BotAI {
       return false;
     });
 
-    if (this._tankReverseTimer > 0) {
+    if (hold) {
+      if (tankRange < 42) {
+        const away = Math.atan2(tank.position.x - enemyTank.position.x, tank.position.z - enemyTank.position.z);
+        const reverse = Math.cos(away - tank.yaw) < 0;
+        const angle = away - tank.yaw + (reverse ? Math.PI : 0);
+        steer = THREE.MathUtils.clamp(Math.atan2(Math.sin(angle), Math.cos(angle)) * 2, -1, 1);
+        const sign = reverse ? -1 : 1;
+        const x = tank.position.x + sign * Math.sin(tank.yaw) * 7;
+        const z = tank.position.z + sign * Math.cos(tank.yaw) * 7;
+        const y = engine.terrain.getHeight(x, z);
+        if (Math.cos(angle) > .65 && y > water - .5 && !vehicleBlocked(x, z) &&
+          !engine.terrain.findHitObstacle(new THREE.Vector3(x, y + 1, z), 2)) throttle = sign * .8;
+      }
+    } else if (this._tankReverseTimer > 0) {
       throttle = -0.85;
       steer = this._tankAvoidSign || side;
     } else if (distance > 12) {
@@ -454,7 +475,7 @@ export class BotAI {
         steer = sgn;
       }
     }
-    tank.setDriveInput(throttle, steer, distance <= 12);
+    tank.setDriveInput(throttle, steer, hold ? !throttle : distance <= 12);
 
     const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
       ? enemyTank.occupants[0]
@@ -473,7 +494,6 @@ export class BotAI {
     const angle = Math.atan2(Math.sin(yaw - tank.turretYaw), Math.cos(yaw - tank.turretYaw));
     if (Math.abs(angle) > 0.16 || range > 165 || range < 2) return;
 
-    // Aggressive armored tank fire: blasts 75mm cannon immediately & hoses infantry with coax MG!
     const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 14) && Math.random() < dt * 6.0;
     const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && Math.random() < dt * 11;
     if (!shootShell && !shootMG) return;
