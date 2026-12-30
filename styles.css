@@ -63,14 +63,266 @@ html, body, #game-root {
 }
 
 .menu-card {
-  width: min(820px, 94vw);
+  width: min(760px, 94vw);
   max-height: 92vh;
   overflow-y: auto;
-  background: rgba(20, 30, 42, 0.94);
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  border-radius: 18px;
-  padding: 24px 28px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  background: rgba(16, 24, 36, 0.92);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  padding: 26px 30px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.58);
+  transition: width 0.18s ease;
+}
+
+.menu-card.menu-card-home {
+  width: min(470px, 92vw);
+  padding: 32px 32px 24px;
+  text-align: center;
+}
+
+.menu-brand {
+  margin-bottom: 18px;
+}
+
+.menu-home-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.btn-hero {
+  width: 100%;
+  border-radius: 14px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: none;
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-hero:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+}
+
+.btn-hero-play {
+  padding: 22px 32px;
+  font-size: 26px;
+  box-shadow: 0 12px 32px rgba(234, 88, 12, 0.45);
+}
+
+.btn-hero-resume {
+  padding: 18px 28px;
+  font-size: 21px;
+  background: linear-gradient(135deg, #16a34a, #15803d);
+  color: #fff;
+  box-shadow: 0 10px 26px rgba(22, 163, 74, 0.42);
+}
+
+.btn-hero-settings {
+  padding: 17px 28px;
+  font-size: 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+}
+
+.menu-home-footer {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.menu-card-home #profile-row {
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.menu-card-home #player-name {
+  max-width: 220px;
+  text-align: center;
+}
+
+/* 3-Step Guided Play Wizard */
+.play-wizard {
+  margin-top: 12px;
+  text-align: left;
+}
+
+.wizard-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wizard-steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wizard-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: #94a3b8;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wizard-step span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+}
+
+.wizard-step.active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.wizard-step.active span {
+  background: #f59e0b;
+  color: #111827;
+}
+
+.wizard-heading {
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #f8fafc;
+  margin-bottom: 14px;
+}
+
+.wizard-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.wizard-summary {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.mode-card-grid,
+.mp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.choice-card:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(251, 191, 36, 0.55);
+  transform: translateY(-2px);
+}
+
+.choice-card.active {
+  background: rgba(37, 99, 235, 0.26);
+  border-color: #60a5fa;
+  box-shadow: 0 0 20px rgba(37, 99, 235, 0.35);
+}
+
+.choice-card strong {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.choice-card small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.wizard-team-group {
+  margin-top: 16px;
+}
+
+.map-card-grid .pill {
+  padding: 12px 18px;
+  font-size: 14px;
+}
+
+.wizard-options-toggle {
+  margin-top: 12px;
+}
+
+.wizard-options-drawer {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wizard-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.btn-launch {
+  padding: 14px 34px;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+@media (max-width: 640px) {
+  .mode-card-grid,
+  .mp-card-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .slider-grid {

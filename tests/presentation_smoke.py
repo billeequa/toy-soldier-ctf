@@ -68,7 +68,9 @@ def audio_settings(page):
 
 def modes_and_mixing(page):
     page.wait_for_function(f"{ENGINE}.music.audio?.readyState >= 2")
-    page.locator("#game-mode-pills").get_by_role("button", name="Team Deathmatch").click()
+    page.locator("#btn-open-play").click()
+    page.locator("#game-mode-pills button", has_text="Team Deathmatch").click()
+    page.locator("#btn-play-solo").click()
     page.locator("#btn-play").click()
     page.wait_for_function(f"{ENGINE}.music.state === 'combat' && !{ENGINE}.music.loading && {ENGINE}.music.audio?.readyState >= 2")
     page.evaluate(f"""() => {{

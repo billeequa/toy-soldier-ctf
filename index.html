@@ -22,15 +22,17 @@
 
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
-      <div class="menu-card">
-        <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
+      <div class="menu-card menu-card-home" id="menu-card">
+        <div class="menu-brand">
+          <h1 class="menu-title">TOY SOLDIER <span>CTF</span></h1>
+        </div>
+
         <div id="profile-row">
-          <label for="player-name">USERNAME</label>
+          <label for="player-name">CALLSIGN</label>
           <input id="player-name" maxlength="24" class="match-input" autocomplete="nickname" required spellcheck="false" placeholder="Choose a name">
-          <button class="btn-secondary" id="quick-host" type="button">HOST GAME</button>
-          <button class="btn-secondary" id="quick-join" type="button">JOIN GAME</button>
         </div>
         <p id="quick-notice" class="network-error hidden" role="status"></p>
+
         <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
           <div id="network-menu-status" class="network-label"></div>
           <div id="quick-invite" class="hidden">
@@ -52,107 +54,170 @@
           <p id="network-menu-error" role="alert" class="network-error"></p>
         </section>
 
-        <div class="game-tabs" role="tablist" aria-label="Match setup" id="menu-tabs">
-          <button type="button" role="tab" aria-controls="setup-panel" aria-selected="true">Play</button>
-          <button type="button" role="tab" aria-controls="options-panel">Match options</button>
-          <button type="button" role="tab" aria-controls="controls-panel">Controls</button>
+        <!-- Home View: Big PLAY & Big SETTINGS -->
+        <div id="menu-home" class="menu-home">
+          <div class="menu-home-actions" id="menu-home-actions">
+            <button id="btn-resume" type="button" class="btn-hero btn-hero-resume hidden">RESUME</button>
+            <button id="btn-open-play" type="button" class="btn-primary btn-hero btn-hero-play">PLAY</button>
+            <button id="btn-settings" type="button" class="btn-secondary btn-hero btn-hero-settings">&#9881; SETTINGS</button>
+          </div>
+          <div class="menu-home-footer">
+            <button id="btn-open-controls" type="button" class="btn-small">Controls</button>
+            <button type="button" class="btn-small" data-fullscreen>Fullscreen</button>
+          </div>
         </div>
-        <div class="menu-grid" role="tabpanel" id="setup-panel">
-          <div class="setting-group">
-            <label>MAP</label>
-            <div class="pill-row" id="map-pills"></div>
+
+        <!-- Guided Play Flow: 1. Game Mode -> 2. Multiplayer -> 3. Map -->
+        <div id="play-wizard" class="play-wizard hidden" aria-label="Play setup">
+          <div class="wizard-topbar">
+            <button id="btn-wizard-home" type="button" class="btn-small">&larr; Menu</button>
+            <nav class="wizard-steps" aria-label="Setup steps">
+              <button type="button" class="wizard-step active" data-step="mode"><span>1</span> Mode</button>
+              <button type="button" class="wizard-step" data-step="multiplayer"><span>2</span> Multiplayer</button>
+              <button type="button" class="wizard-step" data-step="map"><span>3</span> Map</button>
+            </nav>
+          </div>
+
+          <!-- Step 1: Game Mode -->
+          <div class="wizard-pane" id="play-step-mode">
+            <h2 class="wizard-heading">Choose Game Mode</h2>
+            <div class="mode-card-grid" id="game-mode-pills"></div>
+            <div class="wizard-nav">
+              <span></span>
+              <button type="button" class="btn-primary" id="btn-step-mode-next">Next: Multiplayer &rarr;</button>
+            </div>
+          </div>
+
+          <!-- Step 2: Multiplayer / Solo -->
+          <div class="wizard-pane hidden" id="play-step-multiplayer">
+            <h2 class="wizard-heading">Singleplayer or Multiplayer</h2>
+            <div class="mp-card-grid">
+              <button type="button" class="choice-card active" id="btn-play-solo">
+                <strong>Solo vs Bots</strong>
+                <small>Play offline immediately with AI squads &amp; vehicles</small>
+              </button>
+              <button type="button" class="choice-card" id="quick-host">
+                <strong>Host Game</strong>
+                <small>Create a private room code to play with friends</small>
+              </button>
+              <button type="button" class="choice-card" id="quick-join">
+                <strong>Join Game</strong>
+                <small>Enter a friend&rsquo;s 12-character room code</small>
+              </button>
+            </div>
+
+            <div class="setting-group wizard-team-group">
+              <label for="match-team-size">TEAM SIZE</label>
+              <div class="pill-row" id="team-size-pills">
+                <button type="button" class="pill" data-size="1">1v1</button>
+                <button type="button" class="pill" data-size="3">3v3</button>
+                <button type="button" class="pill active" data-size="5">5v5</button>
+                <button type="button" class="pill" data-size="10">10v10</button>
+                <button type="button" class="pill" data-size="20">20v20</button>
+                <input id="match-team-size" class="match-input" type="number" min="1" max="20" value="5" aria-label="Players per team">
+              </div>
+            </div>
+
+            <div class="wizard-nav">
+              <button type="button" class="btn-secondary" id="btn-step-mp-back">&larr; Back</button>
+              <button type="button" id="btn-server-connection" class="btn-small">Dedicated server</button>
+              <button type="button" class="btn-primary" id="btn-step-mp-next">Next: Map &rarr;</button>
+            </div>
+          </div>
+
+          <!-- Step 3: Map & Launch -->
+          <div class="wizard-pane hidden" id="play-step-map">
+            <div class="wizard-step-head">
+              <h2 class="wizard-heading" style="margin:0">Choose Map</h2>
+              <span class="wizard-summary" id="wizard-summary"></span>
+            </div>
+            <div class="pill-row map-card-grid" id="map-pills"></div>
             <div class="model-desc" id="map-desc"></div>
-          </div>
 
-          <div class="setting-group">
-            <label for="match-team-size">TEAM SIZE</label>
-            <div class="pill-row" id="team-size-pills">
-              <button class="pill" data-size="1">1v1</button>
-              <button class="pill" data-size="3">3v3</button>
-              <button class="pill active" data-size="5">5v5</button>
-              <button class="pill" data-size="10">10v10</button>
-              <button class="pill" data-size="20">20v20</button>
-              <input id="match-team-size" class="match-input" type="number" min="1" max="20" value="5" aria-label="Players per team">
+            <div class="wizard-options-toggle">
+              <button type="button" class="btn-small" id="btn-toggle-options" aria-expanded="false" aria-controls="options-panel">Match options &#9662;</button>
+            </div>
+
+            <div id="options-panel" class="wizard-options-drawer hidden">
+              <div class="menu-grid">
+                <div class="setting-group">
+                  <label>TIME OF DAY</label>
+                  <div class="pill-row" id="time-of-day-pills">
+                    <button type="button" class="pill active" data-time="auto">Auto</button>
+                    <button type="button" class="pill" data-time="dawn">Dawn</button>
+                    <button type="button" class="pill" data-time="day">Day</button>
+                    <button type="button" class="pill" data-time="dusk">Dusk</button>
+                    <button type="button" class="pill" data-time="night">Night Ops</button>
+                  </div>
+                </div>
+
+                <div class="setting-group">
+                  <label>WEATHER</label>
+                  <div class="pill-row" id="weather-pills">
+                    <button type="button" class="pill active" data-weather="dynamic">Dynamic Storm</button>
+                    <button type="button" class="pill" data-weather="clear">Clear</button>
+                    <button type="button" class="pill" data-weather="storm">Heavy Storm</button>
+                    <button type="button" class="pill" data-weather="extreme">Extreme Squall</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="match-fields">
+                <label>Bot difficulty
+                  <select id="match-difficulty" class="match-input">
+                    <option value="relaxed">Relaxed</option>
+                    <option value="standard" selected>Standard</option>
+                    <option value="veteran">Veteran</option>
+                  </select>
+                </label>
+                <label>Conquest tickets per team
+                  <input id="match-tickets" class="match-input" type="number" min="25" max="500" placeholder="Auto">
+                </label>
+                <fieldset id="match-vehicles">
+                  <legend>Vehicles available to both teams</legend>
+                  <label><input type="checkbox" value="jeep" checked> Technical pickups</label>
+                  <label><input type="checkbox" value="tank" checked> Tanks</label>
+                  <label><input type="checkbox" value="heli" checked> Helicopters</label>
+                  <label><input type="checkbox" value="boat" checked> Gunboats</label>
+                  <label><input type="checkbox" value="sam" checked> SAM pickups</label>
+                </fieldset>
+                <button id="match-reset" type="button" class="btn-small">Reset match options</button>
+              </div>
+            </div>
+
+            <div class="wizard-nav">
+              <button type="button" class="btn-secondary" id="btn-step-map-back">&larr; Back</button>
+              <button id="btn-play" type="button" class="btn-primary btn-launch">PLAY MATCH</button>
             </div>
           </div>
-
-          <div class="setting-group">
-            <label>GAME MODE</label>
-            <div class="pill-row" id="game-mode-pills"></div>
-          </div>
-        </div>
-        <div role="tabpanel" id="options-panel" hidden>
-          <div class="menu-grid">
-          <div class="setting-group">
-            <label>TIME OF DAY</label>
-            <div class="pill-row" id="time-of-day-pills">
-              <button class="pill active" data-time="auto">Auto</button>
-              <button class="pill" data-time="dawn">Dawn</button>
-              <button class="pill" data-time="day">Day</button>
-              <button class="pill" data-time="dusk">Dusk</button>
-              <button class="pill" data-time="night">Night Ops</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>WEATHER</label>
-            <div class="pill-row" id="weather-pills">
-              <button class="pill active" data-weather="dynamic">Dynamic Storm</button>
-              <button class="pill" data-weather="clear">Clear</button>
-              <button class="pill" data-weather="storm">Heavy Storm</button>
-              <button class="pill" data-weather="extreme">Extreme Squall</button>
-            </div>
-          </div>
         </div>
 
-          <div class="match-fields">
-            <label>Bot difficulty
-              <select id="match-difficulty" class="match-input">
-                <option value="relaxed">Relaxed</option>
-                <option value="standard" selected>Standard</option>
-                <option value="veteran">Veteran</option>
-              </select>
-            </label>
-            <label>Conquest tickets per team
-              <input id="match-tickets" class="match-input" type="number" min="25" max="500" placeholder="Auto">
-            </label>
-            <fieldset id="match-vehicles">
-              <legend>Vehicles available to both teams</legend>
-              <label><input type="checkbox" value="jeep" checked> Technical pickups</label>
-              <label><input type="checkbox" value="tank" checked> Tanks</label>
-              <label><input type="checkbox" value="heli" checked> Helicopters</label>
-              <label><input type="checkbox" value="boat" checked> Gunboats</label>
-              <label><input type="checkbox" value="sam" checked> SAM pickups</label>
-            </fieldset>
-            <button id="match-reset" type="button" class="btn-small">Reset match options</button>
-            <button type="button" id="btn-server-connection" class="btn-small">Dedicated server</button>
+        <!-- Clean Controls View -->
+        <div id="controls-panel" class="controls-view hidden">
+          <div class="wizard-topbar">
+            <button id="btn-controls-back" type="button" class="btn-small">&larr; Menu</button>
+            <h2 class="wizard-heading" style="margin:0">Controls</h2>
+            <span></span>
           </div>
-        </div>
-
-        <div class="controls-strip" role="tabpanel" id="controls-panel" hidden>
-          <div><kbd>WASD</kbd> Move / Drive / Steer</div>
-          <div><kbd>Shift</kbd> Toggle Sprint</div>
-          <div><kbd>Ctrl / C</kbd> Crouch / Slide / Heli Down / Tank Center Cam</div>
-          <div><kbd>N</kbd> Thermal Goggles (Night)</div>
-          <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
-          <div><kbd>V</kbd> Heli FLIR 1000 RPM Cam</div>
-          <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
-          <div><kbd>R</kbd> Reload / Helicopter Flares</div>
-          <div><kbd>Scroll</kbd> Select weapon or equipment</div>
-          <div><kbd>LMB</kbd> Fire / Launch SAM</div>
-          <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
-          <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
-          <div><kbd>8</kbd> Follow &bull; <kbd>9</kbd> Defend &bull; <kbd>0</kbd> Capture</div>
-          <div><kbd>Y</kbd> Equip MANPADS · auto-lock · click to fire</div>
-          <div><kbd>E</kbd> Enter / Exit Vehicle</div>
-          <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
-          <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
-        </div>
-        <div class="menu-actions">
-          <button id="btn-play" class="btn-primary">PLAY MATCH</button>
-          <button id="btn-resume" class="btn-secondary hidden">RESUME</button>
-          <button id="btn-settings" class="btn-secondary">&#9881; SETTINGS</button>
-          <button type="button" class="btn-secondary" data-fullscreen>Fullscreen</button>
+          <div class="controls-strip">
+            <div><kbd>WASD</kbd> Move / Drive / Steer</div>
+            <div><kbd>Shift</kbd> Sprint / Heli A2A</div>
+            <div><kbd>Ctrl / C</kbd> Crouch / Slide / Heli Down / Tank Cam</div>
+            <div><kbd>N</kbd> Thermal Goggles (Night)</div>
+            <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
+            <div><kbd>V</kbd> Heli FLIR Camera</div>
+            <div><kbd>H</kbd> Heli Hover / Orbit Mode</div>
+            <div><kbd>R</kbd> Reload / Helicopter Flares</div>
+            <div><kbd>Scroll</kbd> Select weapon or equipment</div>
+            <div><kbd>LMB</kbd> Fire / Launch SAM</div>
+            <div><kbd>RMB</kbd> Aim / Sniper Scope / Heli Stores</div>
+            <div><kbd>G</kbd> Frag &bull; <kbd>X</kbd> Sticky grenade</div>
+            <div><kbd>8</kbd> Follow &bull; <kbd>9</kbd> Defend &bull; <kbd>0</kbd> Capture</div>
+            <div><kbd>Y</kbd> Equip MANPADS</div>
+            <div><kbd>E</kbd> Enter / Exit / Armory Store</div>
+            <div><kbd>F</kbd> Switch Seat / Hangar Loadout</div>
+            <div><kbd>Tab</kbd> Map &bull; <kbd>K</kbd> Scores &bull; <kbd>B</kbd> Shop</div>
+          </div>
         </div>
 
       </div>

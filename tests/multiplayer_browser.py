@@ -19,7 +19,8 @@ def connect(page, name, direct):
     # rasterization dominating the network/browser test in a CPU-only runner.
     page.evaluate(f"{E}.renderer.render = () => {{}}")
     if not direct:
-        page.locator("#options-panel-tab").click()
+        page.locator("#btn-open-play").click()
+        page.locator("#btn-step-mode-next").click()
         page.locator("#btn-server-connection").click()
         page.locator("#server-address").fill(SERVER)
     else:
@@ -125,6 +126,7 @@ def main():
         print("PASS network movement, prediction active, global pause, host transfer and resume")
 
         # Restart into Conquest and deploy both different player slots.
+        b.locator("#btn-open-play").click()
         b.locator("#game-mode-pills button", has_text="Conquest").click()
         b.locator("#btn-play").click()
         a.wait_for_function(f"{E}.remote.lastState.options.modeId === 'conquest' && Boolean({E}.deployment)", polling=100)
@@ -139,6 +141,9 @@ def main():
         a.wait_for_function(f"{E}.remote.lastState.players.length === 1 && {E}.remote.lastState.host === {E}.remote.id", polling=100)
         expect(b.locator("#server-connection-overlay")).to_be_visible()
         b.locator("#btn-server-back").click()
+        b.locator("#btn-open-play").click()
+        b.locator("#btn-step-mode-next").click()
+        b.locator("#btn-play-solo").click()
         b.locator("#btn-play").click()
         b.wait_for_function(f"{E}.running && !{E}.remote")
         assert b.evaluate(f"{E}.soldiers.length") >= 2

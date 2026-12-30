@@ -12,15 +12,16 @@ from gameplay_smoke import ENGINE, MAPS, URL
 
 
 def match_and_squad_controls(page):
+    page.locator("#btn-open-play").click()
+    page.locator("#game-mode-pills button", has_text="Conquest").click()
     page.get_by_label("Players per team").fill("7")
-    page.get_by_role("tab", name="Match options").click()
+    page.locator("#btn-play-solo").click()
+    page.locator("#btn-toggle-options").click()
     page.get_by_label("Bot difficulty").select_option("veteran")
     page.get_by_label("Conquest tickets per team").fill("65")
     page.get_by_label("Helicopters", exact=True).uncheck()
     page.get_by_label("Tanks", exact=True).uncheck()
-    page.get_by_role("tab", name="Play", exact=True).click()
-    page.get_by_role("button", name="Conquest", exact=True).click()
-    page.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    page.locator("#btn-play").click()
     page.get_by_role("button", name="Deploy", exact=True).click()
     page.wait_for_function("document.pointerLockElement?.id === 'game-canvas'")
     assert page.evaluate(f"""() => {{
@@ -39,13 +40,16 @@ def match_and_squad_controls(page):
         assert page.evaluate(f"{ENGINE}.squad.order") == order
     page.evaluate("document.exitPointerLock()")
     expect(page.locator("#menu-overlay")).to_be_visible()
-    page.get_by_role("tab", name="Match options").click()
+    page.locator("#btn-open-play").click()
+    page.locator(".wizard-step[data-step='map']").click()
+    page.locator("#btn-toggle-options").click()
     page.get_by_role("button", name="Reset match options").click()
-    assert page.get_by_label("Players per team").input_value() == "5"
     assert page.get_by_label("Bot difficulty").input_value() == "standard"
     assert page.get_by_label("Conquest tickets per team").input_value() == ""
     expect(page.get_by_label("Helicopters", exact=True)).to_be_checked()
     expect(page.get_by_label("Tanks", exact=True)).to_be_checked()
+    page.locator(".wizard-step[data-step='multiplayer']").click()
+    assert page.get_by_label("Players per team").input_value() == "5"
     print("PASS interactive match settings, reset, deployment, and squad keys")
 
 

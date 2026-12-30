@@ -16,6 +16,16 @@ MAPS = ("rolling_hills", "alpine_peaks", "desert_dunes", "lagoon_islands")
 ENGINE = "window.__TOY_SOLDIER_ENGINE__"
 
 
+def start_from_menu(page, mode=None):
+    page.locator("#btn-open-play").click()
+    if mode:
+        page.locator("#game-mode-pills button", has_text=mode).click()
+    else:
+        page.locator("#btn-step-mode-next").click()
+    page.locator("#btn-play-solo").click()
+    page.locator("#btn-play").click()
+
+
 def map_and_display_controls(page):
     menu = page.locator("#menu-overlay")
     settings = page.locator("#settings-overlay")
@@ -36,7 +46,7 @@ def map_and_display_controls(page):
     settings.get_by_role("button", name="CONTROLS & HUD", exact=True).click()
     settings.get_by_role("button", name="MINIMAP: ON", exact=True).click()
     settings.get_by_role("button", name="DONE", exact=True).click()
-    menu.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    start_from_menu(page)
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     expect(page.locator("#minimap-wrap")).to_be_hidden()
 
@@ -96,7 +106,7 @@ def map_and_display_controls(page):
 
 
 def interactive_tank(page):
-    page.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    start_from_menu(page)
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.evaluate("""() => {
       const e = window.__TOY_SOLDIER_ENGINE__;
@@ -248,8 +258,7 @@ def tank_combat_scenarios(page):
 
 
 def interactive_controls(page):
-    page.get_by_role("button", name="Conquest", exact=True).click()
-    page.get_by_role("button", name="PLAY MATCH", exact=True).click()
+    start_from_menu(page, "Conquest")
     deployment = page.locator("#deployment-overlay")
     expect(deployment).to_be_visible()
     page.evaluate("""() => {
@@ -349,8 +358,7 @@ def interactive_original_modes(page):
         # Chromium enforces a ~1.25s cooldown after exitPointerLock before a new lock succeeds;
         # cached map switching is now fast enough to hit it unless we pause briefly.
         page.wait_for_timeout(1350)
-        page.get_by_role("button", name=mode, exact=True).click()
-        page.get_by_role("button", name="RESTART MATCH", exact=True).click()
+        start_from_menu(page, mode)
         expect(page.locator("#mode-name")).to_contain_text(hud_name)
         expect(page.locator("#deployment-overlay")).to_be_hidden()
         assert page.evaluate(f"{ENGINE}.player.alive")
