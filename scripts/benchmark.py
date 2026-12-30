@@ -54,7 +54,7 @@ def run():
             const origin = e.player.position.clone();
             if (cfg.move) {
                 e.input.keys.add('KeyW');
-                e.input.keys.add('ShiftLeft');
+                e.input.justPressed.add('ShiftLeft');
             }
             const stats = {step:0, hud:0, render:0, effects:0, calls:0, triangles:0};
             for (const [obj, key, field] of [[e,'step','step'], [e,'_presentEffects','effects'], [e.hud,'update','hud'], [r,'render','render']]) {
@@ -72,7 +72,7 @@ def run():
             while (!e.matchEnded && prev-start < cfg.seconds*1000) {
                 if (cfg.battle && prev-start > 10000) {
                     e.input.keys.delete('KeyW');
-                    e.input.keys.delete('ShiftLeft');
+                    if (e.player.sprintToggled) e.input.justPressed.add('ShiftLeft');
                 }
                 if (e.deployment?.remaining <= 0) e.deployPlayer();
                 if (cfg.move) e.cameraRig.yaw = -0.15 + 0.38 * Math.sin(((prev-start) % (cfg.battle ? 10000 : Infinity))/1350);

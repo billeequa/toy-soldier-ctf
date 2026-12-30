@@ -498,9 +498,9 @@ export class BotAI {
     if (!enemy.vehicle) point.y -= 0.55;
     const dir = point.clone().sub(tank.getCenter());
     const range = dir.length();
-    const yaw = Math.atan2(dir.x, dir.z);
-    tank.setTurretAim(yaw, Math.atan2(dir.y, Math.hypot(dir.x, dir.z)));
-    const angle = Math.atan2(Math.sin(yaw - tank.turretYaw), Math.cos(yaw - tank.turretYaw));
+    if (!tank.aimAtDirection(dir)) return;
+    const turn = tank.targetTurretYaw - tank.turretYaw;
+    const angle = Math.atan2(Math.sin(turn), Math.cos(turn));
     if (Math.abs(angle) > 0.16 || range > 165 || range < 2) return;
 
     const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 14) && Math.random() < dt * 6.0;

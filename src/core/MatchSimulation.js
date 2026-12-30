@@ -872,8 +872,8 @@ export class MatchSimulation {
         this.cameraRig.update(dt, p, this.terrain, false);
         return;
       }
-      this.cameraRig.applyLook(dx, dy, -0.43, 0.33);
-      tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
+      this.cameraRig.applyLook(dx, dy);
+      this.cameraRig.pitch = tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
       tank.setDriveInput(drive, steer, this.input.isDown('Space'));

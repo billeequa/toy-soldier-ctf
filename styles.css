@@ -394,45 +394,53 @@ kbd {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 74px;
-  width: min(536px, calc(100vw - 36px));
+  bottom: 70px;
+  width: min(840px, calc(100vw - 32px));
   display: grid;
-  gap: 5px;
-  padding: 8px;
-  border: 1px solid #6f9385;
-  border-radius: 12px;
-  background: #101d21f2;
-  color: #e9f7ef;
-  font-size: clamp(12px, 1.05vw, 14px);
+  justify-items: center;
+  gap: .26em;
+  color: #86ff98;
+  font: 700 clamp(16px, 1.3vw, 22px)/1.2 Consolas, monospace;
+  text-shadow: 0 2px 2px #03100a, 0 0 4px #000, 0 0 8px #000;
 }
-
-.flir-active .heli-frame { display: none; }
-.heli-panel-header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.heli-panel-header strong { color: #86efac; letter-spacing: .07em; }
-.heli-panel-header span { color: #c2d5ce; }
-.heli-panel .heli-health { height: 20px; order: 5; }
-.heli-panel .heli-weapon { padding: 5px 7px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.heli-panel .heli-weapon strong { font-size: 16px; white-space: nowrap; }
-.heli-panel .heli-controls, .heli-panel .heli-store-slots { justify-content: center; font-size: .87em; }
-.heli-panel .heli-status { text-align: center; }
-.heli-panel .heli-controls { gap: 4px 8px; }
-.heli-panel .heli-weapon > span { white-space: nowrap; }
-.heli-panel .heli-weapon strong { font-variant-numeric: tabular-nums; }
+.ground .heli-panel { color: #fff; }
+.ground .heli-panel-header, .flir-active .heli-frame { display: none; }
+.heli-panel-header, .heli-weapons, .heli-weapon, .heli-controls, .heli-store-slots {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .15em 1.1em;
+}
+.heli-panel .heli-health {
+  order: 5;
+  width: min(520px, calc(100vw - 44px));
+  height: 24px;
+  margin-top: 3px;
+}
+.heli-weapons { font-size: 1.18em; }
+.heli-weapon { gap: .4em; white-space: nowrap; }
+.heli-weapon strong { font-size: 1.35em; font-variant-numeric: tabular-nums; }
+.heli-panel kbd { font: inherit; color: white; }
+.heli-panel kbd::before { content: '['; }
+.heli-panel kbd::after { content: ']'; }
+.ground .heli-weapon :is(kbd, strong), .heli-status { color: #ffe19a; }
+.heli-status { text-align: center; }
+.heli-store-slots .active, .heli-store-slots:has(> :only-child), .heli-store-slots:empty,
+.heli-weapon:has(> span[hidden]) { display: none; }
+.piloting-heli :is(.hp-text, .shield-text) { font-size: clamp(14px, 1.1vw, 17px); }
 .ground-controls { display: none; }
-.ground .ground-controls { display: block; text-align: center; font-weight: 700; white-space: pre; }
+.ground .ground-controls { display: block; text-align: center; font-weight: 700; white-space: pre-wrap; }
 .ground :is(.heli-frame, .air-only, .heli-controls, .heli-store-slots, .heli-status, #heli-orbit-prompt),
 .technical .heli-weapon:last-child { display: none; }
-.technical .heli-weapons { grid-template-columns: 1fr; }
+
 .piloting-heli .hud-bottom-left {
   left: 50%; transform: translateX(-50%); width: min(520px, calc(100vw - 44px));
   bottom: 12px; gap: 4px;
 }
 .piloting-heli .hud-bottom-left :is(.shield-bar-wrap, .hp-bar-wrap) { height: 22px; }
 .heli-health .hp-bar-fill { background: linear-gradient(90deg, #287b51, #479965); }
-.heli-weapons { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 8px; }
-.heli-weapon { display: grid; align-content: space-between; gap: 5px; background: #223238; padding: 7px 9px; border-radius: 6px; }
-.heli-weapon strong { color: #fef3c7; font-size: clamp(17px, 1.6vw, 24px); }
-.heli-panel kbd, #heli-orbit-prompt kbd, #equipment-use kbd {
+#heli-orbit-prompt kbd, #equipment-use kbd {
   display: inline-block;
   padding: 1px 5px;
   border: 1px solid #91afa3;
@@ -441,15 +449,12 @@ kbd {
   color: #fff;
   font: 800 1em/1.25 Consolas, monospace;
 }
-.heli-store-slots, .heli-controls { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: baseline; }
-.heli-store-slots > span { padding: 3px 5px; border: 1px solid #607872; border-radius: 5px; }
-.heli-store-slots > span.active { background: #395044; border-color: #9ed0ab; }
-.heli-status { color: #fde68a; font-size: .89em; font-weight: 800; }
 .piloting-heli .hud-bottom-left .points-box,
 .piloting-heli .hud-bottom-left .sprint-bar-wrap { display: none; }
 
 @media (max-width: 760px) {
-  .heli-panel { bottom: 74px; width: calc(100vw - 24px); padding: 9px; gap: 6px; }
+  .heli-panel { font-size: 14px; }
+  .heli-weapons { font-size: 1.05em; gap: .2em .75em; }
 }
 
 .heli-horizon-wrap {
@@ -2130,27 +2135,5 @@ tr.is-player {
   .shop-balance { font-size: 14px; gap: 6px; }
 }
 
-/* Shared phosphor readout in the cockpit and thermal sight. */
-#heli-hud:not(.ground) .heli-panel {
-  width: min(520px, calc(100vw - 24px));
-  background: none;
-  border: 0;
-  padding: 0;
-  gap: 4px;
-  color: #86ff98;
-  font: 700 clamp(12px, 1.1vw, 16px)/1.2 Consolas, monospace;
-  text-shadow: 0 1px 2px #001b08, 0 0 4px #02170b, 0 0 8px #45ff6c80;
-}
-#heli-hud:not(.ground) .heli-panel :is(span, strong, kbd, .heli-status) {
-  color: inherit;
-  border: none;
-  background: none;
-  padding: 0;
-}
-#heli-hud:not(.ground) .heli-weapon { background: none; padding: 0; justify-content: center; gap: 8px; }
-#heli-hud:not(.ground) .heli-panel-header { justify-content: space-around; }
-#heli-hud:not(.ground) .heli-store-slots .active { text-decoration: underline; }
-#heli-hud:not(.ground) .heli-health { background: #04291485; border: 1px solid #72fa94; }
-#heli-hud:not(.ground) .heli-health .hp-bar-fill { background: #217e438f; }
 #heli-scope .hs-corner, #heli-scope .flir-scanlines { display: none; }
 #heli-hud:not(.ground) .heli-frame { border: 0; box-shadow: none; }

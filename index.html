@@ -29,11 +29,6 @@
           <button class="btn-secondary" id="quick-host" type="button">HOST GAME</button>
           <button class="btn-secondary" id="quick-join" type="button">JOIN GAME</button>
         </div>
-        <details id="game-error" hidden>
-          <summary>Last game error (saved locally)</summary>
-          <pre style="max-height:12em;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
-          <button type="button" class="btn-secondary">Clear report</button>
-        </details>
         <p id="quick-notice" class="network-error hidden" role="status"></p>
         <section id="network-menu-controls" class="network-controls hidden" aria-label="Connected server">
           <div id="network-menu-status" class="network-label"></div>
@@ -135,6 +130,7 @@
 
         <div class="controls-strip" role="tabpanel" id="controls-panel" hidden>
           <div><kbd>WASD</kbd> Move / Drive / Steer</div>
+          <div><kbd>Shift</kbd> Toggle Sprint</div>
           <div><kbd>Ctrl / C</kbd> Crouch / Slide During Sprint / Heli Down</div>
           <div><kbd>N</kbd> Thermal Goggles (Night)</div>
           <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
@@ -586,8 +582,7 @@
             <span><kbd>R</kbd> Flares <b id="heli-flares">READY</b></span>
             <span><kbd>V</kbd> <span id="heli-view-toggle">FLIR</span></span>
             <span><kbd>H</kbd> <span id="heli-mode-pref">Hover</span></span>
-            <span><kbd>Space</kbd> / <kbd>Ctrl</kbd> Altitude</span>
-            <span><kbd>E</kbd> Bail out</span>
+            <span><kbd>E</kbd> Bail</span>
           </div>
         </section>
       </div>
@@ -626,7 +621,7 @@
         </div>
         <div class="sprint-bar-wrap">
           <div class="sprint-bar-fill" id="sprint-fill"></div>
-          <span class="sprint-text" id="sprint-text">SPRINT [SHIFT] READY</span>
+          <span class="sprint-text" id="sprint-text">SPRINT [SHIFT] OFF</span>
         </div>
       </div>
 

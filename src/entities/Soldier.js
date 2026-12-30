@@ -41,6 +41,7 @@ export class Soldier {
     this.thermalActive = false;
     this.parachuting = false;
     // Timed Sprint Burst + Cooldown (4.0s sprint -> 2.8s cooldown if exhausted)
+    this.sprintToggled = false;
     this.sprintStamina = 1.0; // 0..1
     this.sprintCooldown = 0; // seconds locked out after exhausting sprint
     this.sprintRegenDelay = 0;
@@ -320,6 +321,7 @@ export class Soldier {
     this.crouchBlend = 0;
     this.isCrouching = false;
     this.parachuting = false;
+    this.sprintToggled = false;
     this.sprintStamina = 1.0;
     this.sprintCooldown = 0;
     this.sprintRegenDelay = 0;
@@ -462,11 +464,14 @@ export class Soldier {
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
     // Timed Tactical Sprint (4.0s burst + 2.8s cooldown when exhausted!)
+    if (moveInput.toggleSprint) this.sprintToggled = !this.sprintToggled;
     if (this.sprintCooldown > 0) {
       this.sprintCooldown = Math.max(0, this.sprintCooldown - dt);
+      // A latched sprint must not re-trigger on a single frame of stamina.
+      if (this.isPlayer) this.sprintStamina = 1 - this.sprintCooldown / 2.8;
     }
     const wantsSprint = Boolean(
-      moveInput.sprint && !moveInput.aiming &&
+      (this.sprintToggled || moveInput.sprint) && !moveInput.aiming &&
       wishLen > 0.1 &&
       !this.isCrouching &&
       !this.parachuting &&

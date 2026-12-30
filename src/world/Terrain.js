@@ -533,6 +533,10 @@ export class Terrain {
         mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
         mesh.instanceMatrix.needsUpdate = true;
       }
+      for (const { mesh, index } of ob.trimInstances ?? []) {
+        mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
+        mesh.instanceMatrix.needsUpdate = true;
+      }
       for (const part of ob.dependents ?? []) this.damageObstacle(part, part.hp);
       const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
       if (ob.mesh) ob.mesh.visible = false;
@@ -562,11 +566,35 @@ export class Terrain {
     }
   }
 
-  damageObstaclesInRadius(center, radius, damage, engine, attacker = null) {
+  // Match the leading collision disc of the tank, including when reversing.
+  // Only inspect the local grid bucket, and apply one speed penalty per impact.
+  ramCover(x, y, z, speed, engine, driver) {
+    const bucket = this._obstacleGrid.get(this._gridKey(Math.floor(x / this._cellSize), Math.floor(z / this._cellSize)));
+    let smashed = null;
+    for (const ob of bucket ?? []) {
+      if (!ob.alive || ob.fixed || ob.slab || ob.kind === 'rock' ||
+          ob.baseY > y + 2.75 || ob.baseY + ob.height < y + .18) continue;
+      const heavy = ob.kind === 'wall' && ob.surface !== 'dirt' && ob.surface !== 'wood';
+      if (heavy && speed < (ob.height > 2.75 ? 7 : 5)) continue;
+      if (distanceToFootprint(ob, x, z) > 2) continue;
+      this.damageObstacle(ob, ob.hp, null, engine, driver);
+      if (heavy || !smashed) smashed = heavy ? 'heavy' : 'light';
+    }
+    return smashed;
+  }
+
+  damageObstaclesInRadius(center, radius, damage, engine, attacker = null, shell = false) {
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
       if (!ob.alive) continue;
       const dy = Math.max(0, ob.baseY - center.y, center.y - ob.baseY - ob.height);
+      // The shell's destructive core uses distance to the actual wall face.
+      // Outside it, preserve the normal blast falloff for nearby structures.
+      if (shell && !ob.fixed && !ob.slab && ob.kind !== 'rock' && dy <= 1.55 &&
+          Math.hypot(distanceToFootprint(ob, center.x, center.z), dy) <= 1.55) {
+        this.damageObstacle(ob, ob.hp, null, engine, attacker);
+        continue;
+      }
       const d = Math.hypot(ob.x - center.x, dy, ob.z - center.z);
       if (d <= radius + ob.radius) {
         const falloff = Math.max(0.3, 1 - d / (radius + ob.radius + 1));
@@ -1607,4 +1635,10 @@ export class Terrain {
     this._waterMesh?.material.map.dispose();
     this._skyTexture?.dispose();
   }
+}
+
+function distanceToFootprint(ob, x, z) {
+  const dx = Math.abs(ob.x - x), dz = Math.abs(ob.z - z);
+  if (ob.halfWidth === undefined) return Math.max(0, Math.hypot(dx, dz) - ob.radius);
+  return Math.hypot(Math.max(0, dx - ob.halfWidth), Math.max(0, dz - ob.halfDepth));
 }

@@ -674,7 +674,7 @@ test('hex inventory, flight and direct vs splash armor damage', t => {
   p.activeDrone.position.copy(tank.getCenter());
   sim.drones.detonateDrone(p.activeDrone, sim);
   assert.equal(tank.armor, 0);
-  assert.equal(tank.hp, 65);
+  assert.equal(tank.hp, 110);
 });
 
 test('sprint rig reaches both ankle targets and extends each thigh behind the hip', () => {
@@ -1099,4 +1099,50 @@ test('Ctrl+D cancels the bookmark shortcut only during play and still strafes', 
   assert.ok(input.isDown('KeyD'));
   input._onBlur();
   assert.ok(!input.isDown('KeyD') && !input.wasPressed('KeyD'));
+});
+
+test('either Shift key toggles sprint once, including after a stop and cooldown', t => {
+  const sim = newMatch(t), p = sim.player;
+  sim.bots.length = 0;
+  advance(sim, 6, { keys: ['ShiftLeft', 'KeyW'] });
+  assert.ok(p.sprintToggled && p.isSprinting);
+  advance(sim, 2);
+  assert.ok(p.sprintToggled && !p.isSprinting);
+  advance(sim, 6, { keys: ['KeyW'] });
+  assert.ok(p.isSprinting);
+  p.sprintStamina = .002;
+  advance(sim, 1, { keys: ['KeyW'] });
+  assert.ok(!p.isSprinting && p.sprintCooldown > 0);
+  advance(sim, 88, { keys: ['KeyW'] });
+  assert.ok(p.isSprinting && p.sprintStamina > .85);
+  advance(sim, 3, { keys: ['ShiftRight', 'KeyW'] });
+  assert.ok(!p.sprintToggled && !p.isSprinting);
+});
+
+test('tank sight, barrel and shell limits follow the hull through uphill, downhill and lateral aim', t => {
+  const sim = newMatch(t);
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  tank.addOccupant(sim.player);
+  tank.yaw = 0;
+  const slope = .21;
+  tank.mesh.rotation.set(-slope, 0, 0);
+  for (const yaw of [0, Math.PI, Math.PI / 2]) {
+    for (const limit of [.33, -.43]) {
+      tank.turretYaw = yaw;
+      tank.gunPitch = tank.setTurretAim(yaw, Math.sign(limit));
+      tank._syncMesh();
+      const aim = tank.getAimDirection();
+      const expectedY = Math.sin(limit) * Math.cos(slope) + Math.cos(limit) * Math.cos(yaw) * Math.sin(slope);
+      assert.ok(Math.abs(aim.y - expectedY) < 1e-6);
+      assert.ok(tank.aimAtDirection(aim));
+      assert.ok(Math.abs(tank.targetGunPitch - limit) < 1e-6);
+      const origin = tank.barrel.localToWorld(new THREE.Vector3(0, 0, 4.36));
+      const beyond = new THREE.Vector3().setFromSphericalCoords(100, Math.PI / 2 - 2 * limit, yaw)
+        .applyQuaternion(tank.mesh.quaternion);
+      tank.cannonCooldown = 0;
+      tank.fireCannon(sim, origin.add(beyond));
+      const shell = sim.projectiles.explosives.at(-1);
+      assert.ok(shell.vel.clone().normalize().distanceTo(aim) < 1e-6);
+    }
+  }
 });

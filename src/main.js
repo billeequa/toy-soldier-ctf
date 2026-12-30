@@ -1,3 +1,4 @@
+import { installCrashLog } from './core/CrashLog.js';
 import { parseRoomCode, roomCode } from './network/RoomCode.js';
 import { bindTabs } from './ui/Tabs.js';
 import { validName } from './network/Protocol.js';
@@ -117,6 +118,7 @@ let selectedTimeOfDay = 'auto';
 let selectedWeather = 'dynamic';
 let currentSettings = { ...DEFAULT_SETTINGS };
 
+installCrashLog(canvas);
 const engine = new GameEngine(canvas, {
   onPauseChange(paused) {
     if (!paused) settingsOverlay.classList.add('hidden');
@@ -140,36 +142,6 @@ const engine = new GameEngine(canvas, {
 });
 
 window.__TOY_SOLDIER_ENGINE__ = engine;
-
-// Keep one bounded report on this device. Strip URLs, including local paths.
-const report = document.getElementById('game-error');
-const reportText = report.querySelector('pre');
-const reportKey = 'toy_soldier_last_error';
-try {
-  reportText.textContent = localStorage.getItem(reportKey) || '';
-  report.hidden = !reportText.textContent;
-} catch { /* Private browsing can disable storage. */ }
-let recorded = false;
-function recordFailure(reason) {
-  if (recorded || !reason) return;
-  recorded = true;
-  const detail = String(reason.stack || reason).slice(0, 1800)
-    .replace(/(?:file|https?):\/\/[^\s)]+\//g, '');
-  reportText.textContent = [new Date().toISOString(), engine.selectedMapId,
-    engine.selectedModeId, 'tick ' + engine.tick, detail].join('\n');
-  report.hidden = false;
-  try { localStorage.setItem(reportKey, reportText.textContent); } catch {}
-}
-report.querySelector('button').onclick = () => {
-  report.hidden = true;
-  recorded = false;
-  reportText.textContent = '';
-  try { localStorage.removeItem(reportKey); } catch {}
-};
-window.addEventListener('error', e => recordFailure(e.error || e.message));
-window.addEventListener('unhandledrejection', e => recordFailure(e.reason));
-canvas.addEventListener('webglcontextlost', () => recordFailure('The browser lost the WebGL graphics context.'));
-
 
 const unlockAudio = () => { void engine.unlockAudio(); };
 document.addEventListener('pointerup', unlockAudio, { capture: true, passive: true });

@@ -31,11 +31,14 @@ copyFileSync('LICENSE', 'dist/LICENSE.txt');
 for (const dir of ['music', 'sfx']) copyFileSync('assets/' + dir + '/LICENSE-CC0.txt', 'dist/' + dir + '-credits.txt');
 console.log('Built portable Toy-Soldier-CTF.html with', audio.size, 'audio files');
 copyFileSync('play.bat', 'dist/play.bat');
+copyFileSync('play.py', 'dist/play.py');
 writeFileSync('dist/START-HERE.txt', `TOY SOLDIER CTF  /  MP3
 
 Extract this ZIP on each player's computer.
 Windows: double-click play.bat. Other systems: open Toy-Soldier-CTF.html.
-Keep the HTML file with the launcher. No install is needed.
+Keep the HTML file with the launcher. With Python 3, play.bat or python3 play.py
+saves crash.log and last-session.log beside the game. Without Python, opening
+the HTML directly uses browser downloads for caught errors.
 
 Choose a username. PLAY MATCH works offline with bots.
 

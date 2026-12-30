@@ -244,6 +244,19 @@ export function addFieldStructures(terrain) {
       instances.get(mat).push(transform.matrix.clone());
     };
     const box = (x, z, w, d, bottom, top, mat = exterior, surface = 'concrete', slab = false, fixed = false) => {
+      // Independent wall panels share a draw call but retain separate hit boxes,
+      // health and deterministic snapshot IDs. Keep stairs and floor slabs intact.
+      const length = Math.max(w, d);
+      if (!slab && !fixed && length > 3.3 && Math.min(w, d) < 1) {
+        const count = Math.max(2, Math.round(length / 2.45));
+        const span = length / count;
+        for (let i = 0; i < count; i++) {
+          const offset = (i + .5) * span - length / 2;
+          if (w > d) box(x + offset, z, span, d, bottom, top, mat, surface);
+          else box(x, z + offset, w, span, bottom, top, mat, surface);
+        }
+        return;
+      }
       transform.scale.set(w, top - bottom, d);
       transform.position.set(x, (bottom + top) / 2, z);
       transform.updateMatrix();
@@ -417,6 +430,16 @@ export function addFieldStructures(terrain) {
         if (obstacle) {
           obstacle.structureInstance = { mesh, index };
           delete obstacle.matrix;
+        } else if (matrix.elements[13] < 3.5) {
+          // Remove window trim and posts with the panel supporting them.
+          const point = new THREE.Vector3().setFromMatrixPosition(matrix).add(group.position);
+          let owner, nearest = .55;
+          for (const panel of site.boxes) {
+            if (panel.slab) continue;
+            const distance = panel.bounds.distanceToPoint(point);
+            if (distance < nearest) { nearest = distance; owner = panel; }
+          }
+          if (owner) (owner.trimInstances ??= []).push({ mesh, index });
         }
       });
       mesh.castShadow = mesh.receiveShadow = true;

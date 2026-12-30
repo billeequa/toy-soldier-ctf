@@ -740,7 +740,7 @@ export class ProjectileManager {
       }
     }
 
-    engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner);
+    engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner, e.shape === 'shell');
 
     for (const s of engine.soldiers) {
       if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;

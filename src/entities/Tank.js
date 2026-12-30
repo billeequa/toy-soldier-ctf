@@ -4,6 +4,8 @@ import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const MIN_ELEVATION = -0.43;
+const MAX_ELEVATION = 0.33;
 const TRACK_RADIUS = 0.61;
 const TRACK_STRAIGHT = 4.72;
 const TRACK_LOOP = 2 * TRACK_STRAIGHT + Math.PI * 2 * TRACK_RADIUS;
@@ -13,7 +15,7 @@ export class TankVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
     super({
       id, type: 'tank', team, spawnPos, spawnYaw, scene,
-      maxHp: 435, maxArmor: 240, hitRadius: 3.0, seatCount: 3,
+      maxHp: 480, maxArmor: 240, hitRadius: 3.0, seatCount: 3,
     });
     this.speed = 0;
     this.trackPhase = [0, 0];
@@ -32,6 +34,7 @@ export class TankVehicle extends BaseVehicle {
     this.treadSoundTimer = 0;
     this._dummy = new THREE.Object3D();
     this._normal = new THREE.Vector3();
+    this._inverseHull = new THREE.Quaternion();
     this._hullTilt = new THREE.Quaternion();
     this._hullYaw = new THREE.Quaternion();
     this._cannonMuzzle = new THREE.Vector3();
@@ -231,14 +234,33 @@ export class TankVehicle extends BaseVehicle {
     this.brake = brake;
   }
 
+  // Pitch is relative to the deck. The player aims in this frame, while
+  // AI targets and crosshair convergence points arrive in world space.
   setTurretAim(yaw, pitch) {
     this.targetTurretYaw = yaw;
-    this.targetGunPitch = THREE.MathUtils.clamp(pitch, -0.43, 0.33);
+    this.targetGunPitch = THREE.MathUtils.clamp(pitch, MIN_ELEVATION, MAX_ELEVATION);
+    return this.targetGunPitch;
   }
 
   getAimDirection(out = new THREE.Vector3()) {
-    const cos = Math.cos(this.gunPitch);
-    return out.set(Math.sin(this.turretYaw) * cos, Math.sin(this.gunPitch), Math.cos(this.turretYaw) * cos);
+    return this.gunPivot.getWorldDirection(out);
+  }
+
+  aimAtDirection(direction) {
+    const local = this._normal.copy(direction).applyQuaternion(this._inverseHull.copy(this.mesh.quaternion).invert());
+    const yaw = this.yaw + Math.atan2(local.x, local.z);
+    const pitch = Math.atan2(local.y, Math.hypot(local.x, local.z));
+    this.setTurretAim(yaw, pitch);
+    return Math.abs(pitch - this.targetGunPitch) < .01;
+  }
+
+  _limitShot(direction) {
+    const rotation = this.mesh.quaternion;
+    direction.applyQuaternion(this._inverseHull.copy(rotation).invert());
+    const horizontal = Math.hypot(direction.x, direction.z);
+    const elevation = THREE.MathUtils.clamp(Math.atan2(direction.y, horizontal), MIN_ELEVATION, MAX_ELEVATION);
+    const yaw = horizontal > 1e-6 ? Math.atan2(direction.x, direction.z) : this.turret.rotation.y;
+    return direction.setFromSphericalCoords(1, Math.PI / 2 - elevation, yaw).applyQuaternion(rotation);
   }
 
   canReplaceBot(soldier) {
@@ -316,6 +338,7 @@ export class TankVehicle extends BaseVehicle {
     this.recoil = 0.46;
     const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 4.36));
     const direction = aimPoint.clone().sub(origin).normalize();
+    this._limitShot(direction);
     engine.projectiles.spawnExplosive({
       origin, velocity: direction.clone().multiplyScalar(235), owner: driver,
       weaponName: 'Tank Cannon', damage: 135, vehicleDamage: 350, antiArmor: true,
@@ -339,6 +362,7 @@ export class TankVehicle extends BaseVehicle {
     const direction = aimPoint.clone().sub(origin).normalize();
     direction.x += (Math.random() - 0.5) * 0.014;
     direction.y += (Math.random() - 0.5) * 0.011;
+    this._limitShot(direction);
     engine.projectiles.fireHitscan({
       origin, direction, maxRange: 195, owner: driver, engine, weaponName: 'Tank Machine Gun',
       damage: 16, falloffStart: 75, falloffEnd: 175, minDamageMult: 0.6, lightImpact: true, infantryShot: true,
@@ -374,12 +398,11 @@ export class TankVehicle extends BaseVehicle {
     const z = oldZ + Math.cos(this.yaw) * this.speed * dt;
     this.position.set(x, this.position.y, z);
     terrain.clampToWorld(this.position, 6);
-    // M60 Patton tanks smash right through light destructible props (crates, barrels, small trees) when rolling!
-    if (Math.abs(this.speed) > 3.2) {
-      const hitOb = terrain.findHitObstacle(new THREE.Vector3(this.position.x, this.position.y + 1.0, this.position.z), 2.3);
-      if (hitOb && !hitOb.fixed && (hitOb.kind === 'crate' || hitOb.kind === 'barrel' || hitOb.kind === 'tree')) {
-        terrain.damageObstacle(hitOb, hitOb.hp + 10, this.position, engine, this.occupants[0]);
-      }
+    if (Math.abs(this.speed) >= 2.5) {
+      const end = Math.sign(this.speed) * 1.55;
+      const smashed = terrain.ramCover(x + Math.sin(this.yaw) * end, this.position.y,
+        z + Math.cos(this.yaw) * end, Math.abs(this.speed), engine, this.occupants[0]);
+      if (smashed) this.speed *= smashed === 'heavy' ? .62 : .9;
     }
     resolveChassis(this, terrain);
     const water = terrain.getWaterLevel() ?? -Infinity;

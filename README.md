@@ -14,6 +14,8 @@ python play.py
 
 This starts a local server at `http://127.0.0.1:8080/` and opens the game in your browser. Everything (including Three.js) is bundled locally so it works completely offline. The main menu remembers your username for solo and multiplayer games. The **Play** tab selects the map, mode and team size. **Match options** contains weather, time of day, bots, tickets and vehicle settings.
 
+**Crash logs**. Launch with `play.bat` or `python play.py` and Python 3 installed. The local launcher writes `crash.log` next to the game on a caught error or graphics reset. If the browser exits abruptly, copy `last-session.log` before starting another match. It contains the last five gameplay samples, taken three seconds apart. Opening the HTML directly uses the browser download folder for caught errors. No logs are uploaded.
+
 To build the portable HTML yourself, run `npm ci` followed by `npm run build`. The file in `dist/` contains the game, Three.js, PeerJS, effects and all existing music.
 
 ## Quick Host (MP3)
@@ -48,7 +50,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 - **Match options** are saved in the browser. Set 1–20 players per side, choose Relaxed, Standard, or Veteran bots, set 25–500 Conquest tickets per team, and enable vehicle classes individually for both teams. Leave tickets blank for the default `max(100, team size × 8)`. Play or restart to apply changes. Reset match options restores 5v5, Standard bots, automatic tickets, and all vehicle classes.
 - **Technical pickup**. Drive from the cab or take the rear gunner seat with `E` near the bed or `F` from inside. The gunner aims and fires the mounted machine gun with the mouse. The driver steers and brakes.
 - **SAM pickup**. Use the rear seat to aim the launcher. Keep an enemy helicopter in sight until the lock completes, then launch with the left mouse button.
-- **M60 Patton tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. A direct main gun hit destroys an enemy helicopter. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. The centered panel shows the 32-shell rack and 200-round coax belt. Empty racks and belts reload automatically. Entering a friendly bot-driven tank gives you control. Two exposed riders can sit on the rear deck. Use `F` to switch seats.
+- **M60 Patton tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. The turret elevation limits follow the slope under the tank. Face uphill for extra elevation or downhill for extra depression. The tank has 480 hull HP and 240 armor. Drive through light cover or build up speed to breach walls. Shell hits open gaps in walls and destroy nearby cover. A direct main gun hit destroys an enemy helicopter. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. The centered panel shows the 32-shell rack and 200-round coax belt. Empty racks and belts reload automatically. Entering a friendly bot-driven tank gives you control. Two exposed riders can sit on the rear deck. Use `F` to switch seats.
 - **Anti-tank equipment**: The Point Shop sells the Anti-Tank Rifle (slot `6`, 200 points), Bazooka (slot `7`, 300 points), and two sticky grenades (90 points). The rifle and Bazooka use finite spare rounds that refill on respawn. Start with one sticky grenade and press `X` to throw it. It travels with an enemy ground vehicle if it sticks to the hull.
 - **AH-1 Cobras and airbases**. Each of the six maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Land at your base or its airfield service area and stay still for two seconds to replenish the minigun and equipped stores. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
 - **Vehicle supply**: Each team starts with one of each enabled vehicle class. The fleet can spawn one more vehicle per enabled class every 30 seconds of active play when a pad is clear.
@@ -67,7 +69,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 | `Mouse` | Aim / Look / Steer Helicopter / Aim Scoped Minigun |
 | `Space` | Tap to jump / Vehicle brake / Hold to ascend in a helicopter / Cut a parachute |
 | `H` / `V` | Select helicopter Hover or Orbit / Open or close FLIR. In Orbit selection, click the ground to set the center. |
-| `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Sprint on foot |
+| `Ctrl` or `C` / `Shift` | Crouch or descend in a helicopter / Toggle sprint on foot |
 | `Q` | Launch a quad first, then a hex when quads run out, or detonate in flight |
 | `Left Click` | Fire / Tank cannon / Helicopter minigun / Confirm orbit center |
 | `Right Click` | Aim or scope / Tank machine gun / Fire selected helicopter store / Cancel orbit selection |

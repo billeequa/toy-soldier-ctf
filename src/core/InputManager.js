@@ -7,8 +7,8 @@ export class InputManager extends SimulationInput {
 
     this._onKeyDown = (e) => {
       if (e.target?.matches?.('input, select, textarea, [contenteditable]')) return;
-      // Ctrl is slide/descent and D is strafe. Keep both movement inputs.
-      if (this.pointerLockEnabled && e.ctrlKey && e.code === 'KeyD' && !e.altKey && !e.metaKey) {
+      // Crouched strafing and reloading must not bookmark, save or reload the page.
+      if (this.pointerLockEnabled && e.ctrlKey && ['KeyD', 'KeyA', 'KeyS', 'KeyW', 'KeyR', 'KeyF', 'KeyG'].includes(e.code) && !e.altKey && !e.metaKey) {
         e.preventDefault();
       }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -49,6 +49,7 @@ export class InputManager extends SimulationInput {
 
     this._onWheel = (e) => {
       if (!this.isPointerLocked) return;
+      if (e.ctrlKey) e.preventDefault();
       this.wheelDelta += Math.sign(e.deltaY);
     };
 
@@ -78,7 +79,7 @@ export class InputManager extends SimulationInput {
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('mousedown', this._onMouseDown);
     window.addEventListener('mouseup', this._onMouseUp);
-    window.addEventListener('wheel', this._onWheel, { passive: true });
+    window.addEventListener('wheel', this._onWheel, { passive: false });
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('contextmenu', this._onContextMenu);

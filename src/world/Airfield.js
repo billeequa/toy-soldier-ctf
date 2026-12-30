@@ -110,13 +110,25 @@ export class Airfield {
     const trim = worldFinish(blue ? 0x455c67 : 0x735648, 'corrugated', 4);
     const insignia = new THREE.MeshBasicMaterial({ color: blue ? 0x79b8df : 0xd97e5c });
     const paint = new THREE.MeshBasicMaterial({ color: 0xe7d5a3 });
+    const destructible = new Set();
     const box = (w, h, d, x, y, z, mat, solid = false) => {
+      if (solid && h > 7 && Math.max(w, d) > 6) {
+        const count = Math.round(Math.max(w, d) / 3);
+        const span = Math.max(w, d) / count;
+        for (let i = 0; i < count; i++) {
+          const offset = (i - (count - 1) / 2) * span;
+          if (w > d) box(span, h, d, x + offset, y, z, mat, true);
+          else box(w, h, span, x, y, z + offset, mat, true);
+        }
+        return;
+      }
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       mesh.position.set(x, y, this.facing * z);
       mesh.castShadow = solid;
       mesh.receiveShadow = true;
       group.add(mesh);
       if (solid) {
+        destructible.add(mesh);
         const obstacle = {
           x: this.x + x, z: this.z + this.facing * z,
           baseY: this.y + y - h / 2, height: h,
@@ -176,7 +188,7 @@ export class Airfield {
     this._buildPilotShack(group, terrain, box, blue, trim, insignia, paint);
 
     this._buildAccess(terrain, asphalt, paint);
-    batchRigidParts(group);
+    batchRigidParts(group, destructible);
   }
 
   _buildPilotShack(group, terrain, box, blue, trim, insignia, paint) {
