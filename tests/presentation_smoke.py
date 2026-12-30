@@ -95,7 +95,7 @@ def modes_and_mixing(page):
           e.startMatch({{mapId, modeId, teamSize: 1}});
           e.paused = true;
           if (e.terrain.mapDef.id !== mapId || e.selectedModeId !== modeId ||
-              e.sound.ambience.active.style !== atmosphere || e.terrain.structureSites.length !== 6) {{
+              e.sound.ambience.active.style !== atmosphere || e.terrain.structureSites.length !== 8) {{
             throw new Error('Incorrect battlefield, mode, structures, or ambience: ' + mapId + '/' + modeId);
           }}
           scenes.push(mapId + '/' + modeId);

@@ -60,7 +60,7 @@ def layouts_and_interiors(page):
           jeep: false, heli: false, sam: false, tank: false, boat: false,
         } });
         const { terrain, player, bots } = e;
-        check(terrain.structureSites.length === (mapId === 'maple_hollow' ? 8 : 6), mapId + ' indoor site count');
+        check(terrain.structureSites.length === (mapId === 'maple_hollow' ? 10 : 8), mapId + ' indoor site count');
         check(terrain.travelRoutes.length === 4, mapId + ' has a road, flank, infantry approach and connector');
         const high = terrain.structureSites.find(site => site.plan === 'post');
         check(high.y - terrain.getWaterLevel() > 7, mapId + ' has an elevated outpost');

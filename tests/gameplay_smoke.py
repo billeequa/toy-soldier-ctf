@@ -5,6 +5,7 @@ TOY_SOLDIER_URL defaults to http://127.0.0.1:8080/.
 """
 
 import os
+import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -282,7 +283,8 @@ def interactive_controls(page):
     hangar = page.locator("#hangar-overlay")
     expect(hangar).to_be_visible()
     assert page.evaluate(f"{ENGINE}.player.vehicle === null")
-    hangar.get_by_label("Rockets", exact=False).uncheck()
+    hangar.get_by_label(re.compile(r"^Rockets\b")).uncheck()
+    hangar.get_by_label("Strafing rockets", exact=False).uncheck()
     hangar.get_by_label("Bombs", exact=False).check()
     hangar.get_by_label("Air-to-surface missiles", exact=False).check()
     expect(hangar.get_by_label("Napalm", exact=False)).to_be_disabled()
