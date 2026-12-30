@@ -527,35 +527,47 @@ export class DroneManager {
   _steerBotDrone(d, dt, engine) {
     const isDelta = d.kind === 'delta_kamikaze';
     const targetCenter = unit => unit.getCenter?.() ?? unit.getEyeWorldPosition();
-    if (d.botTarget && (!d.botTarget.alive ||
-        !engine.terrain.hasLineOfSight(d.position, targetCenter(d.botTarget)))) d.botTarget = null;
+    const isVehicleTarget = unit => Boolean(unit && typeof unit.getCenter === 'function');
+    if (d.botTarget && !d.botTarget.alive) d.botTarget = null;
+    if (d.botTarget && !isDelta && !engine.terrain.hasLineOfSight(d.position, targetCenter(d.botTarget))) {
+      d.botTarget = null;
+    }
+    // For fixed-wing kamikaze drones, re-scan periodically if currently on infantry so we immediately switch to enemy vehicles!
     d.targetScanTimer = Math.max(0, (d.targetScanTimer ?? 0) - dt);
-    if (!d.botTarget && d.targetScanTimer <= 0) {
-      d.targetScanTimer = 0.28;
+    if ((!d.botTarget || (isDelta && !isVehicleTarget(d.botTarget))) && d.targetScanTimer <= 0) {
+      d.targetScanTimer = 0.35;
       let best = null;
-      let bestDist = isDelta ? 380 : 260;
-      // Delta-wing kamikaze bots prioritize enemy-occupied armor/vehicles first, then enemy infantry!
       if (isDelta && engine.vehicles) {
+        // Fixed-wing kamikaze CPUs STRICTLY prioritize enemy vehicles over infantry!
+        const typeWeight = { tank: 0.45, helicopter: 0.52, gunboat: 0.65, aa_truck: 0.72, jeep: 0.80 };
+        let bestVehScore = 520;
         for (const v of engine.vehicles) {
           if (!v.alive) continue;
           const occTeam = v.getOccupiedTeam?.();
-          if (!occTeam || occTeam === d.team) continue;
-          const dist = d.position.distanceTo(v.position) * 0.72;
-          if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(v))) {
-            bestDist = dist;
+          // Skip friendly-occupied vehicles or empty friendly-side vehicles
+          if (occTeam === d.team || (!occTeam && v.team === d.team)) continue;
+          const rawDist = d.position.distanceTo(v.position);
+          if (rawDist > 520) continue;
+          const occMult = occTeam ? 0.68 : 1.05;
+          const score = rawDist * (typeWeight[v.type] ?? 0.85) * occMult;
+          if (score < bestVehScore) {
+            bestVehScore = score;
             best = v;
           }
         }
       }
-      for (const s of engine.soldiers) {
-        if (!s.alive || s.team === d.team) continue;
-        const dist = d.position.distanceTo(s.position);
-        if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(s))) {
-          bestDist = dist;
-          best = s;
+      if (!best) {
+        let bestDist = isDelta ? 420 : 260;
+        for (const s of engine.soldiers) {
+          if (!s.alive || s.team === d.team) continue;
+          const dist = d.position.distanceTo(s.position);
+          if (dist < bestDist && (isDelta || engine.terrain.hasLineOfSight(d.position, targetCenter(s)))) {
+            bestDist = dist;
+            best = s;
+          }
         }
       }
-      d.botTarget = best;
+      if (best) d.botTarget = best;
     }
 
     if (!d.botTarget) {
@@ -565,12 +577,15 @@ export class DroneManager {
       return;
     }
 
-    const targetPos = targetCenter(d.botTarget);
+    const targetPos = targetCenter(d.botTarget).clone();
     const horizDist = Math.hypot(targetPos.x - d.position.x, targetPos.z - d.position.z);
     const groundY = engine.terrain.getHeight(d.position.x, d.position.z);
-    const cruiseClearance = isDelta ? 22 : 14;
-    const diveDist = isDelta ? 42 : 26;
-    targetPos.y = horizDist > diveDist ? Math.max(targetPos.y + cruiseClearance - 2, groundY + cruiseClearance) : targetPos.y + 0.9;
+    const isAirTarget = d.botTarget.type === 'helicopter';
+    const cruiseClearance = isDelta ? 26 : 14;
+    const diveDist = isDelta ? 48 : 26;
+    if (!isAirTarget) {
+      targetPos.y = horizDist > diveDist ? Math.max(targetPos.y + cruiseClearance - 2, groundY + cruiseClearance) : targetPos.y + 0.9;
+    }
 
     const to = new THREE.Vector3().subVectors(targetPos, d.position);
     const desiredYaw = Math.atan2(to.x, to.z);

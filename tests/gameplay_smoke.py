@@ -16,12 +16,14 @@ MAPS = ("rolling_hills", "alpine_peaks", "desert_dunes", "lagoon_islands")
 ENGINE = "window.__TOY_SOLDIER_ENGINE__"
 
 
-def start_from_menu(page, mode=None):
+def start_from_menu(page, mode=None, team_size=None):
     page.locator("#btn-open-play").click()
     if mode:
         page.locator("#game-mode-pills button", has_text=mode).click()
     else:
         page.locator("#btn-step-mode-next").click()
+    if team_size is not None:
+        page.get_by_label("Players per team").fill(str(team_size))
     page.locator("#btn-play-solo").click()
     page.locator("#btn-play").click()
 
@@ -142,8 +144,17 @@ def interactive_tank(page):
     page.keyboard.press("e")
     page.wait_for_function(f"() => {ENGINE}.player.vehicle === null")
     page.evaluate(f"{ENGINE}.player.points = 1000")
-    page.keyboard.press("b")
     shop = page.locator("#shop-overlay")
+    # Outside the armory store while alive, pressing B must be blocked
+    page.keyboard.press("b")
+    expect(shop).to_be_hidden()
+    # Move inside the team's Armory store bunker to purchase gear
+    page.evaluate("""() => {
+      const e = window.__TOY_SOLDIER_ENGINE__;
+      const armory = e.terrain.getArmoryRoom('blue');
+      e.player.spawnAt(e.player.position.clone().set(armory.x, armory.y + 0.12, armory.z));
+    }""")
+    page.keyboard.press("b")
     expect(shop).to_be_visible()
     for name in ("Anti-Tank Rifle", "Bazooka", "Anti-Tank Sticky Grenades"):
         shop.get_by_role("tab", name="Ordnance" if "Sticky" in name else "Heavy").click()
@@ -257,7 +268,7 @@ def tank_combat_scenarios(page):
 
 
 def interactive_controls(page):
-    start_from_menu(page, "Conquest")
+    start_from_menu(page, "Conquest", team_size=10)
     deployment = page.locator("#deployment-overlay")
     expect(deployment).to_be_visible()
     page.evaluate("""() => {
@@ -374,7 +385,7 @@ def regression_scenarios(page):
     report = page.evaluate("""(maps) => {
       const e = window.__TOY_SOLDIER_ENGINE__;
       const check = (value, description) => { if (!value) throw new Error(description); };
-      const start = (mapId, modeId, teamSize = 1) => e.startMatch({ mapId, modeId, teamSize });
+      const start = (mapId, modeId, teamSize = 10) => e.startMatch({ mapId, modeId, teamSize });
       const atPoint = (soldier, point) => {
         soldier.position.copy(point.position);
         soldier.velocity.set(0, 0, 0);
@@ -386,8 +397,8 @@ def regression_scenarios(page):
         for (const modeId of ['ctf', 'tdm', 'conquest']) {
           start(map, modeId);
           const helis = e.vehicles.filter((v) => v.type === 'helicopter');
-          check(helis.length === 2 && helis[0].team !== helis[1].team, map + ': one helicopter per team');
-          check(e.vehicles.length === 10, map + ': full motor pool including team tanks');
+          check(helis.length === 2 && helis[0].team !== helis[1].team, map + ': one helicopter per team at 10v10');
+          check(e.vehicles.length === 12, map + ': full 10v10 motor pool including 2 tanks per team');
           for (let z = -e.terrain.mapDef.baseZ; z <= e.terrain.mapDef.baseZ; z += 18) {
             const lane = e.terrain.groundLaneX(z);
             check(e.terrain.getHeight(lane - 2.35, z) > e.terrain.getWaterLevel() &&
@@ -689,39 +700,25 @@ def fleet_and_fpv_scenarios(page):
       const e = window.__TOY_SOLDIER_ENGINE__;
       const check = (value, label) => { if (!value) throw new Error(label); };
       e.input.requestPointerLock = () => {};
-      e.startMatch({ mapId: 'desert_dunes', modeId: 'tdm', teamSize: 20 });
+      e.startMatch({ mapId: 'desert_dunes', modeId: 'tdm', teamSize: 32 });
       const fleet = e.fleet;
       const kinds = fleet.classes.map((group) => group.kind);
       const count = (kind) => e.vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === kind).length;
-      const vacatePads = () => {
-        for (const [i, vehicle] of e.vehicles.entries()) {
-          vehicle.position.set(i % 2 ? 165 : -165, 16, i * 1.7);
-          vehicle.abandonedTime = 0;
-        }
-        for (const soldier of e.soldiers) soldier.position.set(0, 24, 0);
-      };
-      check(fleet.capPerClass === 5 && kinds.every((kind) => count(kind) === 2), '40 slots cap each class at five');
-      vacatePads();
+      check(e.soldiers.length === 64 && kinds.length === 5 && kinds.every((kind) => count(kind) === 4),
+        '32v32 launches 2x tanks, 2x helis, 2x jeeps, 2x boats, 2x SAMs per team');
+      const blueTank = e.vehicles.find((v) => v.fleetClass === 'tank' && v.team === 'blue');
+      blueTank.destroy(e.soldiers.find((s) => s.team === 'red'), 'Test', e);
+      check(count('tank') === 3, 'destroying a tank drops count below cap');
+      for (const soldier of e.soldiers) soldier.position.set(0, 24, 0);
       fleet.update(29.95);
-      check(kinds.every((kind) => count(kind) === 2), 'no type spawns early');
+      check(count('tank') === 3, 'tank does not respawn early');
       fleet.update(0.10);
-      check(kinds.every((kind) => count(kind) === 3), 'one spawn per type at 30 seconds');
-      fleet.update(0.10);
-      check(kinds.every((kind) => count(kind) === 3), 'a second spawn cannot sneak into the same interval');
-      for (const goal of [4, 5]) {
-        vacatePads();
-        fleet.update(30.0);
-        check(kinds.every((kind) => count(kind) === goal), 'next wave adds just one of each class');
-      }
-      vacatePads();
+      check(count('tank') === 4, 'destroyed tank respawns at 30 seconds');
       fleet.update(60);
-      check(kinds.every((kind) => count(kind) === 5), 'class cap holds even with every pad clear');
-      for (const kind of kinds) {
-        const blue = e.vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === kind && vehicle.team === 'blue').length;
-        check(blue === 2 || blue === 3, 'extra vehicles alternate between teams');
-      }
-      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 1 });
-      check(e.fleet.capPerClass === 2 && e.vehicles.length === 10, 'small rematch resets the caps and fleet');
+      check(kinds.every((kind) => count(kind) === 4), 'class cap holds even with every pad clear');
+
+      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 5 });
+      check(e.vehicles.length === 4 && e.vehicles.every((v) => v.type === 'tank'), '5v5 spawns tanks only with no helis');
       const baseRatio = e.renderer.getPixelRatio();
       e.drones.launchDrone(e.player, 0, 0, false);
       e._updateRenderScale();

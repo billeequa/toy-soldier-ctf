@@ -2,6 +2,7 @@ import * as THREE from '#three';
 import { HelicopterVehicle, JeepVehicle } from './Vehicles.js';
 import { AATruckVehicle, GunboatVehicle } from './SupportVehicles.js';
 import { TankVehicle } from './Tank.js';
+import { getFleetComposition } from '../core/MatchOptions.js';
 
 const TEAMS = ['blue', 'red'];
 export const VEHICLE_SPAWN_INTERVAL = 30;
@@ -15,11 +16,11 @@ const CLASS_LABELS = {
 };
 
 const CLASSES = [
-  { kind: 'jeep', Vehicle: JeepVehicle, pad: (terrain, team) => terrain.getJeepPadPos(team), radius: 2.6 },
-  { kind: 'heli', Vehicle: HelicopterVehicle, pad: (terrain, team) => terrain.getHelipadPos(team), radius: 7.5 },
-  { kind: 'sam', Vehicle: AATruckVehicle, pad: (terrain, team) => terrain.getAASpawnPos(team, 'sam'), radius: 3.1 },
-  { kind: 'tank', Vehicle: TankVehicle, pad: (terrain, team) => terrain.getTankPadPos(team), radius: 3.0 },
-  { kind: 'boat', Vehicle: GunboatVehicle, pad: (terrain, team) => terrain.getBoatSpawnPos(team), radius: 3.1 },
+  { kind: 'jeep', Vehicle: JeepVehicle, pad: (terrain, team, slot = 0) => terrain.getJeepPadPos(team, slot), radius: 2.6 },
+  { kind: 'heli', Vehicle: HelicopterVehicle, pad: (terrain, team, slot = 0) => terrain.getHelipadPos(team, slot), radius: 7.5 },
+  { kind: 'sam', Vehicle: AATruckVehicle, pad: (terrain, team, slot = 0) => terrain.getAASpawnPos(team, 'sam', slot), radius: 3.1 },
+  { kind: 'tank', Vehicle: TankVehicle, pad: (terrain, team, slot = 0) => terrain.getTankPadPos(team, slot), radius: 3.0 },
+  { kind: 'boat', Vehicle: GunboatVehicle, pad: (terrain, team, slot = 0) => terrain.getBoatSpawnPos(team, slot), radius: 3.1 },
 ];
 
 export class VehicleFleet {
@@ -30,25 +31,45 @@ export class VehicleFleet {
     this._markerTime = 0;
   }
 
-  start(playerCount, availability) {
+  start(teamSize, availability) {
     this.dispose();
-    this.playerCount = playerCount;
-    this.capPerClass = Math.ceil(playerCount / 10) + 1;
-    this.tankCap = Math.min(5, Math.max(4, Math.ceil(playerCount / 6) + 2));
-    this.classes = CLASSES.filter(({ kind }) => availability?.[kind] !== false).map((definition) => ({
-      ...definition, remaining: VEHICLE_SPAWN_INTERVAL, nextTeam: 'blue',
-    }));
+    this.teamSize = teamSize;
+    this.playerCount = teamSize * 2;
+    this.composition = getFleetComposition(teamSize);
+    this.capPerClass = Math.max(2, Math.max(...Object.values(this.composition)) * 2);
+    this.tankCap = this.composition.tank * 2;
+    this.classes = CLASSES
+      .map((definition) => {
+        const countPerTeam = availability?.[definition.kind] === false ? 0 : (this.composition[definition.kind] ?? 0);
+        return {
+          ...definition,
+          countPerTeam,
+          cap: countPerTeam * 2,
+          remaining: VEHICLE_SPAWN_INTERVAL,
+          nextTeam: 'blue',
+        };
+      })
+      .filter((group) => group.countPerTeam > 0);
     for (const team of TEAMS) {
-      for (const group of this.classes) this._spawn(group, team);
+      for (const group of this.classes) {
+        for (let slot = 0; slot < group.countPerTeam; slot++) {
+          this._spawn(group, team, slot);
+        }
+      }
     }
     this._updatePadMarkers(0);
   }
 
-  _spawn(group, team) {
+  _spawn(group, team, slot = 0) {
     const { engine } = this;
     const spare = engine.vehicles.find((vehicle) =>
-      !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team);
+      !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team && (vehicle.padSlot ?? 0) === slot
+    ) || engine.vehicles.find((vehicle) =>
+      !vehicle.alive && vehicle.fleetClass === group.kind && vehicle.team === team
+    );
     if (spare) {
+      spare.padSlot = slot;
+      spare.spawnPos.copy(group.pad(engine.terrain, team, slot));
       spare.respawn(engine.terrain);
       spare.abandonedTime = 0;
       return;
@@ -60,23 +81,31 @@ export class VehicleFleet {
       id: `${team}_${group.kind}${suffix}`,
       team,
       scene: engine.scene,
-      spawnPos: group.pad(engine.terrain, team),
+      spawnPos: group.pad(engine.terrain, team, slot),
       spawnYaw: team === 'blue' ? 0 : Math.PI,
       aaKind: group.kind,
     });
     vehicle.fleetClass = group.kind;
+    vehicle.padSlot = slot;
     vehicle.abandonedTime = 0;
     engine.vehicles.push(vehicle);
   }
 
-  _padClear(group, team) {
+  _padClear(group, team, slot = 0) {
     const { terrain, soldiers, vehicles } = this.engine;
     const { radius } = group;
-    const pad = group.pad(terrain, team);
+    const pad = group.pad(terrain, team, slot);
     const close = (position, extra, height) => Math.abs(pad.y - position.y) < height &&
       Math.hypot(pad.x - position.x, pad.z - position.z) < radius + extra;
     return !soldiers.some((soldier) => soldier.alive && !soldier.vehicle && close(soldier.position, 0.45, 3.5)) &&
       !vehicles.some((vehicle) => vehicle.alive && close(vehicle.position, vehicle.hitRadius, 4.5));
+  }
+
+  _findOpenSlot(group, team) {
+    for (let slot = 0; slot < group.countPerTeam; slot++) {
+      if (this._padClear(group, team, slot)) return slot;
+    }
+    return -1;
   }
 
   update(dt) {
@@ -93,24 +122,33 @@ export class VehicleFleet {
       if (group.remaining > 0) continue;
 
       const active = vehicles.filter((vehicle) => vehicle.alive && vehicle.fleetClass === group.kind);
-      const classCap = group.kind === 'tank' ? this.tankCap : this.capPerClass;
       let didSpawn = false;
-      if (active.length < classCap) {
+      if (active.length < group.cap) {
         const blueCount = active.filter((vehicle) => vehicle.team === 'blue').length;
         const redCount = active.length - blueCount;
+        const candidates = [];
         const first = blueCount === redCount ? group.nextTeam : blueCount < redCount ? 'blue' : 'red';
         const second = first === 'blue' ? 'red' : 'blue';
-        const available = [first, second].find((team) => this._padClear(group, team));
-        if (available) {
-          this._spawn(group, available);
-          group.nextTeam = available === 'blue' ? 'red' : 'blue';
-          didSpawn = true;
+        if ((first === 'blue' ? blueCount : redCount) < group.countPerTeam) candidates.push(first);
+        if ((second === 'blue' ? blueCount : redCount) < group.countPerTeam) candidates.push(second);
+        for (const team of candidates) {
+          const slot = this._findOpenSlot(group, team);
+          if (slot !== -1) {
+            this._spawn(group, team, slot);
+            group.nextTeam = team === 'blue' ? 'red' : 'blue';
+            didSpawn = true;
+            break;
+          }
         }
       }
       if (!didSpawn && group.kind === 'heli') {
-        const abandoned = active.find((vehicle) =>
-          vehicle.abandonedTime >= VEHICLE_SPAWN_INTERVAL && this._padClear(group, vehicle.team));
+        const abandoned = active.find((vehicle) => {
+          const slot = vehicle.padSlot ?? 0;
+          return vehicle.abandonedTime >= VEHICLE_SPAWN_INTERVAL && this._padClear(group, vehicle.team, slot);
+        });
         if (abandoned) {
+          const slot = abandoned.padSlot ?? 0;
+          abandoned.spawnPos.copy(group.pad(terrain, abandoned.team, slot));
           abandoned.respawn(terrain);
           abandoned.abandonedTime = 0;
           didSpawn = true;
@@ -131,56 +169,58 @@ export class VehicleFleet {
 
     for (const group of this.classes) {
       const active = vehicles.filter((v) => v.alive && v.fleetClass === group.kind);
-      const classCap = group.kind === 'tank' ? this.tankCap : this.capPerClass;
       const blueCount = active.filter((v) => v.team === 'blue').length;
       const redCount = active.length - blueCount;
       const first = blueCount === redCount ? group.nextTeam : blueCount < redCount ? 'blue' : 'red';
-      const second = first === 'blue' ? 'red' : 'blue';
 
       for (const team of TEAMS) {
-        const pad = group.pad(terrain, team);
-        // Hide timer if a live vehicle of this same class is already sitting ready on this pad!
-        const occupiedBySame = active.some((v) =>
-          Math.abs(pad.y - v.position.y) < 4.5 &&
-          Math.hypot(pad.x - v.position.x, pad.z - v.position.z) < group.radius + v.hitRadius
-        );
-        if (occupiedBySame) continue;
+        const teamCount = team === 'blue' ? blueCount : redCount;
+        const missing = Math.max(0, group.countPerTeam - teamCount);
+        let slotQueue = 0;
 
-        let remaining = null;
-        let total = VEHICLE_SPAWN_INTERVAL;
-        let mode = 'spawn';
+        for (let slot = 0; slot < group.countPerTeam; slot++) {
+          const pad = group.pad(terrain, team, slot);
+          const occupiedBySame = active.some((v) =>
+            Math.abs(pad.y - v.position.y) < 4.5 &&
+            Math.hypot(pad.x - v.position.x, pad.z - v.position.z) < group.radius + v.hitRadius
+          );
+          if (occupiedBySame) continue;
 
-        if (active.length < classCap) {
-          if (team === first) {
-            remaining = group.remaining;
-          } else if (team === second && active.length + 1 < classCap) {
-            remaining = group.remaining + VEHICLE_SPAWN_INTERVAL;
-            total = VEHICLE_SPAWN_INTERVAL * 2;
+          let remaining = null;
+          let total = VEHICLE_SPAWN_INTERVAL;
+          let mode = 'spawn';
+
+          if (slotQueue < missing) {
+            const offsetWaves = (team === first ? 0 : 1) + slotQueue;
+            remaining = group.remaining + offsetWaves * VEHICLE_SPAWN_INTERVAL;
+            total = VEHICLE_SPAWN_INTERVAL * (offsetWaves + 1);
+            slotQueue++;
           }
-        }
 
-        if (remaining === null && group.kind === 'heli') {
-          const abandoned = active.find((v) => v.team === team && v.abandonedTime > 0.5);
-          if (abandoned) {
-            remaining = Math.max(0, VEHICLE_SPAWN_INTERVAL - abandoned.abandonedTime);
-            total = VEHICLE_SPAWN_INTERVAL;
-            mode = 'return';
+          if (remaining === null && group.kind === 'heli') {
+            const abandoned = active.find((v) => v.team === team && (v.padSlot ?? 0) === slot && v.abandonedTime > 0.5);
+            if (abandoned) {
+              remaining = Math.max(0, VEHICLE_SPAWN_INTERVAL - abandoned.abandonedTime);
+              total = VEHICLE_SPAWN_INTERVAL;
+              mode = 'return';
+            }
           }
-        }
 
-        if (remaining === null) continue;
-        const blocked = remaining <= 0.05 && !this._padClear(group, team);
-        entries.push({
-          key: `${team}_${group.kind}`,
-          kind: group.kind,
-          label: CLASS_LABELS[group.kind] || group.kind.toUpperCase(),
-          team,
-          pad,
-          remaining,
-          total,
-          mode,
-          blocked,
-        });
+          if (remaining === null) continue;
+          const blocked = remaining <= 0.05 && !this._padClear(group, team, slot);
+          entries.push({
+            key: slot === 0 ? `${team}_${group.kind}` : `${team}_${group.kind}_${slot + 1}`,
+            kind: group.kind,
+            label: CLASS_LABELS[group.kind] || group.kind.toUpperCase(),
+            team,
+            slot,
+            pad,
+            remaining,
+            total,
+            mode,
+            blocked,
+          });
+        }
       }
     }
     return entries;

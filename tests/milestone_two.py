@@ -149,7 +149,7 @@ def balance_and_large_match(page):
       check(at(WEAPONS.smg, 10) * WEAPONS.smg.fireRate > at(WEAPONS.rifle, 10) * WEAPONS.rifle.fireRate &&
         at(WEAPONS.smg, 60) * WEAPONS.smg.fireRate < at(WEAPONS.rifle, 60) * WEAPONS.rifle.fireRate,
         'SMG versus rifle effective ranges');
-      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 3 });
+      e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 10 });
       const { player, terrain } = e;
       player.points = 365;
       check(player.buyConsumable('manpads') && player.manpadsAmmo === 2, 'buy portable AA');
@@ -193,12 +193,12 @@ def balance_and_large_match(page):
       const invalid = { teamSize: 999, modeId: 'conquest', mapId: 'lagoon_islands',
         difficulty: 'unknown', tickets: -9, vehicles: { heli: false, sam: false, boat: false } };
       e.startMatch(invalid);
-      check(e.teamSize === 20 && e.soldiers.length === 40 && e.bots.length === 39, '20v20 engine startup');
+      check(e.teamSize === 32 && e.soldiers.length === 64 && e.bots.length === 63, '32v32 engine startup');
       check(e.matchOptions.difficulty === 'standard' && e.mode.scores.red === 25, 'match options validated');
-      check(e.vehicles.length === 4 && e.fleet.classes.map(group => group.kind).join(',') === 'jeep,tank',
-        'only enabled classes spawn');
+      check(e.vehicles.length === 8 && e.fleet.classes.map(group => group.kind).join(',') === 'jeep,tank',
+        'only enabled classes spawn at 32v32');
       e.deployPlayer();
-      check(e.player.alive, '20v20 deployment');
+      check(e.player.alive, '32v32 deployment');
       e.paused = true;
       const starts = e.bots.map(bot => bot.soldier.position.clone());
       const started = performance.now();

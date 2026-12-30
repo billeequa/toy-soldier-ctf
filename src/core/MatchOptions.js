@@ -1,6 +1,7 @@
 import { TIME_OF_DAY_OPTIONS, WEATHER_OPTIONS } from '../world/Atmosphere.js';
 
 export const VEHICLE_CLASSES = Object.freeze(['jeep', 'heli', 'sam', 'tank', 'boat']);
+export const MAX_TEAM_SIZE = 32;
 
 export const BOT_DIFFICULTIES = Object.freeze({
   relaxed: { reaction: 1.4, aimError: 1.55, burstPause: 1.35 },
@@ -24,9 +25,23 @@ function boundedInteger(value, min, max, fallback) {
   return Number.isFinite(number) ? Math.max(min, Math.min(max, Math.round(number))) : fallback;
 }
 
+/**
+ * Scales per-team vehicle counts and unlocked vehicle types by teamSize so
+ * small matches stay infantry-focused (e.g. 5v5 tanks only, no helis) while
+ * large battles scale up to full 2x armor, air, gunboat, and transport pools.
+ */
+export function getFleetComposition(teamSize) {
+  const n = boundedInteger(teamSize, 1, MAX_TEAM_SIZE, DEFAULT_MATCH_OPTIONS.teamSize);
+  if (n <= 3) return { tank: 1, jeep: 1, boat: 0, sam: 0, heli: 0 };
+  if (n <= 6) return { tank: 2, jeep: 0, boat: 0, sam: 0, heli: 0 };
+  if (n <= 11) return { tank: 2, jeep: 1, boat: 1, sam: 1, heli: 1 };
+  if (n <= 21) return { tank: 2, jeep: 2, boat: 1, sam: 1, heli: 2 };
+  return { tank: 2, jeep: 2, boat: 2, sam: 2, heli: 2 };
+}
+
 export function normalizeMatchOptions(options) {
   return {
-    teamSize: boundedInteger(options?.teamSize, 1, 20, DEFAULT_MATCH_OPTIONS.teamSize),
+    teamSize: boundedInteger(options?.teamSize, 1, MAX_TEAM_SIZE, DEFAULT_MATCH_OPTIONS.teamSize),
     difficulty: Object.hasOwn(BOT_DIFFICULTIES, options?.difficulty) ? options.difficulty : DEFAULT_MATCH_OPTIONS.difficulty,
     tickets: boundedInteger(options?.tickets, 25, 500, DEFAULT_MATCH_OPTIONS.tickets),
     timeOfDay: TIME_OF_DAY_OPTIONS.includes(options?.timeOfDay) ? options.timeOfDay : DEFAULT_MATCH_OPTIONS.timeOfDay,

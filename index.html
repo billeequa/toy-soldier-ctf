@@ -119,7 +119,8 @@
                 <button type="button" class="pill active" data-size="5">5v5</button>
                 <button type="button" class="pill" data-size="10">10v10</button>
                 <button type="button" class="pill" data-size="20">20v20</button>
-                <input id="match-team-size" class="match-input" type="number" min="1" max="20" value="5" aria-label="Players per team">
+                <button type="button" class="pill" data-size="32">32v32</button>
+                <input id="match-team-size" class="match-input" type="number" min="1" max="32" value="5" aria-label="Players per team">
               </div>
             </div>
 
@@ -633,13 +634,16 @@
 
       <div id="muzzle-warning" class="hidden">MUZZLE BLOCKED</div>
 
-      <!-- Crosshair & Hitmarker -->
+      <!-- Crosshair, Tank Barrel Slew Reticle & Hitmarker -->
       <div id="crosshair">
         <div class="ch-line top"></div>
         <div class="ch-line bottom"></div>
         <div class="ch-line left"></div>
         <div class="ch-line right"></div>
         <div class="ch-dot"></div>
+      </div>
+      <div id="tank-barrel-reticle" class="hidden" aria-hidden="true">
+        <span class="tbr-dot"></span>
       </div>
       <div id="hitmarker" class="hidden">
         <div class="hm-x1"></div>
@@ -673,6 +677,7 @@
                     <line x1="22" y1="22" x2="22" y2="2" stroke="#fde047" stroke-width="3.2" stroke-linecap="round"/>
                   </g>
                 </svg>
+                <span class="tank-speed-readout" id="tank-speed-val">0 m/s</span>
               </span>
             </div>
             <span class="air-only heli-telemetry">
@@ -711,7 +716,7 @@
             </div>
             <div class="heli-weapon-card air-only aam-card" id="heli-aam-card">
               <div class="heli-weapon">
-                <span><kbd>SHIFT</kbd> AIM-9X A2A <span id="heli-aam-lock" class="aam-lock-tag hidden">LOCK</span></span>
+                <span><kbd>SHIFT</kbd> A2A <span id="heli-aam-lock" class="aam-lock-tag hidden">LOCK</span></span>
                 <strong id="heli-aam-ammo">2/2</strong>
               </div>
               <div class="veh-cd-track"><div class="veh-cd-fill aam-fill" id="heli-aam-bar"></div></div>

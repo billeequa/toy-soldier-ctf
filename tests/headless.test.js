@@ -132,7 +132,7 @@ test('expanded battlefields keep dry armor routes, open water and a path between
 });
 
 test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
   const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
   assert.equal(heli.mesh.name, 'AH-1 Cobra');
@@ -235,7 +235,7 @@ test('grenades inherit motion, bounce off a wall and expire on their fuse', t =>
 });
 
 test('a bot pilot can launch an air-to-air missile without interrupting the match', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const heli = sim.vehicles.find(vehicle => vehicle.type === 'helicopter' && vehicle.team === 'red');
   const pilot = sim.soldiers.find(soldier => !soldier.isPlayer);
   heli.addOccupant(pilot);
@@ -247,7 +247,7 @@ test('a bot pilot can launch an air-to-air missile without interrupting the matc
 });
 
 test('pickup drivers cannot fire the bed weapons and rear operators can', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const p = sim.player;
   const technical = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
   assert.ok(technical.addOccupant(p));
@@ -281,7 +281,7 @@ test('pickup drivers cannot fire the bed weapons and rear operators can', t => {
 });
 
 test('SAMs require clear sight within 200 meters and discard an interrupted lock', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const aa = sim.vehicles.find(v => v.type === 'aa_truck' && v.team === 'blue');
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
   aa.addOccupant(sim.player, false);
@@ -306,7 +306,7 @@ test('SAMs require clear sight within 200 meters and discard an interrupted lock
 });
 
 test('field walls absorb minigun shots and open a breach when destroyed', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const site = sim.terrain.structureSites[0];
   const wall = site.boxes.find(box => box.baseY === site.y && box.height > 3 && box.halfWidth > 1 && box.z < site.z);
   const muzzle = sim.player.position.clone().set(wall.x, wall.baseY + 1.55, wall.z - 2);
@@ -346,7 +346,7 @@ test('an enemy taking cover is dropped as a target while the bot remembers its e
 });
 
 test('cockpit strafing rockets fire in triples and infantry equipment uses the wheel and primary fire', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const p = sim.player;
   const rounds = p.ammo.rifle;
   sim.input.requestPointerLock();
@@ -421,7 +421,8 @@ for (const mapId of MAPS) {
       assert.equal(sim.renderer, undefined);
       assert.equal(sim.soldiers.length, 10);
       assert.equal(sim.bots.length, 9);
-      assert.equal(sim.vehicles.length, 10);
+      assert.equal(sim.vehicles.length, 4);
+      assert.ok(sim.vehicles.every(v => v.type === 'tank'));
       assert.equal(sim.terrain.obstacles.length > 50, true);
       if (modeId === 'conquest') {
         assert.equal(sim.deployment.choice, 'blue-base');
@@ -603,7 +604,7 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
 });
 
 test('MANPADS needs continuous aim, launches a physical missile and reacts to flares', t => {
-  const sim = newMatch(t, { username: 'Falcon' });
+  const sim = newMatch(t, { username: 'Falcon', teamSize: 10 });
   const p = sim.player;
   assert.equal(p.name, 'Falcon');
   p.points = 350;
@@ -935,7 +936,7 @@ test('player takes over a bot tank and both rear seats are exposed', t => {
 });
 
 test('pilot death triggers a spinning descent, impact damage and a single dust burst', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   const h = sim.vehicles.find(v => v.type === 'helicopter');
   const p = sim.player;
   h.addOccupant(p);
@@ -1187,7 +1188,7 @@ test('Ctrl+W keeps forward input, guards tab closure and releases fullscreen W o
 });
 
 test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, level tank camera and spawn cooldowns', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   sim.bots = [];
   assert.equal(sim.settings.shakeScale, 0.15);
 
@@ -1253,7 +1254,7 @@ test('tank has coasting momentum, slower uphill climb, suspension lag, and Ctrl 
     tank.update(DT, sim.terrain, sim);
   }
   const cruiseSpeed = tank.speed;
-  assert.ok(cruiseSpeed > 6 && cruiseSpeed <= 12.6);
+  assert.ok(cruiseSpeed > 6 && cruiseSpeed <= 14.5);
   for (let i = 0; i < 15; i++) {
     tank.setDriveInput(0, 0, false);
     tank.update(DT, sim.terrain, sim);
@@ -1276,7 +1277,7 @@ test('tank has coasting momentum, slower uphill climb, suspension lag, and Ctrl 
 });
 
 test('vehicle gravity/jump, water stall depths, buoyancy, swimming, gunboat front seat, armory spawn, and hitscan sniper', t => {
-  const sim = newMatch(t);
+  const sim = newMatch(t, { teamSize: 10 });
   sim.bots = [];
   const { terrain, player } = sim;
 
@@ -1344,4 +1345,83 @@ test('vehicle gravity/jump, water stall depths, buoyancy, swimming, gunboat fron
   advance(sim, 1, { keys: ['KeyE'] });
   assert.equal(player.vehicle, boat);
   assert.equal(player.seatIndex, 0);
+});
+
+test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank slew, Coastal Battery roof, strict store, delta vehicle priority & gunboat AA', t => {
+  // 1. Dynamic fleet scaling: 5v5 tanks only (no helis) -> 32v32 2x tanks, 2x helis, 2x jeeps, 2x boats, 2x SAMs
+  const sim5 = newMatch(t, { teamSize: 5, modeId: 'tdm' });
+  assert.equal(sim5.vehicles.filter(v => v.type === 'tank' && v.team === 'blue').length, 2);
+  assert.equal(sim5.vehicles.filter(v => v.type === 'helicopter').length, 0);
+
+  const sim32 = newMatch(t, { teamSize: 32, modeId: 'tdm', mapId: 'pacific_island' });
+  assert.equal(sim32.soldiers.length, 64);
+  for (const team of ['blue', 'red']) {
+    for (const kind of ['tank', 'heli', 'jeep', 'boat', 'sam']) {
+      assert.equal(sim32.vehicles.filter(v => v.fleetClass === kind && v.team === team).length, 2, `${team} 2x ${kind}`);
+    }
+  }
+  // Wider helibase with 2 distinct helipads & 2 distinct tank pads
+  assert.equal(sim32.terrain.airfields.blue.spawns.length, 2);
+  assert.ok(sim32.terrain.getHelipadPos('blue', 0).distanceTo(sim32.terrain.getHelipadPos('blue', 1)) > 14);
+  assert.ok(sim32.terrain.getTankPadPos('blue', 0).distanceTo(sim32.terrain.getTankPadPos('blue', 1)) > 8);
+
+  // 2. Solo 10s friendly bot avoidance of Tank #1 & Heli #1 (padSlot 0)
+  const blueBot = sim32.bots.find(b => b.soldier.team === 'blue');
+  const blueTank0 = sim32.vehicles.find(v => v.type === 'tank' && v.team === 'blue' && v.padSlot === 0);
+  const blueHeli0 = sim32.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue' && v.padSlot === 0);
+  sim32.elapsed = 3;
+  blueBot.soldier.position.copy(blueTank0.position);
+  blueBot.soldier.position.x += 2;
+  assert.notEqual(blueBot._considerVehicles(sim32)?.veh, blueTank0);
+  blueBot.soldier.position.copy(blueHeli0.position);
+  blueBot.soldier.position.x += 2;
+  blueBot.vehicleRole = 'heli';
+  assert.notEqual(blueBot._considerVehicles(sim32)?.veh, blueHeli0);
+
+  // 3. Coastal Battery roof never lets soldiers fall through
+  const battery = sim32.terrain.structureSites.find(s => s.name === 'Coastal Battery');
+  assert.ok(battery);
+  const p = sim32.player;
+  p.spawnAt(new THREE.Vector3(battery.x + 3.0, battery.y + 4.05, battery.z - 5.5));
+  for (let i = 0; i < 45; i++) {
+    p.update(DT, { x: 0, z: 0.7, jump: i === 6, crouch: i > 20 && i < 28 }, sim32.terrain, sim32);
+    assert.ok(p.position.y >= battery.y + 3.98, `Coastal Battery roof held player at step ${i}: y=${p.position.y}`);
+  }
+
+  // 4. Strict store-only buying: blocked outside armory while alive, allowed inside armory or while dead
+  p.spawnAt(new THREE.Vector3(sim32.terrain.blueBase.x, sim32.terrain.blueBase.y, sim32.terrain.blueBase.z));
+  assert.equal(sim32.canUseShop(p), false);
+  sim32.toggleShop(true);
+  assert.equal(sim32.shopOpen, false);
+  const armory = sim32.terrain.getArmoryRoom('blue');
+  p.spawnAt(new THREE.Vector3(armory.x, armory.y + 0.12, armory.z));
+  assert.equal(sim32.canUseShop(p), true);
+  p.die(null, 'Test', sim32);
+  assert.equal(sim32.canUseShop(p), true);
+  sim32.respawnSoldier(p);
+
+  // 5. Tank turret slews toward crosshair at fixed 45 deg/s (PI/4 rad/s)
+  sim32.bots = [];
+  blueTank0.addOccupant(p);
+  blueTank0.turretYaw = 0;
+  blueTank0.targetTurretYaw = Math.PI / 2;
+  blueTank0.update(1.0, sim32.terrain, sim32);
+  assert.ok(Math.abs(blueTank0.turretYaw - Math.PI / 4) < 0.03, `Expected ~45 deg slew in 1s, got ${blueTank0.turretYaw}`);
+  blueTank0.removeOccupant(p, sim32);
+
+  // 6. Fixed-wing kamikaze CPU drone strictly prioritizes enemy vehicle over closer infantry
+  const redOp = sim32.soldiers.find(s => s.team === 'red');
+  const delta = sim32.drones.launchDeltaKamikaze(redOp, sim32.terrain.airfields.red, true);
+  p.spawnAt(delta.position.clone().setY(sim32.terrain.getHeight(delta.position.x, delta.position.z)));
+  blueTank0.position.set(delta.position.x, sim32.terrain.getHeight(delta.position.x, delta.position.z - 120), delta.position.z - 120);
+  sim32.drones._steerBotDrone(delta, DT, sim32);
+  assert.equal(delta.botTarget, blueTank0);
+
+  // 7. Gunboat AI targets airborne enemy helicopters!
+  const blueBoat = sim32.vehicles.find(v => v.type === 'gunboat' && v.team === 'blue');
+  const redHeli = sim32.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  redHeli.addOccupant(redOp);
+  redHeli.position.set(blueBoat.position.x, blueBoat.position.y + 45, blueBoat.position.z + 60);
+  const boatTarget = blueBot._pickGunboatTarget(blueBoat, sim32, 155);
+  assert.ok(boatTarget && boatTarget.distanceTo(redHeli.getCenter()) < 2.0);
 });

@@ -309,6 +309,67 @@ export class BotAI {
     }
   }
 
+  _pickGunboatTarget(boat, engine, maxGroundRange) {
+    const s = this.soldier;
+    const origin = boat.getCenter();
+    let bestPos = null;
+    let bestScore = Infinity;
+
+    // 1. Air defense: actively engage enemy helicopters & drones overhead!
+    for (const v of engine.vehicles) {
+      if (!v.alive || v === boat || v.type !== 'helicopter') continue;
+      const occTeam = v.getOccupiedTeam?.();
+      if (!occTeam || occTeam === s.team) continue;
+      const c = v.getCenter();
+      const d = origin.distanceTo(c);
+      if (d < 275 && engine.terrain.hasLineOfSight(origin, c)) {
+        const score = d * 0.55;
+        if (score < bestScore) {
+          bestScore = score;
+          bestPos = c.clone();
+        }
+      }
+    }
+    if (engine.drones?.drones?.length) {
+      for (const dr of engine.drones.drones) {
+        if (!dr.alive || dr.team === s.team) continue;
+        const d = origin.distanceTo(dr.position);
+        if (d < 235 && engine.terrain.hasLineOfSight(origin, dr.position)) {
+          const score = d * 0.52;
+          if (score < bestScore) {
+            bestScore = score;
+            bestPos = dr.position.clone();
+          }
+        }
+      }
+    }
+    // 2. Enemy boats, vehicles & infantry along the river and banks
+    if (!bestPos) {
+      for (const v of engine.vehicles) {
+        if (!v.alive || v === boat) continue;
+        const occTeam = v.getOccupiedTeam?.();
+        if (!occTeam || occTeam === s.team) continue;
+        const c = v.getCenter();
+        const d = origin.distanceTo(c);
+        if (d < maxGroundRange + 35 && engine.terrain.hasLineOfSight(origin, c)) {
+          const score = d * 0.8;
+          if (score < bestScore) {
+            bestScore = score;
+            bestPos = c.clone();
+          }
+        }
+      }
+    }
+    if (!bestPos && this.targetEnemy && this.targetEnemy.alive) {
+      const d = boat.position.distanceTo(this.targetEnemy.position);
+      if (d < maxGroundRange) {
+        bestPos = this.targetEnemy.position.clone();
+        bestPos.y += 1.0;
+      }
+    }
+    return bestPos;
+  }
+
   _updateInGunboat(dt, engine) {
     const s = this.soldier;
     const boat = s.vehicle;
@@ -332,24 +393,30 @@ export class BotAI {
 
       boat.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.6)));
 
-      // Helmsman also fires the Bow Twin .50-Cal Gun at enemies along the banks!
-      if (this.targetEnemy && this.targetEnemy.alive && boat.position.distanceTo(this.targetEnemy.position) < 120) {
-        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.9);
-        aimPos.y += 1.0;
-        s.yaw = Math.atan2(aimPos.x - boat.position.x, aimPos.z - boat.position.z);
+      // Helmsman fires the Bow Twin .50-Cal Gun at air threats AND shore targets!
+      const aimPos = this._pickGunboatTarget(boat, engine, 155);
+      if (aimPos) {
+        aimPos.addScaledVector(this.aimNoise, 0.85);
+        const to = aimPos.clone().sub(boat.position);
+        s.yaw = Math.atan2(to.x, to.z);
+        s.pitch = Math.atan2(to.y, Math.max(1, Math.hypot(to.x, to.z)));
         boat.fireBoatGun(0, aimPos, engine);
       } else {
         s.yaw = boat.yaw;
+        s.pitch = 0;
       }
     } else {
-      // Aft 360° Turret Gunner shoots at any enemy in range!
-      if (this.targetEnemy && this.targetEnemy.alive && boat.position.distanceTo(this.targetEnemy.position) < 135) {
-        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 0.85);
-        aimPos.y += 1.0;
-        s.yaw = this._lerpAngle(s.yaw, Math.atan2(aimPos.x - s.position.x, aimPos.z - s.position.z), Math.min(1, dt * 8));
+      // Aft 360° Turret Gunner actively defends against helicopters, drones, boats & shore infantry!
+      const aimPos = this._pickGunboatTarget(boat, engine, 175);
+      if (aimPos) {
+        aimPos.addScaledVector(this.aimNoise, 0.8);
+        const to = aimPos.clone().sub(s.position);
+        s.yaw = this._lerpAngle(s.yaw, Math.atan2(to.x, to.z), Math.min(1, dt * 8));
+        s.pitch = Math.atan2(to.y, Math.max(1, Math.hypot(to.x, to.z)));
         boat.fireBoatGun(1, aimPos, engine);
       } else {
         s.yaw += dt * 0.9;
+        s.pitch = 0.25;
       }
     }
   }
@@ -571,27 +638,34 @@ export class BotAI {
       if (!isHomeSide && (v.occupants.some(Boolean) || distToVeh > 42)) continue;
 
       const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
+      const isSoloBlue = !engine.remote && s.team === 'blue' && Boolean(engine.player);
+      // In solo play, friendly NPCs avoid Tank #1 and Helicopter #1 for the first 10s so the player can jump in!
+      if (isSoloBlue && engine.elapsed < 10 && isHomeSide && (v.padSlot ?? 0) === 0 && (v.type === 'tank' || v.type === 'helicopter')) {
+        continue;
+      }
       if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && distToVeh < (isHomeSide ? 88 : 42)) {
         // Leave a tank open only if the player is standing right beside it (< 18m)
         const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
         if (!playerClaiming) return { veh: v, preferDriver: true };
       }
 
-      // Leave non-tank vehicles open for player when player is on foot nearby
-      if (s.team === 'blue' && playerOnFoot && isHomeSide) {
+      // Friendly bots can still fly Helicopter #2 (after 10s, or Helicopter #1 after 10s in 10v10+),
+      // and man AA/gunboats/jeeps in larger battles while leaving close-by vehicles open for player!
+      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red' || !isHomeSide || (v.padSlot ?? 0) > 0)) {
+        if (s.team === 'blue' && isHomeSide && (v.padSlot ?? 0) === 0 && playerOnFoot && engine.player.position.distanceTo(v.position) < 22) continue;
+        if (conquest && s.team === 'red' && isHomeSide && (v.padSlot ?? 0) === 0) continue;
+        if (distToVeh < (isHomeSide ? 65 : 42)) {
+          return { veh: v, preferDriver: true };
+        }
+      }
+
+      // Leave close-by non-tank/non-heli vehicles open when player is standing right near them
+      if (s.team === 'blue' && playerOnFoot && isHomeSide && engine.player.position.distanceTo(v.position) < 18) {
         if (v.type === 'aa_truck' && !v.occupants[1] && distToVeh < 28 && this.vehicleRole === 'aa') {
           const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() === 'red' && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
         }
         continue;
-      }
-
-      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red' || !isHomeSide)) {
-        if (s.team === 'blue' && isHomeSide && engine.teamSize < 10) continue;
-        if (conquest && s.team === 'red' && isHomeSide) continue;
-        if (distToVeh < (isHomeSide ? 55 : 42)) {
-          return { veh: v, preferDriver: true };
-        }
       }
 
       if (conquest && engine.teamSize < 5 && (v.type === 'aa_truck' || v.type === 'gunboat')) continue;
@@ -601,7 +675,7 @@ export class BotAI {
         if (!v.occupants[0]) return { veh: v, preferDriver: true };
       }
 
-      if (v.type === 'gunboat' && this.vehicleRole === 'boat' && s.position.distanceTo(v.position) < 85) {
+      if (v.type === 'gunboat' && (this.vehicleRole === 'boat' || distToVeh < 55) && s.position.distanceTo(v.position) < 95) {
         return { veh: v, preferDriver: !v.occupants[0] };
       }
 

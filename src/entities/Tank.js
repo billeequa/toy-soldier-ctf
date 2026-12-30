@@ -7,6 +7,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const MIN_ELEVATION = -0.43;
 const MAX_ELEVATION = 0.33;
+export const TANK_TURRET_SLEW_RATE = Math.PI / 4; // Fixed 45 deg/s turret traverse rate
+const GUN_PITCH_SLEW_RATE = THREE.MathUtils.degToRad(34);
 const TRACK_RADIUS = 0.61;
 const TRACK_STRAIGHT = 4.72;
 const TRACK_LOOP = 2 * TRACK_STRAIGHT + Math.PI * 2 * TRACK_RADIUS;
@@ -255,7 +257,56 @@ export class TankVehicle extends BaseVehicle {
   }
 
   getAimDirection(out = new THREE.Vector3()) {
+    this.mesh.updateMatrixWorld(true);
     return this.gunPivot.getWorldDirection(out);
+  }
+
+  getGunPivotWorldPos(out = new THREE.Vector3()) {
+    this.mesh.updateMatrixWorld(true);
+    return this.gunPivot.getWorldPosition(out);
+  }
+
+  getBarrelAimPoint(terrain, maxRange = 240, vehicles = null) {
+    const origin = this.getGunPivotWorldPos(new THREE.Vector3());
+    const dir = this.getAimDirection(new THREE.Vector3());
+    const cover = terrain?.traceCover?.(origin, dir, maxRange);
+    let dist = cover ? cover.distance : maxRange;
+    if (terrain) {
+      const step = 3.5;
+      const p = new THREE.Vector3();
+      for (let d = 6; d < dist; d += step) {
+        p.copy(origin).addScaledVector(dir, d);
+        if (p.y <= terrain.getHeight(p.x, p.z)) {
+          dist = d;
+          break;
+        }
+      }
+    }
+    if (vehicles) {
+      const toVeh = new THREE.Vector3();
+      for (const v of vehicles) {
+        if (!v.alive || v === this) continue;
+        toVeh.subVectors(v.getCenter(), origin);
+        const proj = toVeh.dot(dir);
+        if (proj <= 2 || proj >= dist) continue;
+        const perpSq = toVeh.lengthSq() - proj * proj;
+        if (perpSq <= (v.hitRadius + 0.6) ** 2) dist = proj;
+      }
+    }
+    return origin.addScaledVector(dir, dist);
+  }
+
+  isTurretAligned(toleranceRad = 0.045) {
+    let yawDiff = this.targetTurretYaw - this.turretYaw;
+    yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+    return Math.abs(yawDiff) <= toleranceRad && Math.abs(this.targetGunPitch - this.gunPitch) <= toleranceRad;
+  }
+
+  aimAtPoint(worldPoint) {
+    const pivotPos = this.getGunPivotWorldPos(this._cannonMuzzle);
+    const dir = this._machineGunMuzzle.subVectors(worldPoint, pivotPos);
+    if (dir.lengthSq() < 1e-4) return false;
+    return this.aimAtDirection(dir.normalize());
   }
 
   aimAtDirection(direction) {
@@ -356,8 +407,13 @@ export class TankVehicle extends BaseVehicle {
     if (!this.alive || !driver || this.cannonCooldown > 0) return false;
     this.cannonCooldown = --this.cannonAmmo ? 2.7 : 8;
     this.recoil = 0.46;
+    const barrelDir = this.getAimDirection(new THREE.Vector3());
     const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 4.36));
-    const direction = aimPoint.clone().sub(origin).normalize();
+    let direction = barrelDir.clone();
+    if (aimPoint && this.isTurretAligned(0.055)) {
+      const toAim = aimPoint.clone().sub(origin).normalize();
+      if (toAim.dot(barrelDir) > 0.996) direction = toAim;
+    }
     this._limitShot(direction);
     engine.projectiles.spawnExplosive({
       origin, velocity: direction.clone().multiplyScalar(235), owner: driver,
@@ -378,8 +434,13 @@ export class TankVehicle extends BaseVehicle {
     const driver = this.occupants[0];
     if (!this.alive || !driver || this.machineGunCooldown > 0) return false;
     this.machineGunCooldown = --this.machineGunAmmo ? 0.117 : 4;
+    const barrelDir = this.getAimDirection(new THREE.Vector3());
     const origin = this.gunPivot.localToWorld(this._machineGunMuzzle.set(-0.45, 0.04, 0.86));
-    const direction = aimPoint.clone().sub(origin).normalize();
+    let direction = barrelDir.clone();
+    if (aimPoint && this.isTurretAligned(0.055)) {
+      const toAim = aimPoint.clone().sub(origin).normalize();
+      if (toAim.dot(barrelDir) > 0.996) direction = toAim;
+    }
     direction.x += (Math.random() - 0.5) * 0.014;
     direction.y += (Math.random() - 0.5) * 0.011;
     this._limitShot(direction);
@@ -423,9 +484,9 @@ export class TankVehicle extends BaseVehicle {
     const forwardGrade = (hAhead - hHere) / 2.6;
     const climbGrade = throttle >= 0 ? forwardGrade : -forwardGrade;
     const slopeMult = climbGrade > 0.025
-      ? Math.max(0.45, 1 - (climbGrade - 0.025) * 1.6)
+      ? Math.max(0.50, 1 - (climbGrade - 0.025) * 1.45)
       : climbGrade < -0.05
-        ? Math.min(1.14, 1 + (-climbGrade - 0.05) * 0.35)
+        ? Math.min(1.15, 1 + (-climbGrade - 0.05) * 0.35)
         : 1;
 
     const water = terrain.getWaterLevel();
@@ -448,7 +509,7 @@ export class TankVehicle extends BaseVehicle {
     const waterMult = inWater ? Math.max(0.18, 1 - (curDepth / this.maxWaterDepth) * 0.84) : 1;
 
     const prevSpeed = this.speed;
-    const targetSpeed = (this.brake || this.stalled) ? 0 : throttle * (throttle >= 0 ? 12.4 : 6.2) * slopeMult * waterMult;
+    const targetSpeed = (this.brake || this.stalled) ? 0 : throttle * (throttle >= 0 ? 14.2 : 7.4) * slopeMult * waterMult;
     let accelRate;
     if (!this.grounded) {
       // Airborne momentum: no track traction in midair, only slight air drag
@@ -464,7 +525,7 @@ export class TankVehicle extends BaseVehicle {
     } else if (Math.sign(throttle) !== Math.sign(this.speed) && Math.abs(this.speed) > 0.6) {
       accelRate = 3.2;
     } else {
-      accelRate = (climbGrade > 0.05 ? 1.15 : 1.55) * (inWater ? 1.25 : 1);
+      accelRate = (climbGrade > 0.05 ? 1.3 : 1.75) * (inWater ? 1.25 : 1);
     }
     this.speed = damp(this.speed, targetSpeed, accelRate, dt);
     if (this.grounded && !this.brake && !this.stalled && Math.abs(throttle) < 0.05 && Math.abs(forwardGrade) > 0.04) {
@@ -604,8 +665,14 @@ export class TankVehicle extends BaseVehicle {
         }
       }
     }
-    this.turretYaw = dampAngle(this.turretYaw, this.targetTurretYaw, 6.5, dt);
-    this.gunPitch = damp(this.gunPitch, this.targetGunPitch, 8.5, dt);
+    // Fixed medium turret traverse rate (45 deg/s) and smooth gun elevation toward crosshair target
+    let yawDiff = this.targetTurretYaw - this.turretYaw;
+    yawDiff = Math.atan2(Math.sin(yawDiff), Math.cos(yawDiff));
+    const maxYawStep = TANK_TURRET_SLEW_RATE * dt;
+    this.turretYaw += THREE.MathUtils.clamp(yawDiff, -maxYawStep, maxYawStep);
+    const pitchDiff = this.targetGunPitch - this.gunPitch;
+    const maxPitchStep = GUN_PITCH_SLEW_RATE * dt;
+    this.gunPitch += THREE.MathUtils.clamp(pitchDiff, -maxPitchStep, maxPitchStep);
     this.recoil = damp(this.recoil, 0, 11, dt);
     this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
     this.machineGunCooldown = Math.max(0, this.machineGunCooldown - dt);

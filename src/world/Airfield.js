@@ -4,6 +4,7 @@ import { getWornApronTexture } from './Textures.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 const PAD_RADIUS = 8;
+const PAD2_OFFSET = 17;
 const HANGAR_OFFSET = 19;
 
 export class Airfield {
@@ -11,12 +12,19 @@ export class Airfield {
     this.team = team;
     this.facing = team === 'blue' ? 1 : -1;
     this.x = map.airbaseX ?? -32;
+    this.outward = Math.sign(this.x) || -1;
     this.z = -this.facing * baseZ;
     this.y = Math.max(map.getHeight(0, this.z), (map.waterLevel ?? 0) + 3);
     this.walls = [];
     this.spawn = new THREE.Vector3(this.x, this.y + 0.35, this.z);
+    this.spawn2 = new THREE.Vector3(this.x + this.outward * PAD2_OFFSET, this.y + 0.35, this.z);
+    this.spawns = [this.spawn, this.spawn2];
     // Open UAV Pilot Shack positioned in the back-right of the hangar (open to hangar bay so pilot stays vulnerable!)
     this.shackPos = new THREE.Vector3(this.x + 6.45, this.y + 0.16, this.z + this.facing * -23.6);
+  }
+
+  getPadPos(slot = 0) {
+    return (this.spawns[slot % this.spawns.length] ?? this.spawn).clone();
   }
 
   isNearPilotShack(soldier) {
@@ -26,9 +34,11 @@ export class Airfield {
   }
 
   grade(x, z, height) {
-    const across = Math.abs(x - this.x);
+    // Wider dual-pad flight line extends outward away from base center
+    const outX = (x - this.x) * this.outward;
+    const acrossOut = Math.max(-outX - 12, outX - (PAD2_OFFSET + 12));
     const along = (z - this.z) * this.facing;
-    const deckDistance = Math.max(across - 12, -along - 28, along - 10);
+    const deckDistance = Math.max(acrossOut, -along - 28, along - 10);
     const deck = 1 - THREE.MathUtils.smoothstep(deckDistance, 0, 11);
     const access = Math.abs(along - 2);
     const road = Math.abs(x) >= 6 && Math.abs(x) <= Math.abs(this.x) && x * this.x > 0
@@ -38,25 +48,29 @@ export class Airfield {
   }
 
   contains(x, z) {
+    const outX = (x - this.x) * this.outward;
     const along = (z - this.z) * this.facing;
-    return (Math.abs(x - this.x) < 17 && along > -32 && along < 15) ||
+    return (outX > -17 && outX < PAD2_OFFSET + 17 && along > -32 && along < 15) ||
       (x * this.x > 0 && Math.abs(x) < Math.abs(this.x) && Math.abs(along - 2) < 7);
   }
 
   isPaved(x, z) {
+    const outX = (x - this.x) * this.outward;
     const along = (z - this.z) * this.facing;
-    return (Math.abs(x - this.x) <= 11 && along >= -28 && along <= 9) ||
+    return (outX >= -11 && outX <= PAD2_OFFSET + 11 && along >= -28 && along <= 9) ||
       (x * this.x > 0 && Math.abs(x) >= 7 && Math.abs(x) <= Math.abs(this.x) && Math.abs(along - 2) <= 2.8);
   }
 
   isServiceArea(position) {
+    const outX = (position.x - this.x) * this.outward;
     const along = (position.z - this.z) * this.facing;
-    return Math.abs(position.x - this.x) <= 10 && along >= -27 && along <= 9;
+    return outX >= -10 && outX <= PAD2_OFFSET + 10 && along >= -27 && along <= 9;
   }
 
-  isPadOccupied(position, radius = 0, height = 5) {
-    return Math.abs(position.y - this.spawn.y) < height &&
-      Math.hypot(position.x - this.x, position.z - this.z) < PAD_RADIUS + radius;
+  isPadOccupied(position, radius = 0, height = 5, slot = 0) {
+    const p = this.spawns[slot % this.spawns.length] ?? this.spawn;
+    return Math.abs(position.y - p.y) < height &&
+      Math.hypot(position.x - p.x, position.z - p.z) < PAD_RADIUS + radius;
   }
 
   resolveAircraftCollision(helicopter, previousAltitude) {
@@ -142,18 +156,25 @@ export class Airfield {
       return mesh;
     };
 
-    box(22, 0.14, 37, 0, 0.02, -9.5, asphalt);
+    // Wider dual-helipad asphalt apron extending outward for Pad 1 & Pad 2!
+    const apronWidth = 22 + PAD2_OFFSET;
+    const apronCenterX = (this.outward * PAD2_OFFSET) / 2;
+    box(apronWidth, 0.14, 37, apronCenterX, 0.02, -9.5, asphalt);
     box(19, 0.12, 16, 0, 0.09, -HANGAR_OFFSET, apron);
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 0.10, 32), concrete);
-    pad.position.y = 0.12;
-    pad.receiveShadow = true;
-    group.add(pad);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(6.6, 6.85, 40).rotateX(-Math.PI / 2), paint);
-    ring.position.y = 0.18;
-    group.add(ring);
-    box(0.65, 0.04, 4.6, -1.65, 0.18, 0, paint);
-    box(0.65, 0.04, 4.6, 1.65, 0.18, 0, paint);
-    box(3.4, 0.04, 0.65, 0, 0.18, 0, paint);
+    // Secondary outdoor servicing bay slab behind Pad 2
+    box(15.5, 0.10, 15, this.outward * PAD2_OFFSET, 0.08, -HANGAR_OFFSET, apron);
+    for (const padX of [0, this.outward * PAD2_OFFSET]) {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 7.8, 0.10, 32), concrete);
+      pad.position.set(padX, 0.12, 0);
+      pad.receiveShadow = true;
+      group.add(pad);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(6.6, 6.85, 40).rotateX(-Math.PI / 2), paint);
+      ring.position.set(padX, 0.18, 0);
+      group.add(ring);
+      box(0.65, 0.04, 4.6, padX - 1.65, 0.18, 0, paint);
+      box(0.65, 0.04, 4.6, padX + 1.65, 0.18, 0, paint);
+      box(3.4, 0.04, 0.65, padX, 0.18, 0, paint);
+    }
     for (const x of [-8, 8]) {
       box(0.26, 0.04, 10, x, 0.16, -6, paint);
       box(0.7, 7.4, 16, x * 1.14, 3.7, -HANGAR_OFFSET, siding, true);

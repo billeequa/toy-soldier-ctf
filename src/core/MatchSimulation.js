@@ -23,12 +23,18 @@ const BOT_NAMES_BLUE = [
   'Foxtrot-6', 'Golf-7', 'Hotel-8', 'India-9', 'Juliet-10',
   'Kilo-11', 'Lima-12', 'Mike-13', 'Nov-14', 'Oscar-15',
   'Papa-16', 'Quebec-17', 'Romeo-18', 'Sierra-19', 'Tango-20',
+  'Uniform-21', 'Victor-22', 'Whiskey-23', 'Xray-24', 'Yankee-25',
+  'Zulu-26', 'Atlas-27', 'Bolt-28', 'Comet-29', 'Draco-30',
+  'Eagle-31', 'Forge-32',
 ];
 const BOT_NAMES_RED = [
   'Viper-1', 'Cobra-2', 'Hawk-3', 'Wolf-4', 'Bear-5',
   'Shark-6', 'Falcon-7', 'Lynx-8', 'Raven-9', 'Tiger-10',
   'Rhino-11', 'Jackal-12', 'Mantis-13', 'Hornet-14', 'Puma-15',
   'Bison-16', 'Condor-17', 'Dingo-18', 'Osprey-19', 'Kestrel-20',
+  'Panther-21', 'Scorpion-22', 'Wasp-23', 'Hyena-24', 'Cougar-25',
+  'Badger-26', 'Vulture-27', 'Coyote-28', 'Python-29', 'Grizzly-30',
+  'Orca-31', 'Talon-32',
 ];
 
 export class MatchSimulation {
@@ -176,7 +182,7 @@ export class MatchSimulation {
       this.respawnSoldier(bot);
     }
 
-    this.fleet.start(this.soldiers.length, this.matchOptions.vehicles);
+    this.fleet.start(teamSize, this.matchOptions.vehicles);
     this.squad = new Squad(this);
 
     const modeDef = getGameMode(modeId);
@@ -250,10 +256,11 @@ export class MatchSimulation {
 
     if (!placedInArmory) {
       let best = -Infinity;
-      for (let slot = 0; slot < 30; slot++) {
-        const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % 30;
-        const x = base.x + (index % 6 - 2.5) * 4.6;
-        const z = base.z + direction * (Math.floor(index / 6) * 4 - 11);
+      const totalSlots = 42;
+      for (let slot = 0; slot < totalSlots; slot++) {
+        const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % totalSlots;
+        const x = base.x + (index % 7 - 3) * 4.4;
+        const z = base.z + direction * (Math.floor(index / 7) * 3.8 - 12);
         const y = this.terrain.getStandingHeight(x, z);
         if (!this.terrain.navigation.isClear(x, z, y)) continue;
         const clearance = Math.min(
@@ -443,14 +450,14 @@ export class MatchSimulation {
   canUseShop(soldier = this.player) {
     if (!soldier) return false;
     if (!soldier.alive || Boolean(this.deployment)) return true;
-    return Boolean(this.terrain?.isAtSpawnBunker(soldier));
+    return Boolean(this.terrain?.isInsideArmory(soldier));
   }
 
   toggleShop(forceState = null) {
     if (!this.running || this.paused || this.matchEnded || this.loadoutHelicopter || this.pilotShackOpen || this.battlefieldMapOpen) return;
     const nextOpen = forceState !== null ? forceState : !this.shopOpen;
     if (nextOpen && !this.canUseShop(this.player)) {
-      this.hud.showBanner('ARMORY ONLY AVAILABLE IN SPAWN BUNKER OR AFTER DEATH', 2.4);
+      this.hud.showBanner('STORE ONLY AVAILABLE INSIDE ARMORY OR WHILE RESPAWNING', 2.4);
       this.sound.playVehicleToggle(false);
       return;
     }
@@ -635,6 +642,10 @@ export class MatchSimulation {
     }
 
     if (this.shopOpen) {
+      if (!this.canUseShop(p)) {
+        this.toggleShop(false);
+        return;
+      }
       // Keep respawn countdown ticking smoothly while the player shops after death!
       if (!p.alive && !this.deployment) {
         p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
@@ -877,11 +888,11 @@ export class MatchSimulation {
       return;
     }
 
-    // Branch 3: Vietnam PBR River Gunboat (Steer + Bow Gun OR 360° Aft Gunner!)
+    // Branch 3: Vietnam PBR River Gunboat (Steer + Bow Gun OR 360° Aft Gunner — anti-air capable!)
     if (p.vehicle && p.vehicle.type === 'gunboat') {
       const boat = p.vehicle;
       const isAiming = this.input.isMouseDown(2);
-      this.cameraRig.applyLook(dx, dy, -0.65, 0.95);
+      this.cameraRig.applyLook(dx, dy, -0.65, 1.38);
       p.yaw = this.cameraRig.yaw;
       p.pitch = this.cameraRig.pitch;
 
@@ -895,7 +906,29 @@ export class MatchSimulation {
       this.cameraRig.update(dt, p, this.terrain, isAiming);
 
       if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 325);
+        let aimPt = this.projectiles.aimAtVehicle(
+          this.camera.position,
+          this.cameraRig.getCrosshairAimPoint(this.terrain, 380),
+          this.vehicles,
+          boat
+        );
+        // Also snap convergence onto enemy airborne drones under the crosshair!
+        if (this.drones?.drones?.length) {
+          const camDir = new THREE.Vector3();
+          this.camera.getWorldDirection(camDir);
+          let bestDist = this.camera.position.distanceTo(aimPt);
+          for (const dr of this.drones.drones) {
+            if (!dr.alive || dr.team === p.team) continue;
+            const to = dr.position.clone().sub(this.camera.position);
+            const proj = to.dot(camDir);
+            if (proj <= 2 || proj >= bestDist) continue;
+            const perpSq = to.lengthSq() - proj * proj;
+            if (perpSq <= (dr.hitRadius + 1.4) ** 2) {
+              bestDist = proj;
+              aimPt = dr.position.clone();
+            }
+          }
+        }
         boat.fireBoatGun(p.seatIndex, aimPt, this);
       }
       return;
@@ -923,21 +956,24 @@ export class MatchSimulation {
         this.cameraRig.yaw += diff * (1 - Math.exp(-14 * dt));
         this.cameraRig.pitch += (-0.09 - this.cameraRig.pitch) * (1 - Math.exp(-14 * dt));
       }
-      tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
       tank.setDriveInput(drive, steer, this.input.isDown('Space'));
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
+      // Point the tank turret directly at the 3D world crosshair target (slews at 45 deg/s inside Tank.update)
+      const aimPoint = this.projectiles.aimAtVehicle(
+        this.camera.position,
+        this.cameraRig.getInfantryAimPoint(this.terrain, 240),
+        this.vehicles,
+        tank
+      );
+      tank.aimAtPoint(aimPoint);
       if (this.input.isPointerLocked) {
         const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);
         const machineGun = tank.machineGunCooldown <= 0 && this.input.isMouseDown(2);
-        if (cannon || machineGun) {
-          const aimPoint = this.projectiles.aimAtVehicle(this.camera.position,
-            this.cameraRig.getInfantryAimPoint(this.terrain, 235), this.vehicles, tank);
-          if (cannon) tank.fireCannon(this, aimPoint);
-          if (machineGun) tank.fireMachineGun(this, aimPoint);
-        }
+        if (cannon) tank.fireCannon(this, aimPoint);
+        if (machineGun) tank.fireMachineGun(this, aimPoint);
       }
       return;
     }

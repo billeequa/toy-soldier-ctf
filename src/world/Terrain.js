@@ -286,7 +286,7 @@ export class Terrain {
     for (const slab of site.boxes) {
       if (!slab.alive || !slab.slab) continue;
       const top = slab.baseY + slab.height;
-      if (slab !== site.floor && previousY < top - 0.025) continue;
+      if (slab !== site.floor && previousY < slab.baseY + slab.height * 0.35) continue;
       if (Math.abs(x - slab.x) <= slab.halfWidth && Math.abs(z - slab.z) <= slab.halfDepth) {
         height = Math.max(height, top);
       }
@@ -347,13 +347,7 @@ export class Terrain {
   }
 
   isAtSpawnBunker(soldier) {
-    if (!soldier) return false;
-    if (this.isInsideArmory(soldier)) return true;
-    const base = soldier.team === 'blue' ? this.blueBase : this.redBase;
-    if (Math.hypot(soldier.position.x - base.x, soldier.position.z - base.z) <= 42) return true;
-    const field = this.airfields?.[soldier.team];
-    if (field && field.isPaved(soldier.position.x, soldier.position.z)) return true;
-    return false;
+    return this.isInsideArmory(soldier);
   }
 
   getSurfaceAt({ x, z }) {
@@ -999,20 +993,24 @@ export class Terrain {
       });
     }
 
-    // Jeep spawn pad
-    const jeepX = center.x + facingDir * 20;
-    const jeepZ = center.z + facingDir * 4;
-    const jeepY = this.getHeight(jeepX, jeepZ);
-    const jPad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 10.5), padMat);
-    jPad.position.set(jeepX, jeepY + 0.08, jeepZ);
-    jPad.receiveShadow = true;
-    this.group.add(jPad);
+    const teamId = facingDir === 1 ? 'blue' : 'red';
+    // Dual Jeep / Technical spawn pads
+    for (let slot = 0; slot < 2; slot++) {
+      const jp = this.getJeepPadPos(teamId, slot);
+      const jPad = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 10.5), padMat);
+      jPad.position.set(jp.x, jp.y - 0.22, jp.z);
+      jPad.receiveShadow = true;
+      this.group.add(jPad);
+    }
 
-    const tankSpot = this.getTankPadPos(facingDir === 1 ? 'blue' : 'red');
-    const tankPad = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.12, 8.4), concreteMat);
-    tankPad.position.set(tankSpot.x, tankSpot.y - 0.08, tankSpot.z);
-    tankPad.receiveShadow = true;
-    this.group.add(tankPad);
+    // Dual M60 Tank concrete spawn pads (Pad 0 & Pad 1)
+    for (let slot = 0; slot < 2; slot++) {
+      const tankSpot = this.getTankPadPos(teamId, slot);
+      const tankPad = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.12, 8.4), concreteMat);
+      tankPad.position.set(tankSpot.x, tankSpot.y - 0.08, tankSpot.z);
+      tankPad.receiveShadow = true;
+      this.group.add(tankPad);
+    }
 
     // Tall team beacon tower
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.62, 18, 10), teamMat);
@@ -1026,8 +1024,8 @@ export class Terrain {
     this.group.add(beacon);
   }
 
-  getHelipadPos(team) {
-    return this.airfields[team].spawn.clone();
+  getHelipadPos(team, slot = 0) {
+    return this.airfields[team].getPadPos(slot);
   }
 
   _inAirfield(x, z) {
@@ -1038,35 +1036,38 @@ export class Terrain {
     return this.conquestRoute && this.conquestPoints.some((point) => Math.hypot(x - point.x, z - point.z) < 9);
   }
 
-  getJeepPadPos(team) {
+  getJeepPadPos(team, slot = 0) {
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
     const x = center.x + dir * 20;
-    const z = center.z + dir * 4;
+    const z = center.z + dir * (slot === 0 ? 4 : -8);
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
   }
 
-  getTankPadPos(team) {
+  getTankPadPos(team, slot = 0) {
     const dir = team === 'blue' ? 1 : -1;
     const center = team === 'blue' ? this.blueBase : this.redBase;
-    const z = center.z + dir * 12;
-    return new THREE.Vector3(center.x, this.getHeight(center.x, z) + 0.09, z);
+    // Pad 0: front central apron; Pad 1: staggered forward-flank pad (clear of both base walls, jeep, and SAM!)
+    const x = slot === 0 ? center.x : center.x + dir * 9.5;
+    const z = center.z + dir * (slot === 0 ? 12 : 21);
+    return new THREE.Vector3(x, this.getHeight(x, z) + 0.09, z);
   }
 
-  getAASpawnPos(team, kind = 'sam') {
+  getAASpawnPos(team, kind = 'sam', slot = 0) {
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
-    // Park SAM & Flak trucks cleanly off the central tank exit corridor so tanks roll straight out!
+    // Park SAM trucks cleanly off the central tank exit corridor so tanks roll straight out!
     const ox = kind === 'sam' ? -dir * 20 : dir * 20;
-    const oz = dir * 18;
+    const oz = dir * (slot === 0 ? 18 : 28);
     const x = center.x + ox;
     const z = center.z + oz;
     return new THREE.Vector3(x, this.getHeight(x, z) + 0.3, z);
   }
 
-  getBoatSpawnPos(team) {
+  getBoatSpawnPos(team, slot = 0) {
     const bz = this.mapDef.baseZ || 146;
-    const zOffset = Math.min(112 * (this.mapDef.scale ?? 1), bz - 22);
+    const baseOffset = Math.min(112 * (this.mapDef.scale ?? 1), bz - 22);
+    const zOffset = Math.max(24, baseOffset - slot * 14);
     const z = team === 'blue' ? -zOffset : zOffset;
     const rx = typeof this.mapDef.riverCenterX === 'function' ? this.mapDef.riverCenterX(z) : 44;
     const wy = this.getWaterLevel() ?? 2.3;

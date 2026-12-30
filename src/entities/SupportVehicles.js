@@ -392,10 +392,15 @@ export class GunboatVehicle extends BaseVehicle {
         ? new THREE.Vector3(0, 1.08, -0.05) // Standing at helm
         : new THREE.Vector3(0, 1.08, -2.5); // Standing behind aft 360° turret
     soldier.position.copy(offset.applyQuaternion(this.mesh.quaternion).add(this.position));
+    const pitch = THREE.MathUtils.clamp(soldier.pitch || 0, -0.35, 1.35);
     if (soldier.seatIndex === 0) {
+      this.bowTurret.rotation.order = 'YXZ';
       this.bowTurret.rotation.y = soldier.yaw - this.yaw;
+      this.bowTurret.rotation.x = -pitch;
     } else {
+      this.aftTurret.rotation.order = 'YXZ';
       this.aftTurret.rotation.y = soldier.yaw - this.yaw;
+      this.aftTurret.rotation.x = -pitch;
     }
   }
 
@@ -405,23 +410,27 @@ export class GunboatVehicle extends BaseVehicle {
 
     if (seatIndex === 0) {
       if (this.bowGunCooldown > 0) return false;
-      this.bowGunCooldown = 0.095; // Twin .50-cal rapid fire!
+      this.bowGunCooldown = 0.095; // Twin .50-cal rapid fire (anti-air & anti-shore!)
       this.mesh.updateMatrixWorld(true);
       const muzzle = new THREE.Vector3(0, 1.82, 3.6).applyQuaternion(this.mesh.quaternion).add(this.position);
       const dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
-      dir.x += (Math.random() - 0.5) * 0.022;
-      dir.y += (Math.random() - 0.5) * 0.022;
-      dir.z += (Math.random() - 0.5) * 0.022;
+      this.bowTurret.rotation.order = 'YXZ';
+      this.bowTurret.rotation.y = Math.atan2(dir.x, dir.z) - this.yaw;
+      this.bowTurret.rotation.x = -THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(dir.y, -0.95, 0.98)), -0.35, 1.35);
+      dir.x += (Math.random() - 0.5) * 0.018;
+      dir.y += (Math.random() - 0.5) * 0.018;
+      dir.z += (Math.random() - 0.5) * 0.018;
       dir.normalize();
 
       engine.projectiles.fireHitscan({
         origin: muzzle,
         direction: dir,
-        maxRange: 313,
-        damage: 24,
-        falloffStart: 106,
-        falloffEnd: 250,
-        minDamageMult: 0.6,
+        maxRange: 380,
+        damage: 25,
+        vehicleDamage: 28,
+        falloffStart: 145,
+        falloffEnd: 340,
+        minDamageMult: 0.72,
         owner: gunner,
         weaponName: 'PBR Twin .50',
         color: 0xfef08a,
@@ -431,41 +440,44 @@ export class GunboatVehicle extends BaseVehicle {
         engine.sound.playShot('rifle', 0.34);
         engine.cameraRig.addShake(0.05);
       } else {
-        engine.sound.playWorldShot('rifle', 0.19, this.position, 120);
+        engine.sound.playWorldShot('rifle', 0.19, this.position, 145);
       }
       return true;
     } else {
       if (this.aftGunCooldown > 0) return false;
-      this.aftGunCooldown = 0.08; // Heavy 360° aft .50-cal turret!
+      this.aftGunCooldown = 0.08; // Heavy 360° aft .50-cal anti-air & shore turret!
       this.mesh.updateMatrixWorld(true);
-      const muzzle = new THREE.Vector3(0, 2.05, -1.95)
-        .applyQuaternion(this.mesh.quaternion)
-        .add(this.position)
-        .add(new THREE.Vector3(Math.sin(gunner.yaw) * 1.5, 0, Math.cos(gunner.yaw) * 1.5));
-      const dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
-      dir.x += (Math.random() - 0.5) * 0.02;
-      dir.y += (Math.random() - 0.5) * 0.02;
-      dir.z += (Math.random() - 0.5) * 0.02;
+      const turretBase = new THREE.Vector3(0, 2.05, -1.95).applyQuaternion(this.mesh.quaternion).add(this.position);
+      const rawDir = new THREE.Vector3().subVectors(aimPoint, turretBase).normalize();
+      this.aftTurret.rotation.order = 'YXZ';
+      this.aftTurret.rotation.y = Math.atan2(rawDir.x, rawDir.z) - this.yaw;
+      this.aftTurret.rotation.x = -THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(rawDir.y, -0.95, 0.98)), -0.35, 1.35);
+      const muzzle = turretBase.addScaledVector(rawDir, 1.45);
+      const dir = rawDir.clone();
+      dir.x += (Math.random() - 0.5) * 0.016;
+      dir.y += (Math.random() - 0.5) * 0.016;
+      dir.z += (Math.random() - 0.5) * 0.016;
       dir.normalize();
 
       engine.projectiles.fireHitscan({
         origin: muzzle,
         direction: dir,
-        maxRange: 325,
-        damage: 26,
-        falloffStart: 113,
-        falloffEnd: 263,
-        minDamageMult: 0.6,
+        maxRange: 380,
+        damage: 24,
+        vehicleDamage: 26,
+        falloffStart: 145,
+        falloffEnd: 340,
+        minDamageMult: 0.72,
         owner: gunner,
-        weaponName: 'PBR Heavy Turret',
-        color: 0xfde047,
+        weaponName: 'PBR Aft .50',
+        color: 0xfef08a,
         engine,
       });
       if (gunner.isPlayer) {
-        engine.sound.playShot('rifle', 0.34);
-        engine.cameraRig.addShake(0.045);
+        engine.sound.playShot('rifle', 0.32);
+        engine.cameraRig.addShake(0.04);
       } else {
-        engine.sound.playWorldShot('rifle', 0.19, this.position, 120);
+        engine.sound.playWorldShot('rifle', 0.18, this.position, 145);
       }
       return true;
     }
