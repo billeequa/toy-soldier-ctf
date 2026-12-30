@@ -462,8 +462,8 @@ def regression_scenarios(page):
       check(!e.mode.getDeploymentState('blue').points[1].eligible, 'enemy presence immediately revokes spawn');
       e.deployment.remaining = 0;
       e.deployPlayer();
-      check(e.player.alive && e.player.position.distanceTo(e.terrain.getHelipadPos('blue')) < 20,
-        'deploy click revalidates and falls back to airbase');
+      check(e.player.alive && e.terrain.isInsideArmory(e.player),
+        'deploy click revalidates and falls back to base store bunker');
 
       red.position.copy(e.terrain.redBase);
       atPoint(e.player, b);

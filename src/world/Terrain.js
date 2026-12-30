@@ -246,6 +246,29 @@ export class Terrain {
     return this.trenches.some(line => Math.abs(line.x - x) < 23 && Math.abs(line.z - z) < 8);
   }
 
+  _inVehicleMobilityArea(x, z, extraClearance = 5.5) {
+    if (this._inAirfield(x, z)) return true;
+    const bz = this.mapDef.baseZ || 146;
+    if (Math.hypot(x, z + bz) < 40 || Math.hypot(x, z - bz) < 40) return true;
+    const lane = this.groundLaneX(z);
+    if (lane !== null && Math.abs(x - lane) < 6.5 + extraClearance) return true;
+    // Check main armor road (route 0) and vehicle flank corridor (route 1)
+    const vehicleRoutes = this.travelRoutes.slice(0, 2);
+    for (const [route, width] of vehicleRoutes) {
+      const limit = width + extraClearance;
+      for (let i = 1; i < route.length; i++) {
+        const [ax, az] = route[i - 1], [bx, bz2] = route[i];
+        if (z < Math.min(az, bz2) - limit || z > Math.max(az, bz2) + limit ||
+            x < Math.min(ax, bx) - limit || x > Math.max(ax, bx) + limit) continue;
+        const dx = bx - ax, dz = bz2 - az;
+        const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+        const dist = Math.hypot(x - ax - t * dx, z - az - t * dz);
+        if (dist < limit) return true;
+      }
+    }
+    return false;
+  }
+
   _structureAt(x, z, extra = 0) {
     return this.structureSites.find((site) =>
       Math.abs(site.x - x) <= site.w / 2 + extra && Math.abs(site.z - z) <= site.d / 2 + extra);
@@ -310,8 +333,22 @@ export class Terrain {
     return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
   }
 
+  getArmoryRoom(team) {
+    const targetName = team === 'blue' ? 'Blue Armory' : 'Red Armory';
+    return this.structureSites.find((site) => site.plan === 'armory' && site.name === targetName) || null;
+  }
+
+  isInsideArmory(soldier) {
+    if (!soldier) return false;
+    const room = this.getArmoryRoom(soldier.team);
+    if (!room) return false;
+    return Math.abs(soldier.position.x - room.x) <= room.w / 2 + 1.2 &&
+      Math.abs(soldier.position.z - room.z) <= room.d / 2 + 1.2;
+  }
+
   isAtSpawnBunker(soldier) {
     if (!soldier) return false;
+    if (this.isInsideArmory(soldier)) return true;
     const base = soldier.team === 'blue' ? this.blueBase : this.redBase;
     if (Math.hypot(soldier.position.x - base.x, soldier.position.z - base.z) <= 42) return true;
     const field = this.airfields?.[soldier.team];
@@ -1177,7 +1214,9 @@ export class Terrain {
 
     for (const [plannedX, z, kind] of tacticalSpots) {
       const x = this._coverX(plannedX, z);
+      const isWallCover = kind === 'concrete' || kind === 'hedgehog' || kind === 'sandbag' || kind === 'bunker';
       if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
+      if (this._inVehicleMobilityArea(x, z, isWallCover ? 5.5 : 3.0)) continue;
       const y = this.getHeight(x, z);
       if (this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 0.4) continue;
 
@@ -1259,8 +1298,9 @@ export class Terrain {
       if (this.fightCover.some((obstacle) => Math.hypot(x - obstacle.x, z - obstacle.z) < 5.5)) continue;
       if (Math.hypot(x, z + bz) < 35 || Math.hypot(x, z - bz) < 35) continue;
       const lane = this.groundLaneX(z);
-      if (lane !== null && Math.abs(x - lane) < 7.5) continue;
-      if (this._travelWear(x, z) > 0.12) continue;
+      if (lane !== null && Math.abs(x - lane) < 8.5) continue;
+      if (this._travelWear(x, z) > 0.08) continue;
+      if (this._inVehicleMobilityArea(x, z, 4.5)) continue;
       if (autumnLeaves && x > -46 && x < 34 && Math.abs(z) < 37 && i % 4 !== 0) continue;
 
       const y = this.getHeight(x, z);
@@ -1268,6 +1308,7 @@ export class Terrain {
 
       // Keep rigid fortifications on ground that supports both ends.
       if (!autumnLeaves && i % 6 !== 0 && this.getNormal(x, z).y < 0.91) continue;
+      const inBroadMobilityCorridor = this._inVehicleMobilityArea(x, z, 11.5);
       const scale = 0.85 + rand() * 0.85;
       const prop = new THREE.Group();
       prop.position.set(x, y, z);
@@ -1287,8 +1328,8 @@ export class Terrain {
         continue;
       }
 
-      // Reinforced Concrete Jersey Barricades (~1 in 7)
-      if (!autumnLeaves && i % 7 === 1) {
+      // Reinforced Concrete Jersey Barricades — never drop random walls on vehicle mobility areas!
+      if (!autumnLeaves && !inBroadMobilityCorridor && i % 7 === 1) {
         buildConcreteBarricade(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);
@@ -1296,8 +1337,8 @@ export class Terrain {
         continue;
       }
 
-      // Fortified Sandbag Breastworks (~1 in 8)
-      if (!autumnLeaves && i % 8 === 2) {
+      // Fortified Sandbag Breastworks — never drop random walls on vehicle mobility areas!
+      if (!autumnLeaves && !inBroadMobilityCorridor && i % 8 === 2) {
         const fortified = i % 16 === 2;
         buildSandbagFort(prop, fortified);
         prop.rotation.y = rand() * Math.PI;
@@ -1307,8 +1348,8 @@ export class Terrain {
         continue;
       }
 
-      // Heavy Steel Anti-Tank Czech Hedgehogs
-      if (!autumnLeaves && i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
+      // Heavy Steel Anti-Tank Czech Hedgehogs — never drop random walls on vehicle mobility areas!
+      if (!autumnLeaves && !inBroadMobilityCorridor && i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
         buildHedgehog(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);

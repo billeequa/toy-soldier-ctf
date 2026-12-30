@@ -230,24 +230,44 @@ export class MatchSimulation {
     const base = soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase;
     const direction = soldier.team === 'blue' ? 1 : -1;
     const spawn = base.clone();
-    let best = -Infinity;
-    for (let slot = 0; slot < 30; slot++) {
-      const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % 30;
-      const x = base.x + (index % 6 - 2.5) * 4.6;
-      const z = base.z + direction * (Math.floor(index / 6) * 4 - 11);
-      const y = this.terrain.getStandingHeight(x, z);
-      if (!this.terrain.navigation.isClear(x, z, y)) continue;
-      const clearance = Math.min(
-        ...this.soldiers.filter((other) => other.alive && other !== soldier)
-          .map((other) => Math.hypot(x - other.position.x, z - other.position.z)),
-        ...this.vehicles.filter((vehicle) => vehicle.alive)
-          .map((vehicle) => Math.hypot(x - vehicle.position.x, z - vehicle.position.z) - vehicle.hitRadius + 2)
-      );
-      if (clearance > best) {
-        best = clearance;
+    let placedInArmory = false;
+
+    // Spawn players directly inside their subterranean Field Armory store bunker!
+    const armory = soldier.isPlayer ? this.terrain.getArmoryRoom(soldier.team) : null;
+    if (armory) {
+      const armoryOffsets = [[0, 0], [2.4, 0], [-2.4, 0], [0, armory.facing * 1.6], [2.4, armory.facing * 1.6], [-2.4, armory.facing * 1.6]];
+      for (const [ox, oz] of armoryOffsets) {
+        const x = armory.x + ox;
+        const z = armory.z + oz;
+        const y = this.terrain.getStandingHeight(x, z);
+        if (!this.terrain.navigation.isClear(x, z, y)) continue;
+        if (this.soldiers.some((other) => other.alive && other !== soldier && Math.hypot(x - other.position.x, z - other.position.z) < 1.6)) continue;
         spawn.set(x, y, z);
+        placedInArmory = true;
+        break;
       }
-      if (clearance >= 3.5) break;
+    }
+
+    if (!placedInArmory) {
+      let best = -Infinity;
+      for (let slot = 0; slot < 30; slot++) {
+        const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % 30;
+        const x = base.x + (index % 6 - 2.5) * 4.6;
+        const z = base.z + direction * (Math.floor(index / 6) * 4 - 11);
+        const y = this.terrain.getStandingHeight(x, z);
+        if (!this.terrain.navigation.isClear(x, z, y)) continue;
+        const clearance = Math.min(
+          ...this.soldiers.filter((other) => other.alive && other !== soldier)
+            .map((other) => Math.hypot(x - other.position.x, z - other.position.z)),
+          ...this.vehicles.filter((vehicle) => vehicle.alive)
+            .map((vehicle) => Math.hypot(x - vehicle.position.x, z - vehicle.position.z) - vehicle.hitRadius + 2)
+        );
+        if (clearance > best) {
+          best = clearance;
+          spawn.set(x, y, z);
+        }
+        if (clearance >= 3.5) break;
+      }
     }
     const yaw = soldier.team === 'blue' ? 0 : Math.PI;
     soldier.spawnAt(spawn, yaw);
@@ -334,12 +354,15 @@ export class MatchSimulation {
     const site = this._revalidateDeployment();
     if (!site) return;
     const isBase = site.id.endsWith('-base');
-    const center = site.position.clone();
-    if (isBase) {
+    const armory = isBase ? this.terrain.getArmoryRoom(this.player.team) : null;
+    const center = armory ? new THREE.Vector3(armory.x, armory.y, armory.z) : site.position.clone();
+    if (isBase && !armory) {
       center.x -= Math.sign(center.x) * 9.5;
       center.z += this.terrain.airfields[this.player.team].facing * 6.5;
     }
-    const offsets = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5, -5]];
+    const offsets = armory
+      ? [[0, 0], [2.4, 0], [-2.4, 0], [0, armory.facing * 1.6], [2.4, armory.facing * 1.6], [-2.4, armory.facing * 1.6]]
+      : [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5], [5, 5], [-5, -5]];
     let spawn;
     for (const [dx, dz] of offsets) {
       const x = center.x + dx;
@@ -451,6 +474,7 @@ export class MatchSimulation {
       if (this.deployment.remaining > 0) return;
       this.deployPlayer();
     } else {
+      if (this.player && !this.player.alive && this.player.respawnTimer > 0) return;
       this.toggleShop(false);
     }
   }
@@ -610,7 +634,13 @@ export class MatchSimulation {
       return;
     }
 
-    if (this.shopOpen) return;
+    if (this.shopOpen) {
+      // Keep respawn countdown ticking smoothly while the player shops after death!
+      if (!p.alive && !this.deployment) {
+        p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
+      }
+      return;
+    }
 
     if (!p.alive) {
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
@@ -676,7 +706,7 @@ export class MatchSimulation {
         if (v) {
           let preferDriver = true;
           if (v.type === 'jeep' || v.type === 'aa_truck') preferDriver = !v.isNearRearBed(p.position);
-          else if (v.type === 'gunboat') preferDriver = !v.isNearAftGun(p.position);
+          // Gunboats always default to the front helm + bow gun seat (seat 0)!
 
           if (v.addOccupant(p, preferDriver)) {
             this.sound.playVehicleToggle(true);
@@ -717,6 +747,9 @@ export class MatchSimulation {
               this.hud.showBanner('TECHNICAL DRIVER · [F] GUNNER SEAT', 2.2);
             }
           }
+        } else if (this.terrain.isInsideArmory(p)) {
+          this.toggleShop(true);
+          return;
         }
       }
     }
@@ -1014,7 +1047,7 @@ export class MatchSimulation {
       this.setPaused(true);
       return false;
     }
-    if ((this.input.wasPressed('KeyB') || this.input.wasPressed('Escape')) && this.shopOpen) {
+    if ((this.input.wasPressed('KeyB') || this.input.wasPressed('KeyE') || this.input.wasPressed('Escape')) && this.shopOpen) {
       this.toggleShop(false);
     } else if (this.deployment && this.input.wasPressed('KeyB')) {
       this.toggleShop(true);

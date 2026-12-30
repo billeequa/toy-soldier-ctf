@@ -177,12 +177,14 @@ export class BotAI {
     this.cover = null;
 
     const squadTarget = ordered ? squad.getTarget(this) : null;
-    const engagingEnemy = !squadTarget && hasEnemy && enemyDist < 48 && !s.carryingFlag;
+    const enemyInWater = Boolean(hasEnemy && (this.targetEnemy.isSwimming || (engine.terrain.getWaterLevel() !== null && this.targetEnemy.position.y < engine.terrain.getWaterLevel() + 0.35)));
+    const engagingEnemy = !squadTarget && hasEnemy && enemyDist < (enemyInWater ? 75 : 48) && !s.carryingFlag;
     const searching = !hasEnemy && this.pursuitTime > 0 && !s.carryingFlag;
     const moveTarget = squadTarget ?? (engagingEnemy ? this.targetEnemy.position :
       searching ? this.lastSeenPosition : this.objectivePos);
-    const standOff = squadTarget ? 1.5 : engagingEnemy ? 15.0 : 2.2;
-    const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff);
+    const standOff = squadTarget ? 1.5 : engagingEnemy ? (enemyInWater ? 3.5 : 15.0) : 2.2;
+    const allowWaterPursuit = Boolean(engagingEnemy || searching || s.isSwimming || (squadTarget && engine.player?.isSwimming));
+    const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff, allowWaterPursuit);
     s.update(dt, moveInput, engine.terrain, engine);
 
     if (hasEnemy && enemyDist < 130) {
@@ -638,7 +640,7 @@ export class BotAI {
   _rememberEnemy(enemy) {
     this.lastSeenPosition.copy(enemy.position);
     const separation = enemy.position.clone().sub(this.soldier.position).setY(0).normalize();
-    this.pursuitTime = enemy.velocity.dot(separation) > 2.0 ? 2.8 : 0;
+    this.pursuitTime = enemy.isSwimming ? 5.0 : enemy.velocity.dot(separation) > 2.0 ? 2.8 : 0;
     if (this.pursuitTime > 0) this.lastSeenPosition.addScaledVector(enemy.velocity, 0.35);
   }
 
@@ -654,12 +656,26 @@ export class BotAI {
     this.objectivePos.copy(fallback);
   }
 
-  _computeMoveInput(dt, target, engine, standOff) {
+  _computeMoveInput(dt, target, engine, standOff, allowWaterPursuit = false) {
     const s = this.soldier;
     const { navigation } = engine.terrain;
+    const waterY = engine.terrain.getWaterLevel();
+    const targetInWater = waterY !== null && (engine.terrain.getHeight(target.x, target.z) < waterY - 0.15 || target.y < waterY + 0.25);
     const remaining = Math.hypot(target.x - s.position.x, target.z - s.position.z);
     const input = { x: 0, z: 0, jump: false, crouch: false, sprint: remaining > 28 || Boolean(s.carryingFlag) };
-    if (remaining < standOff && navigation.canWalk(s.position, target)) return input;
+    if (remaining < standOff && (navigation.canWalk(s.position, target) || (allowWaterPursuit && (s.isSwimming || targetInWater)))) return input;
+
+    // Allow NPCs to run right into the water and swim after enemies (or swim back to shore)!
+    if (s.isSwimming || (allowWaterPursuit && targetInWater)) {
+      const dx = target.x - s.position.x;
+      const dz = target.z - s.position.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      input.x = dx / dist;
+      input.z = dz / dist;
+      input.sprint = remaining > 14;
+      input.jump = Boolean(s.isSwimming && waterY !== null && engine.terrain.getHeight(s.position.x + input.x * 1.4, s.position.z + input.z * 1.4) > waterY - 0.7);
+      return input;
+    }
 
     let waypoint = this.path[0];
     if (waypoint) {
@@ -686,7 +702,17 @@ export class BotAI {
       this.pathDistance = Infinity;
       this.pathStall = 0;
     }
-    if (!waypoint) return input;
+    if (!waypoint) {
+      if (allowWaterPursuit && remaining > standOff) {
+        const dx = target.x - s.position.x;
+        const dz = target.z - s.position.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        input.x = dx / dist;
+        input.z = dz / dist;
+        input.sprint = true;
+      }
+      return input;
+    }
     const dx = waypoint.x - s.position.x;
     const dz = waypoint.z - s.position.z;
     const distance = Math.hypot(dx, dz) || 1;

@@ -1269,3 +1269,74 @@ test('tank has coasting momentum, slower uphill climb, suspension lag, and Ctrl 
   assert.ok(Math.abs(sim.cameraRig.yaw - tank.yaw) < 0.02);
   assert.ok(Math.abs(sim.cameraRig.pitch - (-0.09)) < 0.02);
 });
+
+test('vehicle gravity/jump, water stall depths, buoyancy, swimming, gunboat front seat, armory spawn, and hitscan sniper', t => {
+  const sim = newMatch(t);
+  sim.bots = [];
+  const { terrain, player } = sim;
+
+  // Sniper is instant hitscan with zero bullet travel lag
+  assert.equal(WEAPONS.sniper.kind, 'hitscan');
+
+  // Player spawns inside the sunken Field Armory store bunker and can open store with E
+  assert.ok(terrain.isInsideArmory(player));
+  const armory = terrain.getArmoryRoom('blue');
+  assert.ok(armory.y <= terrain.airfields.blue.y - 3.0);
+  advance(sim, 1, { keys: ['KeyE'] });
+  assert.equal(sim.shopOpen, true);
+  sim.toggleShop(false);
+
+  // Respawn countdown continues ticking while the store is open after death
+  player.die(null, 'Test', sim);
+  sim.toggleShop(true);
+  assert.equal(sim.shopOpen, true);
+  const timerBefore = player.respawnTimer;
+  advance(sim, 30);
+  assert.ok(player.respawnTimer < timerBefore - 0.3);
+  sim.toggleShop(false);
+  sim.respawnSoldier(player);
+
+  // Jeep vs Tank water stall depth & buoyancy: jeep stalls shallower and floats; tank has deeper max depth and sinks
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  const jeep = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
+  assert.ok(tank.maxWaterDepth > jeep.maxWaterDepth);
+
+  const waterY = terrain.getWaterLevel();
+  const origGetHeight = terrain.getHeight.bind(terrain);
+  // 1.5m deep water: stalls & floats jeep, does NOT stall tank!
+  terrain.getHeight = () => waterY - 1.5;
+  jeep.addOccupant(player);
+  jeep.position.set(0, waterY - 1.4, 0);
+  for (let i = 0; i < 60; i++) { jeep.setDriveInput(1, 0, false); jeep.update(DT, terrain, sim); }
+  assert.equal(jeep.stalled, true);
+  assert.equal(jeep.floating, true);
+  assert.ok(jeep.position.y > waterY - 0.85);
+  jeep.removeOccupant(player, sim);
+
+  tank.addOccupant(player);
+  tank.position.set(0, waterY - 1.45, 0);
+  for (let i = 0; i < 60; i++) { tank.setDriveInput(1, 0, false); tank.update(DT, terrain, sim); }
+  assert.equal(tank.stalled, false);
+  assert.equal(tank.floating, false);
+
+  // 2.2m deep water: tank stalls and exiting floats player up toward surface
+  terrain.getHeight = () => waterY - 2.2;
+  tank.position.set(0, waterY - 2.15, 0);
+  for (let i = 0; i < 60; i++) { tank.setDriveInput(1, 0, false); tank.update(DT, terrain, sim); }
+  assert.equal(tank.stalled, true);
+  tank.removeOccupant(player, sim);
+  const exitY = player.position.y;
+  for (let i = 0; i < 60; i++) player.update(DT, { x: 0, z: 0 }, terrain, sim);
+  assert.equal(player.isSwimming, true);
+  assert.ok(player.position.y > exitY + 0.35);
+
+  // Gunboat always boards front helm seat (0) by default even from aft, and damages swimmers on ram
+  terrain.getHeight = origGetHeight;
+  const boat = sim.vehicles.find(v => v.type === 'gunboat' && v.team === 'blue');
+  player.position.copy(boat.position);
+  player.position.z -= 2.4;
+  player.isSwimming = false;
+  advance(sim, 1, { keys: ['KeyE'] });
+  assert.equal(player.vehicle, boat);
+  assert.equal(player.seatIndex, 0);
+});

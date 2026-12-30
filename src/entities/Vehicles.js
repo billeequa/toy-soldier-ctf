@@ -200,7 +200,14 @@ export class BaseVehicle {
       this.position.y + 1.0,
       this.position.z + Math.cos(sideAngle) * 3.1
     );
-    soldier.velocity.set(0, 3.5, 0);
+    const waterY = engine?.terrain?.getWaterLevel?.() ?? null;
+    if (waterY !== null && soldier.position.y < waterY - 0.55) {
+      // Exiting a submerged vehicle (e.g. underwater tank) buoys the player cleanly up to the surface!
+      soldier.velocity.set(0, 5.2, 0);
+      soldier.isSwimming = true;
+    } else {
+      soldier.velocity.set(0, 3.5, 0);
+    }
     soldier.onGround = false;
     if (soldier.rig) soldier.rig.root.visible = true;
     this.syncTeamVisuals();
@@ -326,6 +333,19 @@ export class PickupVehicle extends BaseVehicle {
     super({ id, type, team, spawnPos, spawnYaw, maxHp, maxArmor, hitRadius: 2.75, seatCount: 2, scene });
     this.speed = this.throttle = this.steer = this.smoothSteer = 0;
     this.brake = false;
+    this.grounded = true;
+    this.verticalVelocity = 0;
+    this.maxWaterDepth = 1.15;
+    this.waterDepth = 0;
+    this.floodTimer = 0;
+    this.stalled = false;
+    this.floating = false;
+    this.bobPhase = Math.random() * Math.PI * 2;
+    this._smoothedNormal = new THREE.Vector3(0, 1, 0);
+    this._normalTmp = new THREE.Vector3();
+    this._yawQuat = new THREE.Quaternion();
+    this._tiltQuat = new THREE.Quaternion();
+    this._pitchQuat = new THREE.Quaternion();
     this.wheels = [];
     this.frontWheelPivots = [];
     this._buildPickupBody();
@@ -473,46 +493,101 @@ export class PickupVehicle extends BaseVehicle {
     super.respawn(terrain);
     this.speed = this.throttle = this.steer = this.smoothSteer = 0;
     this.brake = false;
+    this.grounded = true;
+    this.verticalVelocity = 0;
+    this.waterDepth = 0;
+    this.floodTimer = 0;
+    this.stalled = false;
+    this.floating = false;
+    this._smoothedNormal.set(0, 1, 0);
     this._ramCooldowns.clear();
   }
 
   update(dt, terrain, engine) {
     if (!this.alive) return;
 
+    this.bobPhase += dt * 2.6;
     const hasDriver = Boolean(this.occupants[0]);
     if (!hasDriver) {
       this.throttle = 0;
       this.steer = 0;
-      this.brake = true;
+      this.brake = !this.floating;
     }
 
-    this.smoothSteer = damp(this.smoothSteer, this.steer, 9.5, dt);
+    this.smoothSteer = damp(this.smoothSteer, this.grounded ? this.steer : 0, 9.5, dt);
 
-    const maxForward = 22;
-    const maxReverse = -9;
-    const accel = 19;
+    const forwardX = Math.sin(this.yaw);
+    const forwardZ = Math.cos(this.yaw);
+    const prevGroundY = terrain.getHeight(this.position.x, this.position.z);
+    const aheadY = terrain.getHeight(this.position.x + forwardX * 2.4, this.position.z + forwardZ * 2.4);
+    const forwardGrade = (aheadY - prevGroundY) / 2.4;
+    const effThrottle = this.stalled ? 0 : this.throttle;
+    const climbGrade = effThrottle >= 0 ? forwardGrade : -forwardGrade;
+    const slopeMult = climbGrade > 0.03
+      ? Math.max(0.42, 1 - (climbGrade - 0.03) * 1.65)
+      : climbGrade < -0.05
+        ? Math.min(1.18, 1 + (-climbGrade - 0.05) * 0.4)
+        : 1;
 
-    if (this.brake) {
+    const waterY = terrain.getWaterLevel();
+    const curDepth = waterY !== null ? Math.max(0, waterY - prevGroundY) : 0;
+    this.waterDepth = curDepth;
+    if (curDepth >= this.maxWaterDepth) {
+      this.floodTimer += dt;
+      if (!this.stalled && (this.floodTimer >= 0.65 || curDepth >= this.maxWaterDepth + 0.35)) {
+        this.stalled = true;
+        if (this.occupants[0]?.isPlayer) {
+          engine.hud.showBanner('ENGINE STALLED IN DEEP WATER · VEHICLE FLOATING · [E] EXIT', 3.0);
+        }
+      }
+    } else if (curDepth < this.maxWaterDepth * 0.75) {
+      this.floodTimer = Math.max(0, this.floodTimer - dt * 1.4);
+      if (this.floodTimer <= 0) this.stalled = false;
+    }
+
+    const inWater = curDepth > 0.14;
+    const waterMult = inWater ? Math.max(0.16, 1 - (curDepth / this.maxWaterDepth) * 0.86) : 1;
+
+    const maxForward = 22 * slopeMult * waterMult;
+    const maxReverse = -9 * slopeMult * waterMult;
+    const accel = 19 * (climbGrade > 0.04 ? 0.76 : 1) * (inWater ? 0.65 : 1);
+
+    if (!this.grounded && !this.floating) {
+      // Airborne momentum — retain speed through the jump!
+      this.speed = damp(this.speed, 0, 0.12, dt);
+    } else if (this.stalled || this.floating) {
+      this.speed = damp(this.speed, 0, 2.4, dt);
+    } else if (this.brake) {
       this.speed = damp(this.speed, 0, 5.8, dt);
-    } else if (Math.abs(this.throttle) > 0.05) {
-      this.speed += this.throttle * accel * dt;
-      this.speed = Math.max(maxReverse, Math.min(maxForward, this.speed));
+    } else if (Math.abs(effThrottle) > 0.05) {
+      const targetSpd = effThrottle > 0 ? effThrottle * maxForward : -effThrottle * maxReverse;
+      if ((effThrottle > 0 && this.speed > targetSpd) || (effThrottle < 0 && this.speed < targetSpd)) {
+        // Carry real entry momentum up hills instead of snapping down in one frame!
+        this.speed = damp(this.speed, targetSpd, inWater ? 3.4 : 1.85, dt);
+      } else {
+        this.speed += effThrottle * accel * dt;
+        if (effThrottle > 0) this.speed = Math.min(targetSpd, this.speed);
+        else this.speed = Math.max(targetSpd, this.speed);
+      }
     } else {
-      this.speed = damp(this.speed, 0, 2.2, dt);
+      this.speed = damp(this.speed, 0, inWater ? 3.2 : 1.35, dt);
     }
 
-    if (Math.abs(this.speed) > 0.4) {
+    // Slope gravity pulls pickup back uphill / speeds downhill when grounded
+    if (this.grounded && !this.floating && !this.brake && !this.stalled && Math.abs(forwardGrade) > 0.035) {
+      this.speed = THREE.MathUtils.clamp(this.speed - forwardGrade * 8.5 * dt, -14, 26);
+    }
+
+    if (this.grounded && !this.floating && Math.abs(this.speed) > 0.4) {
       const turnDir = this.speed >= 0 ? 1 : -1;
       const steerFactor = Math.min(1, Math.abs(this.speed) / 8);
       this.yaw += this.smoothSteer * turnDir * 2.0 * steerFactor * dt;
     }
 
-    const forwardX = Math.sin(this.yaw);
-    const forwardZ = Math.cos(this.yaw);
-    this.velocity.set(forwardX * this.speed, 0, forwardZ * this.speed);
-
-    this.position.x += this.velocity.x * dt;
-    this.position.z += this.velocity.z * dt;
+    const moveX = Math.sin(this.yaw);
+    const moveZ = Math.cos(this.yaw);
+    this.position.x += moveX * this.speed * dt;
+    this.position.z += moveZ * this.speed * dt;
     terrain.clampToWorld(this.position, 6);
 
     const beforeX = this.position.x;
@@ -530,31 +605,106 @@ export class PickupVehicle extends BaseVehicle {
       weaponName: 'Pickup Roadkill',
     });
 
+    // Gravity, crest jumping, suspension & buoyant floating in deep water (all non-tank vehicles float!)
     const groundY = terrain.getHeight(this.position.x, this.position.z);
-    this.position.y = damp(this.position.y, groundY + 0.04, 22, dt);
+    const newDepth = waterY !== null ? Math.max(0, waterY - groundY) : 0;
+    const floatY = waterY !== null ? waterY - 0.52 + Math.sin(this.bobPhase) * 0.09 : -Infinity;
+    this.floating = waterY !== null && newDepth >= this.maxWaterDepth;
+    const supportY = this.floating ? Math.max(groundY + 0.04, floatY) : groundY + 0.04;
+
+    const slopeVy = (groundY - prevGroundY) / Math.max(0.008, dt);
+    if (this.grounded && !this.floating && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
+      this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.18, 18, dt);
+    }
+    // Launch cleanly into the air whenever cresting a hill/ledge faster than ground drops away!
+    if (this.grounded && !this.floating && Math.abs(this.speed) > 4.5 && this.verticalVelocity > slopeVy + 1.6) {
+      this.grounded = false;
+    }
+
+    let rem = dt;
+    while (rem > 1e-5) {
+      const sub = Math.min(rem, 0.025);
+      rem -= sub;
+      if (this.floating) {
+        // Buoyant bobbing on water surface
+        const spring = (supportY - this.position.y) * 18 - this.verticalVelocity * 4.8;
+        this.verticalVelocity += spring * sub;
+        this.position.y += this.verticalVelocity * sub;
+        this.grounded = false;
+      } else {
+        const gap = this.position.y - supportY;
+        if (!this.grounded || gap > 0.14) {
+          this.grounded = false;
+          this.verticalVelocity -= 21.0 * sub;
+          this.position.y += this.verticalVelocity * sub;
+          if (this.position.y <= supportY) {
+            const impactVy = -this.verticalVelocity;
+            this.position.y = supportY;
+            this.grounded = true;
+            this.verticalVelocity = Math.max(0, impactVy * 0.1);
+            if (impactVy > 5.0 && this.occupants[0]?.isPlayer) {
+              engine.cameraRig.addShake(Math.min(0.24, impactVy * 0.025));
+            }
+          }
+        } else {
+          const spring = (supportY - this.position.y) * 44 - this.verticalVelocity * 9.5;
+          this.verticalVelocity += spring * sub;
+          this.position.y += this.verticalVelocity * sub;
+          if (this.position.y < supportY - 0.25) {
+            this.position.y = supportY - 0.25;
+            if (this.verticalVelocity < 0) this.verticalVelocity = 0;
+          }
+        }
+      }
+    }
+
+    this.velocity.set(moveX * this.speed, this.verticalVelocity, moveZ * this.speed);
     this.mesh.position.copy(this.position);
 
-    const normal = terrain.getNormal(this.position.x, this.position.z, new THREE.Vector3());
-    const yawQuat = new THREE.Quaternion().setFromAxisAngle(UP, this.yaw);
-    const tiltQuat = new THREE.Quaternion().setFromUnitVectors(UP, normal);
-    this.mesh.quaternion.slerp(tiltQuat.multiply(yawQuat), 1 - Math.exp(-9.5 * dt));
+    const rawNormal = this.floating || !this.grounded
+      ? this._normalTmp.set(0, 1, 0)
+      : terrain.getNormal(this.position.x, this.position.z, this._normalTmp);
+    this._smoothedNormal.lerp(rawNormal, 1 - Math.exp(-(this.grounded ? 6.5 : 2.2) * dt)).normalize();
+    this._yawQuat.setFromAxisAngle(UP, this.yaw);
+    this._tiltQuat.setFromUnitVectors(UP, this._smoothedNormal);
+    if (this.floating) {
+      this._pitchQuat.setFromEuler(new THREE.Euler(Math.sin(this.bobPhase * 0.9) * 0.05, 0, Math.cos(this.bobPhase * 0.75) * 0.07));
+      this._tiltQuat.multiply(this._yawQuat).multiply(this._pitchQuat);
+    } else if (!this.grounded) {
+      const airPitch = THREE.MathUtils.clamp(-Math.atan2(this.verticalVelocity, Math.max(6, Math.abs(this.speed))) * 0.65, -0.45, 0.45);
+      this._pitchQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), airPitch);
+      this._tiltQuat.multiply(this._yawQuat).multiply(this._pitchQuat);
+    } else {
+      this._tiltQuat.multiply(this._yawQuat);
+    }
+    this.mesh.quaternion.slerp(this._tiltQuat, 1 - Math.exp(-8.5 * dt));
 
     for (const w of this.wheels) w.rotation.x += this.speed * dt * 1.45;
     for (const p of this.frontWheelPivots) p.rotation.y = this.smoothSteer * 0.42;
 
-    if (Math.abs(this.speed) > 4.2) {
+    if (inWater && Math.abs(this.speed) > 0.7) {
+      this._waterWakeTimer = (this._waterWakeTimer || 0) - dt;
+      if (this._waterWakeTimer <= 0) {
+        this._waterWakeTimer = 0.11;
+        engine.effects.spawnWaterWake(
+          { x: this.position.x, y: waterY + 0.06, z: this.position.z },
+          { x: moveX, z: moveZ },
+          Math.abs(this.speed) * 1.5
+        );
+      }
+    } else if (this.grounded && !inWater && Math.abs(this.speed) > 4.2) {
       this._dustTimer = (this._dustTimer || 0) - dt;
       if (this._dustTimer <= 0) {
         this._dustTimer = 0.095;
         const intensity = Math.min(1.35, Math.abs(this.speed) / 14);
-        const rx = -forwardZ * 0.92;
-        const rz = forwardX * 0.92;
+        const rx = -moveZ * 0.92;
+        const rz = moveX * 0.92;
         for (const side of [-1, 1]) {
           engine.effects.spawnVehicleDust(
             {
-              x: this.position.x - forwardX * 1.75 + rx * side,
+              x: this.position.x - moveX * 1.75 + rx * side,
               y: this.position.y + 0.1,
-              z: this.position.z - forwardZ * 1.75 + rz * side,
+              z: this.position.z - moveZ * 1.75 + rz * side,
             },
             intensity
           );
@@ -1404,7 +1554,10 @@ export class HelicopterVehicle extends BaseVehicle {
     // Hide entire helicopter mesh when player is looking through FLIR camera -> ZERO clipping ever!
     this.mesh.visible = !(playerPiloting && this.isScopedGunnerActive());
 
-    const groundY = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const rawGroundY = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const waterY = terrain.getWaterLevel();
+    const bob = Math.sin((this._floatPhase = (this._floatPhase || 0) + dt * 2.2)) * 0.07;
+    const groundY = waterY !== null ? Math.max(rawGroundY, waterY - 0.14 + bob) : rawGroundY;
     this.altitudeAGL = Math.max(0, this.position.y - groundY);
 
     if (piloted) {
@@ -1514,7 +1667,9 @@ export class HelicopterVehicle extends BaseVehicle {
     for (const airfield of terrain.airfieldList) airfield.resolveAircraftCollision(this, previousAltitude);
     terrain.resolveFieldAircraft(this, previousAltitude);
 
-    const newGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const rawNewGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const newGround = waterY !== null ? Math.max(rawNewGround, waterY - 0.14 + bob) : rawNewGround;
+    this.floating = waterY !== null && rawNewGround < waterY - 0.25 && this.position.y <= newGround + 0.22;
     if (this.position.y < newGround) {
       this.position.y = newGround;
       if (this.velocity.y < 0) this.velocity.y = 0;

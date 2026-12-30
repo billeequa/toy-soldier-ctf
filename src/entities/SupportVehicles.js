@@ -523,12 +523,15 @@ export class GunboatVehicle extends BaseVehicle {
     this.mesh.rotation.x = -Math.max(0, this.speed) * 0.008;
     this.mesh.rotation.z = this.smoothSteer * Math.min(1, Math.abs(this.speed) / 10) * 0.12 + Math.sin(this.bobPhase * 0.8) * 0.03;
 
+    const bowPos = new THREE.Vector3(this.position.x + fx * 2.75, this.position.y, this.position.z + fz * 2.75);
     this._checkRoadkill(dt, engine, {
-      minSpeed: 5.0,
-      hitRadius: 2.95,
-      baseDamage: 68,
-      speedDamageMult: 4.8,
+      minSpeed: 2.2,
+      hitRadius: 3.1,
+      baseDamage: 76,
+      speedDamageMult: 5.2,
       weaponName: 'Gunboat Ram',
+      extraPos: bowPos,
+      extraRadius: 2.4,
     });
 
     // Foaming twin V-wake & spray behind river gunboat!

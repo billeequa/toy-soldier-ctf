@@ -30,7 +30,8 @@ function move(v, nx, nz, amount, terrain) {
   terrain.clampToWorld(p, 6);
   if (v.type !== 'helicopter' && v.type !== 'gunboat') {
     resolveChassis(v, terrain);
-    p.y = terrain.getHeight(p.x, p.z) + .05;
+    const floorY = terrain.getHeight(p.x, p.z) + .05;
+    if (!v.floating && p.y < floorY) p.y = floorY;
   }
   const inward = v.velocity.x * nx + v.velocity.z * nz;
   if (inward < 0) {

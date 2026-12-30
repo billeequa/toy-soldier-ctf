@@ -507,10 +507,9 @@ export class HUD {
             ? 'Press [E] to operate the SAM launcher'
             : 'Press [E] to drive the SAM pickup';
         } else if (nearby.type === 'gunboat') {
-          const aft = nearby.isNearAftGun(player.position);
-          this.elInteract.textContent = aft
-            ? 'Press [E] to man PBR River Gunboat Aft 360° Turret'
-            : 'Press [E] to pilot PBR River Gunboat (Steer + Bow Twin .50)';
+          this.elInteract.textContent = nearby.occupants[0] === null
+            ? 'Press [E] to board PBR River Gunboat (Front Helm + Bow Twin .50)'
+            : 'Press [E] to man PBR River Gunboat Aft 360° Turret';
         } else {
           const seatHint =
             nearby.isNearRearBed(player.position) && nearby.hasOpenRearSeat()
@@ -520,6 +519,9 @@ export class HUD {
                 : 'operate the mounted machine gun';
           this.elInteract.textContent = `Press [E] to ${seatHint}`;
         }
+      } else if (player.alive && engine.terrain?.isInsideArmory?.(player)) {
+        this.elInteract.classList.remove('hidden');
+        this.elInteract.textContent = '[E / B] FIELD ARMORY — OPEN STORE';
       } else {
         this.elInteract.classList.add('hidden');
       }
@@ -527,7 +529,7 @@ export class HUD {
 
     // Update Shop Deploy shortcut button countdown live while shop is open
     if (engine.shopOpen && this.elShopDeployBtn) {
-      const rem = engine.deployment ? engine.deployment.remaining : 0;
+      const rem = engine.deployment ? engine.deployment.remaining : (!player.alive ? player.respawnTimer : 0);
       const ready = rem <= 0;
       this.elShopDeployBtn.disabled = !ready;
       this.elShopDeployBtn.textContent = ready ? 'DEPLOY [SPACE]' : `DEPLOY IN ${Math.ceil(rem)}s`;
@@ -551,7 +553,7 @@ export class HUD {
   _updateInfantryLoadout(player) {
     const weapon = player.getActiveWeapon();
     const gear = EQUIPMENT.find(item => item.id === player.equippedGearId);
-    const tag = player.parachuting ? ' · PARACHUTE' : player.slideTimer > 0 ? ' · SLIDE' :
+    const tag = player.isSwimming ? ' · SWIMMING' : player.parachuting ? ' · PARACHUTE' : player.slideTimer > 0 ? ' · SLIDE' :
       player.isCrouching ? ' · CROUCH' : '';
     const label = gear ? gear.name : player.reloadTimer > 0 ? `${weapon.name} · Reloading` : weapon.name;
     this.elWeaponName.textContent = label.toUpperCase() + tag;

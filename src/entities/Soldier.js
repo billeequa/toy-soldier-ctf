@@ -46,6 +46,8 @@ export class Soldier {
     this.sprintCooldown = 0; // seconds locked out after exhausting sprint
     this.sprintRegenDelay = 0;
     this.isSprinting = false;
+    this.isSwimming = false;
+    this._swimSplashTimer = 0;
     this.alive = true;
     this.respawnTimer = 0;
     this.spawnGeneration = 0;
@@ -320,6 +322,7 @@ export class Soldier {
     this.onGround = true;
     this.crouchBlend = 0;
     this.isCrouching = false;
+    this.isSwimming = false;
     this.parachuting = false;
     this.sprintToggled = false;
     this.sprintStamina = 1.0;
@@ -402,6 +405,7 @@ export class Soldier {
     if (this.vehicle) {
       this.crouchBlend = 0;
       this.isCrouching = false;
+      this.isSwimming = false;
       this.isSprinting = false;
       this.slideGrace = 0;
       this.slideTimer = 0;
@@ -499,13 +503,28 @@ export class Soldier {
       }
     }
 
+    const waterY = terrain.getWaterLevel();
+    const curFloorY = terrain.getStandingHeight(this.position.x, this.position.z, this.position.y);
+    const swimSurfaceY = waterY !== null ? waterY - 0.68 : -Infinity;
+    const waterDepthHere = waterY !== null ? waterY - curFloorY : 0;
+    this.isSwimming = Boolean(
+      waterY !== null && !this.parachuting && (waterDepthHere > 0.85 || this.position.y < waterY - 0.62)
+    );
+    if (this.isSwimming) {
+      this.isCrouching = false;
+      this.slideTimer = 0;
+      this.slideGrace = 0;
+    }
+
     // Integrate exponential steering analytically so the same input travels the same distance at 30 or 144 Hz.
-    const speedMul = this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.48 : 1.0;
+    const speedMul = this.isSwimming
+      ? (this.isSprinting ? 0.72 : 0.58)
+      : this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.48 : 1.0;
     const maxSpeed = baseSpeed * speedMul * (moveInput.aiming && !this.parachuting ? 0.74 : 1);
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
     const groundResponse = wishLen < 0.05 ? 32 : reversing ? 34 : 24;
-    const damping = sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
+    const damping = this.isSwimming ? 5.2 : sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
     const blend = -Math.expm1(-damping * dt);
     const targetX = sliding ? this.velocity.x * 0.60 + nx * maxSpeed * 0.12 : nx * maxSpeed;
     const targetZ = sliding ? this.velocity.z * 0.60 + nz * maxSpeed * 0.12 : nz * maxSpeed;
@@ -520,7 +539,15 @@ export class Soldier {
     this.jumpBuffer = moveInput.jump ? 0.12 : Math.max(0, (this.jumpBuffer || 0) - dt);
     this.groundGrace = this.onGround ? 0.085 : Math.max(0, (this.groundGrace || 0) - dt);
     if (this.parachuting) this.jumpBuffer = this.groundGrace = 0;
-    if (this.jumpBuffer > 0 && this.groundGrace > 0) {
+    if (this.isSwimming) {
+      if (this.jumpBuffer > 0 && waterDepthHere < 1.38) {
+        // Kick up onto shallow shoreline banks
+        this.jumpBuffer = 0;
+        this.velocity.y = 7.4;
+        jumpedThisFrame = true;
+      }
+      this.onGround = false;
+    } else if (this.jumpBuffer > 0 && this.groundGrace > 0) {
       this.jumpBuffer = this.groundGrace = 0;
       this.velocity.y = 8.75 * this.modelDef.jumpMultiplier;
       this.onGround = false;
@@ -530,8 +557,12 @@ export class Soldier {
     }
 
     const oldVy = this.velocity.y;
-    // Parachute controlled descent vs normal gravity
-    if (this.parachuting) {
+    // Buoyant swimming / floating to surface vs parachute vs normal gravity
+    if (this.isSwimming) {
+      const targetSwimY = swimSurfaceY + (moveInput.jump ? 0.18 : 0);
+      const buoyAccel = (targetSwimY - this.position.y) * 18.0 - this.velocity.y * 4.6;
+      this.velocity.y = THREE.MathUtils.clamp(this.velocity.y + buoyAccel * dt, -5.5, 6.8);
+    } else if (this.parachuting) {
       this.velocity.y = Math.max(-4.6, this.velocity.y - 9.0 * dt);
     } else {
       this.velocity.y -= 29 * dt;
@@ -540,7 +571,7 @@ export class Soldier {
     const previousY = this.position.y;
     const bodyHeight = this.getCurrentHeight();
     this.position.x += dx;
-    this.position.y += (this.parachuting ? this.velocity.y : (oldVy + this.velocity.y) * 0.5) * dt;
+    this.position.y += (this.parachuting || this.isSwimming ? this.velocity.y : (oldVy + this.velocity.y) * 0.5) * dt;
     this.position.z += dz;
 
     terrain.clampToWorld(this.position, 6);
@@ -553,7 +584,23 @@ export class Soldier {
     }
     terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y, bodyHeight, previousY);
     const groundY = terrain.getStandingHeight(this.position.x, this.position.z, previousY);
-    if (this.position.y <= groundY) {
+    if (this.isSwimming) {
+      if (this.position.y < groundY) {
+        this.position.y = groundY;
+        if (this.velocity.y < 0) this.velocity.y = 0;
+      }
+      this.onGround = false;
+      const horizSpd = Math.hypot(this.velocity.x, this.velocity.z);
+      this._swimSplashTimer -= dt;
+      if (this._swimSplashTimer <= 0 && (horizSpd > 0.7 || Math.abs(this.velocity.y) > 0.8)) {
+        this._swimSplashTimer = 0.24;
+        engine.effects.spawnWaterWake(
+          { x: this.position.x, y: waterY + 0.04, z: this.position.z },
+          { x: Math.sin(this.yaw), z: Math.cos(this.yaw) },
+          Math.max(2.5, horizSpd)
+        );
+      }
+    } else if (this.position.y <= groundY) {
       this.position.y = groundY;
       if (this.parachuting) {
         this.parachuting = false;

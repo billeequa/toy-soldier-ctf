@@ -21,6 +21,12 @@ export class TankVehicle extends BaseVehicle {
     this.speed = 0;
     this.turnRate = 0;
     this.verticalVelocity = 0;
+    this.grounded = true;
+    this.maxWaterDepth = 1.95;
+    this.waterDepth = 0;
+    this.floodTimer = 0;
+    this.stalled = false;
+    this.floating = false;
     this.suspensionPitch = 0;
     this.trackPhase = [0, 0];
     this.driveThrottle = 0;
@@ -331,6 +337,10 @@ export class TankVehicle extends BaseVehicle {
     this.speed = 0;
     this.turnRate = 0;
     this.verticalVelocity = 0;
+    this.grounded = true;
+    this.waterDepth = 0;
+    this.floodTimer = 0;
+    this.stalled = false;
     this.suspensionPitch = 0;
     this._smoothedNormal.set(0, 1, 0);
     this.cannonAmmo = 32;
@@ -395,8 +405,9 @@ export class TankVehicle extends BaseVehicle {
     if (!this.alive) return;
 
     const hasDriver = Boolean(this.occupants[0]);
-    const throttle = hasDriver ? this.driveThrottle : 0;
-    const steer = hasDriver ? this.driveSteer : 0;
+    const rawThrottle = hasDriver ? this.driveThrottle : 0;
+    const throttle = this.stalled ? 0 : rawThrottle;
+    const steer = hasDriver && this.grounded ? this.driveSteer : 0;
 
     // Rotational inertia: heavy 50-ton hull builds and carries turn momentum
     const targetTurnRate = steer * (2.25 - Math.min(0.95, Math.abs(this.speed) * 0.068));
@@ -404,7 +415,7 @@ export class TankVehicle extends BaseVehicle {
     const turn = this.turnRate * dt;
     this.yaw += turn;
 
-    // Measure terrain grade along hull heading so uphills slow the tank noticeably
+    // Measure terrain grade & water wading depth along hull heading
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const hHere = terrain.getHeight(this.position.x, this.position.z);
@@ -417,29 +428,52 @@ export class TankVehicle extends BaseVehicle {
         ? Math.min(1.14, 1 + (-climbGrade - 0.05) * 0.35)
         : 1;
 
+    const water = terrain.getWaterLevel();
+    const curDepth = water !== null ? Math.max(0, water - hHere) : 0;
+    this.waterDepth = curDepth;
+    if (curDepth >= this.maxWaterDepth) {
+      this.floodTimer += dt;
+      if (!this.stalled && (this.floodTimer >= 0.75 || curDepth >= this.maxWaterDepth + 0.4)) {
+        this.stalled = true;
+        if (this.occupants[0]?.isPlayer) {
+          engine.hud.showBanner('TANK ENGINE STALLED IN DEEP WATER · [E] EXIT TO FLOAT UP', 3.0);
+        }
+      }
+    } else if (curDepth < this.maxWaterDepth * 0.78) {
+      this.floodTimer = Math.max(0, this.floodTimer - dt * 1.4);
+      if (this.floodTimer <= 0) this.stalled = false;
+    }
+
+    const inWater = curDepth > 0.14;
+    const waterMult = inWater ? Math.max(0.18, 1 - (curDepth / this.maxWaterDepth) * 0.84) : 1;
+
     const prevSpeed = this.speed;
-    const targetSpeed = this.brake ? 0 : throttle * (throttle >= 0 ? 12.4 : 6.2) * slopeMult;
+    const targetSpeed = (this.brake || this.stalled) ? 0 : throttle * (throttle >= 0 ? 12.4 : 6.2) * slopeMult * waterMult;
     let accelRate;
-    if (this.brake) {
+    if (!this.grounded) {
+      // Airborne momentum: no track traction in midair, only slight air drag
+      accelRate = 0.12;
+    } else if (this.stalled) {
+      accelRate = 2.8;
+    } else if (this.brake) {
       accelRate = 4.2;
     } else if (!hasDriver) {
       accelRate = 1.6;
     } else if (Math.abs(throttle) < 0.05) {
-      // Heavy rolling momentum when coasting off the throttle
-      accelRate = 0.68;
+      accelRate = inWater ? 2.4 : 0.68;
     } else if (Math.sign(throttle) !== Math.sign(this.speed) && Math.abs(this.speed) > 0.6) {
       accelRate = 3.2;
     } else {
-      accelRate = climbGrade > 0.05 ? 1.15 : 1.55;
+      accelRate = (climbGrade > 0.05 ? 1.15 : 1.55) * (inWater ? 1.25 : 1);
     }
     this.speed = damp(this.speed, targetSpeed, accelRate, dt);
-    // Gravity naturally pulls a coasting tank back on uphills / accelerates downhills
-    if (!this.brake && Math.abs(throttle) < 0.05 && Math.abs(forwardGrade) > 0.04) {
+    if (this.grounded && !this.brake && !this.stalled && Math.abs(throttle) < 0.05 && Math.abs(forwardGrade) > 0.04) {
       this.speed = THREE.MathUtils.clamp(this.speed - forwardGrade * 5.2 * dt, -11, 14);
     }
 
     const oldX = this.position.x;
     const oldZ = this.position.z;
+    const prevFloor = hHere;
     const x = oldX + fx * this.speed * dt;
     const z = oldZ + fz * this.speed * dt;
     this.position.set(x, this.position.y, z);
@@ -451,30 +485,37 @@ export class TankVehicle extends BaseVehicle {
       if (smashed) this.speed *= smashed === 'heavy' ? .62 : .9;
     }
     resolveChassis(this, terrain);
-    const water = terrain.getWaterLevel() ?? -Infinity;
-    const ground = terrain.getHeight(this.position.x, this.position.z);
-    const oldGround = terrain.getHeight(oldX, oldZ);
-    if (ground < water - 0.85 && ground < oldGround) {
-      this.position.x = oldX;
-      this.position.z = oldZ;
-      this.speed = 0;
-    } else if (Math.hypot(this.position.x - x, this.position.z - z) > 0.08) {
+    if (Math.hypot(this.position.x - x, this.position.z - z) > 0.08) {
       this.speed *= 0.45;
     }
 
-    // Heavy torsion-bar vertical suspension + airborne cresting momentum (no rigid ground snapping!)
-    const targetY = terrain.getHeight(this.position.x, this.position.z) + 0.05;
+    // Gravity, crest jumping, & heavy torsion-bar suspension (tanks sink to riverbed — never float!)
+    const floor = terrain.getHeight(this.position.x, this.position.z);
+    const targetY = floor + 0.05;
+    const slopeVy = (floor - prevFloor) / Math.max(0.008, dt);
+    if (this.grounded && Math.abs(this.speed) > 3.5 && slopeVy > this.verticalVelocity) {
+      this.verticalVelocity = damp(this.verticalVelocity, slopeVy * 1.12, 16, dt);
+    }
+    if (this.grounded && Math.abs(this.speed) > 4.0 && this.verticalVelocity > slopeVy + 1.8) {
+      this.grounded = false;
+    }
     let rem = dt;
     while (rem > 1e-5) {
       const sub = Math.min(rem, 0.025);
       rem -= sub;
       const gap = this.position.y - targetY;
-      if (gap > 0.14) {
-        this.verticalVelocity -= 18.0 * sub;
+      if (!this.grounded || gap > 0.16) {
+        this.grounded = false;
+        this.verticalVelocity -= 20.0 * sub;
         this.position.y += this.verticalVelocity * sub;
         if (this.position.y <= targetY) {
+          const impactVy = -this.verticalVelocity;
           this.position.y = targetY;
-          this.verticalVelocity = Math.max(0, -this.verticalVelocity * 0.08);
+          this.grounded = true;
+          this.verticalVelocity = Math.max(0, impactVy * 0.06);
+          if (impactVy > 4.2 && this.occupants[0]?.isPlayer) {
+            engine.cameraRig.addShake(Math.min(0.28, impactVy * 0.03));
+          }
         }
       } else {
         const springAccel = (targetY - this.position.y) * 34 - this.verticalVelocity * 8.2;
@@ -499,11 +540,13 @@ export class TankVehicle extends BaseVehicle {
     this.velocity.set(deltaX / dt, this.verticalVelocity, deltaZ / dt);
     this.mesh.position.copy(this.position);
 
-    // Weighted hull suspension pitch/roll (lags terrain normal smoothly + rocks under accel/braking)
-    const rawNormal = terrain.getNormal(this.position.x, this.position.z, this._normal);
-    this._smoothedNormal.lerp(rawNormal, 1 - Math.exp(-3.4 * dt)).normalize();
+    // Weighted hull suspension pitch/roll (or flight arc pitch while jumping airborne!)
+    const rawNormal = this.grounded ? terrain.getNormal(this.position.x, this.position.z, this._normal) : this._normal.set(0, 1, 0);
+    this._smoothedNormal.lerp(rawNormal, 1 - Math.exp(-(this.grounded ? 3.4 : 1.6) * dt)).normalize();
     const longAccel = (this.speed - prevSpeed) / Math.max(0.008, dt);
-    const targetDynPitch = THREE.MathUtils.clamp(-longAccel * 0.009, -0.065, 0.065);
+    const targetDynPitch = this.grounded
+      ? THREE.MathUtils.clamp(-longAccel * 0.009, -0.065, 0.065)
+      : THREE.MathUtils.clamp(-Math.atan2(this.verticalVelocity, Math.max(5, Math.abs(this.speed))) * 0.65, -0.32, 0.32);
     this.suspensionPitch = damp(this.suspensionPitch, targetDynPitch, 5.5, dt);
 
     this._hullTilt.setFromUnitVectors(UP, this._smoothedNormal);
@@ -511,6 +554,19 @@ export class TankVehicle extends BaseVehicle {
     this._pitchQuat.setFromAxisAngle(RIGHT, this.suspensionPitch);
     this._hullTilt.multiply(this._hullYaw).multiply(this._pitchQuat);
     this.mesh.quaternion.slerp(this._hullTilt, 1 - Math.exp(-4.6 * dt));
+
+    // Water wake/splash when wading through river/water
+    if (inWater && Math.abs(this.speed) > 0.8) {
+      this._waterWakeTimer = (this._waterWakeTimer || 0) - dt;
+      if (this._waterWakeTimer <= 0) {
+        this._waterWakeTimer = 0.14;
+        engine.effects.spawnWaterWake(
+          { x: this.position.x, y: water + 0.06, z: this.position.z },
+          { x: fx, z: fz },
+          Math.abs(this.speed) * 1.4
+        );
+      }
+    }
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
       // Metallic steel track-link clanking, sprocket rattle & diesel rumble while rolling or pivoting

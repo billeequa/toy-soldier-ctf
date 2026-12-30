@@ -181,8 +181,9 @@ export function initializeBattlefield(terrain, bz) {
     name, x, z, y, plan, paint, ...PLANS[plan], doors: [], boxes: [],
   }));
   for (const { z, y, facing, team } of terrain.airfieldList) {
+    const floorY = Math.max((terrain.mapDef.waterLevel ?? -Infinity) + 0.45, y - 3.65);
     const room = { plan: 'armory', name: team === 'blue' ? 'Blue Armory' : 'Red Armory',
-      x: 0, z: z - facing * 14, y: y - 2.45, w: 16, d: 8, facing, doors: [], boxes: [] };
+      x: 0, z: z - facing * 14, y: floorY, w: 16, d: 8, facing, doors: [], boxes: [] };
     terrain.structureSites.push(room);
     terrain.trenches.push(room);
     // Short, staggered firing lines leave the central armor lane open.
@@ -205,8 +206,8 @@ export function cutTrenches(terrain, x, z, height, water) {
     if (dx > 24 || dz > 11) continue;
     const smooth = THREE.MathUtils.smoothstep;
     if (line.plan === 'armory') {
-      const room = (1 - smooth(dx, 10, 14)) * (1 - smooth(dz, 6, 11));
-      const trench = (1 - smooth(dx, 17, 23)) * (1 - smooth(dz, 2.2, 5.6));
+      const room = (1 - smooth(dx, 10, 14)) * (1 - smooth(dz, 6.5, 11.5));
+      const trench = (1 - smooth(dx, 17, 26)) * (1 - smooth(dz, 2.6, 6.4));
       return THREE.MathUtils.lerp(height, line.y, Math.max(room, trench));
     }
     const across = Math.abs(z - line.z - line.facing * smooth(dx, 4, 10) * 3);
@@ -359,7 +360,7 @@ export function addFieldStructures(terrain) {
       for (const side of [-1, 1]) {
         box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
         detail(side * 2.12, 1.48, f * hz, .24, 2.96, .7);
-        const sign = fieldSign('FIELD ARMORY', '[B] SUPPLIES', '#ffd052', 3.6);
+        const sign = fieldSign('FIELD ARMORY', '[B / E] SUPPLIES', '#ffd052', 3.6);
         sign.position.set(0, side === f ? 3.28 : 2.1, side * (side === f ? 4.28 : 3.72));
         sign.rotation.y = f > 0 ? 0 : Math.PI;
         group.add(sign);
