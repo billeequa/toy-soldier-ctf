@@ -156,7 +156,12 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
   tank.addOccupant(sim.player);
   const muzzle = tank.barrel.localToWorld(tank.position.clone().set(0, 0, 4.36));
   tank.fireCannon(sim, muzzle.clone().addScalar(20));
-  assert.ok(sim.projectiles.explosives.at(-1).pos.distanceTo(muzzle) < 0.001);
+  const shell = sim.projectiles.explosives.at(-1);
+  assert.ok(shell.pos.distanceTo(muzzle) < 0.001);
+  assert.equal(shell.shape, 'shell');
+  assert.ok(shell.mesh.children.length >= 3);
+  assert.ok(Math.abs(shell.vel.length() - 235) < .01);
+  assert.equal(shell.blastRadius, 10.5);
 });
 
 test('all eleven previous tracks and five original instrumentals are playable in a single shuffle', () => {
@@ -681,7 +686,7 @@ test('sprint rig reaches both ankle targets and extends each thigh behind the hi
   assert.equal(extended.size, 2);
 });
 
-test('ground effects recycle buffers, skip airbursts and simplify distant hits', t => {
+test('ground effects recycle buffers and simplify distant hits', t => {
   const scene = new THREE.Scene();
   const old = globalThis.document;
   t.after(() => { if (old) globalThis.document = old; else delete globalThis.document; });
@@ -694,14 +699,12 @@ test('ground effects recycle buffers, skip airbursts and simplify distant hits',
   fx.eye = new THREE.Vector3();
   const pos = new THREE.Vector3(0, 20, 0);
   fx.spawnExplosion(pos, 8);
-  assert.equal(fx.marks.count, 0);
   pos.set(0, 0, 0);
   const size = scene.children.length;
   const buffer = fx._pPos;
   for (let i = 0; i < 10000; i++) fx.spawnSurfaceEffect(pos, 'dirt', true);
   for (let i = 0; i < 100; i++) fx.spawnExplosion(pos, 8);
   fx.update(.016);
-  assert.equal(fx.marks.count, 48);
   assert.equal(scene.children.length, size);
   assert.equal(fx._pPos, buffer);
   const cursor = fx._pCursor, puff = fx._puffCursor;
@@ -714,5 +717,57 @@ test('ground effects recycle buffers, skip airbursts and simplify distant hits',
   fx.spawnSurfaceEffect(pos, 'dirt', true);
   assert.equal(fx._puffCursor, distant);
   fx.clear();
-  assert.equal(fx.marks.geo.drawRange.count, 0);
+});
+
+test('fast shell excavates walkable cover matching the rendered triangles and replica', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills' });
+  const ground = sim.terrain;
+  ground._buildTerrainMesh();
+  const field = ground.craters;
+  const y = ground.getHeight(20, 20);
+  const target = new THREE.Vector3(20, y + 1.2, 20);
+  const shooter = new THREE.Vector3(20, ground.getHeight(20, 40) + 1.6, 40);
+  assert.ok(ground.hasLineOfSight(shooter, target));
+  field.dig(new THREE.Vector3(20, y + 20, 20), 10.5);
+  assert.equal(field.revision, 0);
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(20, y + 6, 20), velocity: new THREE.Vector3(0, -235, 0),
+    owner: sim.player, antiArmor: true, shape: 'shell', damage: 100,
+    blastRadius: 10.5, gravity: 9.81, explodeOnImpact: true, radius: .17,
+  });
+  sim.projectiles.update(DT, sim);
+  assert.equal(sim.projectiles.explosives.length, 0);
+  assert.equal(field.revision, 1);
+  const floor = ground.getStandingHeight(20, 20, y);
+  assert.ok(floor < y - 1.6);
+  target.y = floor + 1.2;
+  assert.equal(ground.hasLineOfSight(shooter, target), false);
+  const replica = newMatch(t, { mapId: 'rolling_hills' }).terrain;
+  replica.craters.sync(field.revision, JSON.parse(JSON.stringify(field.entries)));
+  const mesh = ground.group.children.find(m => m.geometry === field.geo);
+  for (let i = -10; i <= 10; i++) {
+    const x = 20 + i * .412, z = 20.017;
+    const ray = new THREE.Raycaster(new THREE.Vector3(x, 100, z), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObjects([ground.groundMesh, mesh])[0];
+    assert.ok(Math.abs(ground.getHeight(x, z) - hit.point.y) < .001);
+    assert.equal(replica.getHeight(x, z), ground.getHeight(x, z));
+  }
+  // A long simulation step must catch the rising rim even with both ends above ground.
+  const start = new THREE.Vector3(20, floor + .6, 20);
+  const shell = { pos: start.clone().add(new THREE.Vector3(0, 2, 12)), shape: 'shell',
+    owner: sim.player, radius: .17 };
+  assert.equal(sim.projectiles._armorProjectileContact(shell, start, sim), 'impact');
+  assert.ok(shell.pos.z < 24);
+  const positions = field.geo.attributes.position.array;
+  for (let i = 0; i < 120; i++) {
+    const x = 100 + (i % 8) * .1;
+    field.dig(new THREE.Vector3(x, ground.getHeight(x, 20), 20), 10.5);
+  }
+  assert.equal(field.entries.length, 48);
+  assert.ok(field.used <= field.capacity);
+  assert.equal(field.geo.attributes.position.array, positions);
+  assert.equal(ground.getHeight(20, 20), y);
+  replica.craters.sync(field.revision, field.entries);
+  assert.equal(replica.getHeight(20, 20), y);
+  assert.equal(replica.getHeight(100, 20), ground.getHeight(100, 20));
 });

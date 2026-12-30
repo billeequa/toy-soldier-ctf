@@ -9,6 +9,7 @@ export function buildWorld(sim) {
   }]));
   if (sim.mode.points) mode.points = sim.mode.points.map(p => take(p, 'id owner progress capturingTeam contested underAttack'));
   return {
+    craterRevision: sim.terrain.craters.revision, craters: sim.terrain.craters.entries.slice(),
     tick: sim.tick, elapsed: sim.elapsed, paused: sim.paused, ended: sim.matchEnded, winner: sim.winnerTeam,
     soldiers: sim.soldiers.map(s => ({
       id: s.id, human: s.isPlayer, ...take(s, soldierFields), model: s.modelDef.id,

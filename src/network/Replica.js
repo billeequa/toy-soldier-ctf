@@ -58,6 +58,7 @@ export class Replica {
     if (first) {
       this.clear(); this.epoch = epoch; e.startReplica(options);
     }
+    if (world.craters) e.terrain.craters.sync(world.craterRevision, world.craters);
     const soldierMap = new Map(e.soldiers.map(s => [s.id, s]));
     for (const data of world.soldiers) {
       let s = soldierMap.get(data.id);

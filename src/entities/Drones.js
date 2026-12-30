@@ -303,6 +303,7 @@ export class DroneManager {
       const vehDamage = isDelta ? 340 : blastDamage * 1.35;
       const label = isDelta ? 'Delta Kamikaze Drone' : hex ? 'Shaped Charge FPV' : 'FPV Quad';
 
+      engine.terrain.craters.dig(drone.position, blastRadius);
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
       engine.sound.playWorldExplosion(drone.position, isDelta ? 0.78 : 0.55, 195);
       if (engine.player) {

@@ -46,7 +46,18 @@ export class ProjectileManager {
     this._frag.add(casing, cap, lever, stripe);
     this._stickyGeo = new THREE.BoxGeometry(1.35, 0.66, 1.35);
     this._stickyMat = new THREE.MeshStandardMaterial({ color: 0xce953e, roughness: 0.74 });
-    this._shellMat = new THREE.MeshBasicMaterial({ color: 0xffe4a2 });
+    // Shared shell geometry, authored nose-first along local +Z.
+    this._shell = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(.84, .84, 3.4, 10).rotateX(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xb78c4a, metalness: .55, roughness: .4 }));
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(.85, 1.8, 10).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xfff5bd }));
+    tip.position.z = 2.6;
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(1.05, 24, 10).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffb52e, transparent: true, opacity: .86,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    tail.position.z = -13.7;
+    this._shell.add(body, tip, tail);
   }
 
   // Pure geometric trace, shared by the camera sight line, muzzle and swept bullets.
@@ -288,8 +299,13 @@ export class ProjectileManager {
       mesh = this._buildMissileMesh();
       mesh.position.copy(origin);
       mesh.lookAt(markerTarget || origin.clone().add(velocity));
+    } else if (shape === 'shell') {
+      mesh = this._shell.clone();
+      mesh.scale.setScalar(radius);
+      mesh.position.copy(origin);
+      mesh.lookAt(origin.clone().add(velocity));
     } else {
-      const material = shape === 'flak' ? this._flakMat : shape === 'shell' ? this._shellMat :
+      const material = shape === 'flak' ? this._flakMat :
         shape === 'sticky' ? this._stickyMat : this._grenadeMat;
       mesh = shape === 'grenade' ? this._frag.clone() : new THREE.Mesh(shape === 'sticky' ? this._stickyGeo : this._sphereGeo, material);
       mesh.scale.setScalar(radius);
@@ -451,7 +467,9 @@ export class ProjectileManager {
           e.smokeTimer = 0.016;
           engine.effects.spawnMissileTrail(e.pos, e.vel, false);
         }
-      } else if (e.shape === 'shell' || e.shape === 'flak') {
+      } else if (e.shape === 'shell') {
+        e.mesh.lookAt(travel.copy(e.pos).add(e.vel));
+      } else if (e.shape === 'flak') {
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
           e.smokeTimer = 0.022;
@@ -562,6 +580,14 @@ export class ProjectileManager {
         }
       }
 
+      if (e.shape === 'shell') {
+        e.smokeTimer -= dt;
+        if (shouldExplode) engine.effects.spawnTracer(previous, e.pos, 0xffdf87, .075);
+        else if (e.smokeTimer <= 0) {
+          e.smokeTimer = .022;
+          engine.effects.spawnMissileTrail(e.pos, e.vel, true);
+        }
+      }
       if (shouldExplode) this._finishExplosive(i, e, engine);
       else e.mesh.position.copy(e.pos);
     }
@@ -623,7 +649,8 @@ export class ProjectileManager {
     const distance = direction.length();
     if (distance < 0.0001) return null;
     direction.divideScalar(distance);
-    const cover = engine.terrain.traceCover(previous, direction, distance);
+    const cover = engine.terrain.traceCover(previous, direction, distance,
+      explosive.shape === 'shell' ? { step: .2, nearStep: .2, clearance: explosive.radius } : undefined);
     let hitDistance = cover?.distance ?? distance;
     let hitVehicle = null;
 
@@ -640,7 +667,20 @@ export class ProjectileManager {
       hitVehicle = vehicle;
       hitDistance = travel;
     }
-    if (!hitVehicle && !cover) return null;
+    let hitInfantry = false;
+    if (explosive.shape === 'shell') {
+      for (const s of engine.soldiers) {
+        if (!s.alive || s.team === explosive.owner?.team || s.vehicle) continue;
+        const center = s.position.clone();
+        center.y += s.getCurrentHeight() * .5;
+        const travel = this._raySphereDist(previous, direction, center, s.modelDef.radius + explosive.radius);
+        if (travel === null || travel >= hitDistance) continue;
+        hitDistance = travel;
+        hitVehicle = null;
+        hitInfantry = true;
+      }
+    }
+    if (!hitVehicle && !cover && !hitInfantry) return null;
 
     explosive.pos.copy(previous).addScaledVector(direction, hitDistance);
     explosive.directVehicle = hitVehicle;
@@ -701,6 +741,7 @@ export class ProjectileManager {
         this.napalmZones.push({ pos, mesh, radius: e.blastRadius, life: 4.1, pulse: 0.8, owner: e.owner });
       }
     }
+    if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor);
     engine.sound.playWorldExplosion(e.pos, 0.85, 220);
 

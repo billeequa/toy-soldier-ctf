@@ -282,6 +282,7 @@ export class BaseVehicle {
     this.armor = 0;
     this.mesh.visible = false;
 
+    engine.terrain.craters.dig(this.getCenter(), 9.2);
     engine.effects.spawnExplosion(this.getCenter(), 9.2, 0xf97316);
     engine.sound.playWorldExplosion(this.position, 0.58, 166);
 

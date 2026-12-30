@@ -1,3 +1,4 @@
+import { CraterField } from './CraterField.js';
 import { blastDamageFactor } from '../entities/Blast.js';
 import * as THREE from '#three';
 import { getMap, noise2D } from '../registries/maps.js';
@@ -78,6 +79,7 @@ export class Terrain {
     // The client and server sample the same two triangles as the rendered
     // ground. Cache vertices lazily so headless matches only grade used cells.
     this._heights = new Float32Array((TERRAIN_SEGMENTS + 1) ** 2).fill(NaN);
+    this.craters = new CraterField(this, TERRAIN_SEGMENTS);
     this.blueBase.y = this.getHeight(this.blueBase.x, this.blueBase.z);
     this.redBase.y = this.getHeight(this.redBase.x, this.redBase.z);
 
@@ -95,6 +97,16 @@ export class Terrain {
     if (!headless) {
       this._batchTrees();
       this._buildInstancedFoliage();
+    }
+    for (const ob of this.obstacles) {
+      if (!ob.mesh || ob.fixed || ob.halfWidth !== undefined || ob.structureInstance) continue;
+      const offset = ob.mesh.position.y - ob.baseY;
+      this.craters.anchor(ob.x, ob.z, y => {
+        if (!ob.alive) return;
+        ob.baseY = y;
+        ob.mesh.position.y = y + offset;
+        if (ob.treeParts) this._updateTreeInstances(ob);
+      });
     }
     this._rebuildObstacleGrid();
     this.navigation = new InfantryNavigation(this);
@@ -158,6 +170,8 @@ export class Terrain {
     const i = Math.floor(u), j = Math.floor(v);
     if (i < 0 || j < 0 || i >= TERRAIN_SEGMENTS || j >= TERRAIN_SEGMENTS) return this._grade(x, z);
     const fx = u - i, fz = v - j;
+    const slot = this.craters.slots[j * TERRAIN_SEGMENTS + i];
+    if (slot) return this.craters.height(slot, fx, fz);
     const b = this._vertexHeight(i + 1, j), c = this._vertexHeight(i, j + 1);
     if (fx + fz <= 1) {
       const a = this._vertexHeight(i, j);
@@ -456,11 +470,20 @@ export class Terrain {
   traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
     const structure = this.traceStructures(origin, direction, distance, clearance);
     const limit = structure?.distance ?? distance;
-    for (let along = 0; ; along = Math.min(limit, along + (along < 8 ? nearStep : step))) {
+    for (let along = 0; ;) {
       const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
       const obstacle = this.findHitObstacle(p, clearance);
-      if (obstacle || p.y <= this.getHeight(p.x, p.z) + clearance) return { distance: along, obstacle };
+      const gap = p.y - this.getHeight(p.x, p.z) - clearance;
+      if (obstacle || gap <= 0) return { distance: along, obstacle };
       if (along >= limit) return structure;
+      let stride = along < 8 ? nearStep : step;
+      // A distant shot can otherwise step straight over a narrow raised lip.
+      if (stride > .25 && gap < 3 && this.craters.revision) {
+        const i = Math.floor((p.x + this.halfSize) / this.craters.step);
+        const j = Math.floor((p.z + this.halfSize) / this.craters.step);
+        if (this.craters.slots[j * TERRAIN_SEGMENTS + i]) stride = .2;
+      }
+      along = Math.min(limit, along + stride);
     }
   }
 
@@ -513,6 +536,7 @@ export class Terrain {
       if (engine) {
         if (ob.kind === 'barrel') {
           // Explosive fuel barrel chain blast!
+          this.craters.dig(center, 7.5);
           engine.effects.spawnExplosion(center, 7.5, 0xf97316);
           engine.sound.playWorldExplosion(center, 0.42, 115);
           // Hurt nearby soldiers & props
@@ -743,6 +767,8 @@ export class Terrain {
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
+    this.groundMesh = mesh;
+    this.craters.createMesh();
     this.group.add(mesh);
     return pos;
   }
@@ -1564,9 +1590,29 @@ export class Terrain {
     this._stoneMesh = stones;
     this._maxStones = sPlaced;
     this.group.add(stones);
+    for (const mesh of [bushes, stones]) {
+      const matrix = mesh.instanceMatrix;
+      const offset = mesh === bushes ? -.025 : .12;
+      for (let i = 0; i < mesh.count; i++) {
+        const n = i * 16;
+        this.craters.anchor(matrix.array[n + 12], matrix.array[n + 14], y => {
+          matrix.array[n + 13] = y + offset;
+          if (mesh.visible) matrix.addUpdateRange(n, 16);
+          matrix.needsUpdate = true;
+        });
+      }
+    }
   }
 
   setFoliageDensity(level = 'high') {
+    // Hidden batches can miss partial uploads while the terrain changes.
+    for (const mesh of [this._bushMesh, this._stoneMesh]) {
+      if (mesh && !mesh.visible && level !== 'off') {
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, mesh.instanceMatrix.array.length);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
     const mult = level === 'off' ? 0 : level === 'low' ? 0.25 : level === 'medium' ? 0.6 : 1.0;
     if (this._bushMesh) {
       this._bushMesh.count = Math.round(this._maxBushes * mult);
