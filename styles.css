@@ -424,12 +424,34 @@ kbd {
 }
 
 .ground .heli-panel {
-  width: min(620px, calc(100vw - 28px));
-  background: linear-gradient(180deg, rgba(18, 22, 28, 0.88), rgba(11, 14, 19, 0.94));
-  border-color: rgba(251, 191, 36, 0.45);
+  width: min(560px, calc(100vw - 28px));
+  background: linear-gradient(180deg, rgba(16, 20, 26, 0.84), rgba(10, 13, 18, 0.92));
+  border-color: rgba(251, 191, 36, 0.48);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(254, 240, 138, 0.14);
   color: #f8fafc;
+  padding: 12px 15px 10px;
+  gap: 9px;
 }
+
+.tank-hud .heli-panel {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 9px;
+}
+
+.tank-hud .heli-panel-header {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  border-bottom: none;
+  padding-bottom: 0;
+  justify-content: center;
+}
+
+.tank-hud #heli-scope-mode { display: none; }
+.tank-hud .veh-bars-row { grid-column: 2; grid-row: 1; }
+.tank-hud .heli-weapons { grid-column: 2; grid-row: 2; }
+.tank-hud .ground-controls { grid-column: 1 / -1; grid-row: 3; }
 
 .flir-active .heli-frame { display: none; }
 .tank-only { display: none; }
@@ -460,16 +482,15 @@ kbd {
 
 .tank-compass-pill {
   align-items: center;
-  gap: 8px;
-  padding: 2px 9px 2px 5px;
-  border-radius: 8px;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(251, 191, 36, 0.3);
+  border: 1.5px solid rgba(251, 191, 36, 0.42);
   color: #fde68a;
-  font-size: 0.92em;
 }
 
-.tank-hull-svg { display: block; color: #94a3b8; }
+.tank-hull-svg { display: block; color: #cbd5e1; width: 62px; height: 62px; }
 
 .heli-telemetry {
   display: flex;
@@ -502,8 +523,23 @@ kbd {
 
 .heli-panel .heli-health,
 .heli-panel .veh-armor-bar {
-  height: 20px;
-  border-radius: 6px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.tank-hud .heli-panel .heli-health,
+.tank-hud .heli-panel .veh-armor-bar {
+  height: 30px;
+}
+
+.heli-panel .hp-text {
+  font-size: clamp(13px, 1.15vw, 15.5px);
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.tank-hud .heli-panel .hp-text {
+  font-size: clamp(14.5px, 1.25vw, 16.5px);
 }
 
 .veh-armor-bar { border-color: rgba(56, 189, 248, 0.45); }
@@ -526,13 +562,18 @@ kbd {
 }
 
 .heli-weapon-card {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 8px;
-  padding: 6px 9px 5px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  padding: 8px 11px 7px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.tank-hud .heli-weapon-card {
+  padding: 9px 12px 8px;
+  gap: 7px;
 }
 
 .heli-weapon-card.aam-card {
@@ -554,9 +595,14 @@ kbd {
 }
 
 .heli-weapon strong {
-  font-size: 1.12em;
+  font-size: 1.25em;
   color: #ffffff;
   font-variant-numeric: tabular-nums;
+}
+
+.tank-hud .heli-weapon strong {
+  font-size: 1.42em;
+  letter-spacing: 0.3px;
 }
 
 .aam-lock-tag {
@@ -571,10 +617,14 @@ kbd {
 }
 
 .veh-cd-track {
-  height: 4px;
+  height: 6px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
+}
+
+.tank-hud .veh-cd-track {
+  height: 9px;
 }
 
 .veh-cd-fill {

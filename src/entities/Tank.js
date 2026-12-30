@@ -4,6 +4,7 @@ import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
 const MIN_ELEVATION = -0.43;
 const MAX_ELEVATION = 0.33;
 const TRACK_RADIUS = 0.61;
@@ -18,6 +19,9 @@ export class TankVehicle extends BaseVehicle {
       maxHp: 480, maxArmor: 240, hitRadius: 3.0, seatCount: 3,
     });
     this.speed = 0;
+    this.turnRate = 0;
+    this.verticalVelocity = 0;
+    this.suspensionPitch = 0;
     this.trackPhase = [0, 0];
     this.driveThrottle = 0;
     this.driveSteer = 0;
@@ -34,9 +38,11 @@ export class TankVehicle extends BaseVehicle {
     this.treadSoundTimer = 0;
     this._dummy = new THREE.Object3D();
     this._normal = new THREE.Vector3();
+    this._smoothedNormal = new THREE.Vector3(0, 1, 0);
     this._inverseHull = new THREE.Quaternion();
     this._hullTilt = new THREE.Quaternion();
     this._hullYaw = new THREE.Quaternion();
+    this._pitchQuat = new THREE.Quaternion();
     this._cannonMuzzle = new THREE.Vector3();
     this._machineGunMuzzle = new THREE.Vector3();
     this._buildMesh();
@@ -323,6 +329,10 @@ export class TankVehicle extends BaseVehicle {
   respawn(terrain) {
     super.respawn(terrain);
     this.speed = 0;
+    this.turnRate = 0;
+    this.verticalVelocity = 0;
+    this.suspensionPitch = 0;
+    this._smoothedNormal.set(0, 1, 0);
     this.cannonAmmo = 32;
     this.machineGunAmmo = 200;
     this.cannonCooldown = this.machineGunCooldown = this.recoil = 0;
@@ -387,21 +397,57 @@ export class TankVehicle extends BaseVehicle {
     const hasDriver = Boolean(this.occupants[0]);
     const throttle = hasDriver ? this.driveThrottle : 0;
     const steer = hasDriver ? this.driveSteer : 0;
-    const turn = steer * (2.1 - Math.min(0.92, Math.abs(this.speed) * 0.057)) * dt;
+
+    // Rotational inertia: heavy 50-ton hull builds and carries turn momentum
+    const targetTurnRate = steer * (2.25 - Math.min(0.95, Math.abs(this.speed) * 0.068));
+    this.turnRate = damp(this.turnRate, targetTurnRate, Math.abs(steer) > 0.05 ? 11.5 : 4.8, dt);
+    const turn = this.turnRate * dt;
     this.yaw += turn;
-    const targetSpeed = this.brake ? 0 : throttle * (throttle >= 0 ? 16.5 : 8.2);
-    this.speed = damp(this.speed, targetSpeed, this.brake || !hasDriver ? 6.3 : 2.35, dt);
+
+    // Measure terrain grade along hull heading so uphills slow the tank noticeably
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+    const hHere = terrain.getHeight(this.position.x, this.position.z);
+    const hAhead = terrain.getHeight(this.position.x + fx * 2.6, this.position.z + fz * 2.6);
+    const forwardGrade = (hAhead - hHere) / 2.6;
+    const climbGrade = throttle >= 0 ? forwardGrade : -forwardGrade;
+    const slopeMult = climbGrade > 0.025
+      ? Math.max(0.45, 1 - (climbGrade - 0.025) * 1.6)
+      : climbGrade < -0.05
+        ? Math.min(1.14, 1 + (-climbGrade - 0.05) * 0.35)
+        : 1;
+
+    const prevSpeed = this.speed;
+    const targetSpeed = this.brake ? 0 : throttle * (throttle >= 0 ? 12.4 : 6.2) * slopeMult;
+    let accelRate;
+    if (this.brake) {
+      accelRate = 4.2;
+    } else if (!hasDriver) {
+      accelRate = 1.6;
+    } else if (Math.abs(throttle) < 0.05) {
+      // Heavy rolling momentum when coasting off the throttle
+      accelRate = 0.68;
+    } else if (Math.sign(throttle) !== Math.sign(this.speed) && Math.abs(this.speed) > 0.6) {
+      accelRate = 3.2;
+    } else {
+      accelRate = climbGrade > 0.05 ? 1.15 : 1.55;
+    }
+    this.speed = damp(this.speed, targetSpeed, accelRate, dt);
+    // Gravity naturally pulls a coasting tank back on uphills / accelerates downhills
+    if (!this.brake && Math.abs(throttle) < 0.05 && Math.abs(forwardGrade) > 0.04) {
+      this.speed = THREE.MathUtils.clamp(this.speed - forwardGrade * 5.2 * dt, -11, 14);
+    }
 
     const oldX = this.position.x;
     const oldZ = this.position.z;
-    const x = oldX + Math.sin(this.yaw) * this.speed * dt;
-    const z = oldZ + Math.cos(this.yaw) * this.speed * dt;
+    const x = oldX + fx * this.speed * dt;
+    const z = oldZ + fz * this.speed * dt;
     this.position.set(x, this.position.y, z);
     terrain.clampToWorld(this.position, 6);
     if (Math.abs(this.speed) >= 2.5) {
       const end = Math.sign(this.speed) * 1.55;
-      const smashed = terrain.ramCover(x + Math.sin(this.yaw) * end, this.position.y,
-        z + Math.cos(this.yaw) * end, Math.abs(this.speed), engine, this.occupants[0]);
+      const smashed = terrain.ramCover(x + fx * end, this.position.y,
+        z + fz * end, Math.abs(this.speed), engine, this.occupants[0]);
       if (smashed) this.speed *= smashed === 'heavy' ? .62 : .9;
     }
     resolveChassis(this, terrain);
@@ -416,8 +462,31 @@ export class TankVehicle extends BaseVehicle {
       this.speed *= 0.45;
     }
 
-    const floor = terrain.getHeight(this.position.x, this.position.z);
-    this.position.y = damp(this.position.y, floor + 0.05, 21, dt);
+    // Heavy torsion-bar vertical suspension + airborne cresting momentum (no rigid ground snapping!)
+    const targetY = terrain.getHeight(this.position.x, this.position.z) + 0.05;
+    let rem = dt;
+    while (rem > 1e-5) {
+      const sub = Math.min(rem, 0.025);
+      rem -= sub;
+      const gap = this.position.y - targetY;
+      if (gap > 0.14) {
+        this.verticalVelocity -= 18.0 * sub;
+        this.position.y += this.verticalVelocity * sub;
+        if (this.position.y <= targetY) {
+          this.position.y = targetY;
+          this.verticalVelocity = Math.max(0, -this.verticalVelocity * 0.08);
+        }
+      } else {
+        const springAccel = (targetY - this.position.y) * 34 - this.verticalVelocity * 8.2;
+        this.verticalVelocity += springAccel * sub;
+        this.position.y += this.verticalVelocity * sub;
+        if (this.position.y < targetY - 0.35) {
+          this.position.y = targetY - 0.35;
+          if (this.verticalVelocity < 0) this.verticalVelocity = 0;
+        }
+      }
+    }
+
     this._checkRoadkill(dt, engine, {
       minSpeed: 2.2,
       hitRadius: 3.35,
@@ -427,11 +496,21 @@ export class TankVehicle extends BaseVehicle {
     });
     const deltaX = this.position.x - oldX;
     const deltaZ = this.position.z - oldZ;
-    this.velocity.set(deltaX / dt, 0, deltaZ / dt);
+    this.velocity.set(deltaX / dt, this.verticalVelocity, deltaZ / dt);
     this.mesh.position.copy(this.position);
-    this._hullTilt.setFromUnitVectors(UP, terrain.getNormal(this.position.x, this.position.z, this._normal));
+
+    // Weighted hull suspension pitch/roll (lags terrain normal smoothly + rocks under accel/braking)
+    const rawNormal = terrain.getNormal(this.position.x, this.position.z, this._normal);
+    this._smoothedNormal.lerp(rawNormal, 1 - Math.exp(-3.4 * dt)).normalize();
+    const longAccel = (this.speed - prevSpeed) / Math.max(0.008, dt);
+    const targetDynPitch = THREE.MathUtils.clamp(-longAccel * 0.009, -0.065, 0.065);
+    this.suspensionPitch = damp(this.suspensionPitch, targetDynPitch, 5.5, dt);
+
+    this._hullTilt.setFromUnitVectors(UP, this._smoothedNormal);
     this._hullYaw.setFromAxisAngle(UP, this.yaw);
-    this.mesh.quaternion.slerp(this._hullTilt.multiply(this._hullYaw), 1 - Math.exp(-13 * dt));
+    this._pitchQuat.setFromAxisAngle(RIGHT, this.suspensionPitch);
+    this._hullTilt.multiply(this._hullYaw).multiply(this._pitchQuat);
+    this.mesh.quaternion.slerp(this._hullTilt, 1 - Math.exp(-4.6 * dt));
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
       // Metallic steel track-link clanking, sprocket rattle & diesel rumble while rolling or pivoting

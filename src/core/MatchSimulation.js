@@ -877,6 +877,19 @@ export class MatchSimulation {
         return;
       }
       this.cameraRig.applyLook(dx, dy, -0.62, 0.55);
+      // [CTRL] snaps/centers tank camera back to default forward orientation behind the hull
+      const ctrlPressed = this.input.wasPressed('ControlLeft') || this.input.wasPressed('ControlRight');
+      const ctrlHeld = this.input.isDown('ControlLeft') || this.input.isDown('ControlRight');
+      if (ctrlPressed) {
+        this.cameraRig.yaw = tank.yaw;
+        this.cameraRig.pitch = -0.09;
+      } else if (ctrlHeld && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+        let diff = tank.yaw - this.cameraRig.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.cameraRig.yaw += diff * (1 - Math.exp(-14 * dt));
+        this.cameraRig.pitch += (-0.09 - this.cameraRig.pitch) * (1 - Math.exp(-14 * dt));
+      }
       tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);

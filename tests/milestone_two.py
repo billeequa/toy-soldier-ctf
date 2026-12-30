@@ -159,9 +159,9 @@ def balance_and_large_match(page):
       const armor = hostile.armor;
       hostile.position.copy(eye).addScalar(130);
       hostile.altitudeAGL = 12;
-      const lock = vehicle => player.trackManpads(1/30, aim(vehicle), e);
+      const lock = (vehicle, fire = false) => player.trackManpads(1/30, aim(vehicle), e, fire);
       const reject = (vehicle, message) => {
-        for (let i = 0; i < 40; i++) check(!lock(vehicle) && !player.manpadsLock, message);
+        for (let i = 0; i < 40; i++) check(!lock(vehicle, true) && !player.manpadsLock, message);
       };
       reject(hostile, 'reject distant aircraft');
       hostile.position.copy(eye).addScalar(-12).add(player.position.clone().set(0, 25, 0));
@@ -169,10 +169,11 @@ def balance_and_large_match(page):
       reject(hostile, 'reject landed aircraft');
       reject(friendly, 'reject friendly aircraft');
       hostile.altitudeAGL = 12;
-      for (let i = 0; i < Math.ceil(MANPADS.lockTime * 30); i++) lock(hostile);
+      for (let i = 0; i < Math.ceil(MANPADS.lockTime * 30); i++) lock(hostile, true);
       const missile = e.projectiles.explosives.at(-1);
       check(missile?.homingTarget === hostile && hostile.armor === armor, 'guided launch without instant damage');
-      check(player.manpadsAmmo === 1 && !lock(hostile), 'missile ammo and cooldown');
+      check(player.manpadsAmmo === 1, 'first missile consumes ammo');
+      check(lock(hostile, true) && player.manpadsAmmo === 0 && !lock(hostile, true), 'second shot enters cooldown');
       for (let i = 0; i < 35; i++) e.projectiles.update(1/30, e);
       check(hostile.armor < armor, 'missile hit');
 

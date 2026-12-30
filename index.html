@@ -132,7 +132,7 @@
         <div class="controls-strip" role="tabpanel" id="controls-panel" hidden>
           <div><kbd>WASD</kbd> Move / Drive / Steer</div>
           <div><kbd>Shift</kbd> Toggle Sprint</div>
-          <div><kbd>Ctrl / C</kbd> Crouch / Slide During Sprint / Heli Down</div>
+          <div><kbd>Ctrl / C</kbd> Crouch / Slide / Heli Down / Tank Center Cam</div>
           <div><kbd>N</kbd> Thermal Goggles (Night)</div>
           <div><kbd>Space</kbd> Jump / Heli Up / Cut Chute</div>
           <div><kbd>V</kbd> Heli FLIR 1000 RPM Cam</div>
@@ -568,15 +568,14 @@
             <div class="veh-title-group">
               <strong id="heli-scope-mode">AH-1 COBRA · COCKPIT</strong>
               <span class="tank-only tank-compass-pill" aria-hidden="true">
-                <svg class="tank-hull-svg" viewBox="0 0 44 44" width="32" height="32">
-                  <rect x="12" y="7" width="20" height="30" rx="4" fill="rgba(255,255,255,0.14)" stroke="currentColor" stroke-width="1.8"/>
-                  <polygon points="22,3 17,9 27,9" fill="currentColor"/>
+                <svg class="tank-hull-svg" viewBox="0 0 44 44" width="52" height="52">
+                  <rect x="11" y="7" width="22" height="30" rx="4.5" fill="rgba(255,255,255,0.16)" stroke="#cbd5e1" stroke-width="2.2"/>
+                  <polygon points="22,2 16,9 28,9" fill="#f8fafc"/>
                   <g id="tank-turret-svg" transform="rotate(0 22 22)">
-                    <circle cx="22" cy="22" r="6.5" fill="rgba(251,191,36,0.35)" stroke="#fbbf24" stroke-width="1.8"/>
-                    <line x1="22" y1="22" x2="22" y2="3" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+                    <circle cx="22" cy="22" r="7" fill="rgba(251,191,36,0.42)" stroke="#fbbf24" stroke-width="2.2"/>
+                    <line x1="22" y1="22" x2="22" y2="2" stroke="#fde047" stroke-width="3.2" stroke-linecap="round"/>
                   </g>
                 </svg>
-                <span id="tank-telemetry">0 m/s · IDLE · EL 0°</span>
               </span>
             </div>
             <span class="air-only heli-telemetry">

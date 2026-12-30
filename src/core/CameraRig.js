@@ -172,7 +172,7 @@ export class CameraRig {
       // Keep tank camera strictly level to world horizon — never tilt or jerk with terrain slope!
       const forward = this.getForwardVector(this._forward);
       if (!this._initialized) this._smoothPivotY = tank.position.y + 3.45;
-      else this._smoothPivotY = damp(this._smoothPivotY, tank.position.y + 3.45, 10, dt);
+      else this._smoothPivotY = damp(this._smoothPivotY, tank.position.y + 3.45, 6.5, dt);
       const pivot = new THREE.Vector3(tank.position.x, this._smoothPivotY, tank.position.z);
       const flat = this._right.copy(forward).setY(0).normalize();
       this._desiredPos.copy(pivot).addScaledVector(flat, -7.9).addScaledVector(this._up, 2.9);

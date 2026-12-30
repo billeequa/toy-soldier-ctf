@@ -377,13 +377,13 @@ export class HUD {
     if (inHeli || groundPanel) {
       const v = player.vehicle;
       this.elHeliHullFill.style.width = Math.max(0, v.hp / v.maxHp * 100) + '%';
-      this.elHeliHullText.textContent = (inTank ? 'HULL ' : inHeli ? 'HULL ' : 'TRUCK ') + Math.ceil(v.hp) + '/' + v.maxHp;
+      this.elHeliHullText.textContent = (inTank ? 'HULL ' : inHeli ? 'HULL ' : 'TRUCK ') + Math.ceil(v.hp);
       if (this.elHeliArmorFill && this.elHeliArmorText) {
         const armorPct = v.maxArmor > 0 ? Math.max(0, (v.armor / v.maxArmor) * 100) : 0;
         this.elHeliArmorFill.style.width = `${armorPct}%`;
-        this.elHeliArmorText.textContent = `ARMOR ${Math.ceil(v.armor)}/${v.maxArmor}`;
+        this.elHeliArmorText.textContent = `ARMOR ${Math.ceil(v.armor)}`;
       }
-      this.elPrimary.textContent = inHeli ? 'M134 Minigun' : inTank ? '105mm Cannon' : 'Mounted MG';
+      this.elPrimary.textContent = inHeli ? 'M134 Minigun' : inTank ? '105mm' : 'Mounted MG';
       if (groundPanel) this._updateGroundPanel(v, inTank);
     }
     this.elHeliHud.classList.toggle('flir-active', heliScoped);
@@ -591,14 +591,14 @@ export class HUD {
 
   _updateGroundPanel(v, tank) {
     this.elGroundControls.textContent = tank
-      ? '[WASD] Drive   ·   [SPACE] Brake   ·   [F] Seat   ·   [E] Exit'
-      : '[RMB] Zoom   ·   [F] Seat   ·   [E] Exit';
+      ? '[CTRL] Center Cam · [SPACE] Brake · [E] Exit'
+      : '[RMB] Zoom · [F] Seat · [E] Exit';
     const belt = v.machineGunAmmo ? String(v.machineGunAmmo) : 'Reload ' + v.machineGunCooldown.toFixed(1) + 's';
     this.elHeliMinigunAmmo.textContent = tank
       ? (v.cannonCooldown > 0 ? `${v.cannonAmmo} · ${v.cannonCooldown.toFixed(1)}s` : `${v.cannonAmmo} READY`)
       : belt;
     this.elHeliStore.parentElement.hidden = false;
-    this.elHeliStore.textContent = 'Coax MG';
+    this.elHeliStore.textContent = 'MG';
     this.elHeliStoreAmmo.textContent = belt;
 
     if (this.elPrimaryBar) {
@@ -615,22 +615,14 @@ export class HUD {
     }
 
     if (tank) {
-      const crew = v.occupants.filter(Boolean).length;
-      this.elHeliScopeMode.textContent = `M60 PATTON · CREW ${crew}/${v.occupants.length}`;
+      this.elHeliScopeMode.textContent = 'M60 PATTON';
       if (this.elTankTurretSvg) {
         let rel = v.turretYaw - v.yaw;
         rel = Math.atan2(Math.sin(rel), Math.cos(rel));
         this.elTankTurretSvg.setAttribute('transform', `rotate(${Math.round((-rel * 180) / Math.PI)} 22 22)`);
       }
-      if (this.elTankTelemetry) {
-        const kmh = Math.round(Math.abs(v.speed) * 3.6);
-        const gear = v.brake ? 'BRK' : v.speed > 0.6 ? 'FWD' : v.speed < -0.6 ? 'REV' : 'IDLE';
-        const elev = Math.round((v.gunPitch * 180) / Math.PI);
-        const elevStr = elev >= 0 ? `+${elev}°` : `${elev}°`;
-        this.elTankTelemetry.textContent = `${kmh} km/h · ${gear} · EL ${elevStr}`;
-      }
     } else {
-      this.elHeliScopeMode.textContent = 'TECHNICAL · MOUNTED .50 MG';
+      this.elHeliScopeMode.textContent = 'TECHNICAL · .50 MG';
     }
   }
 

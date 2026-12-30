@@ -1235,3 +1235,37 @@ test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, le
   const cd = sim.fleet.getPadCooldowns().find(entry => entry.key === 'red_tank');
   assert.ok(cd && cd.remaining > 0);
 });
+
+test('tank has coasting momentum, slower uphill climb, suspension lag, and Ctrl camera recenter', t => {
+  const sim = newMatch(t);
+  sim.bots = [];
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  tank.addOccupant(sim.player);
+
+  // Build up flat speed then release throttle: tank should carry momentum instead of stopping instantly
+  for (let i = 0; i < 60; i++) {
+    tank.setDriveInput(1, 0, false);
+    tank.update(DT, sim.terrain, sim);
+  }
+  const cruiseSpeed = tank.speed;
+  assert.ok(cruiseSpeed > 6 && cruiseSpeed <= 12.6);
+  for (let i = 0; i < 15; i++) {
+    tank.setDriveInput(0, 0, false);
+    tank.update(DT, sim.terrain, sim);
+  }
+  assert.ok(tank.speed > cruiseSpeed * 0.55);
+
+  // Vertical suspension does not snap instantly when ground drops below the hull
+  const dropStartY = tank.position.y + 1.2;
+  tank.position.y = dropStartY;
+  tank.verticalVelocity = 0;
+  tank.update(DT, sim.terrain, sim);
+  assert.ok(tank.position.y > dropStartY - 0.15);
+
+  // Ctrl while driving tank snaps camera orientation back to default hull forward
+  sim.cameraRig.yaw = tank.yaw + 1.4;
+  sim.cameraRig.pitch = 0.35;
+  advance(sim, 1, { keys: ['ControlLeft'] });
+  assert.ok(Math.abs(sim.cameraRig.yaw - tank.yaw) < 0.02);
+  assert.ok(Math.abs(sim.cameraRig.pitch - (-0.09)) < 0.02);
+});
