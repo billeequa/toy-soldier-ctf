@@ -30,6 +30,22 @@ export class CraterField {
     this.anchors.get(key).push({ x, z, move });
   }
 
+  // Sweep the hull along the intended route. A tank already on a rim
+  // must still be able to move out after a blast under its tracks.
+  blocksTank(from, x, z) {
+    const dx = x - from.x, dz = z - from.z;
+    const lengthSq = dx * dx + dz * dz;
+    if (!lengthSq) return false;
+    for (const [cx, cz, radius] of this.entries) {
+      const u = cx / 100 - from.x, v = cz / 100 - from.z;
+      const dot = u * dx + v * dz;
+      if (dot <= 0) continue;
+      const fraction = Math.min(1, dot / lengthSq);
+      if ((u - dx * fraction) ** 2 + (v - dz * fraction) ** 2 < (radius * .008 + 2.1) ** 2) return true;
+    }
+    return false;
+  }
+
   dig(pos, blast) {
     const t = this.terrain;
     const altitude = Math.max(0, pos.y - t.getHeight(pos.x, pos.z));

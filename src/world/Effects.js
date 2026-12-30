@@ -30,6 +30,16 @@ export class EffectsManager {
   constructor(scene) {
     this.scene = scene;
     this.bodies = new FallenSoldiers(scene);
+    // One fixed pool for tread impressions, impact scars and blast soot.
+    this.scars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x241b12, transparent: true, opacity: .58,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }), 768);
+    this.scars.count = this.scarCursor = 0;
+    this.scars.frustumCulled = false;
+    this.stamp = new THREE.Object3D();
+    this.stampNormal = new THREE.Vector3();
+    this.trails = new WeakMap();
+    scene.add(this.scars);
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
 
@@ -189,6 +199,8 @@ export class EffectsManager {
 
   clear() {
     this.bodies.clear();
+    this.scars.count = this.scarCursor = 0;
+    this.trails = new WeakMap();
     this._tracerLife.fill(0);
     this._tracerPositions.fill(0);
     this._tracerLines.geometry.attributes.position.needsUpdate = true;
@@ -211,6 +223,7 @@ export class EffectsManager {
   setQuality(quality) {
     if (this._quality === quality) return;
     this._quality = quality;
+    this.scars.visible = quality !== 'off';
     this._puffCursor = 0;
     if (quality === 'off') {
       for (const puff of this._puffs) puff.life = 0;
@@ -220,6 +233,7 @@ export class EffectsManager {
   }
 
   setAtmosphere(terrain) {
+    this.terrain = terrain;
     this._air = AIR[terrain.mapDef.groundStyle] ?? AIR.loam;
     const atmo = terrain.atmosphere;
     this._weatherKind = atmo?.weatherKind ?? 'rain';
@@ -350,11 +364,78 @@ export class EffectsManager {
     }
   }
 
+  _scar(x, z, yaw, width, length) {
+    const t = this.terrain;
+    if (!t?.getNormal || this._quality === 'off') return;
+    const y = t.getHeight(x, z);
+    if (y <= (t.getWaterLevel() ?? -Infinity)) return;
+    const obj = this.stamp;
+    obj.position.set(x, y + .024, z);
+    obj.quaternion.setFromUnitVectors(UP, t.getNormal(x, z, this.stampNormal));
+    obj.rotateY(yaw);
+    obj.scale.set(width, 1, length);
+    obj.updateMatrix();
+    const pool = this.scars;
+    pool.setMatrixAt(this.scarCursor, obj.matrix);
+    pool.count = Math.min(pool.instanceMatrix.count, pool.count + 1);
+    this.scarCursor = (this.scarCursor + 1) % pool.instanceMatrix.count;
+    pool.instanceMatrix.needsUpdate = true;
+  }
+
+  updateTankTrails(dt, vehicles) {
+    if (this._quality === 'off') return;
+    const rev = this.terrain.craters.revision;
+    if (rev !== this.scarRevision) {
+      this.scarRevision = rev;
+      const buffer = this.scars.instanceMatrix;
+      for (let i = 0; i < this.scars.count; i++) {
+        const n = i * 16;
+        const y = this.terrain.getHeight(buffer.array[n + 12], buffer.array[n + 14]);
+        if (Math.abs(y - buffer.array[n + 13]) > .10) buffer.array[n + 13] = y - 2;
+      }
+      buffer.needsUpdate = true;
+    }
+    for (const v of vehicles) {
+      if (v.type !== 'tank' || !v.alive) continue;
+      const p = v.mesh.position;
+      let state = this.trails.get(v);
+      if (!state) this.trails.set(v, state = { x: p.x, z: p.z, exhaust: 0 });
+      const sin = Math.sin(v.yaw), cos = Math.cos(v.yaw);
+      if (Math.hypot(p.x - state.x, p.z - state.z) >= .78) {
+        state.x = p.x;
+        state.z = p.z;
+        for (const side of [-1.82, 1.82]) {
+          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .62, .71);
+        }
+      }
+      state.exhaust -= dt;
+      if (v.speed > .5 && state.exhaust <= 0 && this.eye.distanceToSquared(p) < 140 ** 2) {
+        state.exhaust = .13;
+        this._spawnPuff({ x: p.x - sin * 3.25, y: p.y + 1.1, z: p.z - cos * 3.25 },
+          0x363432, 1.18, 1.4, .48, 1.2, .6);
+      }
+    }
+  }
+
+  _wreckCloud(pos, dusty) {
+    if (this._quality === 'off') return;
+    const count = this._quality === 'full' ? 15 : 6;
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.4, r = Math.sqrt(i / count) * (dusty ? 6 : 3.4);
+      const smoke = !dusty || i % 3 === 0;
+      this._spawnPuff({ x: pos.x + Math.sin(angle) * r, z: pos.z + Math.cos(angle) * r,
+        y: pos.y + (smoke ? i * .22 : 0) }, smoke ? 0x25282b : this._air.dust,
+        6 + Math.random() * 6, smoke ? 5.8 : 3, .68, smoke ? 2.8 : .8, 1.65);
+    }
+  }
+
   spawnSurfaceEffect(pos, surface, bullet = false) {
+    if (surface === 'crash') return this._wreckCloud(pos, true);
     if (bullet) {
       const distanceSq = this.eye?.distanceToSquared(pos) ?? 0;
       if (this._quality === 'off' || distanceSq > 145 ** 2) return;
       if (distanceSq < 65 ** 2) {
+        this._scar(pos.x, pos.z, Math.random() * 6.28, .14, .18);
         const count = this._quality === 'full' ? 5 : 2;
         for (let i = 0; i < count; i++) {
           const speed = 2 + Math.random() * 3.6;
@@ -473,7 +554,14 @@ export class EffectsManager {
     if (this._particleMesh.instanceColor) this._particleMesh.instanceColor.needsUpdate = true;
   }
 
-  spawnExplosion(pos, radius = 7, color = 0xff7b29) {
+  spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
+    if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank');
+    if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < radius * .45) {
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4, r = radius * (.04 + Math.random() * .23);
+        this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, .32, .35 + Math.random() * .75);
+      }
+    }
     const isFlak = color === 0x334155;
     // Stage 1: blinding hot inner core flash
     const core = this._flashes[this._flashCursor];

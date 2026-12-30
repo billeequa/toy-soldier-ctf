@@ -140,7 +140,12 @@ export class BotAI {
       if (s.vehicle.type === 'aa_truck') return this._updateInAATruck(dt, engine);
       if (s.vehicle.type === 'gunboat') return this._updateInGunboat(dt, engine);
       if (s.vehicle.type === 'jeep') return this._updateInJeep(dt, engine);
-      if (s.vehicle.type === 'tank') return this._updateInTank(dt, engine);
+      if (s.vehicle.type === 'tank') {
+        if (s.seatIndex === 0) return this._updateInTank(dt, engine);
+        if (!s.vehicle.occupants[0]) s.vehicle.switchSeat(s);
+        else if (this.targetEnemy?.alive && Math.abs(s.vehicle.speed) < 3) s.vehicle.removeOccupant(s);
+        return s.update(dt, {}, engine.terrain, engine);
+      }
     }
 
     // Parachuting down safely
@@ -462,7 +467,7 @@ export class BotAI {
         const pz = tank.position.z + Math.cos(look) * probeDist;
         const floor = engine.terrain.getHeight(px, pz);
         const probe = new THREE.Vector3(px, floor + 0.9, pz);
-        if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.65) || vehicleBlocked(px, pz)) continue;
+        if (engine.terrain.craters.blocksTank(tank.position, px, pz) || floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.65) || vehicleBlocked(px, pz)) continue;
         const delta = Math.atan2(Math.sin(look - tank.yaw), Math.cos(look - tank.yaw));
         steer = THREE.MathUtils.clamp(delta * 2.1, -1, 1);
         throttle = Math.abs(delta) < 1.15 ? Math.min(1.0, Math.max(0.55, distance / 12)) : 0.2;
@@ -475,7 +480,11 @@ export class BotAI {
         steer = sgn;
       }
     }
-    tank.setDriveInput(throttle, steer, hold ? !throttle : distance <= 12);
+    const probe = Math.sign(throttle || tank.speed) * (3.6 + Math.abs(tank.speed) * .25);
+    const avoid = engine.terrain.craters.blocksTank(tank.position, tank.position.x + Math.sin(tank.yaw) * probe,
+      tank.position.z + Math.cos(tank.yaw) * probe);
+    if (avoid && !steer) steer = side;
+    tank.setDriveInput(avoid ? 0 : throttle, steer, avoid || (hold ? !throttle : distance <= 12));
 
     const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
       ? enemyTank.occupants[0]
@@ -521,7 +530,7 @@ export class BotAI {
     const conquest = engine.selectedModeId === 'conquest';
     if (s.team === 'red' && engine.teamSize >= 3 && s.id === engine.teamSize + 2) {
       const tank = engine.vehicles.find((vehicle) =>
-        vehicle.type === 'tank' && vehicle.team === s.team && vehicle.alive && vehicle.hasOpenSeat() &&
+        vehicle.type === 'tank' && vehicle.team === s.team && vehicle.alive && !vehicle.occupants[0] &&
         s.position.distanceTo(vehicle.position) < 48
       );
       if (tank) return { veh: tank, preferDriver: true };
@@ -536,6 +545,10 @@ export class BotAI {
     for (const v of engine.vehicles) {
       if (!v.alive || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
 
+      if (v.type === 'tank' && v.occupants[0]?.team === s.team && v.hasOpenRearSeat() &&
+          Math.abs(v.speed) < 5 && s.position.distanceTo(v.position) < 10 && !this.targetEnemy?.alive) {
+        return { veh: v, preferDriver: false };
+      }
       // Priority 1: Player is in the back of a Jeep or Gunboat waiting for a driver!
       if (v.type === 'jeep' || v.type === 'gunboat') {
         const playerGunner = v.occupants.some((o, idx) => idx > 0 && o && o.isPlayer && o.team === s.team);

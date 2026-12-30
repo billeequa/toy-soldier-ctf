@@ -68,7 +68,7 @@ export class Soldier {
     this.manpadsRaised = false;
     this.manpadsLock = 0;
     this.manpadsTarget = null;
-    this.manpadsFired = false;
+    this.manpadsPair = 0;
     this.activeDrone = null;
     this.fireCooldown = 0;
     this.fireBuffer = 0;
@@ -408,7 +408,7 @@ export class Soldier {
       this.jumpBuffer = this.groundGrace = 0;
       this.vehicle.positionSeatOccupant(this);
       this.moveRatio = 0;
-      const enclosed = this.vehicle.type === 'tank' || (this.isPlayer && this.vehicle.type === 'helicopter');
+      const enclosed = (this.vehicle.type === 'tank' && this.seatIndex === 0) || (this.isPlayer && this.vehicle.type === 'helicopter');
       const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
       this.rig.root.visible = !enclosed && !hideForScope;
       if (this.rig.head) this.rig.head.visible = true;
@@ -778,43 +778,45 @@ export class Soldier {
   lowerManpads() {
     this.manpadsTarget = null;
     this.manpadsLock = 0;
-    this.manpadsFired = false;
     this.setLauncherRaised(false);
   }
 
-  trackManpads(dt, direction, engine) {
+  trackManpads(dt, direction, engine, fire = false) {
     if (!this.alive || this.parachuting || this.vehicle || this.activeDrone ||
-        !this.manpadsAmmo || this.manpadsCooldown > 0 || this.manpadsFired) return false;
+        !this.manpadsAmmo || this.manpadsCooldown > 0) return false;
     this.setLauncherRaised(true);
     const origin = this.getEyeWorldPosition();
     let target = null, best = 0.992;
-    for (const vehicle of engine.vehicles) {
-      if (!vehicle.alive || vehicle.type !== 'helicopter' || vehicle.altitudeAGL < 5 ||
-          (vehicle.occupants[0]?.team ?? vehicle.team) === this.team) continue;
-      const delta = vehicle.getCenter().sub(origin);
+    const consider = (candidate, center) => {
+      const delta = center.sub(origin);
       const distance = delta.length();
-      if (distance < 1 || distance > MANPADS.range) continue;
+      if (distance < 1 || distance > MANPADS.range) return;
       const aim = delta.divideScalar(distance).dot(direction);
-      if (aim <= best || engine.terrain.traceCover(origin, delta, distance)) continue;
-      let clear = true;
-      for (let along = 2; along < distance; along += 2) {
-        if (origin.y + delta.y * along < engine.terrain.getHeight(origin.x + delta.x * along, origin.z + delta.z * along)) {
-          clear = false;
-          break;
-        }
+      if (aim <= best || engine.terrain.traceCover(origin, delta, distance)) return;
+      target = candidate;
+      best = aim;
+    };
+    for (const v of engine.vehicles) {
+      if (v.alive && v.type === 'helicopter' && v.altitudeAGL >= 5 &&
+          (v.occupants[0]?.team ?? v.team) !== this.team) consider(v, v.getCenter());
+    }
+    for (const d of engine.drones.drones) {
+      if (d.alive && d.team !== this.team && (d.kind === 'hex_fpv' || d.kind === 'delta_kamikaze')) {
+        consider(d, d.position.clone());
       }
-      if (clear) { target = vehicle; best = aim; }
     }
     if (target !== this.manpadsTarget) this.manpadsLock = 0;
     this.manpadsTarget = target;
     if (!target) return false;
     this.manpadsLock = Math.min(1, this.manpadsLock + dt / MANPADS.lockTime);
-    target.isBeingLocked = true;
-    target.samLockProgress = Math.max(target.samLockProgress, this.manpadsLock);
-    target.samLockRemaining = Math.min(target.samLockRemaining || Infinity, MANPADS.lockTime * (1 - this.manpadsLock));
-    if (this.manpadsLock < 1) return false;
+    if (target.type === 'helicopter') {
+      target.isBeingLocked = true;
+      target.samLockProgress = Math.max(target.samLockProgress, this.manpadsLock);
+      target.samLockRemaining = Math.min(target.samLockRemaining || Infinity, MANPADS.lockTime * (1 - this.manpadsLock));
+    }
+    if (!fire || this.manpadsLock < 1) return false;
 
-    const dir = target.getCenter().sub(origin).normalize();
+    const dir = (target.getCenter?.() ?? target.position.clone()).sub(origin).normalize();
     engine.projectiles.spawnExplosive({
       origin: origin.addScaledVector(dir, 1.05), velocity: dir.multiplyScalar(32),
       acceleration: 75, maxSpeed: 126, turnRate: 4, homingTarget: target,
@@ -823,9 +825,11 @@ export class Soldier {
       explodeOnImpact: true, gravity: 0,
     });
     this.manpadsAmmo--;
-    this.manpadsCooldown = MANPADS.cooldown;
-    this.lowerManpads();
-    this.manpadsFired = true;
+    if (++this.manpadsPair === 2 || !this.manpadsAmmo) {
+      this.manpadsPair = 0;
+      this.manpadsCooldown = MANPADS.cooldown;
+      this.lowerManpads();
+    }
     engine.sound.playShot('rocket', 0.42);
     engine.cameraRig.addShotRecoil(0.035);
     engine.hud.showBanner('MANPADS · MISSILE AWAY', 1.2);
@@ -850,8 +854,8 @@ export class Soldier {
   }
 
   takeDamage(amount, attacker, weaponName, knockback, engine, impactPos = null, isHeadshot = false) {
-    // Crew riding inside an enclosed armored M60 Patton tank take ZERO personal damage!
-    if (!this.alive || this.vehicle?.type === 'tank') return;
+    // Only the driver is protected by the hull. Rear riders are exposed.
+    if (!this.alive || (this.vehicle?.type === 'tank' && this.seatIndex === 0)) return;
 
     let incoming = amount;
     // Eliminate unfair 1-shot bot deaths against the player so firefights are readable & tactical!

@@ -1372,7 +1372,8 @@ kbd {
 }
 
 /* Shop Modal */
-#shop-overlay { align-items: flex-start; padding-top: 4vh; }
+#shop-overlay { align-items: center; }
+#shop-overlay .shop-card { height: min(650px, 78vh); }
 .shop-card {
   width: min(820px, 94vw);
   max-height: 88vh;
@@ -2118,3 +2119,28 @@ tr.is-player {
   .shop-section { padding: 10px; }
   .shop-balance { font-size: 14px; gap: 6px; }
 }
+
+/* Shared phosphor readout in the cockpit and thermal sight. */
+#heli-hud:not(.ground) .heli-panel {
+  width: min(520px, calc(100vw - 24px));
+  background: none;
+  border: 0;
+  padding: 0;
+  gap: 4px;
+  color: #86ff98;
+  font: 700 clamp(12px, 1.1vw, 16px)/1.2 Consolas, monospace;
+  text-shadow: 0 1px 2px #001b08, 0 0 4px #02170b, 0 0 8px #45ff6c80;
+}
+#heli-hud:not(.ground) .heli-panel :is(span, strong, kbd, .heli-status) {
+  color: inherit;
+  border: none;
+  background: none;
+  padding: 0;
+}
+#heli-hud:not(.ground) .heli-weapon { background: none; padding: 0; justify-content: center; gap: 8px; }
+#heli-hud:not(.ground) .heli-panel-header { justify-content: space-around; }
+#heli-hud:not(.ground) .heli-store-slots .active { text-decoration: underline; }
+#heli-hud:not(.ground) .heli-health { background: #04291485; border: 1px solid #72fa94; }
+#heli-hud:not(.ground) .heli-health .hp-bar-fill { background: #217e438f; }
+#heli-scope .hs-corner, #heli-scope .flir-scanlines { display: none; }
+#heli-hud:not(.ground) .heli-frame { border: 0; box-shadow: none; }

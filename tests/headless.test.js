@@ -601,7 +601,7 @@ test('MANPADS needs continuous aim, launches a physical missile and reacts to fl
   const eye = p.getEyeWorldPosition();
   heli.position.copy(eye).add(eye.clone().set(0, 40, 21));
   const aim = heli.getCenter().sub(eye).normalize();
-  const track = () => p.trackManpads(DT, aim, sim);
+  const track = () => p.trackManpads(DT, aim, sim, true);
   heli.altitudeAGL = 0;
   for (let i = 0; i < 40; i++) assert.equal(track(), false);
   heli.altitudeAGL = 40;
@@ -865,4 +865,140 @@ test('bot tanks hold a firing position and back off at close range', t => {
   enemy.position.z -= 40;
   bot._updateInTank(DT, sim);
   assert.ok(tank.driveThrottle < 0);
+});
+
+test('auto-lock waits for a click and preserves a heavy drone lock for two shots', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  p.manpadsAmmo = 2;
+  p.equippedGearId = 'manpads';
+  const other = sim.soldiers.find(s => s.team !== p.team);
+  const d = sim.drones.launchDrone(other, 0, 0, false, true);
+  const eye = p.getEyeWorldPosition();
+  d.position.copy(eye).add(new THREE.Vector3(0, 45, 18));
+  const aim = d.position.clone().sub(eye).normalize();
+  for (let i = 0; i < 40; i++) p.trackManpads(DT, aim, sim);
+  assert.equal(p.manpadsLock, 1);
+  assert.equal(p.manpadsAmmo, 2);
+  assert.ok(p.trackManpads(DT, aim, sim, true));
+  assert.ok(p.trackManpads(DT, aim, sim, true));
+  assert.equal(sim.projectiles.explosives.filter(e => e.homingTarget === d).length, 2);
+  assert.ok(p.manpadsCooldown > 0);
+  let amount;
+  sim.hud.spawnDamageNumber = (_, n) => { amount = n; };
+  sim.drones.damageDrone(d, 15, p, 'Rifle', sim);
+  assert.equal(amount, 15);
+});
+
+test('player takes over a bot tank and both rear seats are exposed', t => {
+  const sim = newMatch(t, { teamSize: 4 });
+  const p = sim.player;
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === p.team);
+  const allies = sim.soldiers.filter(s => s.team === p.team && s !== p);
+  for (const a of allies) assert.ok(tank.addOccupant(a));
+  p.spawnAt(tank.position.clone());
+  assert.equal(sim.findNearestEnterableVehicle(p), tank);
+  assert.ok(tank.addOccupant(p));
+  assert.equal(tank.occupants[0], p);
+  assert.equal(allies[0].vehicle, null);
+  for (const s of allies.slice(1)) {
+    s.update(DT, {}, sim.terrain, sim);
+    assert.ok(s.rig.root.visible);
+    assert.ok(tank.mesh.worldToLocal(s.position.clone()).z < -2);
+  }
+  assert.ok(allies[1].position.distanceTo(allies[2].position) > 2);
+  const center = tank.position.clone().set(20, sim.terrain.getHeight(20, 20), 20);
+  sim.terrain.craters.dig(center, 10);
+  const origin = center.clone();
+  origin.z -= 8;
+  assert.ok(sim.terrain.craters.blocksTank(origin, 20, 19));
+  assert.ok(!sim.terrain.craters.blocksTank(origin, 20, 5));
+});
+
+test('pilot death triggers a spinning descent, impact damage and a single dust burst', t => {
+  const sim = newMatch(t);
+  const h = sim.vehicles.find(v => v.type === 'helicopter');
+  const p = sim.player;
+  h.addOccupant(p);
+  h.position.set(20, sim.terrain.getHeight(20, 20) + 34, 20);
+  h.altitudeAGL = 34;
+  const hp = h.hp + h.armor, yaw = h.yaw;
+  let clouds = 0;
+  sim.effects.spawnSurfaceEffect = (_, kind) => { if (kind === 'crash') clouds++; };
+  p.die(null, 'Crash test', sim);
+  assert.ok(h.uncontrolled);
+  for (let i = 0; i < 120 && h.alive; i++) h.update(DT, sim.terrain, sim);
+  assert.ok(!h.uncontrolled && h.yaw !== yaw);
+  assert.ok(h.hp + h.armor < hp);
+  assert.equal(clouds, 1);
+});
+
+test('fallen models recycle the oldest body across both teams', t => {
+  const sim = newMatch(t);
+  const bodies = new FallenSoldiers(sim.scene);
+  for (let i = 0; i < 220; i++) bodies.add(sim.player.position, i, i % 3 ? 'red' : 'blue', sim.terrain);
+  assert.equal(bodies.batches.reduce((n, b) => n + b.count, 0), 100);
+  assert.equal(bodies.batches.length, 2);
+  bodies.clear();
+});
+
+test('drone look eases in and a direct fixed wing hit destroys an armored tank', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const d = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields[p.team]);
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team !== p.team);
+  const yaw = d.yaw;
+  sim.drones.applyPlayerLook(d, 100, 0);
+  assert.equal(d.yaw, yaw);
+  sim.drones.update(DT, sim);
+  assert.ok(d.yaw < yaw && d.yaw > yaw - .08);
+  d.position.copy(tank.getCenter());
+  sim.drones.detonateDrone(d, sim);
+  assert.ok(!tank.alive);
+});
+
+test('Y equips the launcher and two distinct clicks fire at a fixed wing without holding aim', t => {
+  const sim = newMatch(t);
+  sim.bots = [];
+  const p = sim.player;
+  p.manpadsAmmo = 2;
+  const enemy = sim.soldiers.find(s => s.team !== p.team);
+  const drone = sim.drones.launchDeltaKamikaze(enemy, sim.terrain.airfields[enemy.team]);
+  sim.cameraRig.yaw = 0;
+  sim.cameraRig.pitch = .65;
+  drone.position.copy(p.getEyeWorldPosition()).addScaledVector(sim.cameraRig.getForwardVector(), 80);
+  drone.yaw = 0;
+  drone.pitch = .65;
+  drone.velocity.set(0, 0, 0);
+  advance(sim, 1, { keys: ['KeyY'] });
+  advance(sim, 38);
+  assert.equal(p.manpadsTarget, drone);
+  assert.equal(p.manpadsLock, 1);
+  assert.equal(p.manpadsAmmo, 2);
+  advance(sim, 2, { buttons: [0] });
+  assert.equal(p.manpadsAmmo, 1);
+  advance(sim, 1);
+  advance(sim, 1, { buttons: [0] });
+  assert.equal(p.manpadsAmmo, 0);
+});
+
+test('minigun converges on a close drone under the reticle in both camera modes', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === p.team);
+  heli.addOccupant(p);
+  heli.position.set(20, 62, 20);
+  heli.mesh.position.copy(heli.position);
+  heli.mesh.quaternion.identity();
+  const enemy = sim.soldiers.find(s => s.team !== p.team);
+  const drone = sim.drones.launchDrone(enemy, 0, 0);
+  drone.position.set(24, 61, 43);
+  for (const mode of ['free', 'hover']) {
+    heli.flightState = mode;
+    sim.camera.position.set(20, mode === 'hover' ? 60 : 64, 21);
+    sim.camera.lookAt(drone.position);
+    const hp = drone.hp;
+    heli.fireMinigun(.07, sim);
+    assert.ok(drone.hp < hp);
+  }
 });

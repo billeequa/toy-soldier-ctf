@@ -247,9 +247,8 @@ export class DroneManager {
   applyPlayerLook(drone, dx, dy, lookMult = 1.0) {
     if (!drone || !drone.alive) return;
     const sens = (drone.kind === 'delta_kamikaze' ? 0.0018 : 0.0022) * lookMult;
-    drone.yaw -= dx * sens;
-    drone.pitch -= dy * sens;
-    drone.pitch = Math.max(-1.25, Math.min(1.15, drone.pitch));
+    drone.lookX = (drone.lookX || 0) - dx * sens * .82;
+    drone.lookY = (drone.lookY || 0) - dy * sens * .82;
   }
 
   getForward(drone, out = new THREE.Vector3()) {
@@ -265,8 +264,10 @@ export class DroneManager {
     if (!drone || !drone.alive) return;
     drone.hp -= amount;
     if (attacker && attacker.isPlayer) {
-      engine.sound.playHit(drone.hp <= 0, false);
-      engine.hud.showHitmarker('hp');
+      engine.reportDamageFeedback(drone, attacker, {
+        amount: amount + Math.min(0, drone.hp), remaining: amount,
+        impactPos: drone.position.clone(), willDie: drone.hp <= 0,
+      });
     }
     if (drone.hp <= 0) {
       this._destroyDrone(drone, engine, false, attacker, weaponName);
@@ -314,7 +315,7 @@ export class DroneManager {
       engine.terrain.damageObstaclesInRadius(drone.position, blastRadius, blastDamage, engine, drone.operator);
 
       for (const s of engine.soldiers) {
-        if (!s.alive || s.vehicle?.type === 'tank') continue;
+        if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
         const isSelf = s === drone.operator;
         if (!isSelf && s.team === drone.team) continue;
         const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
@@ -335,8 +336,8 @@ export class DroneManager {
         if (dist <= blastRadius + v.hitRadius) {
           if (engine.terrain.structureBetween(drone.position, center)) continue;
           const falloff = Math.max(0.35, 1 - dist / (blastRadius + v.hitRadius));
-          const direct = hex && dist <= v.hitRadius + drone.hitRadius * 0.7;
-          const damage = direct ? 610 : vehDamage * blastDamageFactor(falloff);
+          const direct = (hex || isDelta) && dist <= v.hitRadius + drone.hitRadius * 0.7;
+          const damage = direct ? (isDelta ? 720 : 610) : vehDamage * blastDamageFactor(falloff);
           v.takeDamage(damage, drone.operator, label, engine, true, isDelta || direct);
         }
       }
@@ -390,7 +391,19 @@ export class DroneManager {
       }
 
       const fixedWing = d.kind === 'delta_kamikaze';
-      if (fixedWing) d.yaw -= d.inputStrafe * 1.25 * dt;
+      if (!d.isBotControlled) {
+        const blend = -Math.expm1(-dt * (fixedWing ? 9 : 13));
+        const dx = (d.lookX || 0) * blend, dy = (d.lookY || 0) * blend;
+        d.lookX = (d.lookX || 0) - dx;
+        d.lookY = (d.lookY || 0) - dy;
+        d.yaw += dx;
+        d.pitch = THREE.MathUtils.clamp(d.pitch + dy, -1.25, 1.15);
+        const rate = fixedWing ? 5 : d.kind === 'hex_fpv' ? 8 : 11;
+        d.inputForward = d.forwardBlend = damp(d.forwardBlend || 0, d.inputForward, rate, dt);
+        d.inputStrafe = d.strafeBlend = damp(d.strafeBlend || 0, d.inputStrafe, rate, dt);
+        d.inputLift = d.liftBlend = damp(d.liftBlend || 0, d.inputLift, rate, dt);
+      }
+      if (fixedWing) d.yaw -= d.inputStrafe * 1.05 * dt;
       const yawDelta = d.yaw - d.previousYaw;
       const yawRate = Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)) / dt;
       d.previousYaw = d.yaw;
@@ -404,7 +417,7 @@ export class DroneManager {
         // Fixed-wing pusher-prop kamikaze drone: slower, controllable, shootable flight with throttle & bank!
         const targetSpeed = d.isBotControlled
           ? 25
-          : (d.inputForward > 0.1 ? 37 : d.inputForward < -0.1 ? 18 : 28);
+          : 28 + d.inputForward * (d.inputForward > 0 ? 9 : 10);
         d.speed = damp(d.speed, targetSpeed, 3.0, dt);
         const desiredVx = fwd.x * d.speed;
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5;

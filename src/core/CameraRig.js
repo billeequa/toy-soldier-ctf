@@ -169,7 +169,7 @@ export class CameraRig {
       this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 5), 12, dt);
       this.camera.updateProjectionMatrix();
 
-      const forward = tank.getAimDirection(this._forward);
+      const forward = player.seatIndex > 0 ? this.getForwardVector(this._forward) : tank.getAimDirection(this._forward);
       const pivot = tank.position.clone();
       pivot.y += 3.45;
       const flat = this._right.copy(forward).setY(0).normalize();

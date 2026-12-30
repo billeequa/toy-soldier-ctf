@@ -13,7 +13,7 @@ export class TankVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
     super({
       id, type: 'tank', team, spawnPos, spawnYaw, scene,
-      maxHp: 435, maxArmor: 240, hitRadius: 3.0, seatCount: 1,
+      maxHp: 435, maxArmor: 240, hitRadius: 3.0, seatCount: 3,
     });
     this.speed = 0;
     this.trackPhase = [0, 0];
@@ -241,7 +241,34 @@ export class TankVehicle extends BaseVehicle {
     return out.set(Math.sin(this.turretYaw) * cos, Math.sin(this.gunPitch), Math.cos(this.turretYaw) * cos);
   }
 
+  canReplaceBot(soldier) {
+    return soldier.isPlayer && !this.hasEnemyOccupant(soldier.team) &&
+      this.occupants.some(o => o && !o.isPlayer);
+  }
+
+  addOccupant(soldier, preferDriver = true) {
+    if (!this.alive || !soldier.alive || soldier.vehicle) return false;
+    if (this.canReplaceBot(soldier)) {
+      const driver = this.occupants[0];
+      const displaced = preferDriver && driver && !driver.isPlayer ? driver :
+        !this.hasOpenSeat() ? this.occupants.find(o => !o.isPlayer) : null;
+      if (displaced) {
+        this.removeOccupant(displaced);
+        if (displaced === driver && this.hasOpenRearSeat()) super.addOccupant(displaced, false);
+      }
+    }
+    return super.addOccupant(soldier, preferDriver);
+  }
+
   positionSeatOccupant(soldier) {
+    if (soldier.seatIndex > 0) {
+      const side = soldier.seatIndex === 1 ? -1 : 1;
+      soldier.position.set(side * 1.18, .91, -2.38);
+      this.mesh.localToWorld(soldier.position);
+      soldier.yaw = this.yaw + side * 2.35;
+      soldier.velocity.copy(this.velocity);
+      return;
+    }
     soldier.position.copy(this.position);
     soldier.position.y += 1.52;
     soldier.yaw = this.turretYaw;

@@ -159,12 +159,12 @@ export function animateRealisticSoldier(rig, state, dt) {
   leg(rig, 1, rig.leftLeg, rig.leftKnee, rig.leftFoot, g.leftBoot);
   leg(rig, -1, rig.rightLeg, rig.rightKnee, rig.rightFoot, g.rightBoot);
 
-  const lean = 0.035 + 0.28 * crouch + 0.09 * forward * run + 0.075 * sprint - 0.42 * slide + g.land;
+  const lean = 0.035 + 0.28 * crouch + (forward < 0 ? .22 : .09) * forward * run + .075 * sprint * Math.max(0, forward) - 0.42 * slide + g.land;
   const swing = cycle * (1 - 0.81 * ready);
   const twist = mix(-0.16, -0.34, ready) - (0.12 + 0.07 * sprint) * swing + 0.09 * right * move;
   const chest = rig.upperBody;
   chest.position.y = 0.98 + Math.sin(g.breath) * 0.005;
-  chest.rotation.set(lean - state.pitch * 0.26, twist, 0.095 * right * move + 0.045 * support, 'YXZ');
+  chest.rotation.set(lean - state.pitch * 0.26, twist, 0.19 * right * move + 0.045 * support, 'YXZ');
   rig.head.rotation.set(-lean - state.pitch * 0.59, -twist, -chest.rotation.z * 0.8, 'YXZ');
   rig.parachuteGroup.visible = Boolean(state.parachuting);
   const reload = state.reloadProgress || 0;

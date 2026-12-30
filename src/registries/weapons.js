@@ -229,7 +229,7 @@ export const SHOP_CONSUMABLES = [
   {
     id: 'manpads',
     name: 'MANPADS (+2 missiles)',
-    description: 'Hold [Y] on an airborne enemy helicopter within 190 m to lock and launch. Flares can divert the missile.',
+    description: 'Equip [Y] to auto-lock helicopters, fixed wings or heavy hex drones within 190 m. Click once per missile, twice per pair.',
     cost: 175,
     canBuy: (soldier) => soldier.manpadsAmmo < MANPADS.capacity,
     apply(soldier) {

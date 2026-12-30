@@ -478,7 +478,7 @@ export class MatchSimulation {
     let best = null;
     let bestDist = 6.6;
     for (const v of this.vehicles) {
-      if (!v.alive || !v.hasOpenSeat()) continue;
+      if (!v.alive || (!v.hasOpenSeat() && !v.canReplaceBot?.(soldier))) continue;
       if (v.hasEnemyOccupant(soldier.team)) continue;
       const d = soldier.position.distanceTo(v.position);
       if (d < bestDist) {
@@ -567,7 +567,7 @@ export class MatchSimulation {
   _updatePlayer(dt) {
     const p = this.player;
     this.muzzleBlocked = false;
-    if (p && (!this._manpadsInputHeld(p) || this.deployment || this.battlefieldMapOpen ||
+    if (p && (!this._manpadsEquipped(p) || this.deployment || this.battlefieldMapOpen ||
         this.shopOpen || this.pilotShackOpen || p.vehicle || p.activeDrone || !p.alive ||
         this.input.wasPressed('KeyB') || this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ'))) p.lowerManpads();
     if (p && (this.deployment || this.battlefieldMapOpen || this.pilotShackOpen ||
@@ -679,14 +679,16 @@ export class MatchSimulation {
 
           if (v.addOccupant(p, preferDriver)) {
             this.sound.playVehicleToggle(true);
-            if (v.type === 'tank') {
+            if (v.type === 'tank' && p.seatIndex > 0) {
+              this.cameraRig.resetView(v.yaw);
+              this.hud.showBanner('RIDING ON REAR DECK · [F] SEAT · [E] EXIT', 2);
+            } else if (v.type === 'tank') {
               this.cameraRig.resetView(v.turretYaw);
               this.cameraRig.pitch = v.gunPitch;
               this.hud.showBanner('M60 PATTON • [WASD] DRIVE · MOUSE TURRET · [LMB] CANNON · [RMB] MACHINE GUN', 3.4);
             } else if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
               v.targetPitch = 0;
-              this.hud.showBanner('AH-1 COBRA: [SPACE/CTRL] ALT | [1/2] STORES | [V] FLIR | [R] FLARES', 3.4);
             } else if (v.type === 'aa_truck') {
               if (p.seatIndex === 1) {
                 this.cameraRig.yaw = v.turretYaw;
@@ -721,7 +723,9 @@ export class MatchSimulation {
     if (this.input.wasPressed('KeyF') && p.vehicle && p.vehicle.occupants.length > 1) {
       if (p.vehicle.switchSeat(p)) {
         this.sound.playVehicleToggle(p.seatIndex > 0);
-        if (p.vehicle.type === 'aa_truck') {
+        if (p.vehicle.type === 'tank') {
+          this.hud.showBanner(p.seatIndex ? 'RIDING ON REAR DECK' : 'M60 DRIVER', 1.4);
+        } else if (p.vehicle.type === 'aa_truck') {
           this.hud.showBanner(
             p.seatIndex === 0 ? 'SWITCHED TO SAM PICKUP DRIVER' : 'SWITCHED TO SAM LAUNCHER',
             1.8
@@ -744,6 +748,7 @@ export class MatchSimulation {
       for (const weapon of WEAPON_LIST) {
         if (this.input.wasPressed(`Digit${weapon.slot}`)) p.selectWeaponBySlot(weapon.slot);
       }
+      if (this.input.wasPressed('KeyY') && p.manpadsAmmo) p.equippedGearId = 'manpads';
       if (wheel !== 0) p.cycleWeapon(wheel > 0 ? 1 : -1);
     }
     if (!p.vehicle && !p.equippedGearId && this.input.wasPressed('KeyR')) p.startReload(this);
@@ -765,12 +770,10 @@ export class MatchSimulation {
       );
 
       if (this.input.wasPressed('KeyH')) {
-        const nextMode = heli.toggleGunnerModePref(this);
-        this.hud.showBanner(`HELI FLIR MODE: ${nextMode.toUpperCase()} (PRESS [V])`, 2.0);
+        heli.toggleGunnerModePref(this);
       }
       if (this.input.wasPressed('KeyV')) {
-        const msg = heli.handleGunnerCamToggle(this.terrain, this);
-        if (msg) this.hud.showBanner(msg, 2.4);
+        heli.handleGunnerCamToggle(this.terrain, this);
       }
       // Flares bound to [R] as requested!
       if (this.input.wasPressed('KeyR')) {
@@ -791,24 +794,21 @@ export class MatchSimulation {
         const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
         heli.updateOrbitMarkerAim(aimPt, this.terrain);
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) {
-          const msg = heli.confirmOrbitTarget(this.terrain, this);
-          if (msg) this.hud.showBanner(msg, 2.4);
+          heli.confirmOrbitTarget(this.terrain, this);
         } else if (this.input.wasMousePressed(2)) {
           heli.cancelOrbitSelect(this);
-          this.hud.showBanner('ORBIT CANCELLED', 1.4);
         }
       } else {
-        const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 375);
         const marker = heli.stores.selected === 'missiles' && heli.isScopedGunnerActive()
           ? this.cameraRig.getCrosshairAimPoint(this.terrain, 190, true)
           : null;
         heli.stores.updateMarker(marker, this.terrain, this.input.wasPressed('KeyT'));
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
-          heli.fireMinigun(dt, this, aimPt);
+          heli.fireMinigun(dt, this);
         }
         const firingStore = ['rockets', 'strafe_rockets'].includes(heli.stores.selected)
           ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
-        if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, aimPt);
+        if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 375));
       }
       return;
     }
@@ -866,6 +866,12 @@ export class MatchSimulation {
 
     if (p.vehicle?.type === 'tank') {
       const tank = p.vehicle;
+      if (p.seatIndex > 0) {
+        this.cameraRig.applyLook(dx, dy);
+        p.update(dt, {}, this.terrain, this);
+        this.cameraRig.update(dt, p, this.terrain, false);
+        return;
+      }
       this.cameraRig.applyLook(dx, dy, -0.43, 0.33);
       tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
@@ -919,8 +925,8 @@ export class MatchSimulation {
 
     // On-foot infantry controls.
     this.cameraRig.applyLook(dx, dy);
-    const tracking = this._manpadsInputHeld(p) && !p.parachuting && p.manpadsAmmo > 0 &&
-      p.manpadsCooldown <= 0 && !p.manpadsFired;
+    const tracking = this._manpadsEquipped(p) && !p.parachuting && p.manpadsAmmo > 0 &&
+      p.manpadsCooldown <= 0;
     const isAiming = tracking || (!p.equippedGearId && this.input.isMouseDown(2));
 
     p.yaw = this.cameraRig.yaw;
@@ -944,7 +950,7 @@ export class MatchSimulation {
     }
     if (tracking) {
       p.fireBuffer = 0;
-      p.trackManpads(dt, this.cameraRig.getForwardVector(), this);
+      p.trackManpads(dt, this.cameraRig.getForwardVector(), this, this.input.isPointerLocked && this.input.wasMousePressed(0));
       return;
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
@@ -962,9 +968,8 @@ export class MatchSimulation {
     if (use) this._useInfantryEquipment(use);
   }
 
-  _manpadsInputHeld(p) {
-    return this.input.isDown('KeyY') || (p.equippedGearId === 'manpads' &&
-      this.input.isPointerLocked && this.input.isMouseDown(0));
+  _manpadsEquipped(p) {
+    return p.equippedGearId === 'manpads' && p.manpadsAmmo > 0;
   }
 
   _useInfantryEquipment(id) {

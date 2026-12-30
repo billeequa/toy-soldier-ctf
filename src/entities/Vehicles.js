@@ -284,7 +284,8 @@ export class BaseVehicle {
     this.mesh.visible = false;
 
     engine.terrain.craters.dig(this.getCenter(), 9.2);
-    engine.effects.spawnExplosion(this.getCenter(), 9.2, 0xf97316);
+    const heavy = this.type === 'tank' || this.type === 'helicopter';
+    engine.effects.spawnExplosion(this.getCenter(), heavy ? 13 : 9.2, 0xf97316, this.type);
     engine.sound.playWorldExplosion(this.position, 0.58, 166);
 
     for (let i = 0; i < this.occupants.length; i++) {
@@ -1184,6 +1185,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
   removeOccupant(soldier, engine = null) {
     const highEnough = this.altitudeAGL > 5.5;
+    this.uncontrolled = this.alive && !soldier.alive && this.altitudeAGL > 1.5;
     super.removeOccupant(soldier, engine);
     this.flightState = 'free';
     this.orbitMarker.visible = false;
@@ -1245,9 +1247,10 @@ export class HelicopterVehicle extends BaseVehicle {
 
     this.mesh.updateMatrixWorld(true);
     const inFlir = pilot.isPlayer && this.isScopedGunnerActive();
+    if (!aimPoint && pilot.isPlayer) aimPoint = engine.projectiles.aimInfantry(engine.camera, pilot, engine, 375, false);
     const muzzle = new THREE.Vector3(0, 0.57, 3.84).applyQuaternion(this.mesh.quaternion).add(this.position);
 
-    const spread = inFlir ? 0.007 : 0.012;
+    const spread = pilot.isPlayer ? (inFlir ? .0018 : .003) : .012;
     let dir;
     if (aimPoint) {
       dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
@@ -1305,7 +1308,7 @@ export class HelicopterVehicle extends BaseVehicle {
   }
 
   addOccupant(soldier, preferDriver = true) {
-    if (!super.addOccupant(soldier, preferDriver)) return false;
+    if (this.uncontrolled || !super.addOccupant(soldier, preferDriver)) return false;
     if (!soldier.isPlayer && soldier.team === 'red' && this.team === 'red' && !this.botOutfitted &&
         this.spawnPos.distanceToSquared(this.position) < 9 ** 2) {
       this.botOutfitted = true;
@@ -1323,6 +1326,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.targetPitch = 0;
     this.turretPitch = -0.35;
     this.visualPitch = this.visualRoll = this.scopeBlend = 0;
+    this.uncontrolled = false;
     this.minigunAccum = this.minigunSoundCooldown = 0;
     this.inputForward = this.inputStrafe = this.inputLift = 0;
     this.flareCooldown = this.flaresActiveTimer = this.warningBeepTimer = 0;
@@ -1355,7 +1359,8 @@ export class HelicopterVehicle extends BaseVehicle {
 
     const piloted = Boolean(this.occupants[0]);
     const previousYaw = this.yaw;
-    const targetRotor = piloted ? 25 : 1.5;
+    if (piloted) this.uncontrolled = false;
+    const targetRotor = piloted ? 25 : this.uncontrolled ? 13 : 1.5;
     this.rotorSpeed = damp(this.rotorSpeed, targetRotor, 3.2, dt);
     if (this.mainRotor) this.mainRotor.rotation.y += this.rotorSpeed * dt;
     if (this.tailRotor) this.tailRotor.rotation.x += this.rotorSpeed * 1.8 * dt;
@@ -1444,6 +1449,12 @@ export class HelicopterVehicle extends BaseVehicle {
 
         this.visualPitch = damp(this.visualPitch, Math.max(-0.48, Math.min(0.45, this.pitch + this.inputForward * 0.08)), 5.0, dt);
       }
+    } else if (this.uncontrolled) {
+      this.yaw += 2.6 * dt;
+      this.velocity.x += Math.sin(this.yaw) * 7 * dt;
+      this.velocity.z += Math.cos(this.yaw) * 7 * dt;
+      this.velocity.y = Math.max(-38, Math.min(2, this.velocity.y) - 15 * dt);
+      this.visualPitch = damp(this.visualPitch, .34 + .19 * Math.sin(this.yaw), 3, dt);
     } else {
       this.orbitMarker.visible = false;
       this.velocity.x = damp(this.velocity.x, 0, 2.8, dt);
@@ -1456,9 +1467,10 @@ export class HelicopterVehicle extends BaseVehicle {
     const yawChange = this.yaw - previousYaw;
     const turnRate = Math.atan2(Math.sin(yawChange), Math.cos(yawChange)) / dt;
     const lateralBank = this.flightState === 'orbit' ? 0 : this.inputStrafe * 0.24;
-    const bank = piloted ? THREE.MathUtils.clamp(lateralBank - turnRate * 0.27, -0.55, 0.55) : 0;
+    const bank = this.uncontrolled ? -.52 + .2 * Math.cos(this.yaw) : piloted ? THREE.MathUtils.clamp(lateralBank - turnRate * 0.27, -0.55, 0.55) : 0;
     this.visualRoll = damp(this.visualRoll, bank, 4.6, dt);
 
+    const fallSpeed = -this.velocity.y;
     const previousAltitude = this.position.y;
     this.position.addScaledVector(this.velocity, dt);
     terrain.clampToWorld(this.position, 10);
@@ -1469,6 +1481,14 @@ export class HelicopterVehicle extends BaseVehicle {
     if (this.position.y < newGround) {
       this.position.y = newGround;
       if (this.velocity.y < 0) this.velocity.y = 0;
+    }
+    if (this.uncontrolled && (this.position.y <= newGround || (fallSpeed > 0 && this.velocity.y >= 0))) {
+      this.uncontrolled = false;
+      this.velocity.set(0, 0, 0);
+      this.visualPitch = this.visualRoll = 0;
+      engine.effects.spawnSurfaceEffect(this.position, 'crash');
+      engine.sound.playWorldExplosion(this.position, .72, 180);
+      this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
     }
     const maxAlt = newGround + 78;
     if (this.position.y > maxAlt) {

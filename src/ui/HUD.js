@@ -159,9 +159,8 @@ export class HUD {
     this.elDamageNumbers.appendChild(el);
     this._damageNumbers.push({
       worldPos: worldPos.clone(),
-      velX: (Math.random() - 0.5) * 1.4,
-      velY: 2.3 + Math.random() * 0.85,
-      velZ: (Math.random() - 0.5) * 1.4,
+      side: (this._damageSide = -(this._damageSide || 1)),
+      lift: 42 + Math.random() * 25,
       life: 0.82,
       maxLife: 0.82,
       el,
@@ -181,11 +180,6 @@ export class HUD {
         this._damageNumbers.splice(i, 1);
         continue;
       }
-      d.worldPos.x += d.velX * dt;
-      d.worldPos.y += d.velY * dt;
-      d.worldPos.z += d.velZ * dt;
-      d.velY -= 4.2 * dt;
-
       this._dmgProj.copy(d.worldPos).project(camera);
       if (this._dmgProj.z < -1 || this._dmgProj.z > 1) {
         d.el.style.display = 'none';
@@ -197,8 +191,8 @@ export class HUD {
       const scale = age < 0.14 ? 0.72 + (age / 0.14) * 0.52 : Math.max(0.88, 1.24 - (age - 0.14) * 0.4);
       const alpha = age > 0.6 ? Math.max(0, 1 - (age - 0.6) / 0.4) : 1;
       d.el.style.display = 'block';
-      d.el.style.left = `${Math.round(sx)}px`;
-      d.el.style.top = `${Math.round(sy)}px`;
+      d.el.style.left = `${Math.round(sx + (sx < 90 ? 1 : sx > w - 90 ? -1 : d.side) * (42 + 34 * Math.sqrt(age)))}px`;
+      d.el.style.top = `${Math.round(sy - 16 - d.lift * Math.sin(age * 2.1))}px`;
       d.el.style.opacity = alpha.toFixed(2);
       d.el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(2)})`;
     }
@@ -319,11 +313,11 @@ export class HUD {
     }
 
     const inAircraft = player.alive && player.vehicle?.type === 'helicopter' && !player.activeDrone;
-    const inTank = player.alive && player.vehicle?.type === 'tank';
+    const inTank = player.alive && player.vehicle?.type === 'tank' && player.seatIndex === 0;
     const gunning = player.alive && player.vehicle?.type === 'jeep' && player.seatIndex === 1;
     const groundPanel = inTank || gunning;
     this.elHud.classList.toggle('piloting-heli', inAircraft || groundPanel);
-    this.elInfantryLoadout.classList.toggle('hidden', inAircraft || groundPanel);
+    this.elInfantryLoadout.classList.toggle('hidden', inAircraft || groundPanel || player.vehicle?.type === 'tank');
     if (!this.elInfantryLoadout.classList.contains('hidden')) this._updateInfantryLoadout(player);
     const { squad } = engine;
     this.elSquad.classList.toggle('hidden', !squad?.order);
@@ -452,6 +446,8 @@ export class HUD {
       const v = player.vehicle;
       if (groundPanel || v.type === 'helicopter') {
         this.elVehicleBanner.classList.add('hidden');
+      } else if (v.type === 'tank') {
+        this.elVehicleBanner.textContent = 'M60 REAR DECK · [F] SEAT · [E] EXIT';
       } else if (v.type === 'aa_truck') {
         const seat = player.seatIndex === 0 ? 'DRIVER' : 'SAM OPERATOR';
         this.elVehicleBanner.textContent = `MOBILE AA (${seat}) — ARMOR ${Math.ceil(v.armor)} | HULL ${Math.ceil(v.hp)} | [F] SWITCH TRUCK / AA | [E] EXIT`;
@@ -480,7 +476,7 @@ export class HUD {
       } else if (nearby && player.alive) {
         this.elInteract.classList.remove('hidden');
         if (nearby.type === 'tank') {
-          this.elInteract.textContent = 'Press [E] to drive M60 Patton tank';
+          this.elInteract.textContent = nearby.occupants[0]?.isPlayer ? '[E] Ride on rear deck' : '[E] Drive M60 Patton';
         } else if (nearby.type === 'helicopter') {
           this.elInteract.textContent = 'Press [E] to pilot AH-1 Cobra Helicopter (1000 RPM Minigun & [R] Flares)';
         } else if (nearby.type === 'aa_truck') {
@@ -539,7 +535,7 @@ export class HUD {
     this.elWeaponName.textContent = label.toUpperCase() + tag;
     this.elAmmoRounds.classList.toggle('hidden', Boolean(gear));
     this.elEquipmentUse.classList.toggle('hidden', !gear);
-    this.elEquipmentUse.lastChild.textContent = gear?.id === 'manpads' ? ' Hold to lock' : ' Use';
+    this.elEquipmentUse.lastChild.textContent = gear?.id === 'manpads' ? (player.manpadsLock >= 1 ? ' Fire' : ' Auto-lock') : ' Use';
     this.elAmmoCur.textContent = String(player.ammo[weapon.id] ?? 0);
     this.elAmmoMax.textContent = String(weapon.reserveAmmo !== undefined ? player.reserveAmmo[weapon.id] : weapon.magSize);
     const selected = gear?.id ?? weapon.id;
@@ -784,6 +780,7 @@ export class HUD {
     const HEAVY_IDS = new Set(['grenade_launcher', 'anti_tank_rifle', 'bazooka']);
     const SURVIVAL_IDS = new Set(['shield_potion', 'medkit', 'thermal_goggles']);
 
+    const droneIds = new Set(['fpv_drone', 'hex_drone']);
     const sections = [
       {
         id: 'primary',
@@ -799,9 +796,15 @@ export class HUD {
       },
       {
         id: 'ordnance',
-        title: 'TACTICAL ORDNANCE & DRONES',
-        sub: 'Grenades, FPV strike drones & portable anti-air',
-        cards: SHOP_CONSUMABLES.filter((c) => !SURVIVAL_IDS.has(c.id)).map(buildConsumableCard),
+        title: 'TACTICAL ORDNANCE',
+        sub: 'Grenades & portable anti-air',
+        cards: SHOP_CONSUMABLES.filter((c) => !SURVIVAL_IDS.has(c.id) && !droneIds.has(c.id)).map(buildConsumableCard),
+      },
+      {
+        id: 'drones',
+        title: 'FPV DRONES',
+        sub: 'Press Q to launch a quad first, or scroll to choose the aircraft.',
+        cards: SHOP_CONSUMABLES.filter(c => droneIds.has(c.id)).map(buildConsumableCard),
       },
       {
         id: 'survival',

@@ -76,7 +76,7 @@ export class ProjectileManager {
 
     // 1. Check ALL enemy soldiers (INCLUDING occupants inside Jeeps, Boats, AA Trailers, and Helicopters!)
     for (const s of soldiers) {
-      if (!s.alive || s === owner || s.vehicle?.type === 'tank') continue;
+      if (!s.alive || s === owner || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
       if (owner && s.team === owner.team) continue;
 
       const r = s.modelDef.radius * 1.15;
@@ -510,7 +510,7 @@ export class ProjectileManager {
           }
         }
         for (const s of soldiers) {
-          if (!s.alive || s === e.owner || s.vehicle?.type === 'tank') continue;
+          if (!s.alive || s === e.owner || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
           if (e.owner && s.team === e.owner.team) continue;
           const dist = e.pos.distanceTo(
             new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z)
@@ -743,7 +743,7 @@ export class ProjectileManager {
     engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner);
 
     for (const s of engine.soldiers) {
-      if (!s.alive || s.vehicle?.type === 'tank') continue;
+      if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
       const isSelf = s === e.owner;
       if (!isSelf && e.owner && s.team === e.owner.team) continue;
 

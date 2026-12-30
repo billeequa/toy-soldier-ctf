@@ -115,13 +115,24 @@ export class FallenSoldiers {
   constructor(scene) {
     this.scene = scene;
     this.batches = [];
+    this.order = [];
   }
 
   add(position, yaw, team, terrain) {
+    if (this.order.length === 100) {
+      const entry = this.order.shift();
+      const old = entry.batch;
+      const last = --old.count;
+      if (entry.index !== last) {
+        old.instanceMatrix.array.copyWithin(entry.index * 16, last * 16, last * 16 + 16);
+        this.order.find(e => e.batch === old && e.index === last).index = entry.index;
+        old.instanceMatrix.needsUpdate = true;
+      }
+    }
     const { fallen } = uniform(team);
     let batch = this.batches.find(b => b.geometry === fallen.geometry && b.count < b.instanceMatrix.count);
     if (!batch) {
-      batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, 64);
+      batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, 100);
       batch.count = 0;
       batch.receiveShadow = true;
       this.batches.push(batch);
@@ -137,6 +148,7 @@ export class FallenSoldiers {
     pose.rotateY(yaw);
     pose.rotateX(Math.PI / 2);
     pose.updateMatrix();
+    this.order.push({ batch, index: batch.count });
     batch.setMatrixAt(batch.count++, pose.matrix);
     batch.instanceMatrix.needsUpdate = true;
     batch.computeBoundingSphere();
@@ -147,6 +159,6 @@ export class FallenSoldiers {
       batch.removeFromParent();
       batch.dispose();
     }
-    this.batches.length = 0;
+    this.batches.length = this.order.length = 0;
   }
 }

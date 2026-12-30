@@ -355,7 +355,7 @@ export class Replica {
     const interpolate = damp(dt);
     for (const s of e.soldiers) {
       const local = s === p;
-      const visible = s.alive && s.vehicle?.type !== 'tank' && !(local && (s.vehicle?.type === 'helicopter' || e.cameraRig.isSniperScoped));
+      const visible = s.alive && !(s.vehicle?.type === 'tank' && s.seatIndex === 0) && !(local && (s.vehicle?.type === 'helicopter' || e.cameraRig.isSniperScoped));
       s.rig.root.visible = visible;
       if (local && this.predictable) s.rig.root.position.copy(s.position);
       else s.rig.root.position.lerp(s.position, interpolate);
