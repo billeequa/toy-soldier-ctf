@@ -630,12 +630,16 @@ const nameKey = 'toy_soldier_username';
 let connectionType = 'server';
 let storedName;
 try { storedName = localStorage.getItem(nameKey); } catch {}
+if (!validName(storedName)) {
+  try { storedName = sessionStorage.getItem(nameKey); } catch {}
+}
 playerName.value = validName(storedName) ? storedName : 'Scout-' + Math.floor(1000 + Math.random() * 9000);
 function rememberName(name) {
   if (!validName(name)) return;
   playerName.value = name.trim();
   playerName.setCustomValidity('');
   try { localStorage.setItem(nameKey, playerName.value); } catch {}
+  try { sessionStorage.setItem(nameKey, playerName.value); } catch {}
 }
 function checkName(input) {
   input.setCustomValidity(validName(input.value) ? '' : nameHelp);
@@ -644,7 +648,9 @@ function checkName(input) {
 playerName.addEventListener('change', () => rememberName(playerName.value));
 playerName.addEventListener('input', () => {
   if (validName(playerName.value)) {
-    try { localStorage.setItem(nameKey, playerName.value.trim()); } catch {}
+    const clean = playerName.value.trim();
+    try { localStorage.setItem(nameKey, clean); } catch {}
+    try { sessionStorage.setItem(nameKey, clean); } catch {}
   }
 });
 for (const input of [playerName, usernameInput, codeInput]) {
