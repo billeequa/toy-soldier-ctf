@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = {
   foliageDensity: 'high',
   effectQuality: 'full',
   fov: 70,
-  shakeScale: 0.4,
+  shakeScale: 0.15,
   showFps: true,
   lookSensitivity: 1.0,
   adsSensitivity: 1.0,
@@ -411,6 +411,34 @@ function updateMapDesc() {
   mapDesc.textContent = m ? m.description : '';
 }
 
+const mapTransition = document.getElementById('map-transition');
+let previewTimer = null;
+let previewSeq = 0;
+
+function requestPreviewMap(mapId = selectedMapId) {
+  if (engine.running) return;
+  const seq = ++previewSeq;
+  if (previewTimer) clearTimeout(previewTimer);
+  if (mapTransition) mapTransition.classList.add('active');
+  // Let the browser paint the active pill + smooth fade-out BEFORE swapping terrain!
+  previewTimer = setTimeout(() => {
+    if (seq !== previewSeq || engine.running) {
+      mapTransition?.classList.remove('active');
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (seq !== previewSeq || engine.running) {
+        mapTransition?.classList.remove('active');
+        return;
+      }
+      engine.loadMap(mapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+      requestAnimationFrame(() => {
+        if (seq === previewSeq) mapTransition?.classList.remove('active');
+      });
+    });
+  }, 95);
+}
+
 for (const map of listMaps()) {
   const btn = document.createElement('button');
   btn.className = `pill${map.id === selectedMapId ? ' active' : ''}`;
@@ -421,7 +449,7 @@ for (const map of listMaps()) {
     btn.classList.add('active');
     selectedMapId = map.id;
     updateMapDesc();
-    if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+    if (!engine.running) requestPreviewMap(selectedMapId);
   });
   mapPills.appendChild(btn);
 }
@@ -478,7 +506,7 @@ if (timeOfDayPills) {
     btn.addEventListener('click', () => {
       selectedTimeOfDay = btn.dataset.time;
       saveMatchOptions();
-      if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+      if (!engine.running) requestPreviewMap(selectedMapId);
     });
   });
 }
@@ -487,7 +515,7 @@ if (weatherPills) {
     btn.addEventListener('click', () => {
       selectedWeather = btn.dataset.weather;
       saveMatchOptions();
-      if (!engine.running) engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
+      if (!engine.running) requestPreviewMap(selectedMapId);
     });
   });
 }
@@ -521,6 +549,8 @@ btnPlay.addEventListener('click', () => {
   settingsOverlay.classList.add('hidden');
   victoryOverlay.classList.add('hidden');
   shopOverlay.classList.add('hidden');
+  mapTransition?.classList.remove('active');
+  previewSeq++;
   engine.startMatch({
     username: playerName.value.trim(),
     ...saveMatchOptions(),

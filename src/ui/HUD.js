@@ -28,6 +28,9 @@ export class HUD {
     this.elFpvStats = document.getElementById('fpv-stats');
     this.elHeliAlt = document.getElementById('heli-alt');
     this.elHeliSpd = document.getElementById('heli-spd');
+    this.elHeliHdg = document.getElementById('heli-hdg');
+    this.elHeliFlirElWrap = document.getElementById('heli-flir-el-wrap');
+    this.elHeliFlirEl = document.getElementById('heli-flir-el');
     this.elHeliFlares = document.getElementById('heli-flares');
     this.elHeliHorizon = document.getElementById('heli-horizon');
     this.elHeliStore = document.getElementById('heli-store-status');
@@ -35,6 +38,16 @@ export class HUD {
     this.elHeliStoreSlots = document.getElementById('heli-store-slots');
     this.elHeliHullFill = document.getElementById('heli-hull-fill');
     this.elHeliHullText = document.getElementById('heli-hull-text');
+    this.elHeliArmorFill = document.getElementById('heli-armor-fill');
+    this.elHeliArmorText = document.getElementById('heli-armor-text');
+    this.elPrimaryBar = document.getElementById('vehicle-primary-bar');
+    this.elSecondaryBar = document.getElementById('vehicle-secondary-bar');
+    this.elHeliAamCard = document.getElementById('heli-aam-card');
+    this.elHeliAamAmmo = document.getElementById('heli-aam-ammo');
+    this.elHeliAamLock = document.getElementById('heli-aam-lock');
+    this.elHeliAamBar = document.getElementById('heli-aam-bar');
+    this.elTankTurretSvg = document.getElementById('tank-turret-svg');
+    this.elTankTelemetry = document.getElementById('tank-telemetry');
     this.elHeliViewToggle = document.getElementById('heli-view-toggle');
     this.elHeliMarkerStatus = document.getElementById('heli-marker-status');
     this.elHeliMinigunAmmo = document.getElementById('heli-minigun-ammo');
@@ -359,12 +372,18 @@ export class HUD {
 
     this.elHeliHud.classList.toggle('hidden', !inHeli && !groundPanel);
     this.elHeliHud.classList.toggle('ground', groundPanel);
+    this.elHeliHud.classList.toggle('tank-hud', inTank);
     this.elHeliHud.classList.toggle('technical', gunning);
     if (inHeli || groundPanel) {
       const v = player.vehicle;
       this.elHeliHullFill.style.width = Math.max(0, v.hp / v.maxHp * 100) + '%';
-      this.elHeliHullText.textContent = (inTank ? 'TANK ' : inHeli ? 'HELI ' : 'TRUCK ') + Math.ceil(v.hp) + '/' + v.maxHp + '   ·   ARMOR ' + Math.ceil(v.armor) + '/' + v.maxArmor;
-      this.elPrimary.textContent = inHeli ? 'Minigun' : inTank ? 'Cannon' : 'Mounted MG';
+      this.elHeliHullText.textContent = (inTank ? 'HULL ' : inHeli ? 'HULL ' : 'TRUCK ') + Math.ceil(v.hp) + '/' + v.maxHp;
+      if (this.elHeliArmorFill && this.elHeliArmorText) {
+        const armorPct = v.maxArmor > 0 ? Math.max(0, (v.armor / v.maxArmor) * 100) : 0;
+        this.elHeliArmorFill.style.width = `${armorPct}%`;
+        this.elHeliArmorText.textContent = `ARMOR ${Math.ceil(v.armor)}/${v.maxArmor}`;
+      }
+      this.elPrimary.textContent = inHeli ? 'M134 Minigun' : inTank ? '105mm Cannon' : 'Mounted MG';
       if (groundPanel) this._updateGroundPanel(v, inTank);
     }
     this.elHeliHud.classList.toggle('flir-active', heliScoped);
@@ -571,13 +590,48 @@ export class HUD {
   }
 
   _updateGroundPanel(v, tank) {
-    this.elGroundControls.textContent = tank ? '[Space] Brake   [E] Exit' : '[RMB] Zoom   [F] Seat   [E] Exit';
+    this.elGroundControls.textContent = tank
+      ? '[WASD] Drive   ·   [SPACE] Brake   ·   [F] Seat   ·   [E] Exit'
+      : '[RMB] Zoom   ·   [F] Seat   ·   [E] Exit';
     const belt = v.machineGunAmmo ? String(v.machineGunAmmo) : 'Reload ' + v.machineGunCooldown.toFixed(1) + 's';
-    this.elHeliMinigunAmmo.textContent = tank ? v.cannonAmmo + (v.cannonCooldown > 0
-      ? ' · ' + v.cannonCooldown.toFixed(1) + 's' : '') : belt;
+    this.elHeliMinigunAmmo.textContent = tank
+      ? (v.cannonCooldown > 0 ? `${v.cannonAmmo} · ${v.cannonCooldown.toFixed(1)}s` : `${v.cannonAmmo} READY`)
+      : belt;
     this.elHeliStore.parentElement.hidden = false;
     this.elHeliStore.textContent = 'Coax MG';
     this.elHeliStoreAmmo.textContent = belt;
+
+    if (this.elPrimaryBar) {
+      const pPct = tank
+        ? (v.cannonCooldown > 0 ? Math.max(0, 1 - v.cannonCooldown / (v.cannonAmmo ? 2.7 : 8)) * 100 : 100)
+        : (v.machineGunAmmo > 0 ? (v.machineGunAmmo / 200) * 100 : Math.max(0, 1 - v.machineGunCooldown / 4) * 100);
+      this.elPrimaryBar.style.width = `${pPct}%`;
+      this.elPrimaryBar.classList.toggle('reloading', tank ? v.cannonCooldown > 0 : v.machineGunAmmo <= 0);
+    }
+    if (this.elSecondaryBar) {
+      const sPct = v.machineGunAmmo > 0 ? (v.machineGunAmmo / 200) * 100 : Math.max(0, 1 - v.machineGunCooldown / 4) * 100;
+      this.elSecondaryBar.style.width = `${sPct}%`;
+      this.elSecondaryBar.classList.toggle('reloading', v.machineGunAmmo <= 0);
+    }
+
+    if (tank) {
+      const crew = v.occupants.filter(Boolean).length;
+      this.elHeliScopeMode.textContent = `M60 PATTON · CREW ${crew}/${v.occupants.length}`;
+      if (this.elTankTurretSvg) {
+        let rel = v.turretYaw - v.yaw;
+        rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+        this.elTankTurretSvg.setAttribute('transform', `rotate(${Math.round((-rel * 180) / Math.PI)} 22 22)`);
+      }
+      if (this.elTankTelemetry) {
+        const kmh = Math.round(Math.abs(v.speed) * 3.6);
+        const gear = v.brake ? 'BRK' : v.speed > 0.6 ? 'FWD' : v.speed < -0.6 ? 'REV' : 'IDLE';
+        const elev = Math.round((v.gunPitch * 180) / Math.PI);
+        const elevStr = elev >= 0 ? `+${elev}°` : `${elev}°`;
+        this.elTankTelemetry.textContent = `${kmh} km/h · ${gear} · EL ${elevStr}`;
+      }
+    } else {
+      this.elHeliScopeMode.textContent = 'TECHNICAL · MOUNTED .50 MG';
+    }
   }
 
   _updateHelicopterPanel(engine, player, heli, scoped, flareTxt) {
@@ -585,18 +639,63 @@ export class HUD {
     const selected = stores.selected;
     const store = HELI_STORES[selected];
     const ammo = stores.ammo[selected] ?? 0;
-    this.elHeliScopeMode.textContent = scoped ? `FLIR · ${heli.flightState === 'orbit' ? 'ORBIT' : 'HOVER'}` :
-      heli.flightState === 'select_orbit' ? 'PICK ORBIT' : 'COCKPIT';
+    this.elHeliScopeMode.textContent = scoped ? `AH-1 COBRA · FLIR ${heli.flightState === 'orbit' ? 'ORBIT' : 'HOVER'}` :
+      heli.flightState === 'select_orbit' ? 'AH-1 COBRA · PICK ORBIT' : 'AH-1 COBRA · COCKPIT';
     this.elHeliViewToggle.textContent = scoped ? 'Cockpit' : 'FLIR';
     this.elHeliModePref.textContent = heli.gunnerModePref === 'orbit' ? 'Orbit' : 'Hover';
     this.elHeliAlt.textContent = String(Math.round(heli.altitudeAGL));
     this.elHeliSpd.textContent = String(Math.round(heli.velocity.length()));
+    if (this.elHeliHdg) {
+      const hdg = ((Math.round((-heli.yaw * 180) / Math.PI) % 360) + 360) % 360;
+      this.elHeliHdg.textContent = String(hdg).padStart(3, '0');
+    }
+    if (this.elHeliFlirElWrap && this.elHeliFlirEl) {
+      this.elHeliFlirElWrap.classList.toggle('hidden', !scoped);
+      if (scoped) {
+        const elDeg = Math.round((heli.turretPitch * 180) / Math.PI);
+        this.elHeliFlirEl.textContent = elDeg >= 0 ? `+${elDeg}` : String(elDeg);
+        this.elHeliFlirElWrap.classList.toggle('at-limit', Boolean(heli.flirAtUpLimit));
+      }
+    }
     this.elHeliFlares.textContent = flareTxt;
     this.elHeliMinigunAmmo.textContent = String(heli.minigunAmmo);
     const names = { strafe_rockets: 'Strafe', aam: 'Air-to-air', missiles: 'Air-to-ground', harm: 'HARM' };
     this.elHeliStore.textContent = names[selected] ?? store?.name ?? '';
     this.elHeliStore.parentElement.hidden = !store;
     this.elHeliStoreAmmo.textContent = store ? String(ammo) + (selected === 'rockets' ? ' pairs' : '') : '';
+
+    if (this.elPrimaryBar) {
+      this.elPrimaryBar.style.width = `${Math.max(0, Math.min(100, (heli.minigunAmmo / 1000) * 100))}%`;
+      this.elPrimaryBar.classList.toggle('reloading', heli.minigunAmmo <= 0);
+    }
+    if (this.elSecondaryBar) {
+      const secPct = !store ? 0 : stores.cooldown > 0
+        ? Math.max(0, 1 - stores.cooldown / store.cooldown) * 100
+        : (ammo > 0 ? 100 : 0);
+      this.elSecondaryBar.style.width = `${secPct}%`;
+      this.elSecondaryBar.classList.toggle('reloading', stores.cooldown > 0);
+    }
+
+    // Built-in wingtip AIM-9X A2A missile card ([SHIFT])
+    const aamTotal = stores.totalAamAmmo ?? stores.aamAmmo ?? 0;
+    const airTarget = aamTotal > 0 ? stores.findAirTarget(engine, player) : null;
+    if (this.elHeliAamAmmo) {
+      this.elHeliAamAmmo.textContent = stores.aamCooldown > 0
+        ? `${aamTotal} · ${stores.aamCooldown.toFixed(1)}s`
+        : `${aamTotal}/${stores.aamMax + (stores.loadout.includes('aam') ? HELI_STORES.aam.ammo : 0)}`;
+    }
+    if (this.elHeliAamCard) this.elHeliAamCard.classList.toggle('locked', Boolean(airTarget && stores.aamCooldown <= 0));
+    if (this.elHeliAamLock) {
+      this.elHeliAamLock.classList.toggle('hidden', !airTarget);
+      if (airTarget) this.elHeliAamLock.textContent = airTarget.type === 'helicopter' ? 'LOCK: HELI' : 'LOCK: DRONE';
+    }
+    if (this.elHeliAamBar) {
+      const aamPct = aamTotal <= 0 ? 0 : stores.aamCooldown > 0
+        ? Math.max(0, 1 - stores.aamCooldown / HELI_STORES.aam.cooldown) * 100
+        : 100;
+      this.elHeliAamBar.style.width = `${aamPct}%`;
+      this.elHeliAamBar.classList.toggle('reloading', stores.aamCooldown > 0);
+    }
 
     const key = [selected, ...stores.loadout.map(id => id + ':' + stores.ammo[id])].join('|');
     if (key !== this._lastHeliStores) {
@@ -606,7 +705,7 @@ export class HUD {
         slot.classList.toggle('active', id === selected);
         const label = document.createElement('kbd');
         label.textContent = String(i + 1);
-        slot.append(label, ' ' + (names[id] ?? HELI_STORES[id].name) + (id === selected ? '' : ' · ' + stores.ammo[id]));
+        slot.append(label, ' ' + (names[id] ?? HELI_STORES[id].name) + ' · ' + stores.ammo[id]);
         return slot;
       }));
     }
@@ -615,14 +714,17 @@ export class HUD {
     this.elHeliScope.dataset.marker = stores.marker.visible ? 'locked' : 'none';
     let status = '';
     if (heli.rearmTime > 0) status = 'REARMING ' + (2 - heli.rearmTime).toFixed(1) + 's';
-    else if (store && ammo <= 0) status = 'SELECT ANOTHER STORE · [1 / 2]';
+    else if (scoped && heli.flirAtUpLimit) {
+      const maxDeg = Math.round((heli.getFlirMaxPitch() * 180) / Math.PI);
+      status = `FLIR GIMBAL LIMIT (+${maxDeg}°) · BACKPEDAL [S] TO PITCH NOSE UP`;
+    } else if (store && ammo <= 0) status = 'SELECT ANOTHER STORE · [1 / 2]';
     else if (store?.cockpitOnly && scoped) status = 'PRESS [V] FOR COCKPIT TO FIRE STRAFING ROCKETS';
     else if (stores.cooldown > 0) status = `READY IN ${stores.cooldown.toFixed(1)}s`;
     else if (selected === 'missiles') {
       status = !scoped ? 'PRESS [V] FOR FLIR TO MARK A TARGET' : stores.marker.visible
         ? 'TARGET MARKED · [RMB] LAUNCH' : 'AIM AT THE GROUND · [T] MARK TARGET';
     } else if (selected === 'harm' && stores.findHarmTarget(engine, player)) status = 'SAM IN SIGHT · [RMB] LAUNCH';
-    else if (selected === 'aam' && stores.findAirTarget(engine, player)) status = 'AIR TARGET · [RMB] LAUNCH';
+    else if (airTarget && stores.aamCooldown <= 0) status = `AIR TARGET LOCKED (${airTarget.type === 'helicopter' ? 'HELI' : 'DRONE'}) · [SHIFT] FOX-2!`;
 
     this.elHeliMarkerStatus.classList.toggle('hidden', !status);
     this.elHeliMarkerStatus.textContent = status;
@@ -653,8 +755,8 @@ export class HUD {
       }
     }
 
-    // 3. When Air-to-Air Missiles are selected, highlight enemy helicopters & drones in FLIR!
-    if (heli.stores?.selected === 'aam') {
+    // 3. Highlight enemy helicopters & drones in FLIR whenever AAMs are carried ([SHIFT] or pylon)!
+    if ((heli.stores?.totalAamAmmo ?? 0) > 0 || heli.stores?.selected === 'aam') {
       for (const v of engine.vehicles) {
         if (!v.alive || v.type !== 'helicopter' || v === heli) continue;
         if ((v.occupants[0]?.team ?? v.team) === engine.player.team) continue;

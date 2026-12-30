@@ -18,6 +18,7 @@
 <body>
   <div id="game-root">
     <canvas id="game-canvas"></canvas>
+    <div id="map-transition" aria-hidden="true"></div>
 
     <!-- Main Menu / Pause Overlay -->
     <div id="menu-overlay" class="overlay">
@@ -212,8 +213,8 @@
               <input type="range" id="slider-fov" min="60" max="105" step="1" value="70" />
             </div>
             <div class="slider-item">
-              <span>Screen Shake Intensity: <strong id="val-shake">40%</strong></span>
-              <input type="range" id="slider-shake" min="0" max="100" step="10" value="40" />
+              <span>Screen Shake Intensity: <strong id="val-shake">15%</strong></span>
+              <input type="range" id="slider-shake" min="0" max="100" step="5" value="15" />
             </div>
           </div>
 
@@ -395,7 +396,7 @@
       <section class="menu-card hangar-card" role="dialog" aria-modal="true" aria-labelledby="hangar-title">
         <header>
           <h2 id="hangar-title">Hangar loadout</h2>
-          <p>Minigun included. Fit up to two stores and rearm at the airbase.</p>
+          <p>Minigun &amp; 2&times; wingtip A2A missiles [SHIFT] included. Fit up to two additional stores and rearm at the airbase.</p>
         </header>
         <div id="hangar-options"></div>
         <p id="hangar-count" role="status"></p>
@@ -551,30 +552,76 @@
 
       <div id="heli-hud" class="hidden">
         <div class="heli-frame">
-          <div class="heli-horizon-wrap"><div id="heli-horizon"></div></div>
+          <div class="heli-horizon-wrap">
+            <div id="heli-horizon">
+              <span class="hz-tick t-up"></span>
+              <span class="hz-tick t-dn"></span>
+            </div>
+            <div class="heli-horizon-center"></div>
+          </div>
         </div>
         <div id="heli-orbit-prompt" class="hidden">
           AIM AT GROUND &nbsp; <kbd>LMB</kbd> / <kbd>V</kbd> CONFIRM &nbsp; <kbd>RMB</kbd> CANCEL
         </div>
         <section class="heli-panel" aria-label="Vehicle status and controls">
           <div class="heli-panel-header">
-            <strong id="heli-scope-mode">COCKPIT</strong>
-            <span class="air-only">ALT <b id="heli-alt">0</b>m · SPD <b id="heli-spd">0</b>m/s</span>
+            <div class="veh-title-group">
+              <strong id="heli-scope-mode">AH-1 COBRA · COCKPIT</strong>
+              <span class="tank-only tank-compass-pill" aria-hidden="true">
+                <svg class="tank-hull-svg" viewBox="0 0 44 44" width="32" height="32">
+                  <rect x="12" y="7" width="20" height="30" rx="4" fill="rgba(255,255,255,0.14)" stroke="currentColor" stroke-width="1.8"/>
+                  <polygon points="22,3 17,9 27,9" fill="currentColor"/>
+                  <g id="tank-turret-svg" transform="rotate(0 22 22)">
+                    <circle cx="22" cy="22" r="6.5" fill="rgba(251,191,36,0.35)" stroke="#fbbf24" stroke-width="1.8"/>
+                    <line x1="22" y1="22" x2="22" y2="3" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+                  </g>
+                </svg>
+                <span id="tank-telemetry">0 m/s · IDLE · EL 0°</span>
+              </span>
+            </div>
+            <span class="air-only heli-telemetry">
+              <span>ALT <b id="heli-alt">0</b>m</span>
+              <span>SPD <b id="heli-spd">0</b>m/s</span>
+              <span>HDG <b id="heli-hdg">000</b>°</span>
+              <span id="heli-flir-el-wrap" class="flir-el-chip hidden">EL <b id="heli-flir-el">0</b>°</span>
+            </span>
           </div>
-          <div class="hp-bar-wrap heli-health">
-            <div class="hp-bar-fill" id="heli-hull-fill"></div>
-            <span class="hp-text" id="heli-hull-text"></span>
+
+          <div class="veh-bars-row">
+            <div class="hp-bar-wrap heli-health">
+              <div class="hp-bar-fill" id="heli-hull-fill"></div>
+              <span class="hp-text" id="heli-hull-text"></span>
+            </div>
+            <div class="hp-bar-wrap veh-armor-bar">
+              <div class="hp-bar-fill veh-armor-fill" id="heli-armor-fill"></div>
+              <span class="hp-text" id="heli-armor-text"></span>
+            </div>
           </div>
+
           <div class="heli-weapons">
-            <div class="heli-weapon">
-              <span><kbd>LMB</kbd> <span id="vehicle-primary">Minigun</span></span>
-              <strong id="heli-minigun-ammo"></strong>
+            <div class="heli-weapon-card">
+              <div class="heli-weapon">
+                <span><kbd>LMB</kbd> <span id="vehicle-primary">Minigun</span></span>
+                <strong id="heli-minigun-ammo"></strong>
+              </div>
+              <div class="veh-cd-track"><div class="veh-cd-fill" id="vehicle-primary-bar"></div></div>
             </div>
-            <div class="heli-weapon">
-              <span><kbd>RMB</kbd> <span id="heli-store-status">NO STORE</span></span>
-              <strong id="heli-store-ammo"></strong>
+            <div class="heli-weapon-card">
+              <div class="heli-weapon">
+                <span><kbd>RMB</kbd> <span id="heli-store-status">NO STORE</span></span>
+                <strong id="heli-store-ammo"></strong>
+              </div>
+              <div class="veh-cd-track"><div class="veh-cd-fill" id="vehicle-secondary-bar"></div></div>
+            </div>
+            <div class="heli-weapon-card air-only aam-card" id="heli-aam-card">
+              <div class="heli-weapon">
+                <span><kbd>SHIFT</kbd> AIM-9X A2A <span id="heli-aam-lock" class="aam-lock-tag hidden">LOCK</span></span>
+                <strong id="heli-aam-ammo">2/2</strong>
+              </div>
+              <div class="veh-cd-track"><div class="veh-cd-fill aam-fill" id="heli-aam-bar"></div></div>
             </div>
           </div>
+
           <div id="heli-store-slots" class="heli-store-slots"></div>
           <div id="heli-marker-status" class="heli-status hidden"></div>
           <div class="ground-controls"></div>
@@ -582,6 +629,7 @@
             <span><kbd>R</kbd> Flares <b id="heli-flares">READY</b></span>
             <span><kbd>V</kbd> <span id="heli-view-toggle">FLIR</span></span>
             <span><kbd>H</kbd> <span id="heli-mode-pref">Hover</span></span>
+            <span><kbd>SPACE/CTRL</kbd> Alt</span>
             <span><kbd>E</kbd> Bail</span>
           </div>
         </section>

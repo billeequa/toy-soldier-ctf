@@ -59,7 +59,7 @@ export class MatchSimulation {
       effectQuality: 'full',
       foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
       fov: 70,
-      shakeScale: 0.4,
+      shakeScale: 0.15,
       showFps: true,
       lookSensitivity: 1.0,
       adsSensitivity: 1.0,
@@ -218,6 +218,7 @@ export class MatchSimulation {
     this.effects.clear();
     this.loot.clear();
     this.drones.clear();
+    this.fleet.dispose();
     this.soldiers = [];
     this.bots = [];
     this.vehicles = [];
@@ -806,6 +807,9 @@ export class MatchSimulation {
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this);
         }
+        if ((this.input.wasPressed('ShiftLeft') || this.input.wasPressed('ShiftRight')) && this.input.isPointerLocked) {
+          heli.stores.fireAAM(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 440));
+        }
         const firingStore = ['rockets', 'strafe_rockets'].includes(heli.stores.selected)
           ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
         if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 375));
@@ -872,8 +876,8 @@ export class MatchSimulation {
         this.cameraRig.update(dt, p, this.terrain, false);
         return;
       }
-      this.cameraRig.applyLook(dx, dy);
-      this.cameraRig.pitch = tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
+      this.cameraRig.applyLook(dx, dy, -0.62, 0.55);
+      tank.setTurretAim(this.cameraRig.yaw, this.cameraRig.pitch);
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
       tank.setDriveInput(drive, steer, this.input.isDown('Space'));

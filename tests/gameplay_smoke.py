@@ -110,7 +110,7 @@ def interactive_tank(page):
     expect(page.locator("#interact-prompt")).to_contain_text("M60 Patton")
     page.keyboard.press("e")
     page.wait_for_function(f"() => {ENGINE}.player.vehicle?.id === 'blue_tank'")
-    expect(page.locator("#vehicle-banner")).to_contain_text("CANNON READY")
+    expect(page.locator("#heli-hud")).to_contain_text("READY")
     assert page.evaluate(f"{ENGINE}.camera.position.distanceTo({ENGINE}.player.vehicle.getCenter()) > 3")
 
     page.keyboard.down("w")

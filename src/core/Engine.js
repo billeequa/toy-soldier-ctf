@@ -54,6 +54,9 @@ export class GameEngine extends MatchSimulation {
     this.sunLight = null;
     this._pmrem = new THREE.PMREMGenerator(this.renderer);
     this._envTarget = null;
+    this._envCache = new Map();
+    this._previewCache = new Map();
+    this._previewSwoop = 0;
     this._lightningFlash = 0;
     this._nextLightning = 9;
     this._pendingThunder = -1;
@@ -313,7 +316,48 @@ export class GameEngine extends MatchSimulation {
   }
 
   loadMap(mapId, modeId, atmoOptions) {
-    super.loadMap(mapId, modeId, atmoOptions);
+    const timeOfDay = atmoOptions?.timeOfDay ?? this.selectedTimeOfDay;
+    const weather = atmoOptions?.weather ?? this.selectedWeather;
+    const conquest = modeId === 'conquest';
+    const isPreview = modeId === undefined && !this.running;
+    const cacheKey = `${mapId}|${conquest ? 1 : 0}|${timeOfDay}|${weather}`;
+
+    if (this.terrain && this.terrain._cacheKey === cacheKey && !this.terrain._dirty) {
+      this.selectedMapId = mapId;
+      this.selectedTimeOfDay = timeOfDay;
+      this.selectedWeather = weather;
+      if (!isPreview) this.terrain._dirty = true;
+      this._previewSwoop = 1;
+    } else {
+      // Park pristine preview terrain in cache so switching back between maps is near-instant!
+      if (this.terrain && this.terrain._cacheKey && !this.terrain._dirty) {
+        this.scene.remove(this.terrain.group);
+        if (this._previewCache.size >= 6) {
+          const oldestKey = this._previewCache.keys().next().value;
+          this._previewCache.get(oldestKey)?.dispose();
+          this._previewCache.delete(oldestKey);
+        }
+        this._previewCache.set(this.terrain._cacheKey, this.terrain);
+        this.terrain = null;
+      }
+
+      const cached = this._previewCache.get(cacheKey);
+      if (cached) {
+        this._previewCache.delete(cacheKey);
+        if (this.terrain) this.terrain.dispose();
+        this.selectedMapId = mapId;
+        this.selectedTimeOfDay = timeOfDay;
+        this.selectedWeather = weather;
+        this.terrain = cached;
+        this.scene.add(this.terrain.group);
+        if (!isPreview) this.terrain._dirty = true;
+      } else {
+        super.loadMap(mapId, modeId, atmoOptions);
+        this.terrain._cacheKey = cacheKey;
+        this.terrain._dirty = !isPreview;
+      }
+      this._previewSwoop = 1;
+    }
     const def = getMap(mapId);
     const atmo = this.terrain.atmosphere;
 
@@ -402,6 +446,13 @@ export class GameEngine extends MatchSimulation {
 
   _updateEnvironmentMap(def, atmo = this.terrain?.atmosphere) {
     if (!this._pmrem) return;
+    const envKey = `${def.groundStyle || def.id}|${atmo?.timeOfDay || 'auto'}|${atmo?.weather || 'dynamic'}|${atmo?.skyTop || ''}`;
+    const cachedEnv = this._envCache.get(envKey);
+    if (cachedEnv) {
+      this._envTarget = cachedEnv;
+      this.scene.environment = cachedEnv.texture;
+      return;
+    }
     const envScene = new THREE.Scene();
     const skyGeo = new THREE.SphereGeometry(20, 16, 12);
     const skyMat = new THREE.MeshBasicMaterial({
@@ -425,7 +476,7 @@ export class GameEngine extends MatchSimulation {
     if ((atmo?.weatherIntensity ?? 0) < 1.15) envScene.add(sunSpot);
 
     const nextEnv = this._pmrem.fromScene(envScene, 0.018);
-    if (this._envTarget) this._envTarget.dispose();
+    this._envCache.set(envKey, nextEnv);
     this._envTarget = nextEnv;
     this.scene.environment = nextEnv.texture;
     skyGeo.dispose();
@@ -590,10 +641,16 @@ export class GameEngine extends MatchSimulation {
 
     if (!this.running) {
       this._previewAngle += dt * 0.1;
+      if (this._previewSwoop > 0.001) {
+        this._previewSwoop = Math.max(0, this._previewSwoop - dt * 2.4);
+      }
+      const ease = this._previewSwoop * this._previewSwoop;
+      const radius = 125 + ease * 28;
+      const height = 58 + ease * 16;
       this.camera.position.set(
-        Math.sin(this._previewAngle) * 125,
-        58,
-        Math.cos(this._previewAngle) * 125
+        Math.sin(this._previewAngle) * radius,
+        height,
+        Math.cos(this._previewAngle) * radius
       );
       this.camera.lookAt(0, 8, 0);
       this.effects.updateWeather(dt, this.terrain, this.camera);
@@ -607,5 +664,14 @@ export class GameEngine extends MatchSimulation {
 
     this._updateRenderScale();
     this._renderScene();
+  }
+
+  dispose() {
+    for (const terrain of this._previewCache.values()) terrain.dispose();
+    this._previewCache.clear();
+    for (const env of this._envCache.values()) env.dispose();
+    this._envCache.clear();
+    this._envTarget = null;
+    super.dispose();
   }
 }

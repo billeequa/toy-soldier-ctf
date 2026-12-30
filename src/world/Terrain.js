@@ -20,6 +20,8 @@ import {
 } from './Textures.js';
 
 const TERRAIN_SEGMENTS = 240;
+const SKY_CACHE = new Map();
+let SHARED_WATER_TEX = null;
 
 // Rotate and warp the sample axes so small gullies follow the broad ridges.
 // Apply relief before grading roads, buildings and runways.
@@ -612,76 +614,83 @@ export class Terrain {
   _buildSkyDome() {
     const def = this.mapDef;
     const atmo = this.atmosphere;
-    this._skyTexture = finishCanvas(1024, 512, (ctx, width, height) => {
-      const gradient = ctx.createLinearGradient(0, 0, 0, height);
-      gradient.addColorStop(0, atmo.skyTop);
-      gradient.addColorStop(0.36, atmo.skyTop);
-      gradient.addColorStop(0.54, atmo.skyHorizon);
-      gradient.addColorStop(1, atmo.skyHorizon);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, width, height);
+    const skyKey = `${def.groundStyle || 'loam'}|${atmo.timeOfDay}|${atmo.weather}|${atmo.skyTop}|${atmo.skyHorizon}`;
+    let skyTex = SKY_CACHE.get(skyKey);
+    if (!skyTex) {
+      skyTex = finishCanvas(1024, 512, (ctx, width, height) => {
+        const gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, atmo.skyTop);
+        gradient.addColorStop(0.36, atmo.skyTop);
+        gradient.addColorStop(0.54, atmo.skyHorizon);
+        gradient.addColorStop(1, atmo.skyHorizon);
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, width, height);
 
-      const random = finishRandom(109 + (def.groundStyle || 'loam').charCodeAt(1));
-      const sun = new THREE.Vector3(...atmo.sunPosition).normalize();
-      const sunX = (Math.atan2(sun.z, -sun.x) / (Math.PI * 2) + 1) % 1 * width;
-      const sunY = Math.acos(sun.y) / Math.PI * height;
-      const glow = (x, y, rx, ry, center, mid) => {
-        for (const shift of [-width, 0, width]) {
-          ctx.save();
-          ctx.translate(x + shift, y);
-          ctx.scale(rx, ry);
-          const cloud = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-          cloud.addColorStop(0, center);
-          cloud.addColorStop(0.52, mid);
-          cloud.addColorStop(1, '#ffffff00');
-          ctx.fillStyle = cloud;
-          ctx.fillRect(-1, -1, 2, 2);
-          ctx.restore();
-        }
-      };
+        const random = finishRandom(109 + (def.groundStyle || 'loam').charCodeAt(1));
+        const sun = new THREE.Vector3(...atmo.sunPosition).normalize();
+        const sunX = (Math.atan2(sun.z, -sun.x) / (Math.PI * 2) + 1) % 1 * width;
+        const sunY = Math.acos(sun.y) / Math.PI * height;
+        const glow = (x, y, rx, ry, center, mid) => {
+          const shifts = x - rx < 0 ? [0, width] : x + rx > width ? [-width, 0] : [0];
+          for (const shift of shifts) {
+            ctx.save();
+            ctx.translate(x + shift, y);
+            ctx.scale(rx, ry);
+            const cloud = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+            cloud.addColorStop(0, center);
+            cloud.addColorStop(0.52, mid);
+            cloud.addColorStop(1, '#ffffff00');
+            ctx.fillStyle = cloud;
+            ctx.fillRect(-1, -1, 2, 2);
+            ctx.restore();
+          }
+        };
 
-      // Starfield during Night Ops!
-      if (atmo.isNight) {
-        for (let s = 0; s < 220; s++) {
-          const sx = random() * width;
-          const sy = random() * height * 0.48;
-          const alpha = (0.25 + random() * 0.65) * Math.max(0.15, 1 - atmo.weatherIntensity * 0.55);
-          ctx.fillStyle = `rgba(220,235,255,${alpha.toFixed(2)})`;
-          ctx.fillRect(sx, sy, 1.5, 1.5);
+        // Starfield during Night Ops!
+        if (atmo.isNight) {
+          for (let s = 0; s < 220; s++) {
+            const sx = random() * width;
+            const sy = random() * height * 0.48;
+            const alpha = (0.25 + random() * 0.65) * Math.max(0.15, 1 - atmo.weatherIntensity * 0.55);
+            ctx.fillStyle = `rgba(220,235,255,${alpha.toFixed(2)})`;
+            ctx.fillRect(sx, sy, 1.5, 1.5);
+          }
         }
-      }
 
-      const sunCore = atmo.isNight ? '#dbeafeaa' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff9d5ccc' : '#fff3cbbc';
-      const sunHalo = atmo.isNight ? '#60a5fa33' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff7b3b44' : '#fff3cb4a';
-      glow(sunX, sunY, 165, 95, sunCore, sunHalo);
+        const sunCore = atmo.isNight ? '#dbeafeaa' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff9d5ccc' : '#fff3cbbc';
+        const sunHalo = atmo.isNight ? '#60a5fa33' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '#ff7b3b44' : '#fff3cb4a';
+        glow(sunX, sunY, 165, 95, sunCore, sunHalo);
 
-      const density = atmo.cloudDensity;
-      const cloudCount = atmo.weatherIntensity >= 1.0 ? 42 : 32;
-      const cloudRgb = atmo.isNight ? '36,48,68' : atmo.weatherIntensity >= 1.0 ? '112,124,136' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '235,176,145' : '246,250,255';
-      for (let i = 0; i < cloudCount; i++) {
-        const x = random() * width, y = 78 + random() * 175;
-        const spread = 16 + random() * 37;
-        for (let puff = 0; puff < 14; puff++) {
-          const peak = Math.min(0.82, (0.22 + random() * 0.44) * density);
-          const px = x + (random() - 0.5) * spread * 3;
-          const py = y + (random() - 0.5) * 18;
-          glow(px, py, spread * (0.27 + random() * 0.55), 3 + random() * 10,
-            `rgba(${cloudRgb},${peak.toFixed(2)})`, `rgba(${cloudRgb},${(peak * 0.6).toFixed(2)})`);
+        const density = atmo.cloudDensity;
+        const cloudCount = atmo.weatherIntensity >= 1.0 ? 36 : 26;
+        const cloudRgb = atmo.isNight ? '36,48,68' : atmo.weatherIntensity >= 1.0 ? '112,124,136' : atmo.timeOfDay === 'dusk' || atmo.timeOfDay === 'dawn' ? '235,176,145' : '246,250,255';
+        for (let i = 0; i < cloudCount; i++) {
+          const x = random() * width, y = 78 + random() * 175;
+          const spread = 16 + random() * 37;
+          for (let puff = 0; puff < 11; puff++) {
+            const peak = Math.min(0.82, (0.22 + random() * 0.44) * density);
+            const px = x + (random() - 0.5) * spread * 3;
+            const py = y + (random() - 0.5) * 18;
+            glow(px, py, spread * (0.27 + random() * 0.55), 3 + random() * 10,
+              `rgba(${cloudRgb},${peak.toFixed(2)})`, `rgba(${cloudRgb},${(peak * 0.6).toFixed(2)})`);
+          }
         }
-      }
-      if (atmo.weatherIntensity < 1.15) {
-        glow(sunX, sunY, atmo.isNight ? 10 : 13, atmo.isNight ? 10 : 13, atmo.isNight ? '#e0f2fe' : '#fffcee', atmo.isNight ? '#93c5fd88' : '#fffbe5df');
-        const radius = atmo.isNight ? 4.4 : 3.7;
-        const longitudeScale = 1 / Math.max(0.27, Math.hypot(sun.x, sun.z));
-        ctx.fillStyle = atmo.isNight ? '#d6e6ff' : '#fff8de';
-        for (const shift of [-width, 0, width]) {
-          ctx.beginPath();
-          ctx.ellipse(sunX + shift, sunY, radius * longitudeScale, radius, 0, 0, Math.PI * 2);
-          ctx.fill();
+        if (atmo.weatherIntensity < 1.15) {
+          glow(sunX, sunY, atmo.isNight ? 10 : 13, atmo.isNight ? 10 : 13, atmo.isNight ? '#e0f2fe' : '#fffcee', atmo.isNight ? '#93c5fd88' : '#fffbe5df');
+          const radius = atmo.isNight ? 4.4 : 3.7;
+          const longitudeScale = 1 / Math.max(0.27, Math.hypot(sun.x, sun.z));
+          ctx.fillStyle = atmo.isNight ? '#d6e6ff' : '#fff8de';
+          for (const shift of [-width, 0, width]) {
+            ctx.beginPath();
+            ctx.ellipse(sunX + shift, sunY, radius * longitudeScale, radius, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
-      }
-    });
-    this._skyTexture.wrapT = THREE.ClampToEdgeWrapping;
+      });
+      skyTex.wrapT = THREE.ClampToEdgeWrapping;
+      SKY_CACHE.set(skyKey, skyTex);
+    }
+    this._skyTexture = skyTex;
     const material = new THREE.MeshBasicMaterial({
       map: this._skyTexture, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false,
     });
@@ -738,12 +747,33 @@ export class Terrain {
     const norm = new THREE.Vector3();
     const bz = this.mapDef.baseZ || 146;
     const waterY = this.getWaterLevel();
+    const stride = TERRAIN_SEGMENTS + 1;
+    const step = size / TERRAIN_SEGMENTS;
+    const twoStep = step * 2;
+    const heights = this._heights;
 
+    // Pass 1: Pre-compute every terrain grid vertex height once!
+    for (let iz = 0; iz <= TERRAIN_SEGMENTS; iz++) {
+      const z = iz * step - this.halfSize;
+      const rowOff = iz * stride;
+      for (let ix = 0; ix <= TERRAIN_SEGMENTS; ix++) {
+        const idx = rowOff + ix;
+        let y = heights[idx];
+        if (Number.isNaN(y)) {
+          y = this._grade(ix * step - this.halfSize, z);
+          heights[idx] = y;
+        }
+        pos.setY(idx, y);
+      }
+    }
+
+    // Pass 2: Shade vertices with O(1) direct-grid finite-difference normals (no 4x getHeight overhead!)
     for (let i = 0; i < pos.count; i++) {
+      const ix = i % stride;
+      const iz = (i - ix) / stride;
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const y = this._vertexHeight(i % (TERRAIN_SEGMENTS + 1), Math.floor(i / (TERRAIN_SEGMENTS + 1)));
-      pos.setY(i, y);
+      const y = heights[i];
 
       const t = Math.max(0, Math.min(1, (y - 2.2) / 15.5));
       if (t < 0.45) {
@@ -766,9 +796,15 @@ export class Terrain {
         tmp.lerp(cWetMud, wet * 0.58);
       }
 
-      // Steep slopes expose realistic rocky cliff shading!
-      this.getNormal(x, z, norm);
-      const steepness = 1 - norm.y;
+      // Fast O(1) slope normal directly from pre-filled height grid!
+      const hL = heights[iz * stride + (ix > 0 ? ix - 1 : 0)];
+      const hR = heights[iz * stride + (ix < TERRAIN_SEGMENTS ? ix + 1 : TERRAIN_SEGMENTS)];
+      const hD = heights[(iz > 0 ? iz - 1 : 0) * stride + ix];
+      const hU = heights[(iz < TERRAIN_SEGMENTS ? iz + 1 : TERRAIN_SEGMENTS) * stride + ix];
+      const nx = hL - hR;
+      const nz = hD - hU;
+      const normY = twoStep / Math.hypot(nx, twoStep, nz);
+      const steepness = 1 - normY;
       if (steepness > 0.045) {
         tmp.lerp(cSlope, Math.min(0.84, (steepness - 0.045) * 5.2));
       }
@@ -1633,7 +1669,6 @@ export class Terrain {
       material.dispose();
     }
     this._waterMesh?.material.map.dispose();
-    this._skyTexture?.dispose();
   }
 }
 

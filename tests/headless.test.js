@@ -1180,3 +1180,58 @@ test('Ctrl+W keeps forward input, guards tab closure and releases fullscreen W o
   events.pointerlockchange();
   assert.deepEqual(locks, [['KeyW'], null]);
 });
+
+test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, level tank camera and spawn cooldowns', t => {
+  const sim = newMatch(t);
+  sim.bots = [];
+  assert.equal(sim.settings.shakeScale, 0.15);
+
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+  assert.equal(heli.stores.aamAmmo, 2);
+  assert.deepEqual(heli.stores.loadout, ['rockets', 'strafe_rockets']);
+
+  heli.addOccupant(sim.player);
+  heli.position.y += 28;
+  heli.altitudeAGL = 28;
+  heli.enterHover();
+  heli.visualPitch = 0;
+  heli.turretYaw = heli.yaw;
+
+  // Level hover restricts FLIR upward look to ~+10 deg
+  heli.applyLook(0, -5000, 1, 1, false);
+  heli.update(DT, sim.terrain, sim);
+  assert.ok(Math.abs((heli.turretPitch * 180) / Math.PI - 10) < 1.2);
+
+  // Backpedaling pitches nose up and unlocks significant forward FLIR elevation
+  for (let i = 0; i < 45; i++) {
+    heli.setFlightInput(-1, 0, 0);
+    heli.applyLook(0, -800, 1, 1, false);
+    heli.update(DT, sim.terrain, sim);
+  }
+  assert.ok((heli.turretPitch * 180) / Math.PI > 28);
+
+  // Shift launches built-in wingtip A2A missile
+  advance(sim, 1, { keys: ['ShiftLeft'] });
+  assert.equal(heli.stores.aamAmmo, 1);
+
+  // Tank camera stays level to horizon even on tilted terrain
+  heli.removeOccupant(sim.player, sim);
+  sim.player.parachuting = false;
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  tank.addOccupant(sim.player);
+  tank.mesh.rotation.set(-0.35, tank.yaw, 0.15);
+  sim.cameraRig.yaw = tank.yaw;
+  sim.cameraRig.pitch = 0;
+  sim.cameraRig.update(DT, sim.player, sim.terrain, false);
+  const camDir = new THREE.Vector3();
+  sim.camera.getWorldDirection(camDir);
+  assert.ok(Math.abs(camDir.y) < 0.025);
+
+  // Destroying a vehicle produces an active spawn pad cooldown entry
+  tank.removeOccupant(sim.player, sim);
+  const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  redTank.destroy(sim.player, 'Test', sim);
+  sim.fleet.update(0.5);
+  const cd = sim.fleet.getPadCooldowns().find(entry => entry.key === 'red_tank');
+  assert.ok(cd && cd.remaining > 0);
+});

@@ -1212,13 +1212,23 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputLift = lift;
   }
 
+  getFlirMaxPitch() {
+    // Under-chin FLIR is limited to +10 deg above the helicopter's nose line.
+    // Backpedaling [S] pitches the helicopter nose UP (negative visualPitch), unlocking higher forward look angles!
+    const baseUp = THREE.MathUtils.degToRad(10);
+    const yawDelta = this.turretYaw - this.yaw;
+    const noseUpBoost = -this.visualPitch * Math.cos(yawDelta);
+    return THREE.MathUtils.clamp(baseUp + noseUpBoost, -0.35, 0.85);
+  }
+
   applyLook(dx, dy, lookMult = 1.0, adsMult = 1.0, invertHeliY = false) {
     const yDelta = invertHeliY ? -dy : dy;
     if (this.isScopedGunnerActive()) {
       const sens = 0.0011 * lookMult * adsMult;
       this.turretYaw -= dx * sens;
       this.turretPitch -= yDelta * sens;
-      this.turretPitch = Math.max(-1.35, Math.min(0.2, this.turretPitch));
+      const maxUp = this.getFlirMaxPitch();
+      this.turretPitch = Math.max(-1.35, Math.min(maxUp, this.turretPitch));
     } else {
       const sens = 0.0018 * lookMult;
       this.targetYaw -= dx * sens;
@@ -1309,7 +1319,8 @@ export class HelicopterVehicle extends BaseVehicle {
     const stores = this.stores;
     if (!pilot || this.position.y > ground + .12 || this.velocity.lengthSq() > 2.25 ||
         !(terrain.airfields[team]?.isServiceArea(this.position) || this.position.distanceToSquared(base) <= 25 ** 2) ||
-        (this.minigunAmmo >= MINIGUN_AMMO && stores.loadout.every(id => stores.ammo[id] >= HELI_STORES[id].ammo))) {
+        (this.minigunAmmo >= MINIGUN_AMMO && stores.aamAmmo >= stores.aamMax &&
+          stores.loadout.every(id => stores.ammo[id] >= HELI_STORES[id].ammo))) {
       this.rearmTime = 0;
       return;
     }
@@ -1324,6 +1335,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
   applyLoadout(ids) {
     if (!this.stores.configure(ids)) return false;
+    this.stores.rearmBuiltInAAM();
     this.minigunAmmo = MINIGUN_AMMO;
     return true;
   }
@@ -1356,7 +1368,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.orbitMarker.visible = false;
     this.botOutfitted = false;
     this.sorties++;
-    this.applyLoadout(['rockets']);
+    this.applyLoadout(['rockets', 'strafe_rockets']);
   }
 
   update(dt, terrain, engine) {
@@ -1417,8 +1429,10 @@ export class HelicopterVehicle extends BaseVehicle {
         if (Math.hypot(this.velocity.x, this.velocity.z) > 2.0) {
           this.yaw = dampAngle(this.yaw, Math.atan2(this.velocity.x, this.velocity.z), 3.0, dt);
         }
-        this.pitch = damp(this.pitch, 0.05, 4.0, dt);
-        this.visualPitch = damp(this.visualPitch, 0.06, 4.0, dt);
+        // Backpedaling [S] flares the helicopter nose UP to increase forward FLIR upward elevation!
+        const orbitPitchTarget = this.inputForward < -0.1 ? -0.46 : this.inputForward > 0.1 ? 0.16 : 0.04;
+        this.pitch = damp(this.pitch, orbitPitchTarget, 4.2, dt);
+        this.visualPitch = damp(this.visualPitch, orbitPitchTarget, 4.2, dt);
         this.orbitMarker.rotation.y += dt * 1.3;
       } else if (this.flightState === 'hover' || this.flightState === 'select_orbit') {
         if (this.flightState === 'select_orbit') {
@@ -1427,8 +1441,10 @@ export class HelicopterVehicle extends BaseVehicle {
           this.orbitMarker.rotation.y += dt * 2.2;
         } else {
           this.hoverAltitude = Math.max(10, Math.min(62, this.hoverAltitude + this.inputLift * 14 * dt));
-          this.yaw = dampAngle(this.yaw, this.turretYaw, 1.2, dt);
-          this.pitch = damp(this.pitch, 0, 5.0, dt);
+          this.yaw = dampAngle(this.yaw, this.turretYaw, 1.8, dt);
+          // Backpedaling [S] pitches nose UP aggressively (-0.54 rad ~ +31° nose up) so FLIR can look way up!
+          const hoverPitchTarget = this.inputForward < -0.1 ? -0.54 : this.inputForward > 0.1 ? 0.18 : 0.0;
+          this.pitch = damp(this.pitch, hoverPitchTarget, 4.5, dt);
         }
 
         const desiredY = groundY + this.hoverAltitude;
@@ -1437,12 +1453,12 @@ export class HelicopterVehicle extends BaseVehicle {
         const fwdZ = Math.cos(this.yaw);
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
-        const nudge = this.flightState === 'hover' ? 8 : 4;
+        const nudge = this.flightState === 'hover' ? (this.inputForward < -0.1 ? 12.5 : 8.5) : 4;
         this.velocity.x = damp(this.velocity.x, (fwdX * this.inputForward + rightX * this.inputStrafe) * nudge, 3.6, dt);
         this.velocity.z = damp(this.velocity.z, (fwdZ * this.inputForward + rightZ * this.inputStrafe) * nudge, 3.6, dt);
         this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.0, dt);
 
-        this.visualPitch = damp(this.visualPitch, this.flightState === 'select_orbit' ? this.pitch : 0.02, 5.0, dt);
+        this.visualPitch = damp(this.visualPitch, this.pitch, 4.8, dt);
       } else {
         this.yaw = dampAngle(this.yaw, this.targetYaw, 7.0, dt);
         this.pitch = damp(this.pitch, this.targetPitch, 7.0, dt);
@@ -1523,6 +1539,15 @@ export class HelicopterVehicle extends BaseVehicle {
     this.mesh.rotation.y = this.yaw;
     this.mesh.rotation.x = this.visualPitch;
     this.mesh.rotation.z = this.visualRoll;
+
+    // Enforce helicopter airframe FLIR gimbal up-limit (+10 deg relative to heli pitch!)
+    if (this.isScopedGunnerActive()) {
+      const maxFlir = this.getFlirMaxPitch();
+      this.flirAtUpLimit = this.turretPitch >= maxFlir - 0.015;
+      if (this.turretPitch > maxFlir) this.turretPitch = maxFlir;
+    } else {
+      this.flirAtUpLimit = false;
+    }
 
     // Reset per-frame warning flags (set fresh each frame by enemy SAM trailers & live missiles)
     this.isBeingLocked = false;

@@ -33,7 +33,61 @@ export class HelicopterStores {
     );
     this.marker.visible = false;
     scene.add(this.marker);
+    // Dedicated built-in wingtip Air-to-Air Missiles (2x AIM-9X launched with [SHIFT]!)
+    this.aamMax = isDrone ? 0 : 2;
+    this.aamAmmo = this.aamMax;
+    this.aamCooldown = 0;
+    this.wingtipAamMeshes = [];
+    if (!isDrone) this._buildWingtipAAMs();
     this.configure(maxSlots >= 4 ? ['harm', 'missiles', 'rockets', 'bombs'] : ['rockets', 'strafe_rockets']);
+  }
+
+  _buildWingtipAAMs() {
+    const rack = new THREE.MeshStandardMaterial({ color: 0x252f39, metalness: 0.55, roughness: 0.48 });
+    const body = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.28, roughness: 0.36 });
+    const seeker = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
+    const stripe = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
+    const cyl = (r, len) => new THREE.CylinderGeometry(r, r, len, 8).rotateX(Math.PI / 2);
+
+    for (const side of [-1, 1]) {
+      const m = new THREE.Group();
+      m.name = side < 0 ? 'wingtip-aam-left' : 'wingtip-aam-right';
+      m.position.set(side * 2.18, 0.92, 0.44);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.4), rack);
+      rail.position.set(-side * 0.1, 0.08, 0);
+      const tube = new THREE.Mesh(cyl(0.075, 1.85), body);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), seeker);
+      dome.position.z = 0.94;
+      const band = new THREE.Mesh(cyl(0.08, 0.12), stripe);
+      band.position.z = 0.62;
+      const finF1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.2), rack);
+      finF1.position.z = 0.52;
+      const finF2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.28, 0.2), rack);
+      finF2.position.z = 0.52;
+      const finR1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.028, 0.3), rack);
+      finR1.position.z = -0.74;
+      const finR2 = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.38, 0.3), rack);
+      finR2.position.z = -0.74;
+      m.add(rail, tube, dome, band, finF1, finF2, finR1, finR2);
+      this.helicopter.mesh.add(m);
+      this.wingtipAamMeshes.push(m);
+    }
+  }
+
+  rearmBuiltInAAM() {
+    this.aamAmmo = this.aamMax;
+    this.aamCooldown = 0;
+    this._syncWingtipAAMs();
+  }
+
+  _syncWingtipAAMs() {
+    for (let i = 0; i < this.wingtipAamMeshes.length; i++) {
+      this.wingtipAamMeshes[i].visible = i < this.aamAmmo;
+    }
+  }
+
+  get totalAamAmmo() {
+    return this.aamAmmo + (this.ammo?.aam ?? 0);
   }
 
   configure(ids) {
@@ -103,6 +157,7 @@ export class HelicopterStores {
 
   update(dt) {
     this.cooldown = Math.max(0, this.cooldown - dt);
+    this.aamCooldown = Math.max(0, this.aamCooldown - dt);
   }
 
   findHarmTarget(engine, pilot) {
@@ -163,6 +218,70 @@ export class HelicopterStores {
       }
     }
     return best;
+  }
+
+  /**
+   * Fires a built-in wingtip Air-to-Air Missile ([SHIFT] shortcut), falling back to pylon AAMs if fitted.
+   */
+  fireAAM(engine, aim) {
+    const heli = this.helicopter;
+    const pilot = this.isDrone ? heli.operator : heli.occupants?.[0];
+    if (!pilot) return false;
+    if (this.aamAmmo <= 0) {
+      if ((this.ammo?.aam ?? 0) > 0 && this.cooldown <= 0) {
+        return this.fire(engine, aim, 'aam');
+      }
+      return false;
+    }
+    if (this.aamCooldown > 0) return false;
+
+    const side = this.aamAmmo % 2 === 0 ? -1 : 1;
+    const quat = heli.mesh.quaternion;
+    const origin = new THREE.Vector3(side * 2.18, 0.88, 0.95).applyQuaternion(quat).add(heli.position);
+    const airTarget = this.findAirTarget(engine, pilot, aim);
+    const aimPos = airTarget
+      ? (typeof airTarget.getCenter === 'function' ? airTarget.getCenter() : airTarget.position)
+      : aim;
+    const direction = aimPos.clone().sub(origin).normalize();
+    if (direction.lengthSq() === 0) direction.set(0, 0, 1).applyQuaternion(quat).normalize();
+
+    engine.projectiles.spawnExplosive({
+      origin,
+      owner: pilot,
+      weaponName: HELI_STORES.aam.name,
+      explodeOnImpact: true,
+      velocity: direction.multiplyScalar(48),
+      acceleration: 125,
+      maxSpeed: 178,
+      homingTarget: airTarget,
+      turnRate: 6.2,
+      gravity: 0.2,
+      damage: 160,
+      vehicleDamage: 290,
+      blastRadius: 10.5,
+      proximityRadius: 6.8,
+      fuse: 7.5,
+      color: 0x38bdf8,
+      shape: 'missile',
+    });
+
+    this.aamAmmo--;
+    this.aamCooldown = HELI_STORES.aam.cooldown;
+    this._syncWingtipAAMs();
+
+    if (pilot.isPlayer) {
+      const label = !airTarget
+        ? 'FOX-2 DUMB-FIRED (NO ENEMY AIRCRAFT IN RANGE)'
+        : airTarget.type === 'helicopter'
+          ? 'FOX-2! AAM LAUNCHED — TRACKING ENEMY HELICOPTER!'
+          : 'FOX-2! AAM LAUNCHED — TRACKING ENEMY DRONE!';
+      engine.hud.showBanner(label, 2.2);
+      engine.sound.playShot('rocket', 0.34);
+      engine.cameraRig.addShake(0.09);
+    } else {
+      engine.sound.playWorldShot('rocket', 0.24, heli.position, 144);
+    }
+    return true;
   }
 
   fire(engine, aim, id = this.selected) {
@@ -398,6 +517,16 @@ export class HelicopterStores {
 
   dispose() {
     this._clearMounts();
+    for (const m of this.wingtipAamMeshes) {
+      const materials = new Set();
+      m.traverse((child) => {
+        child.geometry?.dispose();
+        if (child.material) materials.add(child.material);
+      });
+      for (const material of materials) material.dispose();
+      m.removeFromParent();
+    }
+    this.wingtipAamMeshes = [];
     this.marker.removeFromParent();
     this.marker.geometry.dispose();
     this.marker.material.dispose();

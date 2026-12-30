@@ -21,7 +21,7 @@ export class CameraRig {
     this.adsSensMult = 1.0;
     this.baseFov = 70;
     this.invertY = false;
-    this.shakeScale = 0.4;
+    this.shakeScale = 0.15;
     this.adsAmount = 0;
     this.isSniperScoped = false;
     this.shake = 0;
@@ -169,9 +169,11 @@ export class CameraRig {
       this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 5), 12, dt);
       this.camera.updateProjectionMatrix();
 
-      const forward = player.seatIndex > 0 ? this.getForwardVector(this._forward) : tank.getAimDirection(this._forward);
-      const pivot = tank.position.clone();
-      pivot.y += 3.45;
+      // Keep tank camera strictly level to world horizon — never tilt or jerk with terrain slope!
+      const forward = this.getForwardVector(this._forward);
+      if (!this._initialized) this._smoothPivotY = tank.position.y + 3.45;
+      else this._smoothPivotY = damp(this._smoothPivotY, tank.position.y + 3.45, 10, dt);
+      const pivot = new THREE.Vector3(tank.position.x, this._smoothPivotY, tank.position.z);
       const flat = this._right.copy(forward).setY(0).normalize();
       this._desiredPos.copy(pivot).addScaledVector(flat, -7.9).addScaledVector(this._up, 2.9);
       this._clampToTerrain(this._desiredPos, terrain, 0.75);
@@ -181,11 +183,11 @@ export class CameraRig {
       if (obstruction) this._desiredPos.copy(pivot).addScaledVector(boom, Math.max(0, obstruction.distance - 0.2));
       this.camera.position.copy(this._desiredPos);
       this._smoothPos.copy(this.camera.position);
-      this._smoothPivotY = pivot.y;
       this._initialized = true;
+      this.camera.up.set(0, 1, 0);
       this._lookTarget.copy(this.camera.position).addScaledVector(forward, 80);
       this.camera.lookAt(this._lookTarget);
-      this._applyShakeOffset(0.13);
+      this._applyShakeOffset(0.11);
       return;
     }
 
