@@ -48,7 +48,7 @@ def map_and_display_controls(page):
     settings.get_by_role("button", name="CONTROLS & HUD", exact=True).click()
     settings.get_by_role("button", name="MINIMAP: ON", exact=True).click()
     settings.get_by_role("button", name="DONE", exact=True).click()
-    start_from_menu(page)
+    start_from_menu(page, "Capture the Flag", team_size=5)
     page.wait_for_function("() => document.fullscreenElement?.id === 'game-root'")
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     expect(page.locator("#minimap-wrap")).to_be_hidden()
@@ -107,7 +107,7 @@ def map_and_display_controls(page):
 
 
 def interactive_tank(page):
-    start_from_menu(page)
+    start_from_menu(page, "Capture the Flag", team_size=5)
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.evaluate("""() => {
       const e = window.__TOY_SOLDIER_ENGINE__;

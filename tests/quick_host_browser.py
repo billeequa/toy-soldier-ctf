@@ -101,6 +101,9 @@ def run_clients(port):
         print("PASS password, join via WebRTC and paused lobby")
         a.bring_to_front()
         a.click("#btn-resume")
+        # Conquest is the default mode, so the host picks a spawn first.
+        a.click("#btn-deploy")
+        a.wait_for_function(f"{E}.player.alive && !{E}.deployment")
         a.wait_for_function(f"{E}.input.isPointerLocked")
         aid = a.evaluate(f"{E}.remote.lastState.self.id")
         before = a.evaluate(f"{E}.player.position.toArray()")
