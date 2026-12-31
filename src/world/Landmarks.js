@@ -107,11 +107,11 @@ export function buildGallery(terrain, site, group, box, wall, trim, floor, roof)
 
 export function buildSkyline(terrain, site, group, box, trim) {
   const id = terrain.mapDef.id;
-  const height = { rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
+  const height = { salt_mine: 9.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
   // The solid central core provides hard cover on the deck.
   const core = trim.clone();
   core.color.setHex({
-    rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
+    salt_mine: 0x956355, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
     lagoon_islands: 0xfff4df, pacific_island: 0x586049, maple_hollow: 0x9b342c,
   }[id]);
   site.tower = box(0, 0, 3.6, 3.6, 4.05, height, core);

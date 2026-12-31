@@ -1,3 +1,4 @@
+import { saltMine } from '../world/SaltMine.js';
 import { LANDMARKS } from '../world/Landmarks.js';
 import { BATTLEFIELDS } from '../world/Battlefields.js';
 
@@ -435,7 +436,7 @@ const DESIGNS = {
 // Buildings, road widths, vehicle pads and capture radii keep human scale.
 function expandMap(map, scale) {
   const design = map.battlefield;
-  const landmark = LANDMARKS[map.id];
+  const landmark = LANDMARKS[map.id] ?? map.landmark;
   const point = ([x, z, ...rest]) => [x * scale, z * scale, ...rest];
   return {
     ...map, scale, description: landmark.description,
@@ -454,7 +455,7 @@ function expandMap(map, scale) {
   };
 }
 
-export const MAPS = Object.fromEntries(Object.entries(DESIGNS).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
+export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;

@@ -115,7 +115,7 @@ test('standing, crouching, running and sprinting have distinct poses, grounded s
 
 test('expanded battlefields keep dry armor routes, open water and a path between bases', t => {
   const sim = newMatch(t);
-  for (const map of listMaps()) {
+  for (const map of listMaps().filter(map => map.waterLevel !== null)) {
     sim.startMatch({ mapId: map.id, teamSize: 1, modeId: 'conquest' });
     const terrain = sim.terrain;
     assert.equal(terrain.halfSize, map.id === 'pacific_island' ? 309.375 : 375);
@@ -1822,7 +1822,7 @@ test('tank cannon aim stays steady when the crosshair crosses near terrain at th
     sim.projectiles.aimInfantry = camera => camera.getWorldDirection(new THREE.Vector3())
       .multiplyScalar(range).add(camera.position);
     sim._updateControlledPlayers(DT);
-    assert.ok(Math.abs(tank.targetGunPitch) < .025);
+    assert.ok(Math.abs(tank.targetGunPitch) < .07);
   }
 });
 
@@ -1838,4 +1838,14 @@ test('drone boost costs 20% of a two-minute battery and works once per launch', 
   sim.drones.update(DT, sim);
   assert.ok(drone.battery < 96 && drone.boostRemaining < 10);
   assert.ok(!sim.drones.startBoost(drone));
+});
+
+test('salt mine has a projectile-blocking ceiling, ground routes and a ground-only fleet', t => {
+  const sim = newMatch(t, { mapId: 'salt_mine', teamSize: 20, modeId: 'conquest' });
+  const { terrain } = sim;
+  assert.equal(terrain.getWaterLevel(), null);
+  assert.ok(!sim.vehicles.some(v => v.type === 'helicopter' || v.type === 'gunboat'));
+  assert.equal(terrain.getCeiling(0, 0, 6, .3, 1.8), 20);
+  assert.ok(terrain.traceCover(new THREE.Vector3(0, 8, 0), new THREE.Vector3(0, 1, 0), 20));
+  assert.ok(terrain.navigation.findPath(terrain.blueBase, terrain.redBase).at(-1)?.distanceTo(terrain.redBase) < 1);
 });

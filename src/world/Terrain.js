@@ -1,3 +1,4 @@
+import { buildSaltMine, MINE_CEILING } from './SaltMine.js';
 import { CraterField } from './CraterField.js';
 import { blastDamageFactor } from '../entities/Blast.js';
 import * as THREE from '#three';
@@ -108,18 +109,19 @@ export class Terrain {
 
     this._waterMesh = null;
     if (!headless) {
-      this._buildSkyDome();
+      if (!this.mapDef.underground) this._buildSkyDome();
       const groundPositions = this._buildTerrainMesh();
       this._buildWaterPlane(groundPositions);
     }
     this._buildBases();
-    for (const airfield of this.airfieldList) airfield.build(this);
+    if (this.mapDef.underground) buildSaltMine(this);
+    else for (const airfield of this.airfieldList) airfield.build(this);
     this._standaloneWalls = this.obstacles.filter(obstacle => obstacle.halfWidth !== undefined);
     addFieldStructures(this);
     this._buildCoverAndProps();
     if (!headless) {
       this._batchTrees();
-      this._buildInstancedFoliage();
+      if (!this.mapDef.underground) this._buildInstancedFoliage();
     }
     for (const ob of this.obstacles) {
       if (!ob.mesh || ob.fixed || ob.halfWidth !== undefined || ob.structureInstance) continue;
@@ -475,7 +477,7 @@ export class Terrain {
 
   getCeiling(x, z, feet, radius, bodyHeight) {
     const site = this._structureAt(x, z, radius + 0.45);
-    let ceiling = Infinity;
+    let ceiling = this.mapDef.underground && feet < MINE_CEILING ? MINE_CEILING : Infinity;
     if (!site) {
       for (const field of this.airfieldList) {
         const roof = field.hangarRoof;
@@ -583,7 +585,11 @@ export class Terrain {
   }
 
   traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
-    const structure = this.traceStructures(origin, direction, distance, clearance);
+    const structureHit = this.traceStructures(origin, direction, distance, clearance);
+    const roof = this.mapDef.underground && direction.y > 0
+      ? Math.max(0, (MINE_CEILING - origin.y - clearance) / direction.y) : Infinity;
+    const structure = roof <= (structureHit?.distance ?? distance)
+      ? { distance: roof, obstacle: null } : structureHit;
     const limit = structure?.distance ?? distance;
     for (let along = 0; ;) {
       const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
@@ -1602,6 +1608,14 @@ export class Terrain {
           prop.add(frond);
         }
         this.obstacles.push({ x, z, radius: 0.72 * scale, height: 6.2 * scale, baseY: y, kind: 'tree', hp: 340, maxHp: 340, mesh: prop, alive: true });
+      } else if (this.mapDef.underground) {
+        const rock = new THREE.Mesh(treeShape('salt rubble', () => new THREE.DodecahedronGeometry(1, 0)), rockMat);
+        rock.scale.set(scale * 1.45, scale * .78, scale);
+        rock.position.y = scale * .45;
+        rock.rotation.y = rand() * Math.PI * 2;
+        prop.add(rock);
+        this.obstacles.push({ x, z, radius: scale * 1.15, height: scale * 1.2, baseY: y,
+          kind: 'rock', hp: 870, maxHp: 870, mesh: prop, alive: true });
       } else if (this.mapDef.propStyle === 'desert') {
         if (i % 2 === 0) {
           const mesa = new THREE.Mesh(mesaGeo, rockMat);

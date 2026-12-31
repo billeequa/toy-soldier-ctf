@@ -65,7 +65,7 @@ export class Ambience {
     const now = ctx.currentTime;
     this.nextUpdate = now + .14;
     const { x, y, z } = position;
-    const indoor = inMatch && terrain.isSheltered(position);
+    const indoor = inMatch && (terrain.mapDef.underground || terrain.isSheltered(position));
     const profile = active.profile;
     const swell = .58 + Math.sin(now * profile.rate) * .29 + Math.sin(now * 1.24) * .10;
     const water = terrain.getWaterLevel() ?? -1000;

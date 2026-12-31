@@ -613,7 +613,7 @@ export class HUD {
     const el = this.elTankBarrelReticle;
     if (!el || !tank?.alive) return;
     engine.camera.updateMatrixWorld();
-    const aimPt = tank.getBarrelAimPoint(engine.terrain, 220, engine.vehicles);
+    const aimPt = tank.getGunPivotWorldPos().addScaledVector(tank.getAimDirection(), 120);
     this._barrelProj.copy(aimPt).project(engine.camera);
     if (this._barrelProj.z < -1 || this._barrelProj.z > 1) {
       el.classList.add('hidden');

@@ -100,7 +100,7 @@ export class BotAI {
     ) {
       this.droneLaunchCooldown = 28 + Math.random() * 24;
       const airfield = engine.terrain?.airfields?.[s.team];
-      const deltaReady = Boolean(airfield && engine.drones.deltaCooldown[s.team] <= 0);
+      const deltaReady = Boolean(!engine.terrain.mapDef.underground && airfield && engine.drones.deltaCooldown[s.team] <= 0);
       if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.35))) {
         const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
         if (launched) return;

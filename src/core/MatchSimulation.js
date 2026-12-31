@@ -182,7 +182,9 @@ export class MatchSimulation {
       this.respawnSoldier(bot);
     }
 
-    this.fleet.start(teamSize, this.matchOptions.vehicles);
+    const availableVehicles = { ...this.matchOptions.vehicles };
+    for (const type of this.terrain.mapDef.disabledVehicles ?? []) availableVehicles[type] = false;
+    this.fleet.start(teamSize, availableVehicles);
     this.squad = new Squad(this);
 
     const modeDef = getGameMode(modeId);
@@ -536,6 +538,7 @@ export class MatchSimulation {
   }
 
   findNearestPilotShack(soldier) {
+    if (this.terrain.mapDef.underground) return null;
     const field = this.terrain?.airfields?.[soldier?.team];
     return field && field.isNearPilotShack(soldier) ? field : null;
   }
@@ -975,9 +978,9 @@ export class MatchSimulation {
       this.cameraRig.update(dt, p, this.terrain, false);
       const sight = this.camera.getWorldDirection(new THREE.Vector3());
       const aimPoint = this.projectiles.aimInfantry(this.camera, p, this, 260, false);
-      // Terrain intersections change abruptly at the horizon. Use the
-      // mouse angle for the cannon and retain point aiming for the cupola.
-      tank.aimAtDirection(sight);
+      // Zero the third-person sight at a fixed distance. The terrain hit
+      // near the horizon is too unstable to serve as the cannon's reference.
+      tank.aimAtPoint(this.camera.position.clone().addScaledVector(sight, 120));
       tank.aimMachineGun(aimPoint, sight);
       if (this.input.isPointerLocked) {
         const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);
@@ -1081,7 +1084,7 @@ export class MatchSimulation {
       if (!p[stock] || !this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false, hex)) return;
       const dr = p.activeDrone;
       dr.throwTime = .42;
-      dr.underRoof = this.terrain.isSheltered(p.position);
+      dr.underRoof = this.terrain.mapDef.underground || this.terrain.isSheltered(p.position);
       dr.position.copy(p.getEyeWorldPosition());
       dr.position.y -= .25;
       const speed = dr.underRoof ? 14 : 7;
