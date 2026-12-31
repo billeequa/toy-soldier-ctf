@@ -54,7 +54,7 @@ export class CraterField {
     const radius = Math.min(4.4, blast * .39 - altitude * .85);
     if (!(radius >= 1) || Math.max(Math.abs(pos.x), Math.abs(pos.z)) >= t.halfSize) return;
     const surface = t.getSurfaceAt(pos);
-    if (surface === 'water' || surface === 'concrete') return;
+    if (surface === 'water' || surface === 'concrete' || surface === 'ice') return;
     const slot = this.revision % LIMIT;
     this.replace(slot, [Math.round(pos.x * 100), Math.round(pos.z * 100), Math.round(radius * 100)]);
     this.revision++;

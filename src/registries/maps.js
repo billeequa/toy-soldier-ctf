@@ -1,3 +1,4 @@
+import { glacierOutpost } from '../world/GlacierOutpost.js';
 import { saltMine } from '../world/SaltMine.js';
 import { LANDMARKS } from '../world/Landmarks.js';
 import { BATTLEFIELDS } from '../world/Battlefields.js';
@@ -455,7 +456,7 @@ function expandMap(map, scale) {
   };
 }
 
-export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
+export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine, glacier_outpost: glacierOutpost }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;

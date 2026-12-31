@@ -122,6 +122,7 @@ export const BATTLEFIELDS = {
 };
 
 const PLANS = {
+  ice_cave: { w: 18, d: 33, north: 0, south: 0, west: -4, east: 4, layout: 'offset' },
   gallery: { w: 17, d: 20 },
   warehouse: { w: 16, d: 14, north: -4, south: 4, west: 2, east: -2, layout: 'cross' },
   relay: { w: 13, d: 16, north: 2, south: -2, west: -3, east: 3, layout: 'long' },
@@ -368,6 +369,22 @@ export function addFieldStructures(terrain) {
       for (let x = -hx + 2; x < hx; x += 3) detail(x, 3.5, 0, .32, .3, site.d + .5);
       site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
+    } else if (site.plan === 'ice_cave') {
+      wallLine('z', -hx, -hz, hz, [[-4, 4, 0, 2.9]], exterior);
+      wallLine('z', hx, -hz, hz, [[4, 4, 0, 2.9]], exterior);
+      for (const side of [-1, 1]) {
+        wallLine('x', side * hz, -hx, hx, [[0, 7, 0, 3.1]], exterior);
+        box(side * 2.85, side * 5.8, 6.5, 2.0, .12, 2.1, trim, 'rock');
+      }
+      site.floor = box(0, 0, site.w, site.d, -.18, .12, floor, 'concrete', true, true);
+      site.roof = box(0, 0, site.w + 1, site.d + 1, 3.4, 4.3, exterior, 'rock', true, true);
+      for (const side of [-1, 1]) {
+        box(side * 5.7, 0, 6.5, site.d, 4.3, 5.25, exterior, 'rock', true, true);
+        site.doors.push({
+          inside: new THREE.Vector3(site.x, site.y, site.z + side * (hz - 2.25)),
+          outside: new THREE.Vector3(site.x, site.y, site.z + side * (hz + 2.25)),
+        });
+      }
     } else if (site.plan === 'gallery') {
       buildGallery(terrain, site, group, box, exterior, trim, floor, roof);
       buildSkyline(terrain, site, group, box, trim);

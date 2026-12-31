@@ -1849,3 +1849,29 @@ test('salt mine has a projectile-blocking ceiling, ground routes and a ground-on
   assert.ok(terrain.traceCover(new THREE.Vector3(0, 8, 0), new THREE.Vector3(0, 1, 0), 20));
   assert.ok(terrain.navigation.findPath(terrain.blueBase, terrain.redBase).at(-1)?.distanceTo(terrain.redBase) < 1);
 });
+
+test('Glacier keeps a boat channel open and a shell breaks ice under a tank', t => {
+  const sim = newMatch(t, { mapId: 'glacier_outpost', teamSize: 10 });
+  const { terrain } = sim, ice = terrain.seaIce;
+  const boat = sim.vehicles.find(v => v.type === 'gunboat');
+  assert.ok(boat && !ice.supports(boat.position.x, boat.position.z));
+  const tile = [...ice.tiles.values()].find(p =>
+    ice.supports(p.x, p.z) && terrain._vertexHeight(
+      Math.round((p.x / terrain.halfSize + 1) * 180),
+      Math.round((p.z / terrain.halfSize + 1) * 180)) < ice.surface - 4);
+  const tank = sim.vehicles.find(v => v.type === 'tank');
+  tank.position.set(tile.x, ice.surface + .14, tile.z);
+  tank.update(DT, terrain, sim);
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(tile.x, ice.surface + 6, tile.z), velocity: new THREE.Vector3(0, -1500, 0),
+    owner: sim.player, antiArmor: true, shape: 'shell', damage: 135, vehicleDamage: 1,
+    blastRadius: 10.5, gravity: 0, explodeOnImpact: true, radius: .17,
+  });
+  sim.projectiles.update(DT, sim);
+  assert.equal(ice.supports(tile.x, tile.z), false);
+  tank.update(DT, terrain, sim);
+  assert.ok(tank.stalled && tank.position.y < ice.surface);
+  const replica = newMatch(t, { mapId: 'glacier_outpost' });
+  replica.terrain.seaIce.sync(ice.revision, ice.broken);
+  assert.equal(replica.terrain.getHeight(tile.x, tile.z), terrain.getHeight(tile.x, tile.z));
+});

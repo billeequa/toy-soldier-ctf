@@ -9,6 +9,7 @@ export function buildWorld(sim) {
   }]));
   if (sim.mode.points) mode.points = sim.mode.points.map(p => take(p, 'id owner progress capturingTeam contested underAttack'));
   return {
+    seaIce: sim.terrain.seaIce ? { revision: sim.terrain.seaIce.revision, broken: [...sim.terrain.seaIce.broken] } : undefined,
     craterRevision: sim.terrain.craters.revision, craters: sim.terrain.craters.entries.slice(),
     tick: sim.tick, elapsed: sim.elapsed, paused: sim.paused, ended: sim.matchEnded, winner: sim.winnerTeam,
     soldiers: sim.soldiers.map(s => ({

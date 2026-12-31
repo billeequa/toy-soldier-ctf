@@ -393,6 +393,18 @@ export class EffectsManager {
     pool.instanceMatrix.needsUpdate = true;
   }
 
+  updateVents(dt, terrain, camera) {
+    if (!terrain.steamVents?.length || this._quality === 'off') return;
+    this._ventTimer = (this._ventTimer ?? 0) - dt;
+    if (this._ventTimer > 0) return;
+    this._ventTimer = .24;
+    for (const p of terrain.steamVents) {
+      if (camera.position.distanceToSquared(p) < 155 ** 2) {
+        this._spawnPuff(p, 0xe0f7ff, 1.85, 2.4, .32, 2.2, .4);
+      }
+    }
+  }
+
   updateTankTrails(dt, vehicles) {
     if (this._quality === 'off') return;
     const field = this.terrain.craters;

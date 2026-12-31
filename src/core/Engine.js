@@ -545,6 +545,7 @@ export class GameEngine extends MatchSimulation {
   _presentEffects(dt) {
     this.effects.updateWeather(dt, this.terrain, this.camera);
     this.effects.updateTankTrails(dt, this.vehicles);
+    this.effects.updateVents(dt, this.terrain, this.camera);
     this.effects.update(dt);
     this.effects.updateContactShadows(this.soldiers, this.terrain);
     const detailRange = this.settings.drawDistance === 'short' ? 21 : 38;

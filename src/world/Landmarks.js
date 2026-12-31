@@ -107,11 +107,11 @@ export function buildGallery(terrain, site, group, box, wall, trim, floor, roof)
 
 export function buildSkyline(terrain, site, group, box, trim) {
   const id = terrain.mapDef.id;
-  const height = { salt_mine: 9.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
+  const height = { salt_mine: 9.3, glacier_outpost: 12.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
   // The solid central core provides hard cover on the deck.
   const core = trim.clone();
   core.color.setHex({
-    salt_mine: 0x956355, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
+    salt_mine: 0x956355, glacier_outpost: 0x86aabc, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
     lagoon_islands: 0xfff4df, pacific_island: 0x586049, maple_hollow: 0x9b342c,
   }[id]);
   site.tower = box(0, 0, 3.6, 3.6, 4.05, height, core);
@@ -153,7 +153,23 @@ export function buildSkyline(terrain, site, group, box, trim) {
   const animate = (pivot, rate, axis) => {
     terrain.landmarkMotion = dt => { pivot.rotation[axis] += dt * rate; };
   };
-  if (id === 'rolling_hills') {
+  if (id === 'glacier_outpost') {
+    const mast = drum(metal, 0, 13.2, 0, .46, 1.8);
+    for (const side of [-1, 1]) {
+      beam(metal, [side * 1.3, 12.3, 0], [0, 14.05, 0], .19);
+    }
+    const dish = new THREE.Group();
+    dish.position.set(0, 14.4, 0);
+    dish.rotation.set(.68, 0, -.28);
+    art.add(dish);
+    const reflector = part(0xd7e6ec, new THREE.SphereGeometry(3, 20, 12, 0, Math.PI * 2, 2.15), 0, 0, 0, dish);
+    reflector.scale.y = .28;
+    reflector.rotation.x = Math.PI;
+    reflector.material.side = THREE.DoubleSide;
+    block(metal, 0, .52, 0, .15, 1.4, .15, dish);
+    block(0x4e8199, 0, 1.22, 0, .32, .24, .32, dish);
+    mast.castShadow = false;
+  } else if (id === 'rolling_hills') {
     for (const side of [-1, 1]) {
       for (const x of [-4.8, -2.22, 2.22, 4.8]) {
         drum(scarlet, x, 1.9, side * 10.32, 0.25, 3.8);

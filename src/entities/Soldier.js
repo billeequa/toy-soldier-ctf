@@ -547,7 +547,8 @@ export class Soldier {
 
     const reversing = this.velocity.x * nx + this.velocity.z * nz < 0;
     const groundResponse = wishLen < 0.05 ? 32 : reversing ? 34 : 24;
-    const damping = this.isSwimming ? 5.2 : sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
+    const onIce = this.onGround && terrain.seaIce?.supports(this.position.x, this.position.z);
+    const damping = onIce ? 2.7 : this.isSwimming ? 5.2 : sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
     const blend = -Math.expm1(-damping * dt);
     const targetX = sliding ? this.velocity.x * 0.60 + nx * maxSpeed * 0.12 : nx * maxSpeed;
     const targetZ = sliding ? this.velocity.z * 0.60 + nz * maxSpeed * 0.12 : nz * maxSpeed;

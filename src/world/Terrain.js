@@ -1,3 +1,4 @@
+import { buildVents, SeaIce } from './GlacierOutpost.js';
 import { buildSaltMine, MINE_CEILING } from './SaltMine.js';
 import { CraterField } from './CraterField.js';
 import { blastDamageFactor } from '../entities/Blast.js';
@@ -113,11 +114,13 @@ export class Terrain {
       const groundPositions = this._buildTerrainMesh();
       this._buildWaterPlane(groundPositions);
     }
+    if (this.mapDef.breakableIce) this.seaIce = new SeaIce(this);
     this._buildBases();
     if (this.mapDef.underground) buildSaltMine(this);
     else for (const airfield of this.airfieldList) airfield.build(this);
     this._standaloneWalls = this.obstacles.filter(obstacle => obstacle.halfWidth !== undefined);
     addFieldStructures(this);
+    if (this.seaIce) buildVents(this);
     this._buildCoverAndProps();
     if (!headless) {
       this._batchTrees();
@@ -214,6 +217,7 @@ export class Terrain {
   }
 
   getHeight(x, z) {
+    if (this.seaIce?.supports(x, z)) return this.seaIce.surface;
     const factor = TERRAIN_SEGMENTS / (2 * this.halfSize);
     const u = (x + this.halfSize) * factor, v = (z + this.halfSize) * factor;
     const i = Math.floor(u), j = Math.floor(v);
@@ -414,6 +418,7 @@ export class Terrain {
   }
 
   getSurfaceAt({ x, z }) {
+    if (this.seaIce?.supports(x, z)) return 'ice';
     if (this.getHeight(x, z) < (this.getWaterLevel() ?? -Infinity)) return 'water';
     if (this._structureAt(x, z) || this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
     if (this.mapDef.propStyle === 'snow_pine') return 'snow';
@@ -832,6 +837,7 @@ export class Terrain {
   }
 
   damageObstaclesInRadius(center, radius, damage, engine, attacker = null, shell = false) {
+    this.seaIce?.breakFromBlast(center, radius, damage, engine, shell);
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
       if (!ob.alive) continue;

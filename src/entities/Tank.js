@@ -488,7 +488,8 @@ export class TankVehicle extends BaseVehicle {
     const steer = hasDriver && this.grounded ? this.driveSteer : 0;
 
     // Rotational inertia: heavy 50-ton hull builds and carries turn momentum
-    const targetTurnRate = steer * (2.25 - Math.min(0.95, Math.abs(this.speed) * 0.068));
+    const onIce = terrain.seaIce?.supports(this.position.x, this.position.z);
+    const targetTurnRate = steer * (onIce ? .55 : 1) * (2.25 - Math.min(0.95, Math.abs(this.speed) * 0.068));
     this.turnRate = damp(this.turnRate, targetTurnRate, Math.abs(steer) > 0.05 ? 11.5 : 4.8, dt);
     const turn = this.turnRate * dt;
     this.yaw += turn;
@@ -522,6 +523,11 @@ export class TankVehicle extends BaseVehicle {
       if (this.floodTimer <= 0) this.stalled = false;
     }
 
+    if (!onIce && this._wasOnIce && curDepth >= this.maxWaterDepth) {
+      this.grounded = false;
+      this.verticalVelocity = Math.min(this.verticalVelocity, -13);
+    }
+    this._wasOnIce = onIce;
     const inWater = curDepth > 0.14;
     const waterMult = inWater ? Math.max(0.18, 1 - (curDepth / this.maxWaterDepth) * 0.84) : 1;
 
