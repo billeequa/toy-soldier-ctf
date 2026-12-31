@@ -513,7 +513,7 @@ export class DroneManager {
         d.inputStrafe = d.strafeBlend = damp(d.strafeBlend || 0, d.inputStrafe, rate, dt);
         d.inputLift = d.liftBlend = damp(d.liftBlend || 0, d.inputLift, rate, dt);
       }
-      if (fixedWing) d.yaw -= d.inputStrafe * 1.05 * dt;
+      if (fixedWing) d.yaw -= d.inputStrafe * 1.35 * dt;
       const yawDelta = d.yaw - d.previousYaw;
       const yawRate = Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta)) / dt;
       d.previousYaw = d.yaw;
@@ -528,17 +528,17 @@ export class DroneManager {
         const launching = d.launchTime > 0;
         const launchFrac = launching ? d.launchTime / (d.launchDuration || 1.6) : 0;
         const targetSpeed = launching
-          ? THREE.MathUtils.lerp(28, 16, launchFrac)
+          ? THREE.MathUtils.lerp(44, 20, launchFrac)
           : d.isBotControlled
-            ? 25
-            : 28 + d.inputForward * (d.inputForward > 0 ? 9 : 10);
+            ? 38
+            : 44 + d.inputForward * (d.inputForward > 0 ? 14 : 16);
         d.speed = damp(d.speed, targetSpeed * speedMultiplier, launching ? 6.5 : 3.0, dt);
         const desiredVx = fwd.x * d.speed;
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5 + (launching ? 5.6 * (1 - launchFrac * 0.45) : 0);
         const desiredVz = fwd.z * d.speed;
-        d.velocity.x = damp(d.velocity.x, desiredVx, launching ? 7.0 : 4.2, dt);
-        d.velocity.y = damp(d.velocity.y, desiredVy, launching ? 6.5 : 4.2, dt);
-        d.velocity.z = damp(d.velocity.z, desiredVz, launching ? 7.0 : 4.2, dt);
+        d.velocity.x = damp(d.velocity.x, desiredVx, launching ? 7.0 : 6.4, dt);
+        d.velocity.y = damp(d.velocity.y, desiredVy, launching ? 6.5 : 6.4, dt);
+        d.velocity.z = damp(d.velocity.z, desiredVz, launching ? 7.0 : 6.4, dt);
       } else {
         const heavy = d.kind === 'hex_fpv';
         const response = heavy ? 3.6 : 5.2;
@@ -723,7 +723,7 @@ export class DroneManager {
     const groundY = engine.terrain.getHeight(d.position.x, d.position.z);
     const isAirTarget = d.botTarget.type === 'helicopter';
     const cruiseClearance = isDelta ? 26 : 14;
-    const diveDist = isDelta ? 48 : 26;
+    const diveDist = isDelta ? 62 : 26;
     if (!isAirTarget) {
       targetPos.y = horizDist > diveDist ? Math.max(targetPos.y + cruiseClearance - 2, groundY + cruiseClearance) : targetPos.y + 0.9;
     }
@@ -735,7 +735,7 @@ export class DroneManager {
     let yDiff = desiredYaw - d.yaw;
     while (yDiff > Math.PI) yDiff -= Math.PI * 2;
     while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-    const turnRate = isDelta ? 2.6 : 4.2;
+    const turnRate = isDelta ? 3.7 : 4.2;
     d.yaw += yDiff * Math.min(1, dt * turnRate);
     d.pitch += (desiredPitch - d.pitch) * Math.min(1, dt * turnRate);
     d.inputForward = 1.0;

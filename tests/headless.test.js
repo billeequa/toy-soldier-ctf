@@ -387,6 +387,47 @@ test('fallen bodies persist across respawns, use shared draws, and reset on rema
   assert.equal(bodies.batches.length, 0);
 });
 
+test('bodies end up on the bottom of a crater dug under or beside them', t => {
+  const sim = newMatch(t), ground = sim.terrain, bodies = new FallenSoldiers(sim.scene);
+  const y = ground.getHeight(30, 20);
+  const spots = [[30, 20], [31.6, 20], [30, 17.8], [28.2, 21]];
+  for (const [x, z] of spots) bodies.add(new THREE.Vector3(x, ground.getHeight(x, z), z), 1, 'red', ground);
+  bodies.add(new THREE.Vector3(60, ground.getHeight(60, 20), 20), 0, 'blue', ground);
+  const far = bodies.order[4].position.clone();
+  bodies.update(DT);
+  ground.craters.dig(new THREE.Vector3(30, y, 20), 14);
+  const bottom = ground.getHeight(30, 20);
+  assert.ok(y - bottom > 1);
+  for (let i = 0; i < 90; i++) bodies.update(DT);
+  for (const { position } of bodies.order.slice(0, 4)) {
+    const gap = position.y - ground.getHeight(position.x, position.z);
+    assert.ok(gap > .1 && gap < .5, `lies on the dirt, not ${gap.toFixed(2)} m above it`);
+    assert.ok(position.y - bottom < .75, `at the bottom, not ${(position.y - bottom).toFixed(2)} m up the side`);
+  }
+  assert.ok(bodies.order[4].position.equals(far));
+  // A second shell digs deeper, and someone dies on the slope afterwards.
+  ground.craters.dig(new THREE.Vector3(30.5, bottom, 20), 14);
+  bodies.add(new THREE.Vector3(32, ground.getHeight(32, 20), 20), 0, 'blue', ground);
+  for (let i = 0; i < 90; i++) bodies.update(DT);
+  for (const [i, { position }] of bodies.order.entries()) if (i !== 4) {
+    const gap = position.y - ground.getHeight(position.x, position.z);
+    assert.ok(gap > .1 && gap < .5, `body ${i} is ${gap.toFixed(2)} m above the dirt`);
+  }
+});
+
+test('bots fly the helicopters of the team the player is on', t => {
+  const sim = newMatch(t, { teamSize: 10, modeId: 'ctf' });
+  const helis = sim.vehicles.filter(v => v.type === 'helicopter' && v.team === sim.player.team);
+  assert.ok(helis.length > 0);
+  let flown = false;
+  for (let i = 0; i < 60 * 30 && !flown; i++) {
+    sim.step(1 / 30);
+    if (sim.elapsed < 10) assert.ok(!helis[0].occupants[0], 'the first one waits for the player at the start');
+    flown = helis[0].occupants[0]?.team === sim.player.team && helis[0].altitudeAGL > 8;
+  }
+  assert.ok(flown);
+});
+
 test('each shuffle contains every recording once and avoids an immediate repeat', () => {
   const last = ROCK_PLAYLIST.at(-1);
   const next = shufflePlaylist(ROCK_PLAYLIST, last);

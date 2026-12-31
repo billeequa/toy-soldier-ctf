@@ -7,7 +7,7 @@ const VOICES = 10;
 
 const KINDS = {
   tank: { range: 230, near: 13, layers: ['tank_idle', 'tank_drive', 'tank_tracks', 'turret_drive'] },
-  helicopter: { range: 620, near: 26, layers: ['heli_rotor', 'heli_turbine'] },
+  helicopter: { range: 700, near: 44, layers: ['heli_rotor', 'heli_turbine'] },
   jeep: { range: 130, near: 8, layers: ['engine_light'] },
   aa_truck: { range: 150, near: 9, layers: ['engine_light'] },
   gunboat: { range: 190, near: 11, layers: ['engine_light', 'hull_wash'] },
@@ -144,10 +144,10 @@ export class VehicleAudio {
       const airspeed = Math.hypot(velocity.x, velocity.z);
       // Blades slap hardest in a descent, at speed, and to anyone out in front.
       const slap = .72 + clamp(airspeed / 45) * .28 + clamp(-velocity.y / 9) * .25;
-      layer('heli_rotor', spin ** 1.4 * slap, .32 + spin * .68);
+      layer('heli_rotor', spin ** 1.4 * slap * 1.6, .32 + spin * .68);
       layer('heli_turbine', spin ** 1.2 * .72 / (1 + d * .012), .45 + spin * .55);
       // The cabin keeps the hiss out and lets the beat through.
-      if (own) { muffle = v.isScopedGunnerActive?.() ? 1100 : 2600; level = .55; }
+      if (own) { muffle = v.isScopedGunnerActive?.() ? 1100 : 2600; level = .95; }
     } else if (kind === 'gunboat') {
       const rpm = gearbox(voice, clamp(speed / 16), clamp(push), dt, 1);
       layer('engine_light', crewed ? .8 : 0, .42 + rpm * .42);

@@ -764,6 +764,29 @@ export class BotAI {
     return { vec: { x: dx, z: dz }, tankBlocked };
   }
 
+  /** The bot that should walk to its team's empty helicopter and fly it. */
+  _pilotFor(heli, engine) {
+    if (!heli.alive || heli.stalled || heli.occupants[0] || heli.hasEnemyOccupant(heli.team)) return null;
+    // A human near the pad may want the first one, so give them the chance.
+    const humans = engine.soldiers.filter(s => s.isPlayer && s.team === heli.team);
+    if (humans.length && (heli.padSlot ?? 0) === 0 && (engine.elapsed < 10 ||
+        humans.some(s => s.alive && !s.vehicle && !s.activeDrone && s.position.distanceTo(heli.position) < 22))) return null;
+    let pilot = null, best = 190;
+    for (const bot of engine.bots) {
+      const s = bot.soldier;
+      if (s.team !== heli.team || !s.alive || s.vehicle || s.activeDrone || s.carryingFlag || s.isSwimming ||
+          bot.vehicleSkipTimer > 0 || engine.getSquadForBot(bot)) continue;
+      // Whoever has set out keeps the job unless someone is much closer.
+      const distance = s.position.distanceTo(heli.position) - (heli.pilotBot === bot ? 40 : 0);
+      if (distance < best && !engine.vehicles.some(v => v !== heli && v.type === 'helicopter' && v.pilotBot === bot && !v.occupants[0] && v.alive)) {
+        best = distance;
+        pilot = bot;
+      }
+    }
+    heli.pilotBot = pilot;
+    return pilot;
+  }
+
   _considerVehicles(engine) {
     const s = this.soldier;
     const conquest = engine.selectedModeId === 'conquest';
@@ -774,12 +797,8 @@ export class BotAI {
       );
       if (tank) return { veh: tank, preferDriver: true };
     }
-    if (conquest && engine.teamSize >= 3 && s.team === 'red' && s.id === engine.teamSize + 1) {
-      const helicopter = engine.vehicles.find((vehicle) =>
-        vehicle.type === 'helicopter' && vehicle.team === s.team && vehicle.alive &&
-        vehicle.hasOpenSeat() && s.position.distanceTo(vehicle.position) < 55
-      );
-      if (helicopter) return { veh: helicopter, preferDriver: true };
+    for (const heli of engine.vehicles) {
+      if (heli.type === 'helicopter' && heli.team === s.team && this._pilotFor(heli, engine) === this) return { veh: heli, preferDriver: true };
     }
     const isClosestCrewCandidate = (veh, maxCandidates = 1) => {
       const myDistSq = s.position.distanceToSquared(veh.position);
@@ -831,14 +850,9 @@ export class BotAI {
         if (!playerClaiming && isClosestCrewCandidate(v, 1)) return { veh: v, preferDriver: true };
       }
 
-      // Friendly bots can still fly Helicopter #2 (after 10s, or Helicopter #1 after 10s in 10v10+),
-      // and man AA/gunboats/jeeps in larger battles while leaving close-by vehicles open for player!
-      if (v.type === 'helicopter' && !v.occupants[0] && (this.vehicleRole === 'heli' || s.team === 'red' || !isHomeSide || (v.padSlot ?? 0) > 0)) {
-        if (s.team === 'blue' && isHomeSide && (v.padSlot ?? 0) === 0 && playerOnFoot && engine.player.position.distanceTo(v.position) < 22) continue;
-        if (conquest && s.team === 'red' && isHomeSide && (v.padSlot ?? 0) === 0) continue;
-        if (distToVeh < (isHomeSide ? 65 : 42) && isClosestCrewCandidate(v, 1)) {
-          return { veh: v, preferDriver: true };
-        }
+      // An abandoned enemy helicopter nearby is fair game. Home ones have assigned pilots.
+      if (v.type === 'helicopter' && !isHomeSide && !v.occupants[0] && distToVeh < 42 && isClosestCrewCandidate(v, 1)) {
+        return { veh: v, preferDriver: true };
       }
 
       // Leave close-by non-tank/non-heli vehicles open when player is standing right near them

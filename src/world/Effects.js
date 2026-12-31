@@ -1054,6 +1054,7 @@ export class EffectsManager {
   }
 
   update(dt) {
+    this.bodies.update(dt);
     this._updatePuffs(dt);
     let tracers = false;
     for (let i = 0; i < MAX_TRACERS; i++) {

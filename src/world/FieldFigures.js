@@ -115,6 +115,7 @@ export function updateDetail(s, camera, detailRange) {
 }
 
 const BODY_LIMIT = 400;
+const _matrix = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
 
 export class FallenSoldiers {
   constructor(scene) {
@@ -145,18 +146,75 @@ export class FallenSoldiers {
     }
     const { x, y, z } = position;
     const floor = terrain.getStandingHeight(x, z, y);
-    const pose = new THREE.Object3D();
-    pose.position.set(x, floor + 0.16, z);
-    if (floor === terrain.getHeight(x, z)) {
-      pose.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), terrain.getNormal(x, z));
-    }
-    pose.rotateY(yaw);
-    pose.rotateX(Math.PI / 2);
-    pose.updateMatrix();
-    this.order.push({ batch, index: batch.count });
-    batch.setMatrixAt(batch.count++, pose.matrix);
-    batch.instanceMatrix.needsUpdate = true;
+    const entry = { batch, index: batch.count++, x, z, yaw, ground: floor === terrain.getHeight(x, z),
+      floor, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), target: null };
+    this.terrain = terrain;
+    this.order.push(entry);
+    this.rest(entry);
+    entry.position.copy(entry.target.position);
+    entry.quaternion.copy(entry.target.quaternion);
+    entry.target = null;
+    this.place(entry);
     batch.computeBoundingSphere();
+  }
+
+  // Where a body comes to lie. In a crater it slides down to the bottom.
+  rest(entry) {
+    const t = this.terrain, up = new THREE.Vector3(0, 1, 0), pose = new THREE.Object3D();
+    if (entry.ground) {
+      const at = (dx, dz) => t.getHeight(entry.x + dx, entry.z + dz);
+      let inCrater = t.craters.covers(entry.x, entry.z);
+      for (let i = 0; i < 40 && inCrater; i++) {
+        const dx = (at(.5, 0) - at(-.5, 0)), dz = (at(0, .5) - at(0, -.5)), slope = Math.hypot(dx, dz);
+        const x = entry.x - dx / slope * .25, z = entry.z - dz / slope * .25;
+        if (slope < .16 || t.getHeight(x, z) >= at(0, 0) || !t.craters.covers(x, z)) break;
+        entry.x = x; entry.z = z;
+      }
+      entry.floor = at(0, 0);
+      if (inCrater) {
+        // Rest on whatever the head, feet and shoulders touch.
+        const w = at(-.8, 0), e = at(.8, 0), n = at(0, -.8), s = at(0, .8);
+        up.set(w - e, 1.6, n - s).normalize();
+        pose.position.y = Math.max(0, (w + e + n + s) / 4 - entry.floor);
+      } else up.copy(t.getNormal(entry.x, entry.z));
+    }
+    pose.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    pose.position.set(entry.x, entry.floor + pose.position.y + .16, entry.z);
+    pose.rotateY(entry.yaw);
+    pose.rotateX(Math.PI / 2);
+    entry.target = pose;
+  }
+
+  place({ batch, index, position, quaternion }) {
+    batch.setMatrixAt(index, _matrix.compose(position, quaternion, _one));
+    batch.instanceMatrix.needsUpdate = true;
+  }
+
+  // A blast that digs the ground away takes the bodies on it down with it.
+  update(dt) {
+    const craters = this.terrain?.craters;
+    if (!craters || !this.order.length) return;
+    if (this.stamp !== craters.dirtyStamp) {
+      this.stamp = craters.dirtyStamp;
+      for (const entry of this.order) {
+        if (entry.ground && Math.abs(this.terrain.getHeight(entry.x, entry.z) - entry.floor) > .02) this.rest(entry);
+      }
+    }
+    const moved = new Set(), k = -Math.expm1(-9 * dt);
+    for (const entry of this.order) {
+      const { target } = entry;
+      if (!target) continue;
+      entry.position.lerp(target.position, k);
+      entry.quaternion.slerp(target.quaternion, k);
+      if (entry.position.distanceToSquared(target.position) < 1e-4) {
+        entry.position.copy(target.position);
+        entry.quaternion.copy(target.quaternion);
+        entry.target = null;
+      }
+      this.place(entry);
+      moved.add(entry.batch);
+    }
+    for (const batch of moved) batch.computeBoundingSphere();
   }
 
   clear() {

@@ -83,6 +83,8 @@ export class LootManager {
       }
 
       d.itemMesh.rotation.y += dt * 1.4;
+      const { x, z } = d.mesh.position;
+      if (engine.terrain.craters.covers(x, z)) d.baseY = engine.terrain.getHeight(x, z) + .65;
       d.mesh.position.y = d.baseY + Math.sin(this._time * 2.6 + d.phase) * 0.12;
       if (engine.camera) {
         d.mesh.visible = engine.camera.position.distanceToSquared(d.mesh.position) < 95 * 95;

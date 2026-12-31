@@ -36,6 +36,12 @@ export class CraterField {
     this.anchors.get(key).push({ x, z, move });
   }
 
+  /** Whether the ground here has been reshaped by a blast. */
+  covers(x, z) {
+    const i = Math.floor((x + this.terrain.halfSize) / this.step), j = Math.floor((z + this.terrain.halfSize) / this.step);
+    return i >= 0 && j >= 0 && i < this.segments && j < this.segments && this.slots[j * this.segments + i] > 0;
+  }
+
   dig(pos, blast) {
     const t = this.terrain;
     const altitude = Math.max(0, pos.y - t.getHeight(pos.x, pos.z));
@@ -168,7 +174,7 @@ export class CraterField {
       const h = this.heights[start + k] = y + rim * (1 - smooth(cut, 0, .1)) - Math.min(cut, Math.max(0, y - wade));
       if (!attr) continue;
       attr.position.setXYZ(start + k, x, h, z);
-      const shade = .28 + rim * .55 - cut * .09;
+      const shade = Math.max(.14, .28 + rim * .55 - cut * .06);
       for (const name of ['color', 'uv']) {
         const src = base[name], dst = attr[name], size = src.itemSize;
         for (let channel = 0; channel < size; channel++) {
