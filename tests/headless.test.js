@@ -2003,3 +2003,80 @@ test('a wreck is a single mesh and releases its geometry when cleared', t => {
   sim.terrain.clearHulksNear(wreck, 1);
   assert.ok(disposed && !sim.terrain.hulks.includes(wreck));
 });
+
+test('infantry bots keep moving after their side has captured the objectives', t => {
+  for (const mapId of ['rolling_hills', 'salt_mine']) {
+    const sim = newMatch(t, { teamSize: 20, modeId: 'conquest', mapId, conquestTickets: 9999 });
+    const rest = new Map();
+    let idle = 0, seen = 0;
+    for (let i = 0; i < 75 / DT; i++) {
+      // Blue holds everything: the case where the whole team used to settle down.
+      for (const point of sim.mode.points) { point.owner = 'blue'; point.progress = 1; }
+      sim.step(DT);
+      if (i % 30) continue;
+      for (const { soldier: s } of sim.bots) {
+        if (!s.alive || s.vehicle || s.activeDrone) { rest.delete(s); continue; }
+        const last = rest.get(s);
+        if (!last || last.at.distanceTo(s.position) > 3) rest.set(s, { at: s.position.clone(), seconds: 0 });
+        else last.seconds++;
+        seen++;
+        if (rest.get(s).seconds >= 12) idle++;
+      }
+    }
+    assert.ok(idle / seen < .03, `${mapId}: ${(100 * idle / seen).toFixed(1)}% of infantry samples were idle`);
+  }
+});
+
+test('a flag carrier waiting at home does not hold the whole team there', t => {
+  const sim = newMatch(t, { teamSize: 12, modeId: 'ctf' });
+  const blue = sim.soldiers.filter(s => s.team === 'blue'), red = sim.soldiers.find(s => s.team === 'red');
+  const { flags } = sim.mode;
+  Object.assign(flags.red, { state: 'carried', carrier: blue[1] });
+  Object.assign(flags.blue, { state: 'carried', carrier: red });
+  const waiting = blue.filter(s => s !== blue[1] && sim.mode.getBotObjective(s) === blue[1].position);
+  assert.ok(waiting.length <= Math.ceil(blue.length / 4));
+});
+
+test('every map dresses the same solid props on the server and keeps spawns, points and roads usable', t => {
+  for (const mapId of MAPS) {
+    const list = () => {
+      const sim = newMatch(t, { mapId, modeId: 'conquest' });
+      return { sim, text: JSON.stringify(sim.terrain.obstacles.map(o => [o.kind, +o.x.toFixed(3), +o.z.toFixed(3), +o.height.toFixed(3), o.radius, o.halfWidth])) };
+    };
+    const a = list(), b = list();
+    assert.equal(a.text, b.text, `${mapId} obstacle order differs between builds`);
+    const { terrain } = a.sim;
+    for (const point of terrain.conquestPoints) {
+      const path = terrain.navigation.findPath(terrain.blueBase, point.position ?? new THREE.Vector3(point.x, terrain.getStandingHeight(point.x, point.z), point.z));
+      const end = path.at(-1);
+      assert.ok(end && Math.hypot(end.x - point.x, end.z - point.z) < 12, `${mapId}: no route from blue base to ${point.id}`);
+    }
+  }
+});
+
+test('steep banks slow a climb while walking speed on the flat is unchanged', t => {
+  const sim = newMatch(t), s = sim.player;
+  const real = sim.terrain;
+  // A plane rising along +x, so only the grade differs between runs.
+  const travel = (grade, direction = 1) => {
+    const height = x => 60 + x * grade;
+    const terrain = new Proxy(real, { get(target, key) {
+      if (key === 'getHeight') return height;
+      if (key === 'getStandingHeight') return height;
+      if (key === '_structureAt') return () => null;
+      if (key === 'resolveObstacleCollision') return () => {};
+      const value = target[key];
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    s.spawnAt(new THREE.Vector3(0, 60, 0));
+    s.onGround = true;
+    for (let i = 0; i < 60; i++) s.update(1 / 60, { x: direction, z: 0 }, terrain, sim);
+    return Math.abs(s.position.x);
+  };
+  const flat = travel(0), gentle = travel(.3), steep = travel(1), bank = travel(1.8);
+  assert.ok(gentle < flat * .9 && gentle > flat * .65, `gentle ${gentle / flat}`);
+  assert.ok(steep < flat * .42, `steep ${steep / flat}`);
+  assert.ok(bank < flat * .25 && bank > flat * .1, `bank ${bank / flat}`);
+  // Never quicker over the ground than on the flat, however steep.
+  assert.ok(bank * Math.hypot(1, 1.8) < flat * .5);
+});

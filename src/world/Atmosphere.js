@@ -24,6 +24,8 @@ function mixCss(cssA, cssB, t) {
  * and Weather Intensity (`dynamic|clear|storm|extreme`).
  */
 export function resolveAtmosphere(mapDef, timeOfDay = 'auto', weather = 'dynamic') {
+  // No sky, night or storm reaches an underground map.
+  if (mapDef.underground) { timeOfDay = 'auto'; weather = 'clear'; }
   const basePos = mapDef.light?.position ?? [115, 130, 75];
   let skyTop = mapDef.skyTop || '#3889bd';
   let skyHorizon = mapDef.skyHorizon || '#c6e1e9';

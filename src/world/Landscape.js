@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { surfaceFinish } from './SurfaceFinish.js';
 
 // GPU landscape layers for the browser: sky, water, ground detail and grass.
 // Gameplay continues to use the terrain height grid; nothing here is simulated.
@@ -16,7 +17,16 @@ const NOISE = `
       mix(hash12(i + vec2(0., 1.)), hash12(i + 1.), f.x), f.y);
   }`;
 
-export function skyMaterial(atmo) {
+// One slow clock for cloud shadows and foliage sway.
+export const airTime = { value: 0 };
+const CLOUD_SHADE = `
+  float cloudShade(vec2 p) {
+    p = p / 118. + airTime * vec2(.021, .009);
+    return smoothstep(.40, .66, valueNoise(p) * .66 + valueNoise(p * 2.7 + 4.) * .34);
+  }`;
+const cloudDepth = atmo => atmo.isNight || atmo.weatherIntensity > 1 ? 0 : .3;
+
+export function skyMaterial(atmo, aurora = 0) {
   const warm = atmo.timeOfDay === 'dawn' || atmo.timeOfDay === 'dusk';
   const storm = atmo.weatherIntensity;
   const lit = atmo.isNight ? 0x33425e : warm ? 0xffc9a2 : storm >= 1 ? 0x98a5b1 : 0xffffff;
@@ -33,9 +43,10 @@ export function skyMaterial(atmo) {
       sunColor: { value: new THREE.Color(atmo.sunColor) },
       cloudLit: { value: new THREE.Color(lit) },
       cloudShade: { value: new THREE.Color(shade) },
-      coverage: { value: THREE.MathUtils.clamp(.33 + (atmo.cloudDensity - .6) * .3 + Math.max(0, storm - .82) * .34, .28, .86) },
+      coverage: { value: THREE.MathUtils.clamp(.33 - aurora * .3 + (atmo.cloudDensity - .6) * .3 + Math.max(0, storm - .82) * .34, .16, .86) },
       sunStrength: { value: storm >= 1.15 ? 0 : 1 - storm * .3 },
       night: { value: atmo.isNight ? 1 : 0 },
+      aurora: { value: atmo.isNight ? Math.min(1, aurora * 2) : aurora },
     },
     vertexShader: `
       varying vec3 vDirection;
@@ -47,7 +58,7 @@ export function skyMaterial(atmo) {
     fragmentShader: `
       varying vec3 vDirection;
       uniform vec3 zenith, horizon, fogTint, sunDirection, sunColor, cloudLit, cloudShade;
-      uniform float time, coverage, sunStrength, night;
+      uniform float time, coverage, sunStrength, night, aurora;
       ${NOISE}
       float clouds(vec2 p) {
         float sum = 0., amplitude = .5;
@@ -74,6 +85,17 @@ export function skyMaterial(atmo) {
         }
         color += sunColor * sunStrength * mix(9., 2.2, night) * smoothstep(.99955, .99975, toward);
 
+        if (aurora > 0. && d.y > .04) {
+          // Hanging curtains: thin bent sheets with fine vertical rays.
+          vec2 q = d.xz / (d.y + .22);
+          float bend = valueNoise(q * .7 + time * .012) * 2.4;
+          for (int i = 0; i < 2; i++) {
+            float sheet = 1. - abs(fract(q.y * .34 + bend * .42 + float(i) * .47) * 2. - 1.);
+            float rays = .45 + .55 * valueNoise(vec2(q.x * 9. + bend * 5., time * .22 + float(i) * 9.));
+            float glow = pow(sheet, 9.) * rays * smoothstep(.04, .2, d.y) * smoothstep(.95, .35, d.y);
+            color += aurora * glow * mix(vec3(.10, 1.05, .52), vec3(.48, .22, .95), smoothstep(.18, .62, d.y)) * .85;
+          }
+        }
         if (d.y > .015) {
           vec2 p = d.xz / (d.y + .16) * 1.55 + time * vec2(.0065, .0028);
           float n = clouds(p);
@@ -135,6 +157,7 @@ export function waterMaterial(terrain, maps) {
       sunColor: { value: new THREE.Color(atmo.sunColor) },
       daylight: { value: atmo.isNight ? .16 : THREE.MathUtils.clamp(atmo.sunIntensity / 1.75, .45, 1) },
       sunStrength: { value: Math.max(.12, 1 - atmo.weatherIntensity * .5) },
+      clarity: { value: mapDef.waterClarity ?? 1 },
     },
     vertexShader: `
       #include <fog_pars_vertex>
@@ -151,7 +174,7 @@ export function waterMaterial(terrain, maps) {
       varying vec3 vWorld;
       uniform sampler2D heightMap;
       uniform vec3 deep, shallow, zenith, horizon, sunDirection, sunColor;
-      uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength;
+      uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength, clarity;
       ${NOISE}
       ${GROUND_UV}
       float swell(vec2 p) {
@@ -160,7 +183,7 @@ export function waterMaterial(terrain, maps) {
       }
       void main() {
         vec2 p = vWorld.xz;
-        float depth = waterLevel - texture2D(heightMap, groundUv(p)).r;
+        float depth = waterLevel - texture2D(heightMap, groundUv(p / max(1., max(abs(p.x), abs(p.y)) / halfSize))).r;
         vec3 eye = cameraPosition - vWorld;
         float range = length(eye);
         eye /= range;
@@ -169,7 +192,7 @@ export function waterMaterial(terrain, maps) {
         vec2 slope = vec2(swell(p + vec2(e, 0.)) - h, swell(p + vec2(0., e)) - h) / e;
         vec3 n = normalize(vec3(-slope.x, 1. / (.17 / (1. + range * .012)), -slope.y));
 
-        float fade = smoothstep(0., 2.6, depth);
+        float fade = smoothstep(0., 2.6 * clarity, depth);
         vec3 body = mix(shallow, deep * .72, fade) * daylight * .82;
         body += shallow * daylight * .13 * smoothstep(.9, 1.6, h);
         float fresnel = .03 + .97 * pow(1. - max(0., dot(n, eye)), 5.);
@@ -184,7 +207,7 @@ export function waterMaterial(terrain, maps) {
         float lace = valueNoise(p * 2.7 + time * .22) * .6 + valueNoise(p * 6.1 - time * .3) * .4;
         float foam = smoothstep(.24, .02, wash) * smoothstep(.34, .62, lace + smoothstep(.2, .02, wash) * .35);
         color = mix(color, vec3(.93, .97, 1.) * daylight, foam * .62);
-        float alpha = mix(.38, .95, smoothstep(.05, 1.9, depth));
+        float alpha = mix(.38 / clarity, .95, smoothstep(.05, 1.9 * clarity, depth));
         gl_FragColor = vec4(color, clamp(max(max(alpha, fresnel), foam), 0., 1.) * smoothstep(-.03, .06, depth));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -193,14 +216,37 @@ export function waterMaterial(terrain, maps) {
   });
 }
 
-/** Mix two scales of the ground tile and fade its grain with distance. */
-export function detailGround(material) {
+/**
+ * Ground: two scales of the surface tile, layered rock on steep faces, relief
+ * lit by the sun and drifting cloud shadows. The backdrop shares it.
+ */
+export function detailGround(material, terrain) {
+  const { atmosphere: atmo, mapDef, halfSize } = terrain;
+  const uniforms = {
+    rockMap: { value: surfaceFinish('stone') },
+    airTime, cloudDepth: { value: mapDef.underground ? 0 : cloudDepth(atmo) },
+    halfSize: { value: halfSize },
+    strata: { value: mapDef.strata ?? .12 },
+    sparkle: { value: mapDef.groundStyle === 'snow' || mapDef.underground ? 1 : 0 },
+  };
   material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;\nuniform float halfSize;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;\nvGroundNormal = normal;')
+      // Distant ranges keep their silhouettes instead of dissolving at the map edge.
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        #ifdef USE_FOG
+          vFogDepth *= mix(1., .62, smoothstep(1., 1.5, max(abs(position.x), abs(position.z)) / halfSize));
+        #endif`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vGround;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>
+        varying vec3 vGround;
+        varying vec3 vGroundNormal;
+        uniform sampler2D rockMap;
+        uniform float airTime, cloudDepth, strata, sparkle, halfSize;
+        ${NOISE}
+        ${CLOUD_SHADE}`)
       .replace('#include <map_fragment>', `
         float range = length(vViewPosition);
         vec3 fine = texture2D(map, vMapUv).rgb;
@@ -209,8 +255,40 @@ export function detailGround(material) {
         vec3 grain = mix(fine, vec3(.80), smoothstep(20., 120., range) * .7) * mix(vec3(1.), broad / .80, .55);
         grain *= mix(vec3(1.), pow(close / .80, vec3(1.25)), 1. - smoothstep(5., 34., range));
         float patches = valueNoise(vGround.xz * .085) * .6 + valueNoise(vGround.xz * .31) * .4;
+        float relief = fine.g * .5 + close.g * .5;
+
+        // Cliffs are textured from the side, so their grain never stretches.
+        vec3 face = normalize(vGroundNormal);
+        float steep = smoothstep(.17, .34, 1. - face.y + (patches - .5) * .16);
+        if (steep > .001) {
+          vec2 blend = abs(face.xz) / (abs(face.x) + abs(face.z) + .0001);
+          vec3 coarse = texture2D(rockMap, vGround.zy / 9.5).rgb * blend.x + texture2D(rockMap, vGround.xy / 9.5).rgb * blend.y;
+          vec3 chips = texture2D(rockMap, vGround.zy / 2.3).rgb * blend.x + texture2D(rockMap, vGround.xy / 2.3).rgb * blend.y;
+          float layer = sin(vGround.y * 1.55 + patches * 3.4) * .6 + sin(vGround.y * 4.3 + patches * 2.) * .4;
+          vec3 cliff = pow(coarse / .82, vec3(1.7)) * mix(vec3(1.), chips / .84, 1. - smoothstep(25., 90., range));
+          grain = mix(grain, cliff * (1. + layer * strata), steep);
+          relief = mix(relief, coarse.g * .7 + chips.g * .5, steep);
+        }
+        // Past the border the hills are far away: less grain, more air.
+        float beyond = smoothstep(1.02, 1.3, max(abs(vGround.x), abs(vGround.z)) / halfSize);
+        grain = mix(grain, vec3(1.), beyond * .75);
         diffuseColor.rgb *= grain * (.90 + patches * .28);
-      `);
+        diffuseColor.rgb *= 1. - cloudDepth * cloudShade(vGround.xz);
+        if (sparkle > 0. && range < 45.) {
+          float glint = step(.9965, hash12(floor(vGround.xz * 34.) + floor(cameraPosition.xz * 1.5)));
+          diffuseColor.rgb += glint * .55 * (1. - range / 45.);
+        }
+      `)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * beyond * .22;')
+      .replace('#include <normal_fragment_maps>', `
+        float bump = 1. - smoothstep(12., 60., range);
+        if (bump > .01) {
+          vec3 across = dFdx(-vViewPosition), upward = dFdy(-vViewPosition);
+          vec3 r1 = cross(upward, normal), r2 = cross(normal, across);
+          float area = dot(across, r1);
+          vec3 tilt = sign(area) * (dFdx(relief) * r1 + dFdy(relief) * r2);
+          normal = normalize(abs(area) * normal - tilt * bump * .30);
+        }`);
   };
   return material;
 }
@@ -257,7 +335,8 @@ export class GrassField {
       heightMap: { value: maps.heightMap },
       tintMap: { value: maps.tintMap },
       tip: { value: new THREE.Color(terrain.mapDef.colors.leafAlt ?? terrain.mapDef.colors.leaf) },
-      tall: { value: dry ? .3 : .4 },
+      tall: { value: terrain.mapDef.grassHeight ?? (dry ? .3 : .4) },
+      airTime, cloudDepth: { value: cloudDepth(terrain.atmosphere) },
     };
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.onBeforeCompile = shader => {
@@ -268,7 +347,10 @@ export class GrassField {
           uniform sampler2D heightMap, tintMap;
           uniform vec3 eye, tip;
           uniform float time, halfSize, gridStride, tall;
+          uniform float airTime, cloudDepth;
           varying vec3 vGrass;
+          ${NOISE}
+          ${CLOUD_SHADE}
           ${GROUND_UV}`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
         .replace('#include <begin_vertex>', `
@@ -288,6 +370,7 @@ export class GrassField {
           vec3 transformed = blade * size + vec3(root.x, texture2D(heightMap, at).r - .02, root.y);
           vec3 soil = tint.rgb * tint.rgb;
           vGrass = mix(soil * .62, mix(soil * 1.12, tip, .38) * (.86 + seed.w * .34), position.y);
+          vGrass *= 1. - cloudDepth * cloudShade(root);
         `);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')

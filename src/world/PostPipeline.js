@@ -41,6 +41,7 @@ export class PostPipeline {
   constructor(renderer) {
     this.renderer = renderer;
     this.size = new THREE.Vector2();
+    this.forward = new THREE.Vector3();
     this.width = this.height = 0;
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.scene = new THREE.Scene();
@@ -148,13 +149,16 @@ export class PostPipeline {
       tDepth: this.frame.depthTexture, invProjection: this.aoPass.uniforms.invProjection.value,
       tFrame: this.frame.texture, tOcclusion: this.occlusionBlur.texture, tBloom: this.bloom[0].texture,
       cameraRotation: new THREE.Matrix3(), sunDirection: new THREE.Vector3(0, 1, 0), sunColor: new THREE.Color(),
-      haze: 0, exposure: 1, time: 0, sharpen: 0, texel: texel(),
+      haze: 0, exposure: 1, time: 0,
+      eye: new THREE.Vector3(), mist: new THREE.Vector3(0, 0, 10), mistColor: new THREE.Color(), sunScreen: new THREE.Vector3(),
+      saturation: 1.07, cool: new THREE.Color(.97, 1, 1.05), warm: new THREE.Color(1.03, 1.005, .965), sharpen: 0, texel: texel(),
     }, `
       varying vec2 vUv;
       uniform sampler2D tFrame, tOcclusion, tBloom;
       uniform mat3 cameraRotation;
       uniform vec3 sunDirection, sunColor;
-      uniform float haze, exposure, time, sharpen;
+      uniform vec3 eye, mist, mistColor, sunScreen, cool, warm;
+      uniform float haze, exposure, time, sharpen, saturation;
       uniform vec2 texel;
       ${VIEW_POSITION}
       // Filmic curve with a linear middle: soft highlights without crushed, muddy shadows.
@@ -182,11 +186,27 @@ export class PostPipeline {
         // Air between the camera and the landscape catches light around the sun.
         float facing = max(0., dot(cameraRotation * (p / distance), sunDirection));
         color += sunColor * ground * haze * (1. - exp(-distance / 260.)) * (.05 + .42 * pow(facing, 7.));
-        color += texture2D(tBloom, vUv).rgb * .16;
+        // Low mist: density falls off exponentially with height, integrated along the view ray.
+        if (mist.x > 0.) {
+          float climb = (cameraRotation * p).y / mist.z;
+          float through = exp(-max(0., eye.y - mist.y) / mist.z) * (abs(climb) > .001 ? (1. - exp(-climb)) / climb : 1.);
+          color = mix(color, mistColor * (1. + .5 * pow(facing, 6.)), ground * min(.7, 1. - exp(-mist.x * min(distance, 260.) * through)));
+        }
+        // Shafts: bright sky smeared away from the sun, broken up by whatever stands in front.
+        if (sunScreen.z > 0.) {
+          vec3 shafts = vec3(0.);
+          float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+          for (int i = 0; i < 10; i++) {
+            float a = (float(i) + jitter) / 10.;
+            shafts += min(texture2D(tBloom, mix(vUv, sunScreen.xy, a * .8)).rgb, vec3(3.)) * (1. - a);
+          }
+          color += shafts * sunScreen.z * .045;
+        }
+        color += texture2D(tBloom, vUv).rgb * .13;
         color = curve(color * exposure);
         float grey = dot(color, vec3(.2126, .7152, .0722));
-        color = mix(vec3(grey), color, 1.07);
-        color = mix(color * vec3(.97, 1., 1.05), color * vec3(1.03, 1.005, .965), smoothstep(.08, .7, grey));
+        color = mix(vec3(grey), color, saturation);
+        color = mix(color * cool, color * warm, smoothstep(.08, .7, grey));
         vec2 edge = vUv - .5;
         color *= 1. - .42 * smoothstep(.32, .95, dot(edge, edge) * 1.9);
         color = clamp(color, 0., 1.);
@@ -223,7 +243,7 @@ export class PostPipeline {
     this.renderer.render(this.scene, this.camera);
   }
 
-  render(scene, camera, { sun = null, sunColor = null, haze = 0, exposure = 1, scale = 1, samples = 4 } = {}) {
+  render(scene, camera, { sun = null, sunColor = null, haze = 0, exposure = 1, look = null, mist = null, scale = 1, samples = 4 } = {}) {
     const { renderer } = this;
     this._resize(scale, samples);
     renderer.setRenderTarget(this.frame);
@@ -260,6 +280,22 @@ export class PostPipeline {
       if (sunColor) grade.sunColor.value.copy(sunColor);
       grade.haze.value = sun ? haze : 0;
       grade.exposure.value = exposure;
+      grade.eye.value.setFromMatrixPosition(camera.matrixWorld);
+      grade.mist.value.fromArray(look?.mist ?? [0, 0, 10]);
+      if (mist) grade.mistColor.value.copy(mist);
+      if (look?.mistColor !== undefined) grade.mistColor.value.setHex(look.mistColor);
+      grade.saturation.value = look?.saturation ?? 1.07;
+      grade.cool.value.fromArray(look?.cool ?? [.97, 1, 1.05]);
+      grade.warm.value.fromArray(look?.warm ?? [1.03, 1.005, .965]);
+      // Fade the shafts out as the sun leaves the view.
+      const at = grade.sunScreen.value.set(0, 0, 0);
+      if (sun && haze > .2) {
+        const forward = this.forward.set(0, 0, -1).transformDirection(camera.matrixWorld).dot(grade.sunDirection.value);
+        if (forward > .2) {
+          at.copy(grade.sunDirection.value).multiplyScalar(500).add(grade.eye.value).project(camera);
+          at.set(at.x * .5 + .5, at.y * .5 + .5, THREE.MathUtils.smoothstep(forward, .3, .75));
+        }
+      }
       grade.time.value = (grade.time.value + 7.13) % 97;
       this._draw(this.gradePass, null);
     } finally {

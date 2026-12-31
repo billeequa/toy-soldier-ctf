@@ -116,7 +116,9 @@ export class BotAI {
         if (launched) return;
       }
       if (s.team === 'red' || Math.random() < 0.35) {
-        engine.drones.launchDrone(s, s.yaw, 0.25, true);
+        // A short sortie: the operator stands still until the drone is spent.
+        const drone = engine.drones.launchDrone(s, s.yaw, 0.25, true);
+        if (drone) drone.battery = Math.min(drone.battery, 22);
         return;
       }
     }
@@ -341,8 +343,10 @@ export class BotAI {
       const dz = spot.z - aa.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 14) {
+        // Parked: man the launcher, or rejoin the infantry if it already has a crew.
         aa.setDriveInput(0, 0, true);
         if (!aa.occupants[1]) aa.switchSeat(s);
+        else this._leaveVehicle(aa, engine);
       } else {
         let diff = Math.atan2(dx, dz) - aa.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -363,10 +367,25 @@ export class BotAI {
           aa.fireAA(engine);
         }
       } else {
-        // Slowly scan the skies
+        // Slowly scan the skies, and rejoin the fight when nothing is flying.
+        this.quietSky = this._enemyAirborne(engine) ? 0 : (this.quietSky ?? 0) + dt;
+        if (this.quietSky > 12) {
+          this.quietSky = 0;
+          this._leaveVehicle(aa, engine);
+          return;
+        }
         aa.setTurretAim(aa.turretYaw + dt * 0.5, 0.35);
       }
     }
+  }
+
+  _leaveVehicle(vehicle, engine) {
+    vehicle.removeOccupant(this.soldier, engine);
+    this.vehicleSkipTimer = 20;
+  }
+
+  _enemyAirborne(engine) {
+    return engine.vehicles.some(v => v.type === 'helicopter' && v.alive && v.occupants.some(o => o && o.team !== this.soldier.team));
   }
 
   _pickGunboatTarget(boat, engine, maxGroundRange) {
@@ -760,7 +779,7 @@ export class BotAI {
 
       if (conquest && engine.teamSize < 5 && (v.type === 'aa_truck' || v.type === 'gunboat')) continue;
 
-      if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && s.position.distanceTo(v.position) < 65 && isClosestCrewCandidate(v, 2)) {
+      if (v.type === 'aa_truck' && this.vehicleRole === 'aa' && (this._enemyAirborne(engine) || engine.elapsed < 30) && s.position.distanceTo(v.position) < 65 && isClosestCrewCandidate(v, 2)) {
         if (!v.occupants[1]) return { veh: v, preferDriver: false };
         if (!v.occupants[0]) return { veh: v, preferDriver: true };
       }

@@ -537,11 +537,14 @@ export class Soldier {
     let slopeSpeed = 1;
     if (this.onGround && !this.isSwimming && !sliding && wishLen > .05 &&
         !terrain._structureAt?.(this.position.x, this.position.z, 1.5)) {
-      const ahead = terrain.getHeight(this.position.x + nx, this.position.z + nz);
-      const grade = ahead - curFloorY;
-      // Ignore small mesh irregularities and discrete steps at doors and stairs.
-      if (Math.abs(grade) > .04 && Math.abs(grade) < .85) {
-        slopeSpeed = THREE.MathUtils.clamp(1 - grade * .58, .58, 1.26);
+      const grade = terrain.getHeight(this.position.x + nx, this.position.z + nz) - terrain.getHeight(this.position.x, this.position.z);
+      // Ignore small mesh irregularities. Legs cover the length of the slope,
+      // not its shadow, and climbing costs effort, so a bank is a scramble.
+      if (Math.abs(grade) > .04) {
+        const climb = Math.max(0, grade), along = Math.hypot(1, grade);
+        slopeSpeed = grade > 0
+          ? Math.max(.17, 1 / (along * (1 + climb * .55 + climb * climb * .5)))
+          : Math.min(1.24, 1 - grade * .6) / along;
       }
     }
     const bracing = deployingGun && !sliding && !this.isSwimming && speed < .65;

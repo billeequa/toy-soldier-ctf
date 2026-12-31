@@ -40,6 +40,9 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
   - **Pacific Island** links the beachhead and the north battery across a volcanic ridge.
   - **Maple Hollow** follows a Vermont village and a wooded flank.
   - **Coral Lagoon** connects Reed Landing, Radio Island and Palm Landing by a low road and a western island route, with a boat channel along the opposite shore.
+- **Living maps**: every map has its own horizon, set pieces, trees and ground cover. The Deep Salt Mine is a quartz-white cavern with ore trains, stepped quarries, brine pools and lamplight. Glacier Outpost has a trapped icebreaker, a crashed plane, crevasses, hot springs and an aurora.
+- **Tank ruts**: tracks press a trough between two ridges of soil. Repeated passes over the same ground wear it deeper and flatten the grass.
+- **Steep ground slows you down**: soldiers scramble up banks instead of sprinting up them.
 - **Trenches and armories**. Open the map with `Tab` to find the brown trench lines. Each team has a roofed armory behind its flag with a front ramp and two side exits. Use `B` inside or elsewhere in the friendly base zone.
 - **Drone controls**. Steer with the mouse. Use `WASD`, `Space` and `Ctrl` for rotorcraft, or `W/S` for throttle and `A/D` for bank on a fixed wing. Left click, `E` or `Q` detonates the warhead. Colliding drones detonate even on the same team.
 - **Landmark routes**. Press `Tab` to see the road, ridge or island flank, connecting trails and named buildings. Gold footprints mark Lantern Temple, Summit Tram, Sun Gate, Beacon Point, Coastal Battery and Cider Mill. Each has a covered passage and opposing stairs to an exposed firing deck.

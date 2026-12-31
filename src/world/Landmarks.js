@@ -278,8 +278,28 @@ export function buildSkyline(terrain, site, group, box, trim) {
         for (const sign of [-1, 1]) beam(ivory, [x - 1.48, 1.8 + 1.55 * sign, side * 10.41],
           [x + 1.48, 1.8 - 1.55 * sign, side * 10.41], 0.14);
       }
-      block(metal, side * 1.3, 14.9, 0, 3.51, 0.24, 5.8).rotation.z = -side * 0.65;
+      if (id !== 'salt_mine') block(metal, side * 1.3, 14.9, 0, 3.51, 0.24, 5.8).rotation.z = -side * 0.65;
       for (let y = 6; y <= 12; y += 3) block(glass, 0, y, side * 1.82, 1.7, 1.68, 0.06);
+    }
+    if (id === 'salt_mine') {
+      // The hoist: a squat headframe with two winding wheels over the shaft.
+      for (const x of [-1.7, 1.7]) {
+        beam(metal, [x, 9.3, -1.7], [x * .7, 12.4, -.4], .26);
+        beam(metal, [x, 9.3, 1.7], [x * .7, 12.4, .4], .26);
+      }
+      block(metal, 0, 12.4, 0, 3.4, .3, 1.5);
+      const wheels = new THREE.Group();
+      wheels.position.set(0, 13.1, 0);
+      group.add(wheels);
+      for (const x of [-.6, .6]) {
+        part(gold, new THREE.TorusGeometry(1.15, .1, 6, 28), x, 0, 0, wheels).rotation.y = Math.PI / 2;
+        for (let i = 0; i < 3; i++) block(metal, x, 0, 0, .08, 2.2, .1, wheels).rotation.x = i * Math.PI / 3;
+        for (const z of [-1.1, 1.1]) beam(0x1d2226, [x, 13.1, z], [x, 9.2, z * .5], .05);
+      }
+      block(gold, 0, 9.5, 0, 3.9, .22, 3.9);
+      batchRigidParts(art);
+      animate(wheels, .7, 'x');
+      return;
     }
     const rotor = new THREE.Group();
     rotor.position.set(0, 11.3, -3.44);

@@ -30,25 +30,66 @@ const PUFF_NOISE = `
     return mix(mix(puffHash(i), puffHash(i + vec2(1., 0.)), f.x), mix(puffHash(i + vec2(0., 1.)), puffHash(i + 1.), f.x), f.y);
   }`;
 
-// Ground marks fade at their edges. Track prints overlap by half, so their
-// end fades add up to one continuous strip with regular cleats.
-function groundMark(material, track) {
+// Ground marks fade at their edges.
+function groundMark(material) {
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vStamp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStamp = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vStamp;\n${PUFF_NOISE}`)
-      .replace('#include <color_fragment>', track ? `
-        float side = abs(vStamp.x - .5) * 2.;
-        float cleat = smoothstep(.2, .45, abs(fract(vStamp.y * 6.) - .5) * 2.);
-        diffuseColor.a *= (1. - abs(vStamp.y - .5) * 2.) * (1. - smoothstep(.72, 1., side)) * mix(.55, 1., cleat);
-      ` : `
+      .replace('#include <color_fragment>', `
         float edge = length(vStamp - .5) * 2. + (puffNoise(vStamp * 7.) - .5) * .5;
         diffuseColor.a *= 1. - smoothstep(.35, .95, edge);
       `);
   };
-  material.customProgramCacheKey = () => track ? 'track-print' : 'ground-scar';
+  material.customProgramCacheKey = () => 'ground-scar';
+  return material;
+}
+
+// A tank rut in cross section: a pressed trough between two ridges of soil
+// pushed up by the track. Height is in units of rut depth, set per stamp.
+const RUT = [[0, -.15], [.09, .42], [.17, 1], [.235, .62], [.285, .06], [.715, .06], [.765, .62], [.83, 1], [.91, .42], [1, -.15]];
+const RUT_WIDTH = 1.24;
+
+function rutGeometry() {
+  const position = [], uv = [], index = [];
+  for (const [i, [u, y]] of RUT.entries()) {
+    for (const v of [0, 1]) { position.push(u - .5, y, .5 - v); uv.push(u, v); }
+    if (i) { const a = i * 2 - 2; index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// Prints overlap by half, so their end fades add up to one continuous rut.
+function rutMaterial() {
+  const material = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vStamp = uv;
+        vSoil = (instanceMatrix * vec4(position, 1.)).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;\n${PUFF_NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float side = abs(vStamp.x - .5) * 2.;
+        float floorArea = 1. - smoothstep(.42, .58, side);
+        float lumps = puffNoise(vSoil.xz * 9.) * .6 + puffNoise(vSoil.xz * 23.) * .4;
+        float cleat = smoothstep(.22, .5, abs(fract(vStamp.y * 6.) - .5) * 2.);
+        float wall = smoothstep(.40, .52, side) * (1. - smoothstep(.55, .66, side));
+        diffuseColor.rgb *= mix(.74 + lumps * .5, mix(.36, .60, cleat), floorArea) * (1. - wall * .38);
+        diffuseColor.a = (1. - abs(vStamp.y - .5) * 2.) * (1. - smoothstep(.70, 1., side + (lumps - .5) * .4)) * mix(.88, .96, floorArea);
+        diffuseColor.a = min(1., diffuseColor.a * 1.5);
+      `);
+  };
+  material.customProgramCacheKey = () => 'track-rut';
   return material;
 }
 
@@ -69,8 +110,13 @@ export class EffectsManager {
     this.stamp = new THREE.Object3D();
     this.stampNormal = new THREE.Vector3();
     this.trails = new WeakMap();
-    this.treads = new THREE.InstancedMesh(this.scars.geometry, groundMark(this.scars.material.clone(), true), 8192);
-    groundMark(this.scars.material, false);
+    this.treads = new THREE.InstancedMesh(rutGeometry(), rutMaterial(), 8192);
+    this.treads.receiveShadow = true;
+    this.treads.setColorAt(0, new THREE.Color());
+    this.treads.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.rutPasses = new Map();
+    this.rutColor = new THREE.Color();
+    groundMark(this.scars.material);
     this.treads.count = this.treadCursor = 0;
     this.treads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.scars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -201,7 +247,7 @@ export class EffectsManager {
             float angle = atan(vAt.y, vAt.x);
             float spikes = pow(abs(cos(angle * 2.5)), 9.) * .75 + pow(abs(cos(angle * 1.5 + 1.)), 14.) * .5;
             float star = smoothstep(1., 0., r / (.32 + spikes * .68));
-            color = vTint * (star * star * 2.4 + exp(-r * r * 26.) * 4.5) * (1. - age);
+            color = vTint * (star * star * 1.9 + exp(-r * r * 26.) * 3.4) * (1. - age);
           } else {
             float n = puffNoise(vAt * 2.1 + vState.y * 40. + vec2(0., -age * 1.4)) * .65
               + puffNoise(vAt * 5.2 - vState.y * 23.) * .35;
@@ -334,6 +380,7 @@ export class EffectsManager {
 
   clear() {
     this.bodies.clear();
+    this.rutPasses.clear();
     this.scars.count = this.scarCursor = 0;
     this.treads.count = this.treadCursor = 0;
     this.trails = new WeakMap();
@@ -513,7 +560,7 @@ export class EffectsManager {
     obj.position.set(x, y + .024, z);
     obj.quaternion.setFromUnitVectors(UP, t.getNormal(x, z, this.stampNormal));
     obj.rotateY(yaw);
-    obj.scale.set(width, 1, length);
+    obj.scale.set(width, tread ? this._rutDepth(x, z) : 1, length);
     obj.updateMatrix();
     const pool = tread ? this.treads : this.scars;
     const cursor = tread ? this.treadCursor : this.scarCursor;
@@ -524,11 +571,27 @@ export class EffectsManager {
       const row = Math.floor((z + t.halfSize) / field.step);
       (tread ? this.treadCells : this.scarCells)[cursor] = row * field.segments + col;
     }
+    if (tread) {
+      pool.setColorAt(cursor, t.getGroundColor?.(x, z, this.rutColor) ?? this.rutColor.setHex(0x6b5a45));
+      pool.instanceColor.addUpdateRange(cursor * 3, 3);
+      pool.instanceColor.needsUpdate = true;
+    }
     pool.count = Math.min(pool.instanceMatrix.count, pool.count + 1);
     if (tread) this.treadCursor = (cursor + 1) % pool.instanceMatrix.count;
     else this.scarCursor = (cursor + 1) % pool.instanceMatrix.count;
     pool.instanceMatrix.addUpdateRange(cursor * 16, 16);
     pool.instanceMatrix.needsUpdate = true;
+  }
+
+  // Every pass over the same patch presses the rut deeper, up to about knee-high
+  // on a toy soldier's boot. Passes only count again once the tank has moved on.
+  _rutDepth(x, z) {
+    const key = Math.floor(x / 1.1) * 4099 + Math.floor(z / 1.1), now = performance.now();
+    if (this.rutPasses.size > 6000) this.rutPasses.clear();
+    let wear = this.rutPasses.get(key);
+    if (!wear) this.rutPasses.set(key, wear = { passes: 1, at: now });
+    else if (now - wear.at > 2500) { wear.passes++; wear.at = now; }
+    return Math.min(.2, .065 + wear.passes * .025);
   }
 
   updateVents(dt, terrain, camera) {
@@ -577,7 +640,7 @@ export class EffectsManager {
         state.x = p.x;
         state.z = p.z;
         for (const side of [-1.82, 1.82]) {
-          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .78, 1.56, true);
+          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, RUT_WIDTH, 1.56, true);
         }
       }
       state.exhaust -= dt;
@@ -749,17 +812,17 @@ export class EffectsManager {
       }
     }
     const isFlak = color === 0x334155;
-    if (isFlak) this._spawnGlow(pos, 0xffc27a, radius * .22, .1, FLASH, .4);
+    if (isFlak) this._spawnGlow(pos, 0xffc27a, radius * .16, .08, FLASH, .4);
     else {
-      this._spawnGlow(pos, 0xffe2a8, radius * .5, .1, FLASH, .5);
+      this._spawnGlow(pos, 0xffd391, radius * .34, .08, FLASH, .5);
       const flames = this._quality === 'full' ? 6 : 3;
       for (let i = 0; i < flames; i++) {
         const angle = i * 2.4 + Math.random(), offset = i ? radius * .2 : 0;
         this._spawnGlow({
           x: pos.x + Math.sin(angle) * offset, y: pos.y + radius * (.1 + i * .035), z: pos.z + Math.cos(angle) * offset,
-        }, color, radius * (.3 + Math.random() * .16), .34 + Math.random() * .3, FIRE, 1.15, radius * .32);
+        }, color, radius * (.23 + Math.random() * .13), .3 + Math.random() * .26, FIRE, 1.15, radius * .32);
       }
-      this._spawnLight(pos, 0xffa552, 40 + radius * 20, radius * 5.5, .42);
+      this._spawnLight(pos, 0xffa552, 22 + radius * 11, radius * 4.6, .34);
     }
 
     // Towering multi-layer smoke & fireball plume
@@ -830,15 +893,15 @@ export class EffectsManager {
     const { x, y, z } = position;
     // A gun sight sits a few metres behind the muzzle. Keep its view readable.
     const near = heavy && this.eye ? THREE.MathUtils.clamp((this.eye.distanceTo(position) - 3) / 6, .16, 1) : 1;
-    const scale = heavy ? 2.1 * near : 0.46;
+    const scale = heavy ? 1.55 * near : 0.35;
     const ahead = { x: x + direction.x * scale * .4, y: y + direction.y * scale * .4, z: z + direction.z * scale * .4 };
     this._spawnGlow(ahead, 0xffc16a, scale * (.75 + Math.random() * .5), heavy ? .085 : .048, FLASH, .35);
-    this._spawnLight(ahead, 0xffb465, heavy ? 130 : 16, heavy ? 26 : 9, heavy ? .12 : .06);
+    this._spawnLight(ahead, 0xffb465, heavy ? 70 : 9, heavy ? 22 : 8, heavy ? .12 : .06);
     if (!heavy && this._quality === 'full' && this.eye?.distanceToSquared(position) < 900) {
       this._spawnPuff(ahead, 0xa9adb0, .3, .5, .16, .5, .5, direction.x * .8, direction.z * .8);
     }
     if (heavy) {
-      this._spawnGlow(ahead, 0xff8c2b, 1.7 * near, .2, FIRE, .9);
+      this._spawnGlow(ahead, 0xff8c2b, 1.25 * near, .17, FIRE, .9);
       this._spawnPuff(position, 0x52575e, 2.2 * near, 1.15, 0.52 * near, 1.1, 0.9);
       for (let k = 0; k < 6; k++) {
         this._spawnParticle(

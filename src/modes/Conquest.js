@@ -98,6 +98,7 @@ export class ConquestMode extends BaseMode {
   }
 
   onUpdate(dt) {
+    this.botClock = (this.botClock ?? 0) + dt;
     if (this.winner) return;
     const held = { blue: 0, red: 0 };
     for (const point of this.points) {
@@ -154,20 +155,26 @@ export class ConquestMode extends BaseMode {
   }
 
   getBotObjective(soldier) {
-    const assignment = soldier.id % this.points.length;
-    let target = this.points[assignment];
+    // One small garrison per point and team; everyone else keeps attacking.
+    // Without that limit whole squads settled on captured points for good.
+    const count = this.points.length, assignment = soldier.id % count;
+    const garrison = !soldier.vehicle && this.engine.teamSize > 5 && Math.floor(soldier.id / count) % 5 === 0;
+    const now = this.botClock ?? 0;
+    let target = null;
     let best = Infinity;
     for (const [i, point] of this.points.entries()) {
-      const distance = Math.hypot(soldier.position.x - point.x, soldier.position.z - point.z);
       const ally = point.owner === soldier.team;
-      const holding = ally && distance < 10 && this.engine.teamSize > 3 && assignment === i;
-      const priority = point.underAttack && ally ? -50 : holding ? -25 : ally ? 85 : 0;
+      if (ally && !point.underAttack && !(garrison && assignment === i)) continue;
+      const distance = Math.hypot(soldier.position.x - point.x, soldier.position.z - point.z);
+      const priority = ally ? (point.underAttack ? -50 : -30) : 0;
       const score = distance * 0.48 + priority + (i === assignment ? -21 : 0);
       if (score < best) {
         target = point;
         best = score;
       }
     }
+    // Nothing left to take: keep moving between the points to meet the counterattack.
+    target ??= this.points[(soldier.id + Math.floor((now + soldier.id * 3.1) / 24)) % count];
     if (soldier.vehicle) {
       const { terrain } = this.engine;
       const offsets = [0, -6, 6, -10, 10];
@@ -182,10 +189,11 @@ export class ConquestMode extends BaseMode {
       return target.position;
     }
     // Wide rally positions spread squads across capture zones, flanks, and interiors without clumping.
+    // The rally position changes every few seconds, so holding a point means patrolling it.
     const offset = [
       [0, 0], [5, 5], [-5, 5], [7, -4], [-7, -4],
       [9, 1], [-9, 1], [2, 8], [-2, -8],
-    ][soldier.id % 9];
+    ][(soldier.id + Math.floor((now + soldier.id * 1.7) / 6) * 4) % 9];
     const { terrain } = this.engine;
     const x = target.x + offset[0];
     const z = target.z + offset[1];

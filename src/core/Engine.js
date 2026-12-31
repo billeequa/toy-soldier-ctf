@@ -445,8 +445,8 @@ export class GameEngine extends MatchSimulation {
       this._lightningFlash = Math.max(0, this._lightningFlash - dt * 3.6);
       // Realistic double-flicker bolt profile!
       const flicker = this._lightningFlash * (0.65 + 0.35 * Math.sin(this._lightningFlash * 28));
-      this.sunLight.intensity = this._baseSunIntensity + flicker * 2.4;
-      this.hemiLight.intensity = this._baseHemiIntensity + flicker * 1.45;
+      this.sunLight.intensity = this._baseSunIntensity + flicker * 1.5;
+      this.hemiLight.intensity = this._baseHemiIntensity + flicker * .9;
       if (this.scene.fog) {
         this.scene.fog.color.copy(this._baseFogColor).lerp(this._lightningColor, flicker * 0.55);
       }
@@ -647,6 +647,7 @@ export class GameEngine extends MatchSimulation {
     this.post.render(this.scene, this.camera, {
       sun: outdoors ? this._sunOffset : null, sunColor: this.sunLight.color,
       haze: this.terrain?.atmosphere.isNight ? .1 : .55, exposure: this.renderer.toneMappingExposure,
+      look: this.terrain?.mapDef.look, mist: this.scene.fog?.color,
       scale: this.governor.scale, samples: this.settings.antialias,
     });
   }

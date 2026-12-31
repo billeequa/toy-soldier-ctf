@@ -205,13 +205,21 @@ export class CaptureTheFlagMode extends BaseMode {
     if (soldier.carryingFlag) {
       return ownFlag.homePos;
     }
-    // Own flag is stolen or dropped -> half the bots chase it!
-    if (ownFlag.state !== 'home' && soldier.id % 2 === 0) {
-      return ownFlag.position;
-    }
-    // Otherwise rush the enemy flag (or escort friendly carrier)
-    if (enemyFlag.state === 'carried' && enemyFlag.carrier) {
-      return enemyFlag.carrier.position;
+    const carrier = enemyFlag.state === 'carried' ? enemyFlag.carrier : null;
+    const escort = carrier && soldier.id % 4 === 1;
+    // A carrier cannot score while our own flag is out. Everyone but a small
+    // escort hunts it, instead of the whole team waiting beside the carrier.
+    if (ownFlag.state !== 'home' && (carrier ? !escort : soldier.id % 2 === 0)) return ownFlag.position;
+    if (escort) return carrier.position;
+    if (carrier) {
+      // The rest screen the run home by pressing the nearest opponent.
+      let nearest = null, best = Infinity;
+      for (const other of this.engine.soldiers) {
+        if (!other.alive || other.team === soldier.team) continue;
+        const distance = soldier.position.distanceToSquared(other.position);
+        if (distance < best) { best = distance; nearest = other; }
+      }
+      return nearest?.position ?? carrier.position;
     }
     return enemyFlag.position;
   }

@@ -53,7 +53,7 @@ export function combine(parts, material) {
   for (const part of parts) {
     part.updateMatrix();
     normalMatrix.getNormalMatrix(part.matrix);
-    const { index, attributes: { position, normal, uv } } = part.geometry;
+    const { index, attributes: { position, normal, uv, color: tint } } = part.geometry;
     const offset = positions.length / 3;
     for (let i = 0; i < position.count; i++) {
       v.fromBufferAttribute(position, i).applyMatrix4(part.matrix);
@@ -62,7 +62,8 @@ export function combine(parts, material) {
       normals.push(v.x, v.y, v.z);
       if (material.vertexColors) {
         const { r, g, b } = part.material.color;
-        colors.push(r, g, b);
+        if (tint && part.geometry.userData.tinted) colors.push(r * tint.getX(i), g * tint.getY(i), b * tint.getZ(i));
+        else colors.push(r, g, b);
       }
       if (material.map) uvs.push(uv.getX(i), uv.getY(i));
     }

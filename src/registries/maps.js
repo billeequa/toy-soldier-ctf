@@ -112,6 +112,11 @@ const DESIGNS = {
     battlefield: BATTLEFIELDS.rolling_hills,
     name: 'Mekong Valley',
     description: 'Riverfront supply depot, a central signal station and covered terraces below a wooded west bluff.',
+    // Humid river morning: karst towers over a misty jungle.
+    look: { mist: [.0062, 3, 5.5], saturation: 1.13, cool: [.95, 1.01, 1.03], warm: [1.05, 1.01, .93] },
+    backdrop: { kind: 'karst', low: '#5f8440', high: '#7e9a5a', rock: '#8d8f84', snowline: 60 },
+    groves: 420, rockCap: 0x7f9a4e, grassHeight: .5, waterClarity: 1.2,
+    litter: { colors: [0xf3d24b, 0xf7f3e6, 0xd86aa4], count: 5200, upright: .3 },
     halfSize: 200,
     baseZ: 146,
     light: { position: [125, 113, 72], fill: 1.13, rim: 0.59, cloud: 0.85 },
@@ -134,7 +139,7 @@ const DESIGNS = {
       low: '#be9467',
       mid: '#719f38',
       high: '#9ab649',
-      slope: '#ad6848',
+      slope: '#93705a',
       path: '#cc8259',
       rock: 0xa88a72,
       crate: 0xa67442,
@@ -165,6 +170,9 @@ const DESIGNS = {
     battlefield: BATTLEFIELDS.alpine_peaks,
     name: 'Alpine Fjord',
     description: 'A road climbs from the avalanche gate to a weather station, with a separate pine ridge above the fjord.',
+    look: { mist: [.0022, 6, 9], saturation: 1.1, cool: [.93, .99, 1.09], warm: [1.02, 1.01, .99] },
+    backdrop: { kind: 'peaks', low: '#b9cad6', high: '#f6faff', rock: '#8f9eb2', snowline: 34 },
+    groves: 330, strata: .16,
     halfSize: 200,
     baseZ: 146,
     light: { position: [-113, 155, 50], fill: 1.13, rim: 0.45, cloud: 0.61 },
@@ -174,7 +182,7 @@ const DESIGNS = {
     fogNear: 170,
     fogFar: 450,
     hemiSky: 0xd3e9ff,
-    hemiGround: 0x8b9eb3,
+    hemiGround: 0xaebdd2,
     sunColor: 0xfff7e3,
     sunIntensity: 1.53,
     waterLevel: 2.3,
@@ -184,10 +192,10 @@ const DESIGNS = {
     waterShallow: 0x79cad4,
     colors: {
       wet: '#526b7c',
-      low: '#a1b4bb',
-      mid: '#d5e7ec',
+      low: '#d2dfeb',
+      mid: '#eaf1f8',
       high: '#f3faff',
-      slope: '#75879b',
+      slope: '#8ea0b6',
       path: '#98a4ac',
       rock: 0x869bb3,
       crate: 0x876747,
@@ -218,6 +226,10 @@ const DESIGNS = {
     battlefield: BATTLEFIELDS.desert_dunes,
     name: 'Redrock Oasis',
     description: 'A wash, stepped mesa yard and walled oasis market connected by the canyon shelf.',
+    // Late, low sun on banded sandstone.
+    look: { mist: [.0016, 4, 9], saturation: 1.15, cool: [.97, .98, 1.06], warm: [1.07, 1, .92] },
+    backdrop: { kind: 'mesas', low: '#cf9468', high: '#dba172', rock: '#a9553c', snowline: 40 },
+    strata: .34, waterClarity: 1.6,
     halfSize: 200,
     baseZ: 146,
     light: { position: [148, 77, -104], fill: 1.10, rim: 0.43, cloud: 0.42 },
@@ -269,6 +281,11 @@ const DESIGNS = {
     battlefield: BATTLEFIELDS.lagoon_islands,
     name: 'Coral Lagoon',
     description: 'Low landing huts and a radio island between two land routes, with shallow shores and an open boat channel.',
+    // Open sea on every side instead of a ring of hills.
+    look: { saturation: 1.17, cool: [.94, 1.01, 1.05], warm: [1.03, 1.01, .96] },
+    backdrop: { kind: 'isles', low: '#5f9440', high: '#86a85a', rock: '#8f8a74', snowline: 70 },
+    groves: 170, waterClarity: 2.6, rockCap: 0x9fb35c,
+    litter: { colors: [0xfff4e2, 0xf6b8a4, 0xff7d9c, 0xffd36b], count: 5200, upright: .12 },
     halfSize: 200,
     baseZ: 146,
     light: { position: [-101, 155, -81], fill: 1.07, rim: 0.47, cloud: 0.91 },
@@ -319,7 +336,7 @@ const DESIGNS = {
         bridgeCenter +
         (ridged2D(x * 0.032, z * 0.032, 3) * 4.4 + Math.sin(x * 0.044) * Math.cos(z * 0.038) * 2.4) * landMask;
 
-      h = bowlRim(h, x, z, 200, 14);
+      h -= 2.4 * smoothstep(168, 192, Math.max(Math.abs(x), Math.abs(z)));
       h = flattenBases(h, x, z, 146, 5.2);
       h = carveRiver(h, x, z, (zz) => 36 + Math.sin(zz * 0.02) * 10, 15, 0.7);
       return h;
@@ -332,6 +349,9 @@ const DESIGNS = {
     battlefield: BATTLEFIELDS.pacific_island,
     name: 'Pacific Island (WW2)',
     description: 'Compact WW2 volcanic island assault — coral beaches, concrete pillboxes, Czech hedgehogs, Suribachi ridge & coastal surf.',
+    look: { mist: [.0034, 2, 7], saturation: .98, cool: [.95, 1, 1.03], warm: [1.05, 1, .92] },
+    backdrop: { kind: 'isles', low: '#55703c', high: '#74825a', rock: '#5f5a52', snowline: 60 },
+    groves: 190, waterClarity: 1.8, rockCap: 0x66793f, strata: .18,
     halfSize: 165,
     baseZ: 106,
     ww2Beach: true,
@@ -396,6 +416,12 @@ const DESIGNS = {
     name: 'Maple Hollow',
     description: 'An autumn Vermont village between a wooded ridgeline, a sugarhouse and a winding creek.',
     battlefield: BATTLEFIELDS.maple_hollow,
+    // Golden hour over peak foliage, with fog lying in the hollow.
+    look: { mist: [.0058, 4, 5.5], saturation: 1.15, cool: [.97, .99, 1.04], warm: [1.07, 1.005, .91] },
+    backdrop: { kind: 'hills', low: '#8d7440', high: '#a07a48', rock: '#837a66', snowline: 60,
+      accents: ['#b5452f', '#d0762f', '#c99a3c', '#a5572c', '#6d7d3c', '#3f5a36'] },
+    rockCap: 0x7b8a4e, grassHeight: .44,
+    litter: { colors: [0xc4452f, 0xe08430, 0xdcae44, 0xa85a2c], count: 9000 },
     halfSize: 200,
     baseZ: 146,
     airbaseX: 31,
@@ -427,7 +453,9 @@ const DESIGNS = {
       const hill = Math.exp(-(((x + 53) / 68) ** 2 + ((z - 92) / 58) ** 2)) * 17;
       const relief = fbm2D(x * 0.024 + 8.1, z * 0.024 - 3.4, 4) * 8.2;
       const land = flattenBases(Math.max(3.1, 6.6 + ridge + hill + relief), x, z, 146, 5.8);
-      return carveRiver(bowlRim(land, x, z, 200, 16), x, z, this.riverCenterX, 14, 0.6);
+      // A sunken lane through the knoll that walled off the northern objective.
+      const lane = x > -54 && x < -34 ? 17.4 + 2.6 * smoothstep(-38, -51, x) - 1.2 + Math.max(0, Math.abs(z - 76) - 5) * 1.1 : Infinity;
+      return carveRiver(bowlRim(Math.min(land, lane), x, z, 200, 16), x, z, this.riverCenterX, 14, 0.6);
     },
   },
 };

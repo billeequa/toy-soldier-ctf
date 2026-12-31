@@ -78,7 +78,11 @@ const RELIEF = {
   sand(u, v) {
     const drift = fractal(u, v, 3, 2, 5);
     const ripple = Math.sin((v * 26 + drift * 2.6 + Math.sin(u * Math.PI * 4) * .35) * Math.PI * 2);
-    return [ripple * .065 + (tileNoise(u, v, 190, 7) - .5) * .13, drift * .15];
+    return [ripple * .036 + (tileNoise(u, v, 190, 7) - .5) * .13, drift * .15];
+  },
+  salt(u, v) {
+    const crust = fractal(u, v, 9, 4, 44), vein = Math.abs(fractal(u, v, 5, 3, 71));
+    return [crust * .34 + (tileNoise(u, v, 200, 3) - .5) * .16, (1 - ease(0, .05, vein)) * .16 + fractal(u, v, 3, 2, 8) * .2];
   },
   snow(u, v) {
     const crust = fractal(u, v, 7, 3, 8);
@@ -180,12 +184,13 @@ export function surfaceBump(kind) {
 }
 
 // Project at consistent scale through walls split into door and window sections.
-export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLight = 0) {
+export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLight = 0, cap = null) {
   const material = new THREE.MeshStandardMaterial({
     color, map: surfaceFinish(finish), roughness, emissive: color, emissiveIntensity: reflectedLight,
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.finishTile = { value: meters };
+    shader.uniforms.finishCap = { value: new THREE.Color(cap ?? 0) };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFinishPosition;\nvarying vec3 vFinishNormal;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -199,7 +204,7 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
         vFinishNormal = mat3(modelMatrix) * finishNormal;
       `);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float finishTile;\nvarying vec3 vFinishPosition;\nvarying vec3 vFinishNormal;')
+      .replace('#include <common>', '#include <common>\nuniform float finishTile;\nuniform vec3 finishCap;\nvarying vec3 vFinishPosition;\nvarying vec3 vFinishNormal;')
       .replace('#include <map_fragment>', `
         vec3 p = vFinishPosition / finishTile;
         vec3 n = abs(vFinishNormal);
@@ -207,8 +212,13 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
         vec4 finishGrain = texture2D(map, finishUv);
         diffuseColor *= finishGrain;
       `)
+      // Snow, moss or blown sand settles on upward faces.
+      .replace('#include <color_fragment>', cap === null ? '#include <color_fragment>' : `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, finishCap * (.72 + finishGrain.g * .32),
+          smoothstep(.45, .8, normalize(vFinishNormal).y + (finishGrain.g - .88) * .7));`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= finishGrain.rgb;');
   };
+  material.customProgramCacheKey = () => cap === null ? 'finish' : 'finish-cap';
   return material;
 }
 
