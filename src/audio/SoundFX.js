@@ -44,7 +44,7 @@ const SAMPLE_FILES = {
 const BLASTS = [
   { upTo: 7.5, name: 'small', gain: .74, near: 16, range: 330 },
   { upTo: 14, name: 'medium', gain: 1.04, near: 24, range: 560 },
-  { upTo: Infinity, name: 'large', gain: 1.35, near: 42, range: 1200 },
+  { upTo: Infinity, name: 'large', gain: 1.35, near: 42, range: 3000 },
 ];
 const SOUND_SPEED = 343;
 
@@ -69,6 +69,7 @@ export class SoundFX {
     this._resume = null;
     this.muted = false;
     this.inCockpit = false;
+    this.inSpotter = false;
     this.ambience = new Ambience(this);
     this.vehicles = new VehicleAudio(this);
     this.waterLevel = -Infinity;
@@ -631,21 +632,40 @@ export class SoundFX {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime, reach = distance / kind.range;
-    const level = kind.gain / (1 + (distance / 100) ** 1.12) * Math.min(1, (1 - reach) / .3);
-    // Barrages overlap. Keep the loud ones and let the crowd of quiet ones go.
+    const large = kind.name === 'large';
+    const refDist = large ? 190 : 100;
+    const level = kind.gain / (1 + (distance / refDist) ** 1.12) * Math.min(1, (1 - reach) / .3);
+    // Barrages overlap. Keep the loud ones and let the crowd of quiet ones go,
+    // but never drop large artillery blasts or impacts heard while spotting artillery.
     this._blasts = this._blasts.filter(b => b.until > now);
-    if (this._blasts.length >= 7 && this._blasts.every(b => b.level >= level)) return;
+    if (!large && !this.inSpotter && this._blasts.length >= 7 && this._blasts.every(b => b.level >= level)) return;
     // Canopy, headset and rotor swallow everything but the thump.
     const cabin = this.inCockpit && distance > 18 ? 420 : 17000;
-    this._blasts.push({ level, until: now + distance / SOUND_SPEED + (kind.name === 'large' ? 1.5 : .8) });
-    this._lag = distance / SOUND_SPEED;
+    const spotterFar = this.inSpotter && distance > 58;
+    const travelLag = spotterFar ? Math.min(.28, distance / SOUND_SPEED) : distance / SOUND_SPEED;
+    this._blasts.push({ level, until: now + travelLag + (large ? 1.5 : .8) });
+    this._lag = travelLag;
     try {
-      const far = Math.min(1, Math.max(0, (distance - 42) / 16));
+      const far = spotterFar ? 1 : Math.min(1, Math.max(0, (distance - 42) / 16));
       const cutoff = underwater ? 850 : cabin;
       if (far < 1) this._playSample('blast_close', { gain: level * (1 - far), pan,
         rateJitter: 0, reverb: .06, lowpass: Math.min(cutoff, 16000 / (1 + distance * .016)) });
-      if (far > 0) this._playSample('blast_far', { gain: level * far, pan,
-        rateJitter: 0, reverb: 0, lowpass: Math.min(cutoff, Math.max(170, 600 / (1 + distance * .002))) });
+      if (far > 0) {
+        // From the artillery spotter view, guarantee an unmistakable long-distance explosion thump.
+        const farGain = spotterFar && large ? Math.min(.85, Math.max(.46, level * 1.35)) : level * far;
+        const farLp = spotterFar
+          ? Math.min(cutoff, Math.max(190, 420 / (1 + distance * .0014)))
+          : Math.min(cutoff, Math.max(170, 600 / (1 + distance * .002)));
+        const pureFar = far >= 1;
+        this._playSample('blast_far', {
+          gain: farGain,
+          pan,
+          rate: pureFar && large ? .84 : 1,
+          rateJitter: pureFar ? .04 : 0,
+          reverb: pureFar && (large || spotterFar) ? .16 : 0,
+          lowpass: farLp,
+        });
+      }
       if (distance < kind.near * 1.8) this._duck(kind.name === 'small' ? .6 : .3, .35);
     } finally { this._lag = 0; }
   }

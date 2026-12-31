@@ -20,7 +20,7 @@ export class HUD {
     this.elKillToast = document.getElementById('kill-toast');
     this.elMarkers = document.getElementById('objective-markers');
     this._markerPoint = new THREE.Vector3();
-    this.killToastTimer = 0;
+    this._killToasts = [];
     this.elCrosshair = document.getElementById('crosshair');
     this.elMuzzleWarning = document.getElementById('muzzle-warning');
     this.elHitmarker = document.getElementById('hitmarker');
@@ -152,17 +152,22 @@ export class HUD {
   }
 
   showBanner(text, duration = 2.2, kind = '') {
-    const banner = kind === 'kill' ? this.elKillToast : this.elBanner;
-    banner.textContent = text;
-    banner.classList.remove('hidden');
     if (kind === 'kill') {
-      // Restart the entrance on back-to-back eliminations.
-      banner.style.animation = 'none';
-      void banner.offsetWidth;
-      banner.style.animation = '';
-      this.killToastTimer = duration;
+      const el = document.createElement('div');
+      el.className = 'kill-toast-item';
+      el.textContent = text;
+      this.elKillToast.appendChild(el);
+      this._killToasts.push({ el, life: duration });
+      while (this._killToasts.length > 8) {
+        const oldest = this._killToasts.shift();
+        oldest?.el?.remove();
+      }
+      this.elKillToast.classList.remove('hidden');
       return;
     }
+    const banner = this.elBanner;
+    banner.textContent = text;
+    banner.classList.remove('hidden');
     banner.classList.toggle('drone-warning', kind === 'drone');
     this.bannerTimer = duration;
   }
@@ -277,9 +282,15 @@ export class HUD {
       if (this.bannerTimer <= 0) this.elBanner.classList.add('hidden');
     }
 
-    if (this.killToastTimer > 0) {
-      this.killToastTimer -= dt;
-      if (this.killToastTimer <= 0) this.elKillToast.classList.add('hidden');
+    if (this._killToasts.length) {
+      for (let i = this._killToasts.length - 1; i >= 0; i--) {
+        this._killToasts[i].life -= dt;
+        if (this._killToasts[i].life <= 0) {
+          this._killToasts[i].el.remove();
+          this._killToasts.splice(i, 1);
+        }
+      }
+      if (!this._killToasts.length) this.elKillToast.classList.add('hidden');
     }
 
     if (this.hitmarkerTimer > 0) {

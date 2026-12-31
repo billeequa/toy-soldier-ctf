@@ -3174,6 +3174,14 @@ tr.is-player {
   left: 50%;
   top: 62%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  z-index: 16;
+  pointer-events: none;
+}
+.kill-toast-item {
   color: #fff;
   font-size: 15px;
   font-weight: 800;
@@ -3182,7 +3190,7 @@ tr.is-player {
   text-shadow: 0 1px 2px #000, 0 0 12px rgba(0, 0, 0, .7);
   animation: killIn .18s ease-out;
 }
-@keyframes killIn { from { opacity: 0; transform: translateX(-50%) scale(1.25); } }
+@keyframes killIn { from { opacity: 0; transform: scale(1.25); } }
 
 .hud-bottom-left { gap: 5px; width: 236px; }
 .points-box { padding: 5px 10px; }
@@ -3251,7 +3259,7 @@ tr.is-player {
 #hitmarker.kill { animation: hitPop .16s ease-out; }
 @keyframes hitPop { from { transform: translate(-50%, -50%) scale(1.5); } }
 @media (prefers-reduced-motion: reduce) {
-  #kill-toast, #hitmarker.kill, #hud.critical #critical-vignette { animation: none; }
+  .kill-toast-item, #hitmarker.kill, #hud.critical #critical-vignette { animation: none; }
 }
 
 /* The dot leaves the ring when something stops the shell short. */
