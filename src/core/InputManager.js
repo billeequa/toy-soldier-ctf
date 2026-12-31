@@ -34,6 +34,9 @@ export class InputManager extends SimulationInput {
     };
 
     this._onMouseDown = (e) => {
+      if (e.button === 1 && (this.pointerLockEnabled || e.target === this.canvas)) {
+        e.preventDefault();
+      }
       if (e.target === this.canvas && this.pointerLockEnabled && !this.isPointerLocked) {
         this.requestPointerLock();
       }

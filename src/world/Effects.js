@@ -643,24 +643,70 @@ export class EffectsManager {
       this.scarStamp = field.dirtyStamp;
     }
     for (const v of vehicles) {
-      if (v.type !== 'tank' || !v.alive) continue;
+      if (!v.alive) continue;
       const p = v.mesh.position;
       let state = this.trails.get(v);
-      if (!state) this.trails.set(v, state = { x: p.x, z: p.z, exhaust: 0 });
+      if (!state) this.trails.set(v, state = { x: p.x, z: p.z, exhaust: 0, dmgSmoke: 0 });
       const sin = Math.sin(v.yaw), cos = Math.cos(v.yaw);
-      if (Math.hypot(p.x - state.x, p.z - state.z) >= .78) {
-        state.x = p.x;
-        state.z = p.z;
-        for (const side of [-1.82, 1.82]) {
-          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, RUT_WIDTH, 1.56, true);
+      if (v.type === 'tank') {
+        if (Math.hypot(p.x - state.x, p.z - state.z) >= .78) {
+          state.x = p.x;
+          state.z = p.z;
+          for (const side of [-1.82, 1.82]) {
+            this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, RUT_WIDTH, 1.56, true);
+          }
+        }
+        state.exhaust -= dt;
+        if (v.speed > .5 && state.exhaust <= 0 && this.eye.distanceToSquared(p) < 140 ** 2) {
+          state.exhaust = .13;
+          this._spawnPuff({ x: p.x - sin * 3.25, y: p.y + 1.1, z: p.z - cos * 3.25 },
+            0x363432, 1.18, 1.4, .48, 1.2, .6);
         }
       }
-      state.exhaust -= dt;
-      if (v.speed > .5 && state.exhaust <= 0 && this.eye.distanceToSquared(p) < 140 ** 2) {
-        state.exhaust = .13;
-        this._spawnPuff({ x: p.x - sin * 3.25, y: p.y + 1.1, z: p.z - cos * 3.25 },
-          0x363432, 1.18, 1.4, .48, 1.2, .6);
+      // Heavy dark engine smoke & sparks when any vehicle drops below 35% HP!
+      const hpRatio = v.maxHp > 0 ? v.hp / v.maxHp : 1;
+      if (hpRatio < 0.35 && this.eye.distanceToSquared(p) < 260 ** 2) {
+        state.dmgSmoke = (state.dmgSmoke ?? 0) - dt;
+        if (state.dmgSmoke <= 0) {
+          const sev = Math.max(0, Math.min(1, (0.35 - hpRatio) / 0.35));
+          state.dmgSmoke = 0.17 - sev * 0.07;
+          const back = v.type === 'tank' ? 2.6 : v.type === 'helicopter' ? 1.8 : 1.4;
+          const up = v.type === 'helicopter' ? 1.55 : v.type === 'tank' ? 1.45 : 1.1;
+          const smokePos = { x: p.x - sin * back, y: p.y + up, z: p.z - cos * back };
+          this._spawnPuff(smokePos, sev > 0.45 ? 0x181b20 : 0x2a2d33,
+            (v.type === 'helicopter' || v.type === 'tank' ? 1.85 : 1.25) + sev * 0.85,
+            1.7 + sev * 0.9, 0.62, 2.2 + sev * 1.4, 0.95);
+          if (hpRatio < 0.22 && Math.random() < 0.55) {
+            this._spawnParticle(smokePos.x, smokePos.y, smokePos.z,
+              (Math.random() - 0.5) * 3.2, 2.4 + Math.random() * 3.0, (Math.random() - 0.5) * 3.2,
+              0.24 + Math.random() * 0.24, 0.45 + Math.random() * 0.35, 11, 0xff7b1c);
+          }
+        }
       }
+    }
+  }
+
+  /** Bright metallic glancing spark shower for frontal tank armor ricochets. */
+  spawnRicochetSparks(pos, hitDir = null, heavy = false) {
+    if (this._quality === 'off' || !pos) return;
+    this._spawnGlow(pos, 0xfff099, heavy ? 1.15 : 0.68, 0.075, FLASH, 0.35);
+    const count = this._quality === 'reduced' ? (heavy ? 8 : 5) : (heavy ? 16 : 10);
+    const rx = hitDir ? -hitDir.x : 0;
+    const ry = hitDir ? Math.max(0.35, -hitDir.y + 0.45) : 0.7;
+    const rz = hitDir ? -hitDir.z : 0;
+    for (let i = 0; i < count; i++) {
+      const spd = (heavy ? 11 : 8) + Math.random() * (heavy ? 12 : 8);
+      const col = i % 3 === 0 ? 0xfff6c2 : 0xffb703;
+      this._spawnParticle(
+        pos.x, pos.y, pos.z,
+        (rx + (Math.random() - 0.5) * 1.25) * spd,
+        (ry + Math.random() * 0.85) * spd * 0.65,
+        (rz + (Math.random() - 0.5) * 1.25) * spd,
+        (heavy ? 0.24 : 0.16) + Math.random() * 0.16,
+        0.26 + Math.random() * 0.28,
+        22,
+        col
+      );
     }
   }
 

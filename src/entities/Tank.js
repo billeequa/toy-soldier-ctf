@@ -478,16 +478,22 @@ export class TankVehicle extends BaseVehicle {
 
   takeDamage(amount, attacker, weaponName, engine, isExplosive = false, antiArmor = false, hitInfo = null) {
     const directional = this.getArmorDamageMultiplier(hitInfo);
+    const hitPos = hitInfo?.hitPoint || this.getCenter();
     if (engine && this.alive && amount > 4) {
-      const hitPos = hitInfo?.hitPoint || this.getCenter();
-      engine.sound.playWorldImpact('metal', hitPos, directional.hitFront ? 0.92 : (antiArmor || isExplosive ? 0.82 : 0.56), 115);
-      if (directional.hitFront && hitInfo?.hitPoint) {
-        engine.effects?.spawnImpact?.(hitInfo.hitPoint, 0xffd166, antiArmor || isExplosive ? 7 : 4);
+      if (directional.hitFront) {
+        const direct = Boolean(attacker?.isPlayer || this.occupants.some((o) => o && o.isPlayer));
+        engine.sound.playArmorRicochet?.(hitPos, antiArmor || isExplosive, direct);
+        engine.effects?.spawnRicochetSparks?.(hitPos, hitInfo?.hitDir, antiArmor || isExplosive);
+      } else {
+        engine.sound.playWorldImpact('metal', hitPos, antiArmor || isExplosive ? 0.82 : 0.56, 115);
       }
     }
     // Anti-tank weapons scale +15% higher against tank hulls/armor!
     const base = amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.055) * directional.mult;
-    super.takeDamage(base, attacker, weaponName, engine, isExplosive || antiArmor);
+    super.takeDamage(base, attacker, weaponName, engine, isExplosive || antiArmor, {
+      ricochet: directional.hitFront,
+      impactPos: hitInfo?.hitPoint ? hitInfo.hitPoint.clone() : null,
+    });
   }
 
   respawn(terrain) {

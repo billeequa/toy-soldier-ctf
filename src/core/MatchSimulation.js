@@ -363,14 +363,14 @@ export class MatchSimulation {
     if (hitShield) this.sound.playShieldHit(shieldBroke);
   }
 
-  showAttackerDamage({ amount, remaining, hitShield, shieldBroke, willDie, impactPos, isHeadshot }) {
+  showAttackerDamage({ amount, remaining, hitShield, shieldBroke, willDie, impactPos, isHeadshot, ricochet }) {
     if (amount >= 1 && impactPos) {
-      const kind = isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
+      const kind = ricochet ? 'ricochet' : isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : shieldBroke ? 'crack' : 'hp';
       this.hud.spawnDamageNumber(impactPos, Math.round(amount), kind, willDie);
     }
     this.sound.playHit(willDie, hitShield && remaining <= 0, isHeadshot);
     if (shieldBroke) this.sound.playShieldHit(true);
-    this.hud.showHitmarker(willDie ? 'kill' : shieldBroke ? 'crack' : isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : 'hp');
+    this.hud.showHitmarker(willDie ? 'kill' : ricochet ? 'ricochet' : shieldBroke ? 'crack' : isHeadshot ? 'headshot' : hitShield && remaining <= 0 ? 'shield' : 'hp');
   }
 
   getSquadForBot(bot) { return this.squad?.includes(bot) ? this.squad : null; }
@@ -723,6 +723,13 @@ export class MatchSimulation {
     if (this.input.wasPressed('Digit8')) this.squad.issue('follow');
     if (this.input.wasPressed('Digit9')) this.squad.issue('defend');
     if (this.input.wasPressed('Digit0')) this.squad.issue('capture');
+    // Middle-click (scroll wheel click) directs 2-3 nearby friendly soldiers to push the crosshair point/target!
+    if (this.input.wasMousePressed(1) && this.input.isPointerLocked &&
+        !(p.activeDrone && p.activeDrone.alive) &&
+        !(p.vehicle?.type === 'helicopter' && p.vehicle.flightState === 'select_orbit')) {
+      this.squad.pushAtCrosshair();
+    }
+    this.squad?.update(dt);
     if (p.hasThermalGoggles && !p.activeDrone && !p.vehicle && this.input.wasPressed('KeyN')) {
       p.thermalActive = !p.thermalActive;
     }
@@ -933,18 +940,18 @@ export class MatchSimulation {
         }
       } else {
         const marker = heli.stores.selected === 'missiles' && heli.isScopedGunnerActive()
-          ? this.cameraRig.getCrosshairAimPoint(this.terrain, 190, true)
+          ? this.cameraRig.getCrosshairAimPoint(this.terrain, 280, true)
           : null;
         heli.stores.updateMarker(marker, this.terrain, this.input.wasPressed('KeyT'));
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this);
         }
         if ((this.input.wasPressed('ShiftLeft') || this.input.wasPressed('ShiftRight')) && this.input.isPointerLocked) {
-          heli.stores.fireAAM(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 440));
+          heli.stores.fireAAM(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 520));
         }
         const firingStore = ['rockets', 'strafe_rockets'].includes(heli.stores.selected)
           ? this.input.isMouseDown(2) : this.input.wasMousePressed(2);
-        if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 375));
+        if (firingStore && this.input.isPointerLocked) heli.stores.fire(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 460));
       }
       return;
     }
@@ -1258,6 +1265,7 @@ export class MatchSimulation {
     this.returnToMenu();
     this.terrain?.dispose();
     this.terrain = null;
+    this.squad?.dispose?.();
     this.squad = null;
     this.fleet.classes = [];
   }

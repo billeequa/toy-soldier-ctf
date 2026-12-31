@@ -18,7 +18,7 @@ export const HELI_STORES = {
 const NPC_LOADOUTS = [
   ['rockets', 'bombs'], ['napalm', 'missiles'], ['bombs', 'missiles'], ['rockets', 'harm'],
 ];
-const MARKER_RANGE = 220;
+const MARKER_RANGE = 310;
 
 export class HelicopterStores {
   constructor(aircraft, scene, { maxSlots = 2, pylonOffsets = null, isDrone = false } = {}) {

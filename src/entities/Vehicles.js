@@ -267,7 +267,7 @@ export class BaseVehicle {
     armor.position.set(shield - 1, 0.057, 0.025);
   }
 
-  takeDamage(amount, attacker, weaponName, engine, isExplosive = false) {
+  takeDamage(amount, attacker, weaponName, engine, isExplosive = false, extra = null) {
     if (!this.alive) return;
 
     const oldHp = this.hp, oldArmor = this.armor;
@@ -283,9 +283,15 @@ export class BaseVehicle {
       this.hp -= remaining;
     }
 
+    const lost = oldHp - Math.max(0, this.hp) + oldArmor - this.armor;
+    if (lost > 0) {
+      this.lastDamagedAt = engine?.elapsed ?? 0;
+      this.recentDamage = (this.recentDamage || 0) + lost;
+    }
+
     const playerInside = this.occupants.some((o) => o && o.isPlayer);
     if (playerInside) {
-      engine.sound.playMetalClank(this.type === 'helicopter' ? 0.55 : 0.36);
+      if (!extra?.ricochet) engine.sound.playMetalClank(this.type === 'helicopter' ? 0.55 : 0.36);
       engine.hud.flashDamage(this.armor > 0 ? 'armor' : 'red');
       engine.cameraRig.addShake(this.type === 'helicopter' ? 0.16 : 0.22);
     } else if (this.type === 'helicopter') {
@@ -293,12 +299,12 @@ export class BaseVehicle {
     }
 
     if (attacker?.isPlayer) {
-      const lost = oldHp - Math.max(0, this.hp) + oldArmor - this.armor;
-      const impactPos = this.getCenter().clone();
-      impactPos.y += 0.8;
+      const impactPos = extra?.impactPos ? extra.impactPos.clone() : this.getCenter().clone();
+      if (!extra?.impactPos) impactPos.y += 0.8;
       engine.reportDamageFeedback(this, attacker, {
         amount: lost > 0 ? Math.max(1, lost) : 0, remaining, hitShield: oldArmor > 0,
-        shieldBroke: oldArmor > 0 && this.armor <= 0, willDie: this.hp <= 0, impactPos,
+        shieldBroke: oldArmor > 0 && this.armor <= 0, willDie: this.hp <= 0,
+        impactPos, ricochet: Boolean(extra?.ricochet),
       });
     }
 
@@ -1752,8 +1758,14 @@ export class HelicopterVehicle extends BaseVehicle {
     const team = pilot?.team;
     const base = team === 'blue' ? terrain.blueBase : terrain.redBase;
     const stores = this.stores;
+    const atBase = Boolean(pilot && (terrain.airfields[team]?.isServiceArea(this.position) || this.position.distanceToSquared(base) <= 25 ** 2));
+    // Gentle field repair when resting on or hovering low over the home airfield pad.
+    if (atBase && this.position.y <= ground + 1.2 && this.velocity.lengthSq() <= 9 && (this.hp < this.maxHp || this.armor < this.maxArmor)) {
+      this.hp = Math.min(this.maxHp, this.hp + dt * 26);
+      this.armor = Math.min(this.maxArmor, this.armor + dt * 18);
+    }
     if (!pilot || this.position.y > ground + .12 || this.velocity.lengthSq() > 2.25 ||
-        !(terrain.airfields[team]?.isServiceArea(this.position) || this.position.distanceToSquared(base) <= 25 ** 2) ||
+        !atBase ||
         (this.minigunAmmo >= MINIGUN_AMMO && stores.aamAmmo >= stores.aamMax &&
           stores.loadout.every(id => stores.ammo[id] >= HELI_STORES[id].ammo))) {
       this.rearmTime = 0;
@@ -1801,6 +1813,8 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputForward = this.inputStrafe = this.inputLift = 0;
     this.flareCooldown = this.flaresActiveTimer = this.warningBeepTimer = 0;
     this.isBeingLocked = this.incomingMissile = false;
+    this.recentDamage = 0;
+    this.lastDamagedAt = -999;
     this.altitudeAGL = 0;
     this.orbitMarker.visible = false;
     this.botOutfitted = false;
@@ -1847,10 +1861,11 @@ export class HelicopterVehicle extends BaseVehicle {
     const groundY = waterY !== null ? Math.max(rawGroundY, waterY - 0.14 + bob) : rawGroundY;
     this.altitudeAGL = Math.max(0, this.position.y - groundY);
 
+    this.recentDamage = Math.max(0, (this.recentDamage || 0) - dt * 28);
     if (piloted) {
       if (this.flightState === 'orbit') {
-        this.orbitRadius = Math.max(24, Math.min(64, this.orbitRadius - this.inputForward * 14 * dt));
-        this.orbitAltitude = Math.max(16, Math.min(62, this.orbitAltitude + this.inputLift * 14 * dt));
+        this.orbitRadius = Math.max(24, Math.min(120, this.orbitRadius - this.inputForward * 14 * dt));
+        this.orbitAltitude = Math.max(16, Math.min(155, this.orbitAltitude + this.inputLift * 18 * dt));
         this.orbitAngle += this.orbitDirection * (19 / Math.max(20, this.orbitRadius)) * dt;
 
         const targetX = this.orbitCenter.x + Math.sin(this.orbitAngle) * this.orbitRadius;
@@ -1880,7 +1895,7 @@ export class HelicopterVehicle extends BaseVehicle {
           this.pitch = damp(this.pitch, this.targetPitch, 8.0, dt);
           this.orbitMarker.rotation.y += dt * 2.2;
         } else {
-          this.hoverAltitude = Math.max(10, Math.min(62, this.hoverAltitude + this.inputLift * 14 * dt));
+          this.hoverAltitude = Math.max(10, Math.min(155, this.hoverAltitude + this.inputLift * 18 * dt));
           this.yaw = dampAngle(this.yaw, this.turretYaw, 1.8, dt);
           // Backpedaling [S] pitches nose UP aggressively (-0.54 rad ~ +31° nose up) so FLIR can look way up!
           const hoverPitchTarget = this.inputForward < -0.1 ? -0.54 : this.inputForward > 0.1 ? 0.18 : 0.0;
@@ -1977,7 +1992,7 @@ export class HelicopterVehicle extends BaseVehicle {
       if (this.alive) engine.sound.playWorldExplosion(this.position, 9);
     }
     this._rearm(dt, terrain, newGround);
-    const maxAlt = newGround + 180;
+    const maxAlt = newGround + 280;
     if (this.position.y > maxAlt) {
       this.position.y = maxAlt;
       if (this.velocity.y > 0) this.velocity.y = 0;

@@ -82,7 +82,10 @@ export class VehicleAudio {
       source.start(ctx.currentTime, Math.random() * source.buffer.duration);
       layers[name] = { source, gain, trim: .97 + Math.random() * .06 };
     }
-    return { kind, output, filter, panner, layers, rpm: 0, speed: 0, power: 0, turret: null };
+    return {
+      kind, output, filter, panner, layers, rpm: 0, speed: 0, power: 0, turret: null,
+      sputterTimer: 0.35 + Math.random() * 0.4, sputterDur: 0, sputterDepth: 0, sputtering: false,
+    };
   }
 
   close(voice) {
@@ -117,10 +120,38 @@ export class VehicleAudio {
     voice.speed += (speed - voice.speed) * -Math.expm1(-6 * dt);
     const crewed = Boolean(v.occupants?.some(Boolean));
     let level = own ? .8 : 1, muffle = clamp(16000 / (1 + d * .028), 420, 16000);
-    const layer = (name, gain, rate) => {
+    // Vehicles below 35% HP sputter, misfire, and stumble audibly!
+    const hpRatio = v.maxHp > 0 ? v.hp / v.maxHp : 1;
+    const critical = Boolean(v.alive && hpRatio < 0.35 && kind !== 'drone' && kind !== 'delta');
+    const engineActive = kind === 'helicopter' ? (v.rotorSpeed ?? 0) > 4 : (crewed && !v.stalled);
+    let sputterGain = 1, sputterRate = 1;
+    if (critical && engineActive) {
+      const severity = clamp((0.35 - hpRatio) / 0.35);
+      voice.sputtering = true;
+      if (voice.sputterDur > 0) {
+        voice.sputterDur = Math.max(0, voice.sputterDur - dt);
+        sputterGain = 1 - voice.sputterDepth;
+        sputterRate = 1 - voice.sputterDepth * (kind === 'helicopter' ? 0.24 : 0.36);
+        muffle = Math.min(muffle, kind === 'helicopter' ? 1600 : 1200);
+      } else {
+        voice.sputterTimer -= dt;
+        if (voice.sputterTimer <= 0) {
+          voice.sputterDur = 0.08 + Math.random() * (0.10 + severity * 0.13);
+          voice.sputterDepth = 0.36 + severity * 0.34;
+          voice.sputterTimer = 0.22 + Math.random() * (0.76 - severity * 0.46);
+          this.sound.playEngineSputter?.(v.position, severity, own, kind === 'helicopter');
+        }
+      }
+    } else {
+      voice.sputtering = false;
+      voice.sputterDur = 0;
+    }
+    const layer = (name, gain, rate, affectedBySputter = false) => {
       const { source, gain: node, trim } = voice.layers[name];
-      node.gain.setTargetAtTime(gain, now, .06);
-      source.playbackRate.setTargetAtTime(clamp(rate * doppler * trim, .3, 2.4), now, .06);
+      const g = affectedBySputter ? gain * sputterGain : gain;
+      const r = affectedBySputter ? rate * sputterRate : rate;
+      node.gain.setTargetAtTime(g, now, affectedBySputter && voice.sputterDur > 0 ? .025 : .06);
+      source.playbackRate.setTargetAtTime(clamp(r * doppler * trim, .3, 2.4), now, affectedBySputter && voice.sputterDur > 0 ? .03 : .06);
     };
 
     if (kind === 'tank') {
@@ -131,8 +162,8 @@ export class VehicleAudio {
       voice.turn = (voice.turn ?? 0) + (Math.abs(swing) / Math.max(dt, .004) - (voice.turn ?? 0)) * -Math.expm1(-8 * dt);
       const turning = clamp(voice.turn / 1.6);
       const rpm = gearbox(voice, clamp(Math.max(speed / 14, turning * .34)), clamp(push), dt, 4), p = voice.power;
-      layer('tank_idle', p * (1 - rpm * .75) * .95, (.55 + p * .45) * (1 + rpm * .7));
-      layer('tank_drive', p * clamp(rpm * 1.5) * (.55 + rpm * .5), .58 + rpm * .62);
+      layer('tank_idle', p * (1 - rpm * .75) * .95, (.55 + p * .45) * (1 + rpm * .7), true);
+      layer('tank_drive', p * clamp(rpm * 1.5) * (.55 + rpm * .5), .58 + rpm * .62, true);
       const roll = clamp(Math.max(speed / 9, turning * .55));
       layer('tank_tracks', Math.sqrt(roll) * .82 * (v.grounded === false ? .2 : 1), .5 + roll * .62);
       const last = voice.turret ?? v.turretYaw, step = Math.atan2(Math.sin(v.turretYaw - last), Math.cos(v.turretYaw - last));
@@ -144,13 +175,13 @@ export class VehicleAudio {
       const airspeed = Math.hypot(velocity.x, velocity.z);
       // Blades slap hardest in a descent, at speed, and to anyone out in front.
       const slap = .72 + clamp(airspeed / 45) * .28 + clamp(-velocity.y / 9) * .25;
-      layer('heli_rotor', spin ** 1.4 * slap * 1.6, .32 + spin * .68);
-      layer('heli_turbine', spin ** 1.2 * .72 / (1 + d * .012), .45 + spin * .55);
+      layer('heli_rotor', spin ** 1.4 * slap * 1.6, .32 + spin * .68, true);
+      layer('heli_turbine', spin ** 1.2 * .72 / (1 + d * .012), .45 + spin * .55, true);
       // The cabin keeps the hiss out and lets the beat through.
       if (own) { muffle = v.isScopedGunnerActive?.() ? 1100 : 2600; level = .95; }
     } else if (kind === 'gunboat') {
       const rpm = gearbox(voice, clamp(speed / 16), clamp(push), dt, 1);
-      layer('engine_light', crewed ? .8 : 0, .42 + rpm * .42);
+      layer('engine_light', crewed ? .8 : 0, .42 + rpm * .42, true);
       layer('hull_wash', clamp(speed / 12) * .95, .75 + clamp(speed / 16) * .4);
     } else if (kind === 'drone') {
       const work = clamp(speed / 22);
@@ -160,7 +191,7 @@ export class VehicleAudio {
     } else {
       const running = v.occupants[0] && !v.stalled;
       const rpm = gearbox(voice, clamp(speed / 24), clamp(push), dt, 4), truck = kind === 'aa_truck';
-      layer('engine_light', running ? .5 + rpm * .5 : 0, (truck ? .42 : .52) + rpm * (truck ? .62 : .85));
+      layer('engine_light', running ? .5 + rpm * .5 : 0, (truck ? .42 : .52) + rpm * (truck ? .62 : .85), true);
     }
     if (v.position.y + 1.4 < waterLevel || position.y < waterLevel) muffle = Math.min(muffle, 480);
     voice.output.gain.setTargetAtTime(level * fall, now, .07);

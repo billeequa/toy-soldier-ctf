@@ -196,7 +196,7 @@ export class HUD {
     }
     const el = document.createElement('div');
     el.className = `dmg-pop ${kind}${isKill ? ' kill' : ''}`;
-    el.textContent = kind === 'headshot' ? `${amount}!` : String(amount);
+    el.textContent = kind === 'headshot' ? `${amount}!` : kind === 'ricochet' ? `RICOCHET ${amount}` : String(amount);
     this.elDamageNumbers.appendChild(el);
     const angle = (Math.random() - .5) * 2.12;
     const speed = 82 + Math.random() * 32;

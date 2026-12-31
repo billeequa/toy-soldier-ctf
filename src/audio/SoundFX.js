@@ -697,6 +697,56 @@ export class SoundFX {
     }
   }
 
+  /** Sharp hardened-steel armor deflection clank + metallic ring (frontal glacis ricochet). */
+  playArmorRicochet(pos, heavy = false, direct = false) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - (this._lastRicochetTime || 0) < 0.055) return;
+    this._lastRicochetTime = now;
+
+    const trigger = (gain, pan) => {
+      const g = Math.min(1.0, gain * (heavy ? 1.15 : 0.85));
+      if (g < 0.02) return;
+      this._playSample('hull_hit', { gain: g * (heavy ? 0.92 : 0.58), rate: heavy ? 1.08 : 1.24, rateJitter: 0.1, reverb: 0.15, pan });
+      const clankKey = ['clank1', 'clank2', 'clank3'][Math.floor(Math.random() * 3)];
+      this._playSample(clankKey, { gain: g * 0.88, rate: heavy ? 1.18 : 1.38, rateJitter: 0.14, highpass: 650, reverb: 0.25, pan });
+      this._playSample('tread_clank', { gain: g * 0.52, rate: 1.52, rateJitter: 0.16, highpass: 1100, dur: 0.12, pan });
+      // Short steel-plate deflection ping (upward-glancing metallic ring, never a falling whistle).
+      const baseFreq = (heavy ? 1040 : 1380) + Math.random() * 340;
+      const dur = heavy ? 0.21 : 0.15;
+      this._punch(ctx, { start: now, dur, f0: baseFreq, f1: baseFreq * 1.18, gain: g * 0.18, type: 'triangle', pan });
+      this._punch(ctx, { start: now, dur: dur * 0.72, f0: baseFreq * 1.92, f1: baseFreq * 2.15, gain: g * 0.09, type: 'sine', pan });
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: g * 0.36, filterType: 'bandpass', f0: 3600, f1: 1850, q: 2.8, pan });
+    };
+
+    if (direct || !pos) {
+      trigger(0.88, null);
+    } else {
+      this._spatial(pos, heavy ? 190 : 145, (gain, pan) => trigger(gain * 0.95, pan));
+    }
+  }
+
+  /** Mechanical engine cough / cylinder misfire / turbine stumble when vehicle HP < 35%. */
+  playEngineSputter(pos, severity = 0.5, own = false, isHeli = false) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const trigger = (gain, pan) => {
+      const g = Math.min(0.65, gain * (0.28 + severity * 0.36));
+      if (g < 0.015) return;
+      if (isHeli) {
+        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.13, gain: g * 0.8, filterType: 'bandpass', f0: 640, f1: 230, q: 1.8, pan });
+        this._punch(ctx, { start: now, dur: 0.11, f0: 145, f1: 72, gain: g * 0.42, type: 'sawtooth', pan });
+      } else {
+        this._burst(ctx, this.brownBuf, { start: now, dur: 0.14, gain: g * 0.95, filterType: 'bandpass', f0: 340, f1: 110, q: 1.4, distort: true, pan });
+        this._punch(ctx, { start: now, dur: 0.09, f0: 92, f1: 42, gain: g * 0.55, type: 'triangle', pan });
+      }
+    };
+    if (own || !pos) trigger(0.68, null);
+    else this._spatial(pos, isHeli ? 180 : 110, (gain, pan) => trigger(gain * 0.78, pan));
+  }
+
   playPropBreak(kind = 'wood', volume = 0.42, pan = null) {
     const ctx = this.activeContext;
     if (!ctx) return;

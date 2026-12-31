@@ -2928,3 +2928,123 @@ test('bots limit snipers and bazookas, avoid mass tank-cover clumping, and push 
   assert.ok(pusher.nextCoverTime > sim.elapsed + 1.5, 'Bot gets a push window before taking next cover');
   assert.ok(pusher.lastCoverObstacle !== null, 'Bot remembers last cover obstacle so it bounds to new cover');
 });
+
+test('middle-click squad push, armor ricochet feedback, <35% HP sputtering smoke, raised heli ceilings, and standoff heli AI', t => {
+  const sim = newMatch(t, { teamSize: 10, modeId: 'conquest', mapId: 'rolling_hills' });
+  const p = sim.player;
+  sim.deployPlayer();
+
+  // 1. Middle-click squad push directs 2-3 nearby friendly soldiers to push the marked position
+  const blueBots = sim.bots.filter(b => b.soldier.team === 'blue');
+  const mark = p.position.clone().add(new THREE.Vector3(0, 0, 55));
+  for (let i = 0; i < 4 && i < blueBots.length; i++) {
+    blueBots[i].soldier.spawnAt(p.position.clone().add(new THREE.Vector3((i - 1.5) * 3, 0, 4)));
+    blueBots[i].vehicleSkipTimer = blueBots[i].droneLaunchCooldown = 99;
+  }
+  assert.ok(sim.squad.pushAtCrosshair(mark, null), 'Middle-click push directive succeeds');
+  assert.equal(sim.squad.order, 'push');
+  assert.ok(sim.squad.members.length >= 2 && sim.squad.members.length <= 3, `Expected 2-3 directed soldiers, got ${sim.squad.members.length}`);
+  assert.equal(sim.squad.marker.visible, true, '3D tactical push marker becomes visible');
+  sim.squad.update(DT);
+  const directed = sim.squad.members[0];
+  directed.update(DT, sim);
+  assert.equal(directed.pushing, true, 'Directed squad soldier actively pushes toward the marked point');
+
+  // 2. Frontal tank armor triggers ricochet clank, sparks, and ricochet damage feedback (rear hit does not)
+  const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  const ricochetCalls = [];
+  const sparkCalls = [];
+  const dmgPopKinds = [];
+  sim.sound.playArmorRicochet = (...args) => ricochetCalls.push(args);
+  sim.effects.spawnRicochetSparks = (...args) => sparkCalls.push(args);
+  sim.hud.spawnDamageNumber = (_pos, _amt, kind) => dmgPopKinds.push(kind);
+  redTank.position.set(0, sim.terrain.getHeight(0, 0) + 1, 0);
+  redTank.yaw = 0; // front faces +Z
+  redTank._syncMesh();
+  const frontPoint = redTank.getCenter().add(new THREE.Vector3(0, 0, 3));
+  redTank.takeDamage(120, p, 'Bazooka', sim, true, true, { smallArms: true, hitPoint: frontPoint, hitDir: new THREE.Vector3(0, 0, -1) });
+  assert.equal(ricochetCalls.length, 1, 'Frontal Bazooka hit plays armor ricochet sound');
+  assert.equal(sparkCalls.length, 1, 'Frontal Bazooka hit spawns ricochet sparks');
+  assert.equal(dmgPopKinds.at(-1), 'ricochet', 'Frontal Bazooka hit shows ricochet damage feedback');
+  const rearPoint = redTank.getCenter().add(new THREE.Vector3(0, 0, -3));
+  redTank.takeDamage(120, p, 'Bazooka', sim, true, true, { smallArms: true, hitPoint: rearPoint, hitDir: new THREE.Vector3(0, 0, 1) });
+  assert.equal(ricochetCalls.length, 1, 'Rear Bazooka hit does not trigger frontal ricochet');
+  assert.notEqual(dmgPopKinds.at(-1), 'ricochet', 'Rear hit is not labeled ricochet');
+
+  // 3. Raised helicopter flight ceilings (hover/orbit up to 155m, free flight up to 280m AGL)
+  const redHeli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  const heliPilot = sim.bots.find(b => b.soldier.team === 'red' && !b.soldier.vehicle);
+  assert.ok(redHeli && heliPilot);
+  redHeli.addOccupant(heliPilot.soldier, true);
+  const groundY = sim.terrain.getHeight(redHeli.position.x, redHeli.position.z);
+  redHeli.flightState = 'hover';
+  redHeli.hoverAltitude = 140;
+  redHeli.setFlightInput(0, 0, 1);
+  redHeli.update(DT, sim.terrain, sim);
+  assert.ok(redHeli.hoverAltitude > 120, `Raised hover ceiling should allow >120m AGL, got ${redHeli.hoverAltitude}`);
+  redHeli.flightState = 'free';
+  redHeli.position.y = groundY + 240;
+  redHeli.velocity.set(0, 10, 0);
+  redHeli.update(DT, sim.terrain, sim);
+  assert.ok(redHeli.position.y > groundY + 230, `Raised free ceiling should allow >230m AGL, got ${redHeli.position.y - groundY}`);
+
+  // 4. Bold standoff helicopter climbs above nearby enemy tank sights and retreats when damaged
+  const blueTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  blueTank.addOccupant(p, true);
+  blueTank.position.set(0, sim.terrain.getHeight(0, 0), 0);
+  redHeli.hp = redHeli.maxHp;
+  redHeli.position.set(0, sim.terrain.getHeight(0, 95) + 32, 95);
+  redHeli.altitudeAGL = 32;
+  heliPilot.heliRetreating = false;
+  heliPilot.targetEnemy = p;
+  heliPilot._updateInHelicopter(DT, sim);
+  assert.equal(redHeli.inputLift, 1, 'Heli at 32m AGL near enemy tank climbs to evade tank sights');
+
+  // When damaged below 48% HP, heli enters retreat back toward home airfield
+  redHeli.hp = redHeli.maxHp * 0.32;
+  heliPilot._updateInHelicopter(DT, sim);
+  assert.equal(heliPilot.heliRetreating, true, 'Damaged helicopter retreats to home airfield');
+});
+
+test('bots spot and shoot enemy drones, and each team has distinct skill tiers with a few lions', t => {
+  const sim = newMatch(t, { teamSize: 16, modeId: 'conquest', mapId: 'rolling_hills' });
+  const redBots = sim.bots.filter(b => b.soldier.team === 'red');
+  const blueBots = sim.bots.filter(b => b.soldier.team === 'blue');
+
+  for (const bot of sim.bots) bot.update(DT, sim);
+  const redLions = redBots.filter(b => b.skillTier === 'lion');
+  const blueLions = blueBots.filter(b => b.skillTier === 'lion');
+  const redRookies = redBots.filter(b => b.skillTier === 'rookie');
+  assert.ok(redLions.length >= 2 && redLions.length <= 4, `Expected a few red lions (2-4), got ${redLions.length}`);
+  assert.ok(blueLions.length >= 2 && blueLions.length <= 4, `Expected a few blue lions (2-4), got ${blueLions.length}`);
+  assert.ok(redRookies.length >= 1, `Expected some variation with rookie tier, got ${redRookies.length}`);
+  assert.ok(redLions[0].skill.aimScale < redRookies[0].skill.aimScale, 'Lions aim tighter than rookies');
+  assert.ok(redLions[0].skill.reactionScale < redRookies[0].skill.reactionScale, 'Lions react faster than rookies');
+  assert.ok(redLions[0].skill.spotMult > redRookies[0].skill.spotMult, 'Lions spot farther than rookies');
+
+  // Infantry bot spots and fires at an enemy drone hovering in LOS (and switches off bazooka if holding one)
+  const hunter = redLions.find(b => !b.soldier.vehicle && !b.soldier.carryingFlag) || redBots[0];
+  const bx = sim.terrain.airfields.blue.x, bz = sim.terrain.airfields.blue.z;
+  hunter.soldier.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz));
+  hunter.soldier.points = 2000;
+  hunter.soldier.buyWeapon('bazooka');
+  hunter.targetEnemy = null;
+  hunter.incoming = null;
+  hunter.cover = null;
+  hunter.pauseBurstTimer = 0;
+  hunter.vehicleSkipTimer = hunter.droneLaunchCooldown = 99;
+  sim.player.spawnAt(new THREE.Vector3(bx + 40, sim.terrain.getHeight(bx + 40, bz + 80), bz + 80));
+  const drone = sim.drones.launchDrone(sim.player, 0, 0, false);
+  assert.ok(drone && drone.alive);
+  drone.throwTime = 0;
+  drone.position.set(bx, sim.terrain.getHeight(bx, bz + 28) + 9, bz + 28);
+  drone.velocity.set(2, 0, 0);
+  hunter._pickDroneTarget(sim);
+  assert.equal(hunter.targetDrone, drone, 'Bot spots visible enemy drone');
+  assert.equal(hunter._shouldShootDrone(100), true, 'Bot prioritizes enemy drone when no closer soldier threat exists');
+  const shotsBefore = hunter.soldier.shotSerial;
+  hunter.soldier.fireCooldown = 0;
+  hunter._lookAndFire(DT, hunter._droneAimPoint(drone, 28), 28, sim, false, true);
+  assert.notEqual(hunter.soldier.activeWeaponId, 'bazooka', 'Bot switches off bazooka to shoot drones');
+  assert.ok(hunter.soldier.shotSerial > shotsBefore, 'Bot fires at the enemy drone');
+});
