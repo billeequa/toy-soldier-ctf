@@ -499,9 +499,43 @@
 
     <div id="victory-overlay" class="overlay hidden">
       <div class="menu-card victory-card">
-        <div class="menu-badge" id="victory-sub">MATCH COMPLETE</div>
-        <h1 class="menu-title" id="victory-title">BLUE TEAM WINS!</h1>
-        <p class="menu-subtitle" id="victory-stats"></p>
+        <div class="victory-header">
+          <div class="menu-badge" id="victory-sub">MATCH COMPLETE</div>
+          <h1 class="menu-title" id="victory-title">BLUE TEAM WINS!</h1>
+          <p class="menu-subtitle" id="victory-stats"></p>
+        </div>
+
+        <div class="victory-body">
+          <div class="victory-section">
+            <div class="victory-section-label">MATCH AWARDS</div>
+            <div id="victory-awards" class="victory-awards-grid"></div>
+          </div>
+
+          <div class="victory-section victory-lb-section">
+            <div class="victory-section-label">FINAL LEADERBOARD</div>
+            <div class="victory-lb-columns">
+              <div class="victory-lb-team">
+                <h4 class="blue-text" id="victory-lb-blue-head">BLUE TEAM</h4>
+                <div class="victory-lb-scroll">
+                  <table class="victory-lb-table">
+                    <thead><tr><th>#</th><th>Soldier</th><th>K</th><th>D</th><th>Veh</th><th>Score</th></tr></thead>
+                    <tbody id="victory-lb-blue"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="victory-lb-team">
+                <h4 class="red-text" id="victory-lb-red-head">RED TEAM</h4>
+                <div class="victory-lb-scroll">
+                  <table class="victory-lb-table">
+                    <thead><tr><th>#</th><th>Soldier</th><th>K</th><th>D</th><th>Veh</th><th>Score</th></tr></thead>
+                    <tbody id="victory-lb-red"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="menu-actions">
           <button id="btn-rematch" class="btn-primary">PLAY AGAIN</button>
           <button id="btn-back-menu" class="btn-secondary">CHANGE MODE</button>

@@ -6,6 +6,7 @@ import { GameEngine } from './core/Engine.js';
 import { normalizeMatchOptions } from './core/MatchOptions.js';
 import { listGameModes } from './registries/gameModes.js';
 import { listMaps, getMap } from './registries/maps.js';
+import { renderMatchSummary } from './ui/MatchSummary.js';
 
 const STORAGE_KEY = 'toy_soldier_settings_v2';
 const MATCH_STORAGE_KEY = 'toy_soldier_match_options';
@@ -158,8 +159,14 @@ function setWizardStep(step) {
 
 const settingsOverlay = document.getElementById('settings-overlay');
 const victoryOverlay = document.getElementById('victory-overlay');
+const victorySub = document.getElementById('victory-sub');
 const victoryTitle = document.getElementById('victory-title');
 const victoryStats = document.getElementById('victory-stats');
+const victoryAwards = document.getElementById('victory-awards');
+const victoryLbBlueHead = document.getElementById('victory-lb-blue-head');
+const victoryLbRedHead = document.getElementById('victory-lb-red-head');
+const victoryLbBlue = document.getElementById('victory-lb-blue');
+const victoryLbRed = document.getElementById('victory-lb-red');
 const shopOverlay = document.getElementById('shop-overlay');
 
 const btnPlay = document.getElementById('btn-play');
@@ -248,12 +255,16 @@ const engine = new GameEngine(canvas, {
     shopOverlay.classList.toggle('hidden', !open);
   },
   onMatchEnd(winnerTeam, eng) {
-    victoryTitle.textContent = `${winnerTeam.toUpperCase()} TEAM WINS!`;
-    victoryTitle.style.color = winnerTeam === 'blue' ? '#60a5fa' : '#f87171';
-    const p = eng.player;
-    victoryStats.textContent = p
-      ? `Your stats: ${p.kills} Kills | ${p.deaths} Deaths | ${p.points} Points remaining`
-      : '';
+    renderMatchSummary({
+      subEl: victorySub,
+      titleEl: victoryTitle,
+      statsEl: victoryStats,
+      awardsEl: victoryAwards,
+      blueHeadEl: victoryLbBlueHead,
+      redHeadEl: victoryLbRedHead,
+      blueBodyEl: victoryLbBlue,
+      redBodyEl: victoryLbRed,
+    }, eng, winnerTeam);
     victoryOverlay.classList.remove('hidden');
   },
 });

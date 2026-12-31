@@ -3284,3 +3284,200 @@ tr.is-player {
 
 .pill-row.unavailable { opacity: .4; }
 .pill-row.unavailable .pill { cursor: not-allowed; }
+
+/* End-of-Match Awards & Final Leaderboard */
+.victory-card {
+  width: min(980px, 95vw);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+  overflow: hidden;
+}
+
+.victory-header {
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.victory-header .menu-title {
+  margin: 4px 0 4px;
+}
+
+.victory-header .menu-subtitle {
+  margin: 0;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.victory-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.victory-section-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  color: #fbbf24;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+.victory-awards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.victory-awards-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 10px;
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 10px;
+}
+
+.award-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.award-card.team-blue { border-left: 3px solid #60a5fa; }
+.award-card.team-red { border-left: 3px solid #f87171; }
+.award-card.is-player {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.award-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.award-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.award-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.award-winner {
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+
+.award-stat {
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.victory-lb-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.victory-lb-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  min-height: 0;
+}
+
+.victory-lb-team {
+  background: rgba(10, 16, 26, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.victory-lb-team h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.victory-lb-scroll {
+  max-height: 250px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.victory-lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.victory-lb-table th {
+  position: sticky;
+  top: 0;
+  background: rgba(14, 22, 34, 0.96);
+  color: #94a3b8;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding: 5px 6px;
+}
+
+.victory-lb-table td {
+  padding: 4px 6px;
+}
+
+.victory-lb-table th:nth-child(n+3),
+.victory-lb-table td:nth-child(n+3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-card .menu-actions {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+@media (max-width: 760px) {
+  .victory-awards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .victory-lb-columns { grid-template-columns: 1fr; }
+}

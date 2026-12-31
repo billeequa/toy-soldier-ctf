@@ -445,6 +445,8 @@ export class DroneManager {
       const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
       const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';
       killer.points += pts;
+      killer.score += pts;
+      killer.dronesDestroyed++;
       if (killer.isPlayer) {
         engine.hud.showBanner(`SHOT DOWN ENEMY ${targetLabel.toUpperCase()}! (+${pts} PTS)`, 2.2);
       }

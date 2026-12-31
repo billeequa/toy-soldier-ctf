@@ -1158,11 +1158,11 @@ export class HUD {
       tbody.innerHTML = '';
       const list = engine.soldiers
         .filter((s) => s.team === team)
-        .sort((a, b) => b.points - a.points || b.kills - a.kills);
+        .sort((a, b) => (b.score || 0) - (a.score || 0) || b.kills - a.kills || b.points - a.points);
       for (const s of list) {
         const tr = document.createElement('tr');
         if (s.isPlayer) tr.className = 'is-player';
-        for (const value of [s.name, s.kills, s.deaths, s.points]) {
+        for (const value of [s.name, s.kills, s.deaths, s.score || s.points]) {
           const td = document.createElement('td'); td.textContent = String(value); tr.append(td);
         }
         tbody.appendChild(tr);

@@ -132,6 +132,7 @@ export class CaptureTheFlagMode extends BaseMode {
     soldier.rig.flagMount.add(flag.mesh);
 
     soldier.points += 50;
+    soldier.score += 50;
     this.engine.sound.playChime(true);
     this.engine.hud.showBanner(
       `${soldier.name} TOOK THE ${flag.team.toUpperCase()} FLAG!`,
@@ -173,6 +174,7 @@ export class CaptureTheFlagMode extends BaseMode {
 
     if (soldier) {
       soldier.points += 75;
+      soldier.score += 75;
       this.engine.sound.playChime(true);
       this.engine.hud.showBanner(`${soldier.name} RETURNED ${flag.team.toUpperCase()} FLAG! (+75)`, 2.0);
     } else {
@@ -184,6 +186,8 @@ export class CaptureTheFlagMode extends BaseMode {
     this._returnFlag(enemyFlag, null);
     this.scores[soldier.team]++;
     soldier.points += 250;
+    soldier.score += 250;
+    soldier.objectivesCaptured++;
     this.engine.sound.playChime(true);
     this.engine.hud.showBanner(
       `${soldier.team.toUpperCase()} TEAM SCORES! (${soldier.name} +250 PTS)`,

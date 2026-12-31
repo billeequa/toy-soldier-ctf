@@ -334,6 +334,10 @@ export class BaseVehicle {
       const bonus = (tankVsHeli || heliVsTank) ? 100 : 0;
       pts += bonus;
       attacker.points += pts;
+      attacker.score += pts;
+      attacker.vehiclesDestroyed++;
+      if (this.type === 'tank') attacker.tanksDestroyed++;
+      if (this.type === 'helicopter') attacker.helisDestroyed++;
       const vLabel = VEHICLE_KILL_NAMES[this.type] ?? this.type;
       if (attacker.isPlayer && engine?.hud) {
         const bonusTag = tankVsHeli ? ' · TANK VS HELI +100' : heliVsTank ? ' · HELI VS TANK +100' : '';

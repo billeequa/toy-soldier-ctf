@@ -117,6 +117,17 @@ export class ConquestMode extends BaseMode {
           if (point.progress >= 1) {
             point.owner = point.owner ? null : team;
             point.progress = 0;
+            if (point.owner === team) {
+              for (const s of this.engine.soldiers) {
+                if (!s.alive || s.team !== team) continue;
+                const pos = s.vehicle ? s.vehicle.position : s.position;
+                if (Math.hypot(pos.x - point.x, pos.z - point.z) <= CAPTURE_RADIUS) {
+                  s.objectivesCaptured++;
+                  s.score += 120;
+                  s.points += 120;
+                }
+              }
+            }
             this.engine.hud.showBanner(
               point.owner ? `${team.toUpperCase()} CAPTURED ${point.id} • ${point.name}` : `${point.id} • ${point.name} NEUTRALIZED`,
               1.8

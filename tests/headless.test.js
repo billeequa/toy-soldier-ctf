@@ -8,6 +8,8 @@ import { EffectsManager } from '../src/world/Effects.js';
 import { statSync } from 'node:fs';
 import { FallenSoldiers } from '../src/world/FieldFigures.js';
 import { MusicPlayer, ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
+import { computeMatchSummary } from '../src/ui/MatchSummary.js';
+import { buildWorld } from '../src/network/Snapshot.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
@@ -3099,5 +3101,50 @@ test('rifle bayonet on V works for players and bots, near-miss bullets trigger w
     heli.fireMinigun(0.05, sim, p.position.clone());
     assert.ok(worldShots.some(([id, vol, _pos, range]) => id === 'heli_minigun' && vol >= 0.4 && range >= 200 && range <= 250),
       `Expected ~235m heli_minigun ground sound, got ${JSON.stringify(worldShots)}`);
+  }
+});
+
+test('end-of-match awards and leaderboards work across all four game modes and multiplayer snapshots', t => {
+  for (const modeId of ['hardcore', 'conquest', 'ctf', 'tdm']) {
+    let endedWinner = null;
+    const sim = newMatch(t, { modeId, teamSize: 4 });
+    sim.callbacks.onMatchEnd = (winner) => { endedWinner = winner; };
+
+    const p = sim.player;
+    const ally = sim.soldiers.find(s => s.team === 'blue' && !s.isPlayer);
+    const reds = sim.soldiers.filter(s => s.team === 'red');
+
+    // Simulate real combat feats: bayonet kill, headshot kill, tank destruction, drone intercept, objective capture
+    reds[0].takeDamage(250, p, 'Bayonet', null, sim, null, false);
+    reds[1].takeDamage(250, p, 'Longshot Sniper', null, sim, null, true);
+    const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+    if (redTank) redTank.destroy(ally, 'Bazooka', sim);
+    ally.dronesDestroyed += 2;
+    ally.objectivesCaptured += 1;
+    p.points = 0; // Spending points in the shop must NOT lower leaderboard score!
+
+    sim.endMatch('blue');
+    assert.equal(endedWinner, 'blue', `${modeId} triggers onMatchEnd`);
+
+    const summary = computeMatchSummary(sim, 'blue');
+    assert.equal(summary.winnerTeam, 'blue');
+    assert.equal(summary.teams.blue.rows.length, 4, `${modeId} blue leaderboard has all 4 soldiers`);
+    assert.equal(summary.teams.red.rows.length, 4, `${modeId} red leaderboard has all 4 soldiers`);
+    assert.ok(summary.player && summary.player.rank >= 1 && summary.player.score >= 200,
+      `${modeId} preserves earned score even after spending shop points`);
+    assert.ok(summary.awards.some(a => a.id === 'mvp'), `${modeId} awards MVP`);
+    assert.ok(summary.awards.some(a => a.id === 'bayonet' && a.winner.id === p.id), `${modeId} awards Cold Steel bayonet`);
+    assert.ok(summary.awards.some(a => a.id === 'objective' && a.winner.id === ally.id), `${modeId} awards Objective Hero`);
+    if (redTank) {
+      assert.ok(summary.awards.some(a => a.id === 'tank_buster' && a.winner.id === ally.id), `${modeId} awards Tank Buster`);
+    }
+
+    // Multiplayer snapshot includes the new award counters
+    sim.replicaId = () => 1;
+    const world = buildWorld(sim);
+    const pSnap = world.soldiers.find(s => s.id === p.id);
+    assert.equal(pSnap.bayonetKills, 1);
+    assert.equal(pSnap.headshotKills, 1);
+    assert.ok(pSnap.score >= 200);
   }
 });

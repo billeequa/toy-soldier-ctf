@@ -60,6 +60,20 @@ export class Soldier {
     this.kills = 0;
     this.deaths = 0;
     this.points = 1000;
+    this.score = 0;
+    this.damageDealt = 0;
+    this.vehiclesDestroyed = 0;
+    this.tanksDestroyed = 0;
+    this.helisDestroyed = 0;
+    this.dronesDestroyed = 0;
+    this.bayonetKills = 0;
+    this.headshotKills = 0;
+    this.artilleryKills = 0;
+    this.airKills = 0;
+    this.sniperKills = 0;
+    this.objectivesCaptured = 0;
+    this.currentStreak = 0;
+    this.bestStreak = 0;
 
     this.unlockedWeapons = new Set(['rifle', 'pistol']);
     this.activeWeaponId = 'rifle';
@@ -1173,12 +1187,16 @@ export class Soldier {
       isHeadshot,
     });
 
+    if (attacker && attacker !== this && attacker.team !== this.team && incoming > 0) {
+      attacker.damageDealt += Math.round(incoming);
+    }
+
     if (willDie) {
-      this.die(attacker, weaponName, engine);
+      this.die(attacker, weaponName, engine, isHeadshot);
     }
   }
 
-  die(attacker, weaponName, engine) {
+  die(attacker, weaponName, engine, isHeadshot = false) {
     if (!this.alive) return;
     engine.effects.spawnBody(this.position, this.visualYaw, this.team, engine.terrain);
     this.alive = false;
@@ -1186,6 +1204,7 @@ export class Soldier {
     this.shield = 0;
     this.lowerManpads();
     this.deaths++;
+    this.currentStreak = 0;
     this.respawnTimer = 3.0;
 
     if (this.vehicle) {
@@ -1213,6 +1232,17 @@ export class Soldier {
       attacker.kills++;
       const pts = 100;
       attacker.points += pts;
+      attacker.score += pts;
+      attacker.currentStreak++;
+      if (attacker.currentStreak > attacker.bestStreak) attacker.bestStreak = attacker.currentStreak;
+      if (isHeadshot) attacker.headshotKills++;
+      const wName = weaponName || '';
+      if (wName === 'Bayonet') attacker.bayonetKills++;
+      if (/artillery|howitzer/i.test(wName)) attacker.artilleryKills++;
+      if (/sniper|longshot/i.test(wName)) attacker.sniperKills++;
+      if (attacker.vehicle?.type === 'helicopter' || /^(m134 minigun|bombs|rockets|strafing rockets|napalm|air-to-surface missiles|harm anti-radiation|air-to-air missiles)$/i.test(wName)) {
+        attacker.airKills++;
+      }
       if (attacker.isPlayer) {
         engine.hud.showBanner(`${this.name.toUpperCase()} ELIMINATED  +${pts}`, 1.5, 'kill');
       }
