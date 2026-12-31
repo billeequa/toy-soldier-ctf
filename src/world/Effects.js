@@ -17,6 +17,7 @@ const SURFACE_DUST = {
 };
 const AIR = {
   loam: { dust: 0xb98660, wind: .68, drift: 0 },
+  mud: { dust: 0x7d6a4c, wind: .8, drift: 0 },
   snow: { dust: 0xdaecf6, wind: .95, drift: 1 },
   sand: { dust: 0xd5a378, wind: 1.65, drift: 2 },
   coral: { dust: 0xc6b38f, wind: .86, drift: 0 },
@@ -793,10 +794,27 @@ export class EffectsManager {
     this._tmpColor.toArray(this._pColors, p3);
   }
 
+  // A heavy shell throws the ground up in a tall, narrow fountain that hangs,
+  // then leans over and falls back as clods.
+  _earthColumn(pos, radius) {
+    const full = this._quality === 'full', ground = this.terrain.getHeight(pos.x, pos.z), soil = this._air.dust;
+    for (let i = 0; i < (full ? 7 : 4); i++) {
+      const rise = i / 6, a = i * 2.4;
+      this._spawnPuff({ x: pos.x + Math.sin(a) * radius * .07, y: ground + 1 + rise * radius * .55, z: pos.z + Math.cos(a) * radius * .07 },
+        i % 2 ? 0x2d2a26 : soil, radius * (.34 - rise * .09), 2.1 + rise * 1.5, .74, 3.4 + rise * 6.5, .55, Math.sin(a) * 1.2, Math.cos(a) * 1.2);
+    }
+    for (let i = 0; i < (full ? 34 : 14); i++) {
+      const a = Math.random() * Math.PI * 2, out = Math.random() ** .7 * radius * .5, up = 15 + Math.random() * 17;
+      this._spawnParticle(pos.x, ground + .4, pos.z, Math.cos(a) * out, up, Math.sin(a) * out,
+        .5 + Math.random() * 1.3, 1.5 + Math.random() * 1.2, 24, i % 3 ? soil : 0x2d2a26);
+    }
+  }
+
   spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
     if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank');
     if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < radius * .45) {
-      if (vehicle === 'shell' && this._quality !== 'off') {
+      if (vehicle === 'howitzer' && this._quality !== 'off') this._earthColumn(pos, radius);
+      if ((vehicle === 'shell' || vehicle === 'howitzer') && this._quality !== 'off') {
         const count = this._quality === 'full' && (!this.eye || this.eye.distanceToSquared(pos) < 120 ** 2) ? 10 : 4;
         const ground = this.terrain.getHeight(pos.x, pos.z);
         for (let i = 0; i < count; i++) {
@@ -806,7 +824,7 @@ export class EffectsManager {
             radius * .42, 1.6 + Math.random(), .55, .42, .8, Math.sin(angle) * reach, Math.cos(angle) * reach);
         }
       }
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < (vehicle === 'howitzer' ? 16 : 9); i++) {
         const a = i * 2.4, r = radius * (.04 + Math.random() * .23);
         this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, .32, .35 + Math.random() * .75);
       }
@@ -822,7 +840,7 @@ export class EffectsManager {
           x: pos.x + Math.sin(angle) * offset, y: pos.y + radius * (.1 + i * .035), z: pos.z + Math.cos(angle) * offset,
         }, color, radius * (.23 + Math.random() * .13), .3 + Math.random() * .26, FIRE, 1.15, radius * .32);
       }
-      this._spawnLight(pos, 0xffa552, 22 + radius * 11, radius * 4.6, .34);
+      this._spawnLight(pos, 0xffa552, 22 + Math.min(radius, 16) * 11, radius * 4.6, .34);
     }
 
     // Towering multi-layer smoke & fireball plume

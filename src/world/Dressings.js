@@ -1,7 +1,9 @@
+import { dressSpawns } from './SpawnTrench.js';
 import { placeArtillery } from './ArtillerySite.js';
 import * as THREE from '#three';
 import { Dresser } from './MapDressing.js';
 import { dressGlacier } from './GlacierOutpost.js';
+import { dressFlanders } from './FlandersField.js';
 import { dressSaltMine } from './SaltMine.js';
 
 const lit = (hex, power) => new THREE.Color(hex).multiplyScalar(power);
@@ -281,11 +283,12 @@ function maple(d) {
 }
 
 const PLANS = { rolling_hills: mekong, alpine_peaks: alpine, desert_dunes: redrock, lagoon_islands: lagoon, pacific_island: pacific,
-  maple_hollow: maple, salt_mine: dressSaltMine, glacier_outpost: dressGlacier };
+  maple_hollow: maple, salt_mine: dressSaltMine, glacier_outpost: dressGlacier, flanders_field: dressFlanders };
 
 export function dressMap(terrain) {
   const plan = PLANS[terrain.mapDef.id];
   const dresser = new Dresser(terrain, 4051 + terrain.mapDef.id.length * 197);
+  dressSpawns(dresser);
   // Gun pits claim their ground before anything decorative does.
   placeArtillery(dresser);
   plan?.(dresser);

@@ -569,7 +569,7 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
     for (const room of rooms) {
       assert.ok(terrain.isSheltered({ x: room.x, y: room.y + 1, z: room.z }));
       assert.equal(room.doors.length, 3);
-      assert.ok(terrain.getHeight(13, room.z) < room.y + .35);
+      assert.ok(terrain.getHeight(11, room.z) < room.y + .35);
       for (const door of room.doors) {
         const lift = new THREE.Vector3(0, 1.5, 0);
         assert.ok(!terrain.structureBetween(door.inside.clone().add(lift), door.outside.clone().add(lift)));
@@ -928,12 +928,6 @@ test('player takes over a bot tank and both rear seats are exposed', t => {
     assert.ok(tank.mesh.worldToLocal(s.position.clone()).z < -2);
   }
   assert.ok(allies[1].position.distanceTo(allies[2].position) > 2);
-  const center = tank.position.clone().set(20, sim.terrain.getHeight(20, 20), 20);
-  sim.terrain.craters.dig(center, 10);
-  const origin = center.clone();
-  origin.z -= 8;
-  assert.ok(sim.terrain.craters.blocksTank(origin, 20, 19));
-  assert.ok(!sim.terrain.craters.blocksTank(origin, 20, 5));
 });
 
 test('pilot death triggers a spinning descent, impact damage and a single dust burst', t => {
@@ -1641,7 +1635,9 @@ test('32v32 infantry batch capacity, no vehicle slope jumping, lethal tank-vs-he
   // 4. Pilot shack floating cooldown marker + ground crew working on fixed-wing drone & stepping away when ready
   const blueField = sim.terrain.airfields.blue;
   assert.ok(blueField._dronePrep && blueField._dronePrep.crew.length === 2, 'Airfield has 2 drone prep technicians');
-  assert.equal(blueField._dronePrep.crewClear, 1, 'Crew starts stepped away when drone is ready');
+  sim.camera.position.copy(blueField.droneBayPos); // figures only work where someone can see them
+  const away = key => Math.max(...blueField._dronePrep.crew.map(c => Math.hypot(c.figure.root.position.x - c[key][0], c.figure.root.position.z - c[key][1])));
+  assert.ok(away('clear') < .1, 'Crew starts stepped away when drone is ready');
   assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
 
   const delta = sim.drones.launchDeltaKamikaze(p, blueField, false);
@@ -1651,12 +1647,12 @@ test('32v32 infantry batch capacity, no vehicle slope jumping, lethal tank-vs-he
 
   // Tick 2.5s while on cooldown -> crew walks up to the drone and actively works on it
   for (let i = 0; i < 75; i++) sim.drones.update(DT, sim);
-  assert.ok(blueField._dronePrep.crewClear < 0.05, `Crew should be working at drone during prep, got crewClear=${blueField._dronePrep.crewClear}`);
+  assert.ok(away('work') < .1, `Crew should be working at the drone during prep, ${away('work')} m off`);
 
   // Fast-forward to ready -> crew steps cleanly away to safety stand-back line & cooldown disappears
   sim.drones.deltaCooldown.blue = 1.8;
   for (let i = 0; i < 80; i++) sim.drones.update(DT, sim);
-  assert.ok(blueField._dronePrep.crewClear > 0.95, `Crew should step away when drone is ready, got crewClear=${blueField._dronePrep.crewClear}`);
+  assert.ok(away('clear') < .1, `Crew should step away when the drone is ready, ${away('clear')} m off`);
   assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
 });
 
@@ -1899,10 +1895,32 @@ test('bots sidestep on open ground and settle their aim on a held target', t => 
 test('players spawn facing out of the armory or toward the nearest objective', t => {
   const sim = newMatch(t, { modeId: 'conquest' });
   const p = sim.player;
-  assert.equal(sim._spawnYaw(p, p.position, true), Math.PI / 2);
+  assert.equal(sim._spawnYaw(p, p.position, true), 0, 'the front door, straight at the field');
   const goal = sim.mode.points.find(point => point.owner !== p.team);
   const from = new THREE.Vector3(goal.x - 20, 0, goal.z);
   assert.ok(Math.abs(sim._spawnYaw(p, from, false) - Math.PI / 2) < 1e-6);
+});
+
+test('every spawn trench leads straight up a ramp onto open ground', t => {
+  for (const { id } of listMaps()) {
+    const sim = newMatch(t, { mapId: id, modeId: 'conquest', teamSize: 1 });
+    sim.bots.length = 0;
+    const { terrain, player: p } = sim;
+    for (const team of ['blue', 'red']) {
+      const room = terrain.getArmoryRoom(team), f = room.facing, grade = terrain.airfields[team].y;
+      for (const lane of [0, -10.6, 10.6]) {
+        p.spawnAt(new THREE.Vector3(room.x + lane, terrain.getStandingHeight(room.x + lane, room.z + f * (lane ? 6 : 0)), room.z + f * (lane ? 6 : 0)));
+        let time = 0;
+        for (; time < 7 && (p.position.z - room.z) * f < 20; time += DT) p.update(DT, { x: 0, z: f }, terrain, sim);
+        assert.ok(time < 6, `${id} ${team} lane ${lane}: only ${((p.position.z - room.z) * f).toFixed(1)} m along after ${time.toFixed(1)} s`);
+      }
+      // From the top of the ramp the way ahead is open at eye height.
+      const eye = new THREE.Vector3(room.x, grade + 1.6, room.z + f * 19), ahead = eye.clone();
+      ahead.z += f * 16;
+      assert.ok(!terrain.structureBetween(eye, ahead), id);
+      for (let u = 19; u < 44; u += 2) assert.ok(terrain.getHeight(room.x, room.z + f * u) < grade + 1.2, `${id} ${team}: a rise ${u} m ahead`);
+    }
+  }
 });
 
 test('boarding a tank starts with an open line of fire on every base pad', t => {
@@ -2170,6 +2188,82 @@ test('retargeting a shell moves its splash and restarts the countdown', () => {
     assert.ok(Math.abs(time - flight) < .6, `flight ${time} against ${flight}`);
     assert.ok(Math.hypot(last.x - point.x, last.z - point.z) < 7, 'lands on the new mark');
   } finally { sim.dispose(); }
+});
+
+test('tanks roll straight through craters of every size', t => {
+  for (const blast of [8, 11, 16, 22]) for (const reverse of [false, true]) {
+    const sim = newMatch(t, { teamSize: 1 });
+    sim.bots.length = 0;
+    const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue'), field = sim.terrain;
+    // Level ground beside the armour road, with overlapping hits on the way.
+    const x = tank.position.x, z = tank.position.z + 22;
+    for (const [dx, dz] of [[0, 0], [2, 5], [-1.5, 9]]) field.craters.dig(new THREE.Vector3(x + dx, field.getHeight(x + dx, z + dz), z + dz), blast);
+    tank.addOccupant(sim.player);
+    tank.yaw = reverse ? Math.PI : 0;
+    let slowest = Infinity;
+    const start = tank.position.z;
+    let time = 0;
+    for (; time < 14 && tank.position.z < z + 20; time += DT) {
+      tank.setDriveInput(reverse ? -1 : 1, 0, false);
+      tank.update(DT, field, sim);
+      if (tank.position.z > start + 9) slowest = Math.min(slowest, Math.abs(tank.speed));
+    }
+    assert.ok(tank.position.z >= z + 20, `blast ${blast} ${reverse ? 'reversing' : 'forward'}: stopped at ${(tank.position.z - z).toFixed(1)} m`);
+    assert.ok(slowest > (reverse ? 1.8 : 3.5), `blast ${blast}: slowed to ${slowest.toFixed(1)} m/s`);
+    // Parked at the bottom, it can still pull away.
+    tank.position.set(x, field.getHeight(x, z) + .2, z);
+    tank.speed = 0; tank._prevFloor = null;
+    for (time = 0; time < 5; time += DT) { tank.setDriveInput(reverse ? -1 : 1, 0, false); tank.update(DT, field, sim); }
+    assert.ok(tank.position.z > z + 14, 'climbs out from a standing start');
+  }
+});
+
+test('a flooded tank drowns its crew after ten seconds and is lost at once when abandoned', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills', teamSize: 2 });
+  sim.bots.length = 0;
+  const { terrain } = sim, water = terrain.getWaterLevel();
+  const z = 0, x = terrain.mapDef.riverCenterX(z);
+  assert.ok(water - terrain.getHeight(x, z) > 1.2, 'the river is there');
+  const [tank] = sim.vehicles.filter(v => v.type === 'tank');
+  tank.maxWaterDepth = 1.2;
+  const flood = () => { tank.position.set(x, terrain.getHeight(x, z), z); tank.speed = 0; };
+  const run = seconds => { for (let i = 0; i < seconds * 30; i++) sim.step(1 / 30); };
+  flood();
+  tank.addOccupant(sim.player);
+  run(8);
+  assert.ok(tank.alive && sim.player.alive, 'there is time to bail out');
+  run(3.5);
+  assert.ok(!tank.alive && !sim.player.alive, 'the crew goes down with it');
+  assert.ok(terrain.hulks.some(h => h.vehicleType === 'tank' && Math.hypot(h.x - x, h.z - z) < 4), 'a wreck stays behind');
+  tank.respawn(terrain);
+  run(12);
+  assert.ok(tank.alive, 'a parked tank on dry land is left alone');
+  flood();
+  run(4);
+  assert.ok(!tank.alive, 'nobody is coming back for it');
+});
+
+test('artillery target finding leads a marching group and spares friendlies', t => {
+  const sim = newMatch(t, { teamSize: 8, modeId: 'team_deathmatch' });
+  sim.bots.length = 0;
+  const station = sim.artillery.forTeam('blue'), { terrain } = sim;
+  const place = (s, x, z) => s.position.set(x, terrain.getHeight(x, z), z);
+  const blue = sim.soldiers.filter(s => s.team === 'blue'), red = sim.soldiers.filter(s => s.team === 'red');
+  const z0 = station.position.z + 430;
+  blue.forEach((s, i) => place(s, -160 + i * 3, station.position.z));
+  // Six march east together; two loners stand still elsewhere.
+  const march = t => red.slice(0, 6).forEach((s, i) => place(s, -60 + t * 4 + (i % 3) * 4, z0 + (i > 2 ? 5 : 0)));
+  place(red[6], 120, z0 + 60);
+  place(red[7], -150, z0 + 40);
+  for (let time = 0; time < 5; time += .25) { march(time); sim.artillery._track(.25); }
+  const now = red[1].position.x, best = sim.artillery.bestTarget('blue');
+  assert.ok(best.count >= 5, 'goes for the group');
+  assert.ok(best.x > now + 10 && best.x < now + 26, `leads by ${(best.x - now).toFixed(1)} m`);
+  assert.ok(Math.abs(best.z - z0 - 2.5) < 4);
+  place(blue[0], best.x + 6, best.z);
+  sim.artillery.tracks.clear();
+  const safe = sim.artillery.bestTarget('blue');
+  assert.ok(!safe || Math.hypot(safe.x - blue[0].position.x, safe.z - blue[0].position.z) > 30, 'never on its own side');
 });
 
 test('the salt mine has no artillery', () => {

@@ -158,6 +158,7 @@ export function waterMaterial(terrain, maps) {
       daylight: { value: atmo.isNight ? .16 : THREE.MathUtils.clamp(atmo.sunIntensity / 1.75, .45, 1) },
       sunStrength: { value: Math.max(.12, 1 - atmo.weatherIntensity * .5) },
       clarity: { value: mapDef.waterClarity ?? 1 },
+      surf: { value: mapDef.surf ?? .62 },
     },
     vertexShader: `
       #include <fog_pars_vertex>
@@ -174,7 +175,7 @@ export function waterMaterial(terrain, maps) {
       varying vec3 vWorld;
       uniform sampler2D heightMap;
       uniform vec3 deep, shallow, zenith, horizon, sunDirection, sunColor;
-      uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength, clarity;
+      uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength, clarity, surf;
       ${NOISE}
       ${GROUND_UV}
       float swell(vec2 p) {
@@ -206,9 +207,9 @@ export function waterMaterial(terrain, maps) {
         float wash = depth + .11 * sin(time * 1.15 + valueNoise(p * .25) * 9.);
         float lace = valueNoise(p * 2.7 + time * .22) * .6 + valueNoise(p * 6.1 - time * .3) * .4;
         float foam = smoothstep(.24, .02, wash) * smoothstep(.34, .62, lace + smoothstep(.2, .02, wash) * .35);
-        color = mix(color, vec3(.93, .97, 1.) * daylight, foam * .62);
+        color = mix(color, vec3(.93, .97, 1.) * daylight, foam * surf);
         float alpha = mix(.38 / clarity, .95, smoothstep(.05, 1.9 * clarity, depth));
-        gl_FragColor = vec4(color, clamp(max(max(alpha, fresnel), foam), 0., 1.) * smoothstep(-.03, .06, depth));
+        gl_FragColor = vec4(color, clamp(max(max(alpha, fresnel), foam * surf * 1.6), 0., 1.) * smoothstep(-.03, .06, depth));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>

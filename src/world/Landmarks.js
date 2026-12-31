@@ -107,11 +107,11 @@ export function buildGallery(terrain, site, group, box, wall, trim, floor, roof)
 
 export function buildSkyline(terrain, site, group, box, trim) {
   const id = terrain.mapDef.id;
-  const height = { salt_mine: 9.3, glacier_outpost: 12.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
+  const height = { flanders_field: 15, salt_mine: 9.3, glacier_outpost: 12.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
   // The solid central core provides hard cover on the deck.
   const core = trim.clone();
   core.color.setHex({
-    salt_mine: 0x956355, glacier_outpost: 0x86aabc, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
+    flanders_field: 0x9b9180, salt_mine: 0x956355, glacier_outpost: 0x86aabc, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
     lagoon_islands: 0xfff4df, pacific_island: 0x586049, maple_hollow: 0x9b342c,
   }[id]);
   site.tower = box(0, 0, 3.6, 3.6, 4.05, height, core);
@@ -169,6 +169,28 @@ export function buildSkyline(terrain, site, group, box, trim) {
     block(metal, 0, .52, 0, .15, 1.4, .15, dish);
     block(0x4e8199, 0, 1.22, 0, .32, .24, .32, dish);
     mast.castShadow = false;
+  } else if (id === 'flanders_field') {
+    // The belfry of a medieval cloth hall, one corner shot away.
+    const stone = 0x9b9180, dark = 0x7f7566, pale = 0xb3a995;
+    for (const y of [6.6, 10.4, 14.8]) band(pale, y, 4.05, .32);
+    for (const [x, z, h] of [[-1, -1, 18.6], [1, -1, 17.2], [1, 1, 19.4], [-1, 1, 12.2]]) {
+      block(dark, x * 1.85, 4 + (h - 4) / 2, z * 1.85, .85, h - 4, .85);
+      if (h > 16) { block(pale, x * 1.85, h, z * 1.85, 1.1, .25, 1.1); part(dark, new THREE.ConeGeometry(.6, 2.4, 4), x * 1.85, h + 1.3, z * 1.85).rotation.y = Math.PI / 4; }
+    }
+    for (const side of [-1, 1]) {
+      // Lancet windows, a stopped clock and the stumps of the parapet.
+      for (const x of [-.75, .75]) for (const y of [8.4, 12.4]) {
+        block(0x24211d, x, y, side * 1.82, .62, 2.1, .08); block(0x24211d, side * 1.82, y, x, .08, 2.1, .62);
+        part(0x24211d, new THREE.CylinderGeometry(.31, .31, .08, 12), x, y + 1.05, side * 1.82).rotation.x = Math.PI / 2;
+      }
+      const face = part(0xd8cfb6, new THREE.CylinderGeometry(.85, .85, .1, 24), 0, 14.05, side * 1.9); face.rotation.x = Math.PI / 2;
+      block(0x24211d, .12, 14.3, side * 1.97, .07, .6, .03); block(0x24211d, -.2, 14, side * 1.97, .42, .07, .03);
+      for (let i = 0; i < 8; i++) { const h = .5 + Math.abs(Math.sin(i * 2.1 + side)) * 1.5; if (side < 0 || i > 3) block(i % 2 ? stone : pale, (i - 3.5) * .5, 15 + h / 2, side * 1.6, .5, h, .5); }
+      // Pointed arcade over each entrance and charred roof timbers on the deck.
+      for (const x of [-3.9, 3.9]) { block(dark, x, 2.2, side * 10.34, 2.3, 3, .1); for (const s of [-1, 1]) beam(pale, [x + s * 1.1, 2.4, side * 10.42], [x, 3.9, side * 10.42], .2); }
+      for (let i = 0; i < 3; i++) beam(0x2f2721, [side * 5, 4.05, side * (3.4 + i * 1.9)], [side * (1.2 + i * .5), 7.2 - i * .9, side * (3.2 + i * 1.9)], .22);
+      for (let i = 0; i < 9; i++) block(i % 2 ? stone : dark, side * (2.3 + (i * 7 % 5) * .5), 4.2, side * (2.4 + i * .7), .55, .4, .5).rotation.y = i;
+    }
   } else if (id === 'rolling_hills') {
     for (const side of [-1, 1]) {
       for (const x of [-4.8, -2.22, 2.22, 4.8]) {

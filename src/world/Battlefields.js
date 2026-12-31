@@ -1,5 +1,6 @@
 import * as THREE from '#three';
 import { buildGallery, buildSkyline } from './Landmarks.js';
+import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
@@ -182,9 +183,9 @@ export function initializeBattlefield(terrain, bz) {
     name, x, z, y, plan, paint, ...PLANS[plan], doors: [], boxes: [],
   }));
   for (const { z, y, facing, team } of terrain.airfieldList) {
-    const floorY = Math.max((terrain.mapDef.waterLevel ?? -Infinity) + 0.45, y - 3.65);
+    const floorY = Math.max((terrain.mapDef.waterLevel ?? -Infinity) + 0.45, y - SPAWN_TRENCH.depth);
     const room = { plan: 'armory', name: team === 'blue' ? 'Blue Armory' : 'Red Armory',
-      x: 0, z: z - facing * 14, y: floorY, w: 16, d: 8, facing, doors: [], boxes: [] };
+      x: 0, z: z - facing * SPAWN_TRENCH.back, y: floorY, w: 16, d: 8, facing, doors: [], boxes: [] };
     terrain.structureSites.push(room);
     terrain.trenches.push(room);
     // Short, staggered firing lines leave the central armor lane open.
@@ -204,13 +205,10 @@ export function initializeBattlefield(terrain, bz) {
 export function cutTrenches(terrain, x, z, height, water) {
   for (const line of terrain.trenches) {
     const dx = Math.abs(x - line.x), dz = Math.abs(z - line.z);
-    if (dx > 24 || dz > 11) continue;
+    if (dx > 24 || dz > 20) continue;
     const smooth = THREE.MathUtils.smoothstep;
-    if (line.plan === 'armory') {
-      const room = (1 - smooth(dx, 10, 14)) * (1 - smooth(dz, 6.5, 11.5));
-      const trench = (1 - smooth(dx, 17, 26)) * (1 - smooth(dz, 2.6, 6.4));
-      return THREE.MathUtils.lerp(height, line.y, Math.max(room, trench));
-    }
+    if (line.plan === 'armory') return THREE.MathUtils.lerp(height, line.y, spawnTrenchDepth(dx, (z - line.z) * line.facing));
+    if (dz > 11) continue;
     const across = Math.abs(z - line.z - line.facing * smooth(dx, 4, 10) * 3);
     const depth = 2.1 * (1 - smooth(dx, 12, 19)) * (1 - smooth(across, 1.65, 5));
     return Math.min(height, Math.max((water ?? -Infinity) + .6, height - depth));

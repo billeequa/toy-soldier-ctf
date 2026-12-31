@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
-const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch sightRange sightLimited machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
+const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch sightRange sightLimited machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining stalled drownTime cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
 const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
@@ -259,7 +259,7 @@ export class Replica {
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }
-      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive overhead gimbal'.split(' '));
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive overhead gimbal autoAim'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
       dr.mesh.visible = dr.throwTime > 0 || operator !== e.player || dr.kind === 'delta_kamikaze';
       dr.targetRotation = quat(data.rotation);
@@ -324,7 +324,7 @@ export class Replica {
     }
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
-      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playWorldShellWhistle','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt','playWorldShellWhistle','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
       hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber','showDamageDirection'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;

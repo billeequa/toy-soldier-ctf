@@ -16,6 +16,34 @@ const TRACK_STRAIGHT = 4.72;
 const TRACK_LOOP = 2 * TRACK_STRAIGHT + Math.PI * 2 * TRACK_RADIUS;
 const TREAD_COUNT = 27;
 
+// Road-wheel stations along each track, and half the distance between tracks.
+const WHEELS = [-2.9, -1.5, 0, 1.5, 2.9], GAUGE = 1.45;
+
+/**
+ * Where a rigid pair of tracks comes to rest at a spot. The tracks span dips:
+ * each lies on the highest line between a wheel ahead and a wheel behind, or on
+ * a crest under the middle. So a tank bridges small craters and pitches gently
+ * through large ones, and its nose never drops down a hole it is longer than.
+ */
+export function trackSupport(terrain, x, z, fx, fz, out) {
+  let y = 0, pitch = 0, left = 0;
+  for (const side of [-1, 1]) {
+    const h = WHEELS.map(o => terrain.getHeight(x + fx * o - fz * GAUGE * side, z + fz * o + fx * GAUGE * side));
+    let rest = h[2], slope = (h[4] - h[0]) / (WHEELS[4] - WHEELS[0]);
+    for (let i = 0; i < 2; i++) for (let j = 3; j < 5; j++) {
+      const line = (h[j] - h[i]) / (WHEELS[j] - WHEELS[i]), middle = h[i] - line * WHEELS[i];
+      if (middle > rest) { rest = middle; slope = line; }
+    }
+    y += rest / 2;
+    pitch += slope / 2;
+    left -= rest * side;
+  }
+  out.y = Math.max(y, terrain.getHeight(x, z) - .2) + .04;
+  out.pitch = pitch;
+  out.roll = left / (2 * GAUGE);
+  return out;
+}
+
 export class TankVehicle extends BaseVehicle {
   constructor({ id, team, spawnPos, spawnYaw, scene }) {
     super({
@@ -33,6 +61,7 @@ export class TankVehicle extends BaseVehicle {
     this.floating = false;
     this.suspensionPitch = 0;
     this._prevFloor = null;
+    this._support = { y: 0, pitch: 0, roll: 0 };
     this.trackPhase = [0, 0];
     this.driveThrottle = 0;
     this.driveSteer = 0;
@@ -49,7 +78,6 @@ export class TankVehicle extends BaseVehicle {
     this.cannonCooldown = 0;
     this.machineGunCooldown = 0;
     this.recoil = 0;
-    this.treadSoundTimer = 0;
     this._dummy = new THREE.Object3D();
     this._normal = new THREE.Vector3();
     this._smoothedNormal = new THREE.Vector3(0, 1, 0);
@@ -470,7 +498,7 @@ export class TankVehicle extends BaseVehicle {
       engine.sound.playShot('tank_cannon', 0.88);
       engine.cameraRig.addShake(0.54);
     } else {
-      engine.sound.playWorldShot('tank_cannon', 0.68, origin, 210);
+      engine.sound.playWorldShot('tank_cannon', 0.9, origin, 480);
     }
     return true;
   }
@@ -534,8 +562,7 @@ export class TankVehicle extends BaseVehicle {
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const hHere = terrain.getHeight(this.position.x, this.position.z);
-    const hAhead = terrain.getHeight(this.position.x + fx * 2.6, this.position.z + fz * 2.6);
-    const forwardGrade = (hAhead - hHere) / 2.6;
+    const forwardGrade = trackSupport(terrain, this.position.x, this.position.z, fx, fz, this._support).pitch;
     const climbGrade = throttle >= 0 ? forwardGrade : -forwardGrade;
     const slopeMult = climbGrade > 0.025
       ? Math.max(0.50, 1 - (climbGrade - 0.025) * 1.45)
@@ -550,14 +577,12 @@ export class TankVehicle extends BaseVehicle {
       this.floodTimer += dt;
       if (!this.stalled && (this.floodTimer >= 0.75 || curDepth >= this.maxWaterDepth + 0.4)) {
         this.stalled = true;
-        if (this.occupants[0]?.isPlayer) {
-          engine.hud.showBanner('TANK ENGINE STALLED IN DEEP WATER · [E] EXIT TO FLOAT UP', 3.0);
-        }
       }
     } else if (curDepth < this.maxWaterDepth * 0.78) {
       this.floodTimer = Math.max(0, this.floodTimer - dt * 1.4);
       if (this.floodTimer <= 0) this.stalled = false;
     }
+    if (this._updateFlooding(dt, engine, this.stalled && curDepth >= this.maxWaterDepth)) return;
 
     if (!onIce && this._wasOnIce && curDepth >= this.maxWaterDepth) {
       this.grounded = false;
@@ -593,18 +618,7 @@ export class TankVehicle extends BaseVehicle {
 
     const oldX = this.position.x;
     const oldZ = this.position.z;
-    const rx = -fz;
-    const rz = fx;
-    const sampleFloor = (px, pz) => {
-      const cH = terrain.getHeight(px, pz);
-      const flH = terrain.getHeight(px + fx * 2.1 + rx * 1.45, pz + fz * 2.1 + rz * 1.45);
-      const frH = terrain.getHeight(px + fx * 2.1 - rx * 1.45, pz + fz * 2.1 - rz * 1.45);
-      const rlH = terrain.getHeight(px - fx * 2.1 + rx * 1.45, pz - fz * 2.1 + rz * 1.45);
-      const rrH = terrain.getHeight(px - fx * 2.1 - rx * 1.45, pz - fz * 2.1 - rz * 1.45);
-      const avgCorner = (flH + frH + rlH + rrH) * 0.25;
-      return Math.max(cH, avgCorner + 0.04);
-    };
-    const prevFloor = this._prevFloor ?? sampleFloor(oldX, oldZ);
+    const prevFloor = this._prevFloor ?? this._support.y;
     const x = oldX + fx * this.speed * dt;
     const z = oldZ + fz * this.speed * dt;
     this.position.set(x, this.position.y, z);
@@ -621,7 +635,8 @@ export class TankVehicle extends BaseVehicle {
     }
 
     // Gravity, crest jumping, & heavy torsion-bar suspension (consistent prev/curr floor sampling prevents jumping!)
-    const floor = sampleFloor(this.position.x, this.position.z);
+    const support = trackSupport(terrain, this.position.x, this.position.z, fx, fz, this._support);
+    const floor = support.y;
     this._prevFloor = floor;
     const targetY = floor + 0.14;
     const slopeVy = THREE.MathUtils.clamp((floor - prevFloor) / Math.max(0.008, dt), -10, 6.5);
@@ -674,7 +689,9 @@ export class TankVehicle extends BaseVehicle {
     this.mesh.position.copy(this.position);
 
     // Weighted hull suspension pitch/roll (or flight arc pitch while jumping airborne!)
-    const rawNormal = this.grounded ? terrain.getNormal(this.position.x, this.position.z, this._normal) : this._normal.set(0, 1, 0);
+    const rawNormal = this.grounded
+      ? this._normal.set(-fx * support.pitch - fz * support.roll, 1, -fz * support.pitch + fx * support.roll).normalize()
+      : this._normal.set(0, 1, 0);
     this._smoothedNormal.lerp(rawNormal, 1 - Math.exp(-(this.grounded ? 3.4 : 1.6) * dt)).normalize();
     const longAccel = (this.speed - prevSpeed) / Math.max(0.008, dt);
     const targetDynPitch = this.grounded
@@ -702,17 +719,6 @@ export class TankVehicle extends BaseVehicle {
     }
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
-      // Metallic steel track-link clanking, sprocket rattle & diesel rumble while rolling or pivoting
-      const moveIntensity = Math.min(1.4, Math.abs(this.speed) / 8 + Math.abs(turn) * 16);
-      this.treadSoundTimer -= dt * (0.8 + moveIntensity);
-      if (this.treadSoundTimer <= 0 && moveIntensity > 0.06) {
-        this.treadSoundTimer = 0.24;
-        if (this.occupants[0]?.isPlayer) {
-          engine.sound.playTankTread(0.45 + Math.min(0.18, moveIntensity * 0.12));
-        } else {
-          engine.sound.playWorldTankTread(this.position, 0.42);
-        }
-      }
       // Heavy billowing tread dust kicked up behind moving tank tracks!
       if (Math.abs(this.speed) > 2.4) {
         this._dustTimer = (this._dustTimer || 0) - dt;

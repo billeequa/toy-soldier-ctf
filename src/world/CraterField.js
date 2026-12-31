@@ -1,6 +1,6 @@
 import * as THREE from '#three';
 
-const LIMIT = 48, SUB = 4, ROW = SUB + 1, N = ROW * ROW;
+const LIMIT = 48, MAX_RADIUS = 9, SUB = 4, ROW = SUB + 1, N = ROW * ROW;
 const smooth = THREE.MathUtils.smoothstep;
 
 // Subdivide only cells crossed by a blast. Render and physics read the same
@@ -19,7 +19,7 @@ export class CraterField {
     this.revision = 0;
     this.dirtyStamp = 0;
     this.cellChanges = new Uint32Array(segments ** 2);
-    this.capacity = Math.min(segments ** 2, LIMIT * (Math.ceil(8.8 / this.step) + 1) ** 2);
+    this.capacity = Math.min(segments ** 2, LIMIT * (Math.ceil(2 * MAX_RADIUS / this.step) + 1) ** 2);
     this.heights = new Float32Array(this.capacity * N);
   }
 
@@ -32,26 +32,10 @@ export class CraterField {
     this.anchors.get(key).push({ x, z, move });
   }
 
-  // Sweep the hull along the intended route. A tank already on a rim
-  // must still be able to move out after a blast under its tracks.
-  blocksTank(from, x, z) {
-    const dx = x - from.x, dz = z - from.z;
-    const lengthSq = dx * dx + dz * dz;
-    if (!lengthSq) return false;
-    for (const [cx, cz, radius] of this.entries) {
-      const u = cx / 100 - from.x, v = cz / 100 - from.z;
-      const dot = u * dx + v * dz;
-      if (dot <= 0) continue;
-      const fraction = Math.min(1, dot / lengthSq);
-      if ((u - dx * fraction) ** 2 + (v - dz * fraction) ** 2 < (radius * .008 + 2.1) ** 2) return true;
-    }
-    return false;
-  }
-
   dig(pos, blast) {
     const t = this.terrain;
     const altitude = Math.max(0, pos.y - t.getHeight(pos.x, pos.z));
-    const radius = Math.min(4.4, blast * .39 - altitude * .85);
+    const radius = Math.min(MAX_RADIUS, blast * .4 - altitude * .85);
     if (!(radius >= 1) || Math.max(Math.abs(pos.x), Math.abs(pos.z)) >= t.halfSize) return;
     const surface = t.getSurfaceAt(pos);
     if (surface === 'water' || surface === 'concrete' || surface === 'ice') return;
@@ -140,6 +124,8 @@ export class CraterField {
     const a = t._vertexHeight(i, j), b = t._vertexHeight(i + 1, j);
     const c = t._vertexHeight(i, j + 1), d = t._vertexHeight(i + 1, j + 1);
     const attr = this.geo?.attributes;
+    // A hole beside a river fills, but never deep enough to drown a tank.
+    const wade = (t.getWaterLevel() ?? -Infinity) - 1;
     const base = t.groundMesh?.geometry.attributes;
     const corner = j * (this.segments + 1) + i;
     for (let k = 0; k < N; k++) {
@@ -151,11 +137,11 @@ export class CraterField {
         const [cx, cz, r] = this.entries[id];
         const f = Math.sqrt((x * 100 - cx) ** 2 + (z * 100 - cz) ** 2) / r;
         if (f >= 1) continue;
-        cut = Math.max(cut, Math.min(1.85, r * .0047) * (1 - smooth(f, .23, .78)));
-        rim = Math.max(rim, Math.min(.38, r * .00095) * (1 - smooth(Math.abs(f - .8), 0, .2)));
+        cut = Math.max(cut, Math.min(3.1, r * .0047 - Math.max(0, r - 440) * .0018) * (1 - smooth(f, .23, .78)));
+        rim = Math.max(rim, Math.min(.8, r * .00095) * (1 - smooth(Math.abs(f - .8), 0, .2)));
         dirt = Math.max(dirt, 1 - smooth(f, .73, 1));
       }
-      const h = this.heights[start + k] = y + rim * (1 - smooth(cut, 0, .1)) - cut;
+      const h = this.heights[start + k] = y + rim * (1 - smooth(cut, 0, .1)) - Math.min(cut, Math.max(0, y - wade));
       if (!attr) continue;
       attr.position.setXYZ(start + k, x, h, z);
       const shade = .28 + rim * .55 - cut * .09;

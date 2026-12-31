@@ -196,6 +196,43 @@ export class CaptureTheFlagMode extends BaseMode {
     }
   }
 
+  /** Three in five go for the flag, one holds the base and one fights in the middle. */
+  isRunner(soldier) {
+    if (soldier.carryingFlag) return true;
+    return soldier.id % 5 < 3 && this.flags[soldier.team === 'blue' ? 'red' : 'blue'].state !== 'carried';
+  }
+
+  /**
+   * Fallen attackers rejoin at a rally post that moves with the front: the
+   * furthest one their side holds with no enemy close by. Posts stop short of
+   * the enemy base, and an overrun team falls back to its own.
+   */
+  getForwardSpawn(soldier) {
+    if (soldier.id % 5 === 3) return null;
+    const { terrain, soldiers } = this.engine, side = soldier.team === 'blue' ? -1 : 1;
+    for (const reach of [-.5, -.25, 0, .25, .45]) {
+      const z = side * terrain.mapDef.baseZ * reach, x = terrain.groundLaneX(z) ?? 0;
+      let held = reach === .45, overrun = false;
+      for (const o of soldiers) {
+        if (!o.alive || o === soldier) continue;
+        const distance = Math.hypot(o.position.x - x, o.position.z - z);
+        if (o.team !== soldier.team && distance < 50) { overrun = true; break; }
+        if (o.team === soldier.team && !o.vehicle && distance < 60) held = true;
+      }
+      if (held && !overrun) return { x, z };
+    }
+    return null;
+  }
+
+  /** Attackers fan out over the road, the flank route and the footpath. */
+  _approach(soldier, goal) {
+    const { travelRoutes } = this.engine.terrain, lane = travelRoutes[soldier.id % 3]?.[0];
+    const { x, z } = soldier.position, ahead = Math.sign(goal.z - z);
+    if (!lane || Math.abs(goal.z - z) < 95) return goal;
+    const next = lane.filter(p => (p[1] - z) * ahead > 14 && (goal.z - p[1]) * ahead > 0).sort((a, b) => Math.abs(a[1] - z) - Math.abs(b[1] - z))[0];
+    return next ? new THREE.Vector3(next[0], next[2], next[1]) : goal;
+  }
+
   getBotObjective(soldier) {
     const enemyTeam = soldier.team === 'blue' ? 'red' : 'blue';
     const ownFlag = this.flags[soldier.team];
@@ -203,7 +240,7 @@ export class CaptureTheFlagMode extends BaseMode {
 
     // Carrying enemy flag -> sprint home!
     if (soldier.carryingFlag) {
-      return ownFlag.homePos;
+      return this._approach(soldier, ownFlag.homePos);
     }
     const carrier = enemyFlag.state === 'carried' ? enemyFlag.carrier : null;
     const escort = carrier && soldier.id % 4 === 1;
@@ -221,7 +258,12 @@ export class CaptureTheFlagMode extends BaseMode {
       }
       return nearest?.position ?? carrier.position;
     }
-    return enemyFlag.position;
+    if (ownFlag.state === 'home' && soldier.id % 5 === 3) {
+      // Sentries walk a ring round their own flag.
+      const angle = this._waveTime * .05 + soldier.id * 2.4;
+      return new THREE.Vector3(ownFlag.homePos.x + Math.cos(angle) * 17, ownFlag.homePos.y, ownFlag.homePos.z + Math.sin(angle) * 17);
+    }
+    return this._approach(soldier, enemyFlag.position);
   }
 
   getHUDStatus() {

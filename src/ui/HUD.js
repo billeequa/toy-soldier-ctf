@@ -724,12 +724,13 @@ export class HUD {
   _updateSpotter(engine, drone) {
     const station = engine.artillery.forTeam(drone.team);
     if (!station) return;
-    this._spotterEls ??= Object.fromEntries(['hud', 'state', 'range', 'splashes', 'view', 'boost'].map(id => [id, document.getElementById('spotter-' + id)]));
+    this._spotterEls ??= Object.fromEntries(['hud', 'state', 'range', 'splashes', 'view', 'boost', 'auto'].map(id => [id, document.getElementById('spotter-' + id)]));
     const el = this._spotterEls, solution = engine.artillery.solution(drone, station);
     el.hud.className = solution.state;
     el.state.textContent = ArtilleryBatteries.describe(solution, station);
     el.range.textContent = solution.point ? `RANGE ${Math.round(solution.range)} m · FLIGHT ${solution.flight.toFixed(1)} s` : 'AIM AT THE GROUND';
     el.view.textContent = drone.overhead ? 'Nose camera' : 'Overhead view';
+    el.auto.textContent = drone.autoAim ? 'Auto-aim on' : 'Auto-aim';
     el.boost.textContent = this.elFpvBoost.textContent;
     engine.camera.updateMatrixWorld();
     while (el.splashes.children.length < station.shots.length) {

@@ -312,7 +312,11 @@ export class Terrain {
   }
 
   _inTrench(x, z) {
-    return this.trenches.some(line => Math.abs(line.x - x) < 23 && Math.abs(line.z - z) < 8);
+    if (this.mapDef.inTrench?.(x, z)) return true;
+    return this.trenches.some(line => {
+      const u = (z - line.z) * line.facing;
+      return Math.abs(line.x - x) < 23 && u > -8 && u < (line.plan === 'armory' ? 20 : 8);
+    });
   }
 
   _inVehicleMobilityArea(x, z, extraClearance = 5.5) {
@@ -688,7 +692,7 @@ export class Terrain {
           // Explosive fuel barrel chain blast!
           this.craters.dig(center, 7.5);
           engine.effects.spawnExplosion(center, 7.5, 0xf97316);
-          engine.sound.playWorldExplosion(center, 0.42, 115);
+          engine.sound.playWorldExplosion(center, 7.6);
           // Hurt nearby soldiers & props
           for (const s of engine.soldiers) {
             if (!s.alive) continue;
@@ -702,7 +706,7 @@ export class Terrain {
           }
         } else if (ob.kind === 'hulk') {
           engine.effects.spawnExplosion(center, 6.2, 0xf97316);
-          engine.sound.playWorldExplosion(center, 0.36, 125);
+          engine.sound.playWorldExplosion(center, 6.2);
           this._removeHulk(ob);
         } else {
           engine.effects.spawnImpact(center, chipColor, ob.kind === 'rock' ? 16 : 12);
@@ -1026,7 +1030,7 @@ export class Terrain {
     const twoStep = step * 2;
     const heights = this._heights;
     const cover = new Float32Array(pos.count);
-    const lush = this.mapDef.underground ? 0 : { loam: 1, coral: .92, snow: .08, sand: .36 }[this.mapDef.groundStyle] ?? .6;
+    const lush = this.mapDef.underground ? 0 : { loam: 1, mud: .62, coral: .92, snow: .08, sand: .36 }[this.mapDef.groundStyle] ?? .6;
 
 
     // Pass 1: Pre-compute every terrain grid vertex height once!
@@ -1084,7 +1088,11 @@ export class Terrain {
       const steepness = 1 - normY;
       tmp.lerp(cSlope, THREE.MathUtils.smoothstep(steepness + patch * .025, .07, .26) * .88);
 
-      const wear = this._travelWear(x, z);
+      // Freshly turned, waterlogged soil: trenches and old shell holes.
+      const churn = this.mapDef.churn?.(x, z) ?? 0;
+      if (churn) tmp.lerp(cWetMud, churn * .82);
+
+      const wear = this._travelWear(x, z) * (1 - churn * .5);
       tmp.lerp(cPath, wear * (0.93 + patch * 0.05));
       tmp.multiplyScalar(1 - wear * 0.12);
 
@@ -1093,7 +1101,7 @@ export class Terrain {
 
       if (lush && steepness < .3 && (waterY === null || y > waterY + .55) &&
           baseDistance > 17 && !this._structureAt(x, z, 1.5) && !this._inAirfield(x, z) && !this._inTrench(x, z)) {
-        cover[i] = lush * (1 - THREE.MathUtils.smoothstep(steepness, .09, .24)) *
+        cover[i] = lush * (1 - Math.min(1, churn * 1.6)) * (1 - THREE.MathUtils.smoothstep(steepness, .09, .24)) *
           (1 - THREE.MathUtils.smoothstep(wear, .12, .5)) * THREE.MathUtils.clamp(.82 + mottle * .45 + patch * .3, 0, 1);
       }
 
@@ -1234,13 +1242,13 @@ export class Terrain {
 
     // Tall team beacon tower
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 18, 10), teamMat);
-    spire.position.set(center.x + 6, center.y + 10.6, center.z - facingDir * 14);
+    spire.position.set(center.x + 12, center.y + 8.6, center.z - facingDir * 29);
     this.group.add(spire);
     const beacon = new THREE.Mesh(
       new THREE.SphereGeometry(1.25, 12, 10),
       new THREE.MeshBasicMaterial({ color: glowHex })
     );
-    beacon.position.set(center.x + 6, center.y + 20.1, center.z - facingDir * 14);
+    beacon.position.set(center.x + 12, center.y + 18.1, center.z - facingDir * 29);
     this.group.add(beacon);
   }
 
@@ -1316,7 +1324,7 @@ export class Terrain {
     const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x5c3c1e, roughness: 0.86 });
     const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
     const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc55732, map: getMilitaryMetalTextures().map, roughness: 0.66, metalness: 0.20 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: this.mapDef.propStyle === 'flanders' ? 0x6d6156 : 0xbca080, map: getBarkTexture(), roughness: 0.94 });
     const needles = { spray: 'needle', snow: snowy ? 1 : 0 };
     const leafMat = foliageMaterial(pal.leaf);
     const leafAltMat = foliageMaterial(pal.leafAlt || pal.leaf);
@@ -1543,7 +1551,8 @@ export class Terrain {
     // 2. Dense battlefield scatter of durable concrete barriers, sandbag walls, boulders, hedgehogs, crates & trees!
     const density = this.mapDef.scale ?? 1;
     const propCount = Math.round((autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235) * density ** 2);
-    this._buildFightCover(sandbagMat, crateTrimMat, concreteMat);
+    const ww1 = this.mapDef.propStyle === 'flanders';
+    this._buildFightCover(sandbagMat, crateTrimMat, ww1 ? sandbagMat : concreteMat);
     // Extra trees gather in groves, leaving clear fields of fire between them.
     const groves = Math.round((this.mapDef.groves ?? 0) * density ** 2);
     for (let i = 0; i < propCount + groves; i++) {
@@ -1572,7 +1581,7 @@ export class Terrain {
       prop.position.set(x, y, z);
 
       // Abundant heavy cover boulders (~1 in 6)
-      if (!grove && i % (autumnLeaves ? 21 : 6) === 0) {
+      if (!ww1 && !grove && i % (autumnLeaves ? 21 : 6) === 0) {
         const rs = 2.0 + rand() * 1.45;
         const boulder = new THREE.Mesh(boulderGeo(), rockMat);
         boulder.scale.set(rs * 1.28, rs * 0.82, rs * 1.05);
@@ -1587,7 +1596,7 @@ export class Terrain {
       }
 
       // Reinforced Concrete Jersey Barricades — never drop random walls on vehicle mobility areas!
-      if (!autumnLeaves && !inBroadMobilityCorridor && i % 7 === 1) {
+      if (!ww1 && !autumnLeaves && !inBroadMobilityCorridor && i % 7 === 1) {
         buildConcreteBarricade(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);
@@ -1607,7 +1616,7 @@ export class Terrain {
       }
 
       // Heavy Steel Anti-Tank Czech Hedgehogs — never drop random walls on vehicle mobility areas!
-      if (!autumnLeaves && !inBroadMobilityCorridor && i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
+      if (!ww1 && !autumnLeaves && !inBroadMobilityCorridor && i % (this.mapDef.ww2Beach ? 5 : 11) === 3) {
         buildHedgehog(prop);
         prop.rotation.y = rand() * Math.PI;
         this.group.add(prop);
@@ -1634,7 +1643,21 @@ export class Terrain {
 
       const wet = this.mapDef.waterLevel !== null && y < this.mapDef.waterLevel + 4;
       const tree = (radius, height, hp) => this.obstacles.push({ x, z, radius: radius * scale, height: height * scale, baseY: y, kind: 'tree', hp, maxHp: hp, mesh: prop, alive: true });
-      if (palms) {
+      if (ww1) {
+        // Whatever stood here is a splintered trunk now.
+        if (!headless) {
+          const mesh = new THREE.Mesh(treeShape(`shattered ${i % 4}`, () => combine([
+            limb([[0, -.6, 0], [.12, 1.6, .05], [.3 - i % 4 * .2, 3.6 + i % 3, .1]], .34, .17, 8, 7),
+            ...[0, 1, 2].map(n => limb([[.2 - i % 4 * .1, 3 + i % 3, .1], [(n - 1) * .16 + .1, 4 + i % 3, n * .1], [(n - 1) * .3, 4.6 + i % 3 + n * .35, n * .14]], .1, .015, 4, 5)),
+            ...(i % 4 < 3 ? [limb([[.1, 2.2, 0], [.8, 2.8, .3], [1.5, 2.7 + i % 2, .5]], .12, .03, 5, 5)] : []),
+          ].map(g => new THREE.Mesh(g, trunkMat)), trunkMat).geometry), trunkMat);
+          mesh.scale.setScalar(scale);
+          mesh.castShadow = mesh.receiveShadow = true;
+          prop.add(mesh);
+        }
+        prop.rotation.set(Math.sin(i) * .09, i * 2.4, Math.cos(i * 1.7) * .12);
+        tree(.55, 4.6, 260);
+      } else if (palms) {
         const lean = rand() * Math.PI * 2;
         plant(prop, i % 5 === 0 ? 'jungle' : 'palm', i, scale, i % 2 ? leafMat : leafAltMat);
         prop.rotation.y = lean;
@@ -1885,7 +1908,7 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
 
   // Flowers, fallen leaves or shells: small flat petals in one draw call.
   _buildLitter(rand, dummy, waterY) {
-    const { colors, count, upright = 0, near = 60 } = this.mapDef.litter ?? {};
+    const { colors, count, upright = 0, near = 60, size = 1 } = this.mapDef.litter ?? {};
     if (!colors) return;
     const petals = 5, position = [0, .02, 0], index = [];
     for (let i = 0; i < petals * 2; i++) {
@@ -1908,7 +1931,7 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
       if (waterY !== null && (y < waterY + .3 || y > waterY + near)) continue;
       dummy.position.set(x, y + .03 + upright * (.6 + rand() * .5), z);
       dummy.rotation.set((rand() - .5) * .8, rand() * 6.28, (rand() - .5) * .8);
-      dummy.scale.setScalar(.07 + rand() * .07);
+      dummy.scale.setScalar((.07 + rand() * .07) * size);
       dummy.updateMatrix();
       mesh.setMatrixAt(placed, dummy.matrix);
       mesh.setColorAt(placed++, tints[Math.floor(rand() * tints.length)]);

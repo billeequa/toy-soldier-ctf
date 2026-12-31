@@ -32,6 +32,7 @@ const SHAPES = {
       + noise2D(x / 48, z / 48) * 9;
   },
   hills(x, z, out) { return (noise2D(x / 210, z / 210 + 6) * 74 + noise2D(x / 70, z / 70) * 20 + noise2D(x / 11, z / 11) * 6) * smooth(out, 0, .55); },
+  plain(x, z, out) { return (noise2D(x / 260, z / 260 + 3) * 15 + noise2D(x / 40, z / 40) * 4) * smooth(out, .05, .8); },
   isles(x, z, out) {
     const island = smooth(noise2D(x / 210 + 3.3, z / 210 + 8.2), .62, .86);
     return -14 + (island * 118 + island * noise2D(x / 24, z / 24) * 26) * smooth(out, .4, .75);

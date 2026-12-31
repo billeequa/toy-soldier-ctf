@@ -737,7 +737,9 @@ export class GameEngine extends MatchSimulation {
     }
     this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 
-    this.sound.ambience.update(this.terrain, this.camera.position, this.running && !this.paused && !this.matchEnded);
+    const playing = this.running && !this.paused && !this.matchEnded;
+    this.sound.ambience.update(this.terrain, this.camera.position, playing);
+    this.sound.vehicles.update(dt, this, playing);
 
     if (!this.running) {
       this._previewAngle += dt * 0.1;

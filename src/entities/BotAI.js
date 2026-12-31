@@ -216,7 +216,7 @@ export class BotAI {
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
     const squadTarget = ordered ? squad.getTarget(this) : null;
 
-    if (!squadTarget && hasEnemy && !s.carryingFlag && !s.isSwimming) {
+    if (!squadTarget && hasEnemy && !s.carryingFlag && !s.isSwimming && !(engine.mode?.isRunner?.(s) && s.hp > s.maxHp * .4)) {
       if (this.cover && (!this.cover.obstacle?.alive || this.cover.enemy !== this.targetEnemy || enemyDist > 85 || enemyDist < 9)) {
         this.cover = null;
       }
@@ -235,9 +235,11 @@ export class BotAI {
 
     const enemyInWater = Boolean(hasEnemy && (this.targetEnemy.isSwimming || (engine.terrain.getWaterLevel() !== null && this.targetEnemy.position.y < engine.terrain.getWaterLevel() + 0.35)));
     const fightingArmor = Boolean(hasEnemy && this.targetEnemy.vehicle?.type === 'tank');
-    const engageRange = fightingArmor ? 85 : enemyInWater ? 75 : this.tactic === 'marksman' ? 68 : 50;
+    // Flag runners keep going and shoot on the move unless someone is right on them.
+    const running = !squadTarget && engine.mode?.isRunner?.(s);
+    const engageRange = running ? (s.position.distanceTo(this.objectivePos) < 75 ? 0 : 18) : fightingArmor ? 85 : enemyInWater ? 75 : this.tactic === 'marksman' ? 68 : 50;
     const engagingEnemy = !squadTarget && hasEnemy && enemyDist < engageRange && !s.carryingFlag;
-    const searching = !hasEnemy && this.pursuitTime > 0 && !s.carryingFlag;
+    const searching = !running && !hasEnemy && this.pursuitTime > 0 && !s.carryingFlag;
     const rawTarget = squadTarget ?? (engagingEnemy ? this.targetEnemy.position :
       searching ? this.lastSeenPosition : this.objectivePos);
     const moveTarget = (!squadTarget && !enemyInWater && !s.carryingFlag)
@@ -298,7 +300,7 @@ export class BotAI {
     if (this.targetEnemy && this.targetEnemy.alive) {
       const dist = heli.position.distanceTo(this.targetEnemy.position);
       if (dist < 145 && heli.altitudeAGL > 10) {
-        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, 1.3);
+        const aimPos = this.targetEnemy.position.clone().addScaledVector(this.aimNoise, Math.max(1.3, dist * .03));
         aimPos.y += 1.0;
         if (Math.random() < 0.72) {
           heli.fireMinigun(dt, engine, aimPos);
@@ -318,6 +320,10 @@ export class BotAI {
   _updateInAATruck(dt, engine) {
     const s = this.soldier;
     const aa = s.vehicle;
+    if (aa.drownTime > 1.6) {
+      this._leaveVehicle(aa, engine);
+      return;
+    }
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Find any airborne enemy-occupied helicopter with direct LOS!
@@ -475,7 +481,7 @@ export class BotAI {
       // Helmsman fires the Bow Twin .50-Cal Gun at air threats AND shore targets!
       const aimPos = this._pickGunboatTarget(boat, engine, 155);
       if (aimPos) {
-        aimPos.addScaledVector(this.aimNoise, 0.85);
+        aimPos.addScaledVector(this.aimNoise, Math.max(.85, boat.position.distanceTo(aimPos) * .024));
         const to = aimPos.clone().sub(boat.position);
         s.yaw = Math.atan2(to.x, to.z);
         s.pitch = Math.atan2(to.y, Math.max(1, Math.hypot(to.x, to.z)));
@@ -488,7 +494,7 @@ export class BotAI {
       // Aft 360° Turret Gunner actively defends against helicopters, drones, boats & shore infantry!
       const aimPos = this._pickGunboatTarget(boat, engine, 175);
       if (aimPos) {
-        aimPos.addScaledVector(this.aimNoise, 0.8);
+        aimPos.addScaledVector(this.aimNoise, Math.max(.8, boat.position.distanceTo(aimPos) * .024));
         const to = aimPos.clone().sub(s.position);
         s.yaw = this._lerpAngle(s.yaw, Math.atan2(to.x, to.z), Math.min(1, dt * 8));
         s.pitch = Math.atan2(to.y, Math.max(1, Math.hypot(to.x, to.z)));
@@ -503,6 +509,10 @@ export class BotAI {
   _updateInJeep(dt, engine) {
     const s = this.soldier;
     const jeep = s.vehicle;
+    if (jeep.drownTime > 1.6) {
+      this._leaveVehicle(jeep, engine);
+      return;
+    }
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     if (s.seatIndex === 0) {
@@ -541,6 +551,10 @@ export class BotAI {
   _updateInTank(dt, engine) {
     const s = this.soldier;
     const tank = s.vehicle;
+    if (tank.drownTime > 1.6) {
+      this._leaveVehicle(tank, engine);
+      return;
+    }
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Pick the nearest visible armor and fight from a firing position.
@@ -599,7 +613,7 @@ export class BotAI {
         const pz = tank.position.z + Math.cos(look) * probeDist;
         const floor = engine.terrain.getHeight(px, pz);
         const probe = new THREE.Vector3(px, floor + 0.9, pz);
-        if (engine.terrain.craters.blocksTank(tank.position, px, pz) || floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.65) || vehicleBlocked(px, pz)) continue;
+        if (floor < water - 0.6 || engine.terrain.findHitObstacle(probe, 1.65) || vehicleBlocked(px, pz)) continue;
         const delta = Math.atan2(Math.sin(look - tank.yaw), Math.cos(look - tank.yaw));
         steer = THREE.MathUtils.clamp(delta * 2.1, -1, 1);
         throttle = Math.abs(delta) < 1.15 ? Math.min(1.0, Math.max(0.55, distance / 12)) : 0.2;
@@ -612,15 +626,11 @@ export class BotAI {
         steer = sgn;
       }
     }
-    const probe = Math.sign(throttle || tank.speed) * (3.6 + Math.abs(tank.speed) * .25);
-    const avoid = engine.terrain.craters.blocksTank(tank.position, tank.position.x + Math.sin(tank.yaw) * probe,
-      tank.position.z + Math.cos(tank.yaw) * probe);
-    if (avoid && !steer) steer = side;
     if ((hold && !throttle) || distance <= 12) {
       this._driveRecovery = null;
       tank.setDriveInput(0, steer, true);
     } else {
-      this._driveWithRecovery(tank, dt, throttle, steer, avoid);
+      this._driveWithRecovery(tank, dt, throttle, steer);
     }
 
     const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
@@ -640,16 +650,23 @@ export class BotAI {
     const angle = Math.atan2(Math.sin(turn), Math.cos(turn));
     if (Math.abs(angle) > 0.16 || range > 165 || range < 2) return;
 
-    const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 14) && Math.random() < dt * 6.0;
-    const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && Math.random() < dt * 11;
+    // Crews have to spot, lay and range a man on foot; armour is a bigger mark.
+    const soft = !enemy.vehicle;
+    if (this._laidOn !== enemy) { this._laidOn = enemy; this._layTime = 0; }
+    this._layTime += dt;
+    if (soft && this._layTime < .7 + range / 85) return;
+    const shootShell = tank.cannonCooldown <= 0 && (enemy.vehicle || range >= 14) && Math.random() < dt * (soft ? 1.4 : 6);
+    const burst = !soft || (this._layTime + this.soldier.id * .37) % 2.6 < 1.05;
+    const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && range < 130 && burst && Math.random() < dt * 11;
     if (!shootShell && !shootMG) return;
     const origin = tank.getCenter();
     origin.y += 0.9;
     const shot = point.clone().sub(origin);
     const length = shot.length();
     if (engine.terrain.traceCover(origin, shot.divideScalar(length), length, { nearStep: 0.5, step: 2 })) return;
-    if (shootShell) tank.fireCannon(engine, point);
-    if (shootMG) tank.fireMachineGun(engine, point.addScaledVector(this.aimNoise, 0.36));
+    const stray = soft ? Math.max(.35, range * .022 / (1 + this._layTime * .16)) : .36;
+    if (shootShell) tank.fireCannon(engine, soft ? point.clone().addScaledVector(this.aimNoise, stray * 2.2) : point);
+    if (shootMG) tank.fireMachineGun(engine, point.addScaledVector(this.aimNoise, stray));
   }
 
   _driveWithRecovery(vehicle, dt, throttle, steer, blocked = false) {
@@ -721,7 +738,7 @@ export class BotAI {
     };
 
     for (const v of engine.vehicles) {
-      if (!v.alive || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
+      if (!v.alive || v.stalled || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
 
       if (v.type === 'tank' && v.occupants[0]?.team === s.team && v.hasOpenRearSeat() &&
           Math.abs(v.speed) < 5 && s.position.distanceTo(v.position) < 10 && !this.targetEnemy?.alive) {

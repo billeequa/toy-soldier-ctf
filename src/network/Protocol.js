@@ -2,7 +2,8 @@
 // v3 synchronizes the shoulder launcher, lock state and missile inventory.
 // v5 adds sprint toggle state and independently destructible wall panels.
 // v7 adds artillery stations and spotter drones.
-export const PROTOCOL_VERSION = 7;
+// v8 adds flooding vehicles, auto-aim and the Flanders map.
+export const PROTOCOL_VERSION = 8;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

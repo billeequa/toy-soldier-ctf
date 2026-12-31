@@ -389,7 +389,7 @@ export class DroneManager {
 
       engine.terrain.craters.dig(drone.position, blastRadius);
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
-      engine.sound.playWorldExplosion(drone.position, isDelta ? 0.78 : 0.55, 195);
+      engine.sound.playWorldExplosion(drone.position, blastRadius);
       if (engine.player) {
         const dist = drone.position.distanceTo(engine.player.position);
         if (dist < 32) engine.cameraRig.addShake((isDelta ? 0.85 : 0.65) * (1 - dist / 32));
@@ -426,7 +426,7 @@ export class DroneManager {
       }
     } else {
       engine.effects.spawnExplosion(drone.position, 4.2, 0xfacc15);
-      engine.sound.playWorldExplosion(drone.position, 0.32, 165);
+      engine.sound.playWorldExplosion(drone.position, 4.2);
       if (killer && killer.team !== drone.team) {
         const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
         const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';
@@ -443,8 +443,8 @@ export class DroneManager {
     this.deltaCooldown.blue = Math.max(0, this.deltaCooldown.blue - dt);
     this.deltaCooldown.red = Math.max(0, this.deltaCooldown.red - dt);
     if (engine.terrain?.airfields) {
-      engine.terrain.airfields.blue?.updateDronePrep?.(dt, this.deltaCooldown.blue, 45);
-      engine.terrain.airfields.red?.updateDronePrep?.(dt, this.deltaCooldown.red, 45);
+      engine.terrain.airfields.blue?.updateDronePrep?.(dt, this.deltaCooldown.blue, 45, engine.camera?.position);
+      engine.terrain.airfields.red?.updateDronePrep?.(dt, this.deltaCooldown.red, 45, engine.camera?.position);
     }
 
     const { terrain, soldiers, vehicles } = engine;
@@ -491,6 +491,7 @@ export class DroneManager {
         const dx = (d.lookX || 0) * blend, dy = (d.lookY || 0) * blend;
         d.lookX = (d.lookX || 0) - dx;
         d.lookY = (d.lookY || 0) - dy;
+        if (d.autoAim && Math.hypot(d.lookX, d.lookY) > .03) d.autoAim = false;
         d.yaw += dx;
         // Overhead, the mouse tips the camera while the airframe stays level.
         if (d.overhead) {
@@ -559,11 +560,6 @@ export class DroneManager {
 
       const groundY = terrain.getHeight(d.position.x, d.position.z) + 0.35;
       d.altitudeAGL = Math.max(0, d.position.y - groundY);
-
-      if (engine.player) {
-        if (isPlayerView) engine.sound.playDroneBuzz(d.kind === 'delta_kamikaze' ? 0.12 : 0.08);
-        else engine.sound.playWorldDrone(d.position, d.kind === 'delta_kamikaze' ? 0.28 : 0.18);
-      }
 
       // Drone inbound warning only fires 1.5s after an alive teammate has direct LOS to the enemy drone!
       if (engine.player && d.team !== engine.player.team && !d.alertShown) {
@@ -653,8 +649,8 @@ export class DroneManager {
     }
   }
 
-  // Climb over the fight, then hold the camera on the thickest group of enemies
-  // that has no friendlies inside the blast.
+  // Fly to where the enemy will be thickest when a shell can land, and keep the
+  // camera on that ground. The battery works the target out; see bestTarget().
   _steerSpotter(d, dt, engine) {
     const battery = engine.artillery, station = battery.forTeam(d.team);
     if (!station || d.shellsLeft <= 0 && station.shots.length === 0) {
@@ -664,34 +660,20 @@ export class DroneManager {
     d.overhead = true;
     d.targetScanTimer = (d.targetScanTimer ?? 0) - dt;
     if (d.targetScanTimer <= 0) {
-      d.targetScanTimer = .6;
-      const people = engine.soldiers.filter(s => s.alive && !s.parachuting);
-      let best = null, value = 0;
-      for (const enemy of people) {
-        if (enemy.team === d.team || station.position.distanceTo(enemy.position) < 310) continue;
-        let score = 1;
-        for (const other of people) {
-          if (other === enemy) continue;
-          const gap = other.position.distanceTo(enemy.position);
-          if (other.team === d.team ? gap < 30 : gap < 13) score += other.team === d.team ? -9 : 1;
-        }
-        score -= Math.hypot(enemy.position.x - d.position.x, enemy.position.z - d.position.z) * .004;
-        if (score > value) { value = score; best = enemy; }
-      }
-      d.botTarget = best;
+      d.targetScanTimer = .5;
+      d.aimPoint = battery.bestTarget(d.team);
     }
-    const lift = 62 - d.altitudeAGL;
+    const lift = 66 - d.altitudeAGL;
     d.inputLift = THREE.MathUtils.clamp(lift / 12, -1, 1);
-    const aim = d.botTarget?.alive ? d.botTarget.position : null;
-    const goal = aim ?? engine.mode?.points?.[1] ?? { x: 0, z: 0 };
-    const dx = goal.x - d.position.x, dz = goal.z - d.position.z, flat = Math.hypot(dx, dz);
-    const turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - d.yaw), Math.cos(Math.atan2(dx, dz) - d.yaw));
-    if (flat > 3) d.yaw += turn * Math.min(1, dt * 2.4);
     d.pitch = 0;
-    d.inputForward = flat > 26 ? .85 : 0;
-    if (!aim) { d.gimbal = -1.2; return; }
-    d.gimbal = -Math.atan2(d.position.y - aim.y - 1, Math.max(.1, flat));
-    if (flat < 70 && Math.abs(turn) < .12 && station.cooldown <= 0 && engine.terrain.hasLineOfSight(d.position, d.botTarget.getEyeWorldPosition()) && battery.fire(d)) d.shellsLeft--;
+    const aim = d.aimPoint, goal = aim ?? engine.mode?.points?.[1] ?? { x: 0, z: 0 };
+    const flat = Math.hypot(goal.x - d.position.x, goal.z - d.position.z);
+    const off = battery.aimCamera(d, { x: goal.x, y: goal.y ?? engine.terrain.getHeight(goal.x, goal.z), z: goal.z }, dt);
+    d.inputForward = flat > 40 ? .85 : 0;
+    if (!aim || flat > 130 || off > .05 || station.cooldown > 0) return;
+    // Trees and roofs can hide the ground: only fire if the ray gets there.
+    const { point } = battery.solution(d, station);
+    if (point && Math.hypot(point.x - aim.x, point.z - aim.z) < 8 && battery.fire(d)) d.shellsLeft--;
   }
 
   _steerBotDrone(d, dt, engine) {

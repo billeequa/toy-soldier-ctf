@@ -1,5 +1,7 @@
 const profiles = {
   loam: { wind: 620, water: 530, rate: 0.30, level: 0.15, calls: [1110, 1430, 1230] },
+  // A lark or two, and the guns never quite stopping somewhere beyond the horizon.
+  mud: { wind: 470, water: 470, rate: 0.27, level: 0.19, calls: [2210, 2480], guns: true },
   snow: { wind: 410, water: 310, rate: 0.39, level: 0.21, calls: [] },
   sand: { wind: 1250, water: 420, rate: 0.47, level: 0.17, calls: [1880, 1940] },
   coral: { wind: 770, water: 860, rate: 0.68, level: 0.15, calls: [740, 880, 711] },
@@ -75,6 +77,11 @@ export class Ambience {
     active.wind.frequency.setTargetAtTime(indoor ? 275 : profile.wind * (.78 + swell * .40), now, .16);
     active.washGain.gain.setTargetAtTime((indoor ? .11 : .46) * proximity * swell, now, .25);
     active.output.gain.setTargetAtTime(profile.level * (indoor ? .42 : inMatch ? 1 : .12), now, .22);
+
+    if (profile.guns && inMatch && !indoor && now > (this.nextGun ?? 0) && this.sound.activeContext) {
+      this.nextGun = now + (Math.random() < .55 ? .25 + Math.random() * .7 : 4 + Math.random() * 9);
+      this.sound._playSample(this.sound._pick('blast_far', 3), { gain: .07 + Math.random() * .08, rate: .62 + Math.random() * .2, pan: (Math.random() - .5) * 1.6, reverb: 0 });
+    }
 
     if (now < this.nextCall || indoor || !inMatch || !profile.calls.length || !this.sound.activeContext) return;
     this.nextCall = now + 7 + Math.random() * 8;

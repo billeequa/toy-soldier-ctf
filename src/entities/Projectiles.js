@@ -744,13 +744,14 @@ export class ProjectileManager {
       }
     }
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
-    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' || e.shape === 'howitzer' ? 'shell' : '');
-    engine.sound.playWorldExplosion(e.pos, 0.85, e.shape === 'howitzer' ? 420 : 220);
+    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' || e.shape === 'howitzer' ? e.shape : '');
+    engine.sound.playWorldExplosion(e.pos, e.blastRadius);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
-      if (dist < 42) {
-        engine.cameraRig.addShake(0.85 * (1 - dist / 42));
+      const felt = e.shape === 'howitzer' ? 95 : 42;
+      if (dist < felt) {
+        engine.cameraRig.addShake((e.shape === 'howitzer' ? 1.15 : .85) * (1 - dist / felt) ** (e.shape === 'howitzer' ? 1.6 : 1));
       }
     }
 
@@ -776,7 +777,8 @@ export class ProjectileManager {
         if (frag && engine.terrain.traceCover(e.pos, center.clone().sub(e.pos).normalize(), dist)) continue;
         const falloff = frag ? 1 - THREE.MathUtils.smoothstep(dist, 1.25, e.blastRadius)
           : 1 - (dist / e.blastRadius) * 0.72;
-        const dmg = e.damage * blastDamageFactor(falloff) * (isSelf ? 0.35 : 1.0);
+        // A big shell kills outright close in, and mostly wounds at the rim.
+        const dmg = e.damage * (e.shape === 'howitzer' ? 1 - .82 * Math.min(1, dist / e.blastRadius) ** .8 : blastDamageFactor(falloff)) * (isSelf ? 0.35 : 1.0);
         const kb = center.sub(e.pos).normalize().multiplyScalar(12 * falloff);
         kb.y = Math.max(kb.y, 7 * falloff);
         s.takeDamage(dmg, e.owner, e.weaponName, kb, engine);

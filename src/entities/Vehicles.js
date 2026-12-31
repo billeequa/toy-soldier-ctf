@@ -12,6 +12,8 @@ const barColors = [0x101827, 0x54d788, 0x5cbaff, 0xff7849].map(color =>
   new THREE.MeshBasicMaterial({ color, toneMapped: false }));
 
 const UP = new THREE.Vector3(0, 1, 0);
+// Seconds a flooded ground vehicle lasts, with a crew and once they have left it.
+export const FLOOD_LIMIT = 10, ABANDONED_FLOOD_LIMIT = 2.5;
 
 export function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
@@ -50,6 +52,8 @@ export class BaseVehicle {
     this.mesh.position.copy(this.position);
     this.mesh.rotation.y = this.yaw;
     this.scene.add(this.mesh);
+    this.drownTime = 0;
+    this.emptyFlood = 0;
     this._ramCooldowns = new Map();
     this._teamColorBindings = [];
   }
@@ -318,6 +322,47 @@ export class BaseVehicle {
     this._wreck(engine, attacker, crewTeam);
   }
 
+  /**
+   * Water over the engine deck. The crew has FLOOD_LIMIT seconds to get out,
+   * then it goes down with them. Empty vehicles are lost almost at once, so a
+   * drowned tank never holds a place in the motor pool.
+   */
+  _updateFlooding(dt, engine, submerged) {
+    if (!submerged) {
+      this.drownTime = Math.max(0, this.drownTime - dt * 2);
+      return false;
+    }
+    const before = this.drownTime, crewed = this.occupants.some(Boolean);
+    this.drownTime += dt;
+    if (this.drownTime >= FLOOD_LIMIT || !crewed && (this.emptyFlood = (this.emptyFlood ?? 0) + dt) >= ABANDONED_FLOOD_LIMIT) {
+      this.sink(engine);
+      return true;
+    }
+    if (crewed) {
+      this.emptyFlood = 0;
+      const left = Math.ceil(FLOOD_LIMIT - this.drownTime);
+      if (this.drownTime > .7 && left !== Math.ceil(FLOOD_LIMIT - before) && this.occupants.some(o => o?.isPlayer))
+        engine.hud.showBanner(`ENGINE FLOODED · [E] GET OUT · ${left}s`, 1.2);
+    }
+    return false;
+  }
+
+  /** Lost to the water: no fireball, but nobody still aboard gets out. */
+  sink(engine) {
+    this.alive = false;
+    this.hp = this.armor = this.drownTime = this.emptyFlood = 0;
+    for (const occupant of [...this.occupants]) {
+      if (!occupant) continue;
+      this.removeOccupant(occupant, engine);
+      occupant.takeDamage(occupant.hp + occupant.shield + 100, null, 'Drowned', null, engine);
+    }
+    const surface = engine.terrain.getWaterLevel() ?? this.position.y;
+    engine.effects.spawnSurfaceEffect({ x: this.position.x, y: surface, z: this.position.z }, 'water');
+    engine.sound.playWorldImpact('water', this.position, .9, 90);
+    engine.terrain.spawnVehicleHulk(this, engine);
+    this.mesh.visible = false;
+  }
+
   _wreck(engine, attacker, team) {
     this.mesh.visible = false;
     const center = this.getCenter();
@@ -329,7 +374,7 @@ export class BaseVehicle {
     if (dive) engine.terrain.damageObstaclesInRadius(center, radius, 440, engine, attacker);
     engine.terrain.craters.dig(this.position, radius);
     engine.effects.spawnExplosion(center, radius, 0xff6b1a, this.type);
-    engine.sound.playWorldExplosion(this.position, .8, 200);
+    engine.sound.playWorldExplosion(center, Math.max(radius, tank ? 11 : radius));
     if (tank || heli) {
       for (const s of engine.soldiers) {
         if (!s.alive || (!dive && s.team === team) || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
@@ -352,6 +397,7 @@ export class BaseVehicle {
 
   respawn(terrain) {
     this.alive = true;
+    this.drownTime = this.emptyFlood = 0;
     this.hp = this.maxHp;
     this.armor = this.maxArmor;
     this.position.copy(this.spawnPos);
@@ -625,14 +671,12 @@ export class PickupVehicle extends BaseVehicle {
       this.floodTimer += dt;
       if (!this.stalled && (this.floodTimer >= 0.65 || curDepth >= this.maxWaterDepth + 0.35)) {
         this.stalled = true;
-        if (this.occupants[0]?.isPlayer) {
-          engine.hud.showBanner('ENGINE STALLED IN DEEP WATER · VEHICLE FLOATING · [E] EXIT', 3.0);
-        }
       }
     } else if (curDepth < this.maxWaterDepth * 0.75) {
       this.floodTimer = Math.max(0, this.floodTimer - dt * 1.4);
       if (this.floodTimer <= 0) this.stalled = false;
     }
+    if (this._updateFlooding(dt, engine, this.stalled && curDepth >= this.maxWaterDepth)) return;
 
     const inWater = curDepth > 0.14;
     const waterMult = inWater ? Math.max(0.16, 1 - (curDepth / this.maxWaterDepth) * 0.86) : 1;
@@ -1882,7 +1926,7 @@ export class HelicopterVehicle extends BaseVehicle {
         this.crashAttacker = null;
         return;
       }
-      engine.sound.playWorldExplosion(this.position, .72, 180);
+      engine.sound.playWorldExplosion(this.position, 9);
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
     }
     this._rearm(dt, terrain, newGround);

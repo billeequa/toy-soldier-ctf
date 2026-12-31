@@ -5,6 +5,7 @@ export const WEATHER_OPTIONS = Object.freeze(['dynamic', 'clear', 'storm', 'extr
 
 const WEATHER_KIND_BY_GROUND = {
   loam: 'rain',
+  mud: 'rain',
   coral: 'rain',
   snow: 'snow',
   sand: 'sand',

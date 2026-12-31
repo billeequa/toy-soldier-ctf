@@ -243,9 +243,11 @@ export class MatchSimulation {
 
   respawnSoldier(soldier) {
     if (soldier.eliminated) return;
-    const base = soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase;
+    // Bots can come back at a forward post, as players do from the map.
+    const post = soldier.isPlayer ? null : this.mode?.getForwardSpawn?.(soldier);
+    const base = post ?? (soldier.team === 'blue' ? this.terrain.blueBase : this.terrain.redBase);
     const direction = soldier.team === 'blue' ? 1 : -1;
-    const spawn = base.clone();
+    const spawn = new THREE.Vector3(base.x, base.y ?? this.terrain.getStandingHeight(base.x, base.z), base.z);
     let placedInArmory = false;
 
     // Spawn players directly inside their subterranean Field Armory store bunker!
@@ -270,9 +272,9 @@ export class MatchSimulation {
       for (let slot = 0; slot < totalSlots; slot++) {
         const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % totalSlots;
         const x = base.x + (index % 7 - 3) * 4.4;
-        const z = base.z + direction * (Math.floor(index / 7) * 3.8 - 12);
+        const z = base.z + direction * (Math.floor(index / 7) * 3.8 - 6.5);
         const y = this.terrain.getStandingHeight(x, z);
-        if (!this.terrain.navigation.isClear(x, z, y)) continue;
+        if (!this.terrain.navigation.isClear(x, z, y) || (post && y < (this.terrain.getWaterLevel() ?? -Infinity) + .3)) continue;
         const clearance = Math.min(
           ...this.soldiers.filter((other) => other.alive && other !== soldier)
             .map((other) => Math.hypot(x - other.position.x, z - other.position.z)),
@@ -318,7 +320,7 @@ export class MatchSimulation {
   _spawnYaw(soldier, spawn, inArmory) {
     const forward = soldier.team === 'blue' ? 0 : Math.PI;
     if (!soldier.isPlayer) return forward;
-    if (inArmory) return forward + Math.PI / 2;
+    if (inArmory) return forward; // The front door opens onto the ramp and the field.
     const goals = (this.mode?.points ?? []).filter(p => p.owner !== soldier.team && Math.hypot(p.x - spawn.x, p.z - spawn.z) > 12);
     if (!goals.length) return forward;
     const goal = goals.reduce((a, b) => Math.hypot(a.x - spawn.x, a.z - spawn.z) <= Math.hypot(b.x - spawn.x, b.z - spawn.z) ? a : b);
@@ -736,6 +738,7 @@ export class MatchSimulation {
       if (dr.kind === 'spotter') {
         if (this.input.wasPressed('KeyV')) {
           dr.overhead = !dr.overhead;
+          dr.autoAim = false;
           dr.gimbal = -Math.PI / 2;
           dr.lookX = dr.lookY = 0;
           // Coming back to the nose camera, look at the ground ahead.
@@ -743,6 +746,7 @@ export class MatchSimulation {
         }
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) this.artillery.fire(dr);
         if (this.input.wasPressed('KeyR')) this.artillery.retarget(dr);
+        if (this.input.wasPressed('KeyT')) this.artillery.toggleAutoAim(dr);
         if (this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ')) this.artillery.recall(dr);
         return;
       }

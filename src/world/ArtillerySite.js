@@ -66,13 +66,14 @@ function howitzer() {
 
   return { root, barrel, tube, dispose() {
     root.removeFromParent();
-    root.traverse(node => node.geometry?.dispose());
+    // Crew geometry is shared between guns and kept.
+    root.traverse(node => { if (node.material === materials.paint || node.material === materials.metal) node.geometry.dispose(); });
     materials.paint.dispose();
     materials.metal.dispose();
   } };
 }
 
-const bags = (length, rows) => k => {
+export const bags = (length, rows) => k => {
   for (let row = 0; row < rows; row++) for (let i = 0; i < length / .62; i++) {
     const x = (i - (length / .62 - 1) / 2) * .62 + (row % 2) * .2;
     const bag = k.ball([0x9c8c66, 0x8d7f5c, 0xa79770][(i * 7 + row * 3) % 3], x, .17 + row * .27, (i * 5 % 3 - 1) * .03, .36, .5);

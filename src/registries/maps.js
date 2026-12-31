@@ -1,4 +1,5 @@
 import { glacierOutpost } from '../world/GlacierOutpost.js';
+import { flandersField } from '../world/FlandersField.js';
 import { saltMine } from '../world/SaltMine.js';
 import { LANDMARKS } from '../world/Landmarks.js';
 import { BATTLEFIELDS } from '../world/Battlefields.js';
@@ -473,6 +474,7 @@ function expandMap(map, scale) {
     fogNear: map.fogNear * scale, fogFar: map.fogFar * scale,
     riverCenterX: z => map.riverCenterX(z / scale) * scale,
     getHeight: (x, z) => map.getHeight(x / scale, z / scale),
+    ...(map.inTrench && { inTrench: (x, z) => map.inTrench(x / scale, z / scale), churn: (x, z) => map.churn(x / scale, z / scale) }),
     battlefield: {
       ...design,
       landmark: [landmark.name, ...point(landmark.site), 'gallery'],
@@ -484,7 +486,7 @@ function expandMap(map, scale) {
   };
 }
 
-export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine, glacier_outpost: glacierOutpost }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
+export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine, glacier_outpost: glacierOutpost, flanders_field: flandersField }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;
