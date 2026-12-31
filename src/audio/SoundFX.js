@@ -60,6 +60,7 @@ export class SoundFX {
     this._lastTreadTime = 0;
     this._lastRwrTime = 0;
     this._lastDroneBuzzTime = 0;
+    this._droneVoices = new Map();
   }
 
   setVolume(v) {
@@ -401,8 +402,9 @@ export class SoundFX {
     this._spatial(point, range, (falloff, pan) => this.playSurfaceImpact(surface, volume * falloff, pan));
   }
 
-  playWorldDrone(point, volume) {
-    this._spatial(point, 48, (falloff, pan) => this.playDroneBuzz(volume * falloff, pan));
+  playWorldDrone(point, volume, kind = 'quad_fpv') {
+    const range = kind === 'delta_kamikaze' ? 195 : kind === 'hex_fpv' ? 120 : kind === 'spotter' ? 88 : 108;
+    this._spatial(point, range, (falloff, pan) => this.playDroneBuzz(volume * falloff, pan, kind));
   }
 
   playWorldBreak(kind, point, volume) {
@@ -732,15 +734,247 @@ export class SoundFX {
     }
   }
 
-  playDroneBuzz(volume = 0.12, pan = null) {
+  _createDroneVoice(ctx, kind) {
+    const isDelta = kind === 'delta_kamikaze';
+    const isHex = kind === 'hex_fpv';
+    const isSpotter = kind === 'spotter';
+
+    const outGain = ctx.createGain();
+    outGain.gain.value = 0.0001;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = isDelta ? 'lowpass' : 'bandpass';
+    filter.frequency.value = isDelta ? 620 : isHex ? 760 : isSpotter ? 920 : 1280;
+    filter.Q.value = isDelta ? 2.1 : 1.35;
+
+    const distLp = ctx.createBiquadFilter();
+    distLp.type = 'lowpass';
+    distLp.frequency.value = 5200;
+
+    let panner = null;
+    if (ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = 0;
+      filter.connect(distLp).connect(outGain).connect(panner).connect(this.masterGain);
+    } else {
+      filter.connect(distLp).connect(outGain).connect(this.masterGain);
+    }
+
+    const oscs = [];
+    let lfo = null;
+    let amGain = null;
+
+    if (isDelta) {
+      // Iconic Shahed/Geran 2-stroke boxer pusher-prop "moped / lawnmower" drone!
+      amGain = ctx.createGain();
+      amGain.gain.value = 0.72;
+      amGain.connect(filter);
+
+      const ratios = [
+        { type: 'sawtooth', mult: 1.0, gain: 0.56 },
+        { type: 'square', mult: 0.5, gain: 0.34 },
+        { type: 'sawtooth', mult: 2.02, gain: 0.28 },
+      ];
+      for (const r of ratios) {
+        const osc = ctx.createOscillator();
+        osc.type = r.type;
+        osc.frequency.value = 92 * r.mult;
+        const g = ctx.createGain();
+        g.gain.value = r.gain;
+        osc.connect(g).connect(amGain);
+        osc.start();
+        oscs.push({ osc, mult: r.mult });
+      }
+
+      // 2-stroke combustion flutter LFO modulating amplitude for authentic engine putter
+      lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 44;
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 0.28;
+      lfo.connect(lfoDepth).connect(amGain.gain);
+      lfo.start();
+    } else {
+      // Realistic electric multirotor: slightly detuned multi-prop harmonics beating together!
+      const base = isHex ? 235 : isSpotter ? 295 : 355;
+      const ratios = [
+        { type: 'sawtooth', mult: 1.0, gain: 0.36 },
+        { type: 'sawtooth', mult: 1.024, gain: 0.34 }, // propeller phase beat / chorus!
+        { type: 'triangle', mult: 1.985, gain: 0.24 },
+        { type: 'sawtooth', mult: 3.01, gain: 0.14 },
+      ];
+      for (const r of ratios) {
+        const osc = ctx.createOscillator();
+        osc.type = r.type;
+        osc.frequency.value = base * r.mult;
+        const g = ctx.createGain();
+        g.gain.value = r.gain;
+        osc.connect(g).connect(filter);
+        osc.start();
+        oscs.push({ osc, mult: r.mult });
+      }
+    }
+
+    // Continuous propeller air-wash / blade chop noise layer
+    let noiseSrc = null;
+    let noiseFilter = null;
+    if (this.whiteBuf) {
+      noiseSrc = ctx.createBufferSource();
+      noiseSrc.buffer = this.whiteBuf;
+      noiseSrc.loop = true;
+      noiseFilter = ctx.createBiquadFilter();
+      noiseFilter.type = 'bandpass';
+      noiseFilter.frequency.value = isDelta ? 540 : isHex ? 1150 : 1850;
+      noiseFilter.Q.value = isDelta ? 1.8 : 2.6;
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.value = isDelta ? 0.24 : 0.22;
+      noiseSrc.connect(noiseFilter).connect(noiseGain).connect(distLp);
+      noiseSrc.start();
+    }
+
+    return { kind, oscs, lfo, noiseSrc, noiseFilter, filter, distLp, outGain, panner };
+  }
+
+  _disposeDroneVoice(voice) {
+    if (!voice) return;
+    try {
+      for (const { osc } of voice.oscs) osc.stop();
+      voice.lfo?.stop();
+      voice.noiseSrc?.stop();
+      voice.outGain.disconnect();
+      voice.panner?.disconnect();
+    } catch {}
+  }
+
+  silenceDrones() {
+    for (const voice of this._droneVoices.values()) {
+      this._disposeDroneVoice(voice);
+    }
+    this._droneVoices.clear();
+  }
+
+  /**
+   * Drives continuous, Doppler-shifted 3D spatial voices for all live drones.
+   * World spatialization uses the active listener (operator's ears while piloting),
+   * plus a subtle muffled cockpit-telemetry hum for the player's own piloted drone!
+   */
+  updateDrones(drones = [], player = null) {
+    const ctx = this.activeContext;
+    if (!ctx || !this.listener || !drones || !drones.length) {
+      if (this._droneVoices.size) this.silenceDrones();
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const { position: lPos, matrixWorld } = this.listener;
+    const basis = matrixWorld.elements;
+
+    // Pick up to 6 loudest/closest live drones to synthesize simultaneously (zero audio clutter!)
+    const scored = [];
+    for (const d of drones) {
+      if (!d?.alive) continue;
+      const isOwned = Boolean(player && d.operator === player);
+      const isDelta = d.kind === 'delta_kamikaze';
+      const isHex = d.kind === 'hex_fpv';
+      const isSpotter = d.kind === 'spotter';
+      const range = isDelta ? 195 : isHex ? 120 : isSpotter ? 88 : 108;
+
+      const dx = d.position.x - lPos.x;
+      const dy = d.position.y - lPos.y;
+      const dz = d.position.z - lPos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist >= range) continue;
+
+      const worldFalloff = (1 - (dist / range) ** 2) / (1 + (dist / (range * 0.36)) ** 2);
+      const baseVol = isDelta ? 0.36 : isHex ? 0.26 : isSpotter ? 0.18 : 0.28;
+      // Pure operator-ear spatialization: your drone roars on launch and fades naturally as it flies away!
+      const gain = Math.min(0.42, worldFalloff * baseVol);
+      if (gain <= 0.002) continue;
+
+      scored.push({ d, dx, dy, dz, dist, gain, isDelta, isHex, isSpotter });
+    }
+
+    scored.sort((a, b) => b.gain - a.gain);
+    const activeList = scored.slice(0, 6);
+    const keep = new Set(activeList.map(item => item.d));
+
+    for (const [drone, voice] of this._droneVoices) {
+      if (!keep.has(drone)) {
+        this._disposeDroneVoice(voice);
+        this._droneVoices.delete(drone);
+      }
+    }
+
+    for (const item of activeList) {
+      const { d, dx, dy, dz, dist, gain, isDelta, isHex, isSpotter } = item;
+      let voice = this._droneVoices.get(d);
+      if (!voice || voice.kind !== d.kind) {
+        if (voice) this._disposeDroneVoice(voice);
+        voice = this._createDroneVoice(ctx, d.kind);
+        this._droneVoices.set(d, voice);
+      }
+
+      const speed = d.velocity ? Math.hypot(d.velocity.x, d.velocity.y, d.velocity.z) : 12;
+      const boost = d.boostRemaining > 0 ? 1.24 : 1.0;
+      const diveFactor = d.velocity ? Math.max(0, -d.velocity.y) * 0.012 : 0;
+
+      // Physical 3D Doppler shift (approaching drone pitches higher, receding drops in pitch!)
+      let doppler = 1.0;
+      if (dist > 1.0 && d.velocity) {
+        const radialVel = -(dx * d.velocity.x + dy * d.velocity.y + dz * d.velocity.z) / dist;
+        doppler = Math.max(0.78, Math.min(1.32, 343 / Math.max(220, 343 - radialVel)));
+      }
+
+      const targetBaseHz = isDelta
+        ? (80 + Math.min(38, speed * 0.95) + diveFactor * 22) * boost * doppler
+        : isHex
+          ? (215 + Math.min(200, speed * 7.2) + diveFactor * 35) * boost * doppler
+          : isSpotter
+            ? (280 + Math.min(165, speed * 6.0)) * boost * doppler
+            : (325 + Math.min(320, speed * 9.5) + diveFactor * 55) * boost * doppler;
+
+      for (const { osc, mult } of voice.oscs) {
+        osc.frequency.setTargetAtTime(Math.max(30, targetBaseHz * mult), now, 0.045);
+      }
+      if (voice.lfo) {
+        voice.lfo.frequency.setTargetAtTime(Math.max(24, targetBaseHz * 0.48), now, 0.05);
+      }
+      if (voice.filter) {
+        const fHz = isDelta ? Math.min(1150, 420 + speed * 14) : Math.min(3200, targetBaseHz * 2.4);
+        voice.filter.frequency.setTargetAtTime(fHz, now, 0.05);
+      }
+      if (voice.noiseFilter) {
+        const nHz = isDelta ? 480 + speed * 12 : Math.min(4800, targetBaseHz * 3.6);
+        voice.noiseFilter.frequency.setTargetAtTime(nHz, now, 0.05);
+      }
+
+      // Distance air-absorption lowpass (muffles far drones realistically!)
+      const airLp = Math.max(380, (isDelta ? 2600 : 5400) / (1 + dist * 0.024));
+      voice.distLp.frequency.setTargetAtTime(airLp, now, 0.06);
+
+      if (voice.panner) {
+        const side = dist > 1.5
+          ? (basis[0] * dx + basis[1] * dy + basis[2] * dz) / dist
+          : 0;
+        const pan = Math.max(-0.88, Math.min(0.88, side));
+        voice.panner.pan.setTargetAtTime(pan, now, 0.04);
+      }
+
+      voice.outGain.gain.setTargetAtTime(gain, now, 0.05);
+    }
+  }
+
+  playDroneBuzz(volume = 0.12, pan = null, kind = 'quad_fpv') {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     if (now - this._lastDroneBuzzTime < 0.11) return;
     this._lastDroneBuzzTime = now;
-    const v = Math.min(0.22, volume);
-    this._punch(ctx, { start: now, dur: 0.12, f0: 420 + Math.random() * 60, f1: 450 + Math.random() * 60, gain: v * 0.65, type: 'sawtooth', pan });
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.11, gain: v * 0.5, filterType: 'bandpass', f0: 1900, q: 3.5, pan });
+    const v = Math.min(0.24, volume);
+    const isDelta = kind === 'delta_kamikaze';
+    const f0 = isDelta ? 92 : 365;
+    this._punch(ctx, { start: now, dur: 0.13, f0, f1: f0 * 1.03, gain: v * 0.55, type: 'sawtooth', pan });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.12, gain: v * 0.42, filterType: 'bandpass', f0: isDelta ? 540 : 1650, q: 2.4, pan });
   }
 
   playPropBreak(kind = 'wood', volume = 0.42, pan = null) {

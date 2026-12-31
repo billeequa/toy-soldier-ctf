@@ -568,11 +568,6 @@ export class DroneManager {
       const groundY = terrain.getHeight(d.position.x, d.position.z) + 0.35;
       d.altitudeAGL = Math.max(0, d.position.y - groundY);
 
-      if (engine.player) {
-        if (isPlayerView) engine.sound.playDroneBuzz(d.kind === 'delta_kamikaze' ? 0.12 : 0.08);
-        else engine.sound.playWorldDrone(d.position, d.kind === 'delta_kamikaze' ? 0.28 : 0.18);
-      }
-
       // Drone inbound warning only fires 1.5s after an alive teammate has direct LOS to the enemy drone!
       if (engine.player && d.team !== engine.player.team && !d.alertShown) {
         if (d.spottedElapsed !== undefined) {

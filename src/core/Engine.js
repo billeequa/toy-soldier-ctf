@@ -52,6 +52,7 @@ export class GameEngine extends MatchSimulation {
     this._canPostProcess = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
 
     this.sound = new SoundFX();
+    this._audioListener = new THREE.Object3D();
     this.sound.listener = this.camera;
     this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
@@ -699,6 +700,20 @@ export class GameEngine extends MatchSimulation {
     }
   }
 
+  _syncAudioListener() {
+    // While piloting a drone in FPV goggles / Pilot Shack, keep world audio anchored to the
+    // operator's ears so your drone zooms away realistically and nearby footsteps/gunfire stay audible!
+    const p = this.player;
+    if (this.running && p?.alive && p.activeDrone?.alive) {
+      p.getEyeWorldPosition(this._audioListener.position);
+      this._audioListener.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
+      this._audioListener.updateMatrixWorld(true);
+      this.sound.listener = this._audioListener;
+    } else {
+      this.sound.listener = this.camera;
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
 
@@ -737,9 +752,11 @@ export class GameEngine extends MatchSimulation {
     }
     this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 
-    this.sound.ambience.update(this.terrain, this.camera.position, this.running && !this.paused && !this.matchEnded);
+    this._syncAudioListener();
+    this.sound.ambience.update(this.terrain, this.sound.listener.position, this.running && !this.paused && !this.matchEnded);
 
     if (!this.running) {
+      this.sound.silenceDrones();
       this._previewAngle += dt * 0.1;
       if (this._previewSwoop > 0.001) {
         this._previewSwoop = Math.max(0, this._previewSwoop - dt * 2.4);
@@ -761,12 +778,15 @@ export class GameEngine extends MatchSimulation {
     }
 
     this.step(dt);
+    this._syncAudioListener();
+    this.sound.updateDrones(this.running && !this.paused && !this.matchEnded ? this.drones.drones : [], this.player);
 
     this._updateRenderScale();
     this._renderScene();
   }
 
   dispose() {
+    this.sound?.silenceDrones?.();
     for (const terrain of this._previewCache.values()) terrain.dispose();
     this._previewCache.clear();
     for (const env of this._envCache.values()) env.dispose();

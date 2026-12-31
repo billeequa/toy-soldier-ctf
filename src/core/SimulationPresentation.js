@@ -6,7 +6,7 @@ const port = (methods) => Object.fromEntries(methods.split(' ').map(name => [nam
 
 export function createSilentPresentation() {
   return {
-    sound: port('playChime playDroneBuzz playFootstep playGrenadeBounce playGrenadeThrow playHit playLootPickup playMetalClank playPainGrunt playReload playRWRWarning playShieldHit playShot playTankTread playThunder playVehicleToggle playWorldBreak playWorldDrone playWorldExplosion playWorldImpact playWorldPainGrunt playWorldShellWhistle playWorldShot playWorldTankTread'),
+    sound: port('playChime playDroneBuzz playFootstep playGrenadeBounce playGrenadeThrow playHit playLootPickup playMetalClank playPainGrunt playReload playRWRWarning playShieldHit playShot playTankTread playThunder playVehicleToggle playWorldBreak playWorldDrone playWorldExplosion playWorldImpact playWorldPainGrunt playWorldShellWhistle playWorldShot playWorldTankTread silenceDrones updateDrones'),
     effects: port('clear spawnBody setAtmosphere spawnExplosion spawnHopDust spawnImpact spawnMissileTrail spawnMuzzleFlash spawnSurfaceEffect spawnTracer spawnVehicleDust spawnWaterWake'),
     hud: port('addKillFeed flashDamage showBanner showHitmarker showDamageDirection setVisible renderShop spawnDamageNumber update'),
     music: port('setState'),
