@@ -253,10 +253,11 @@ export class MatchSimulation {
     // Spawn players directly inside their subterranean Field Armory store bunker!
     const armory = soldier.isPlayer ? this.terrain.getArmoryRoom(soldier.team) : null;
     if (armory) {
-      const armoryOffsets = [[0, 0], [2.4, 0], [-2.4, 0], [0, armory.facing * 1.6], [2.4, armory.facing * 1.6], [-2.4, armory.facing * 1.6]];
-      for (const [ox, oz] of armoryOffsets) {
+      // Staggered to fit the width of the front door, so everyone can walk straight out.
+      const armoryOffsets = [[0, 0], [0, 2.2], [0, -2.2], [1.2, 1.1], [-1.2, 1.1], [1.2, -1.1], [-1.2, -1.1]];
+      for (const [ox, ahead] of armoryOffsets) {
         const x = armory.x + ox;
-        const z = armory.z + oz;
+        const z = armory.z + ahead * armory.facing;
         const y = this.terrain.getStandingHeight(x, z);
         if (!this.terrain.navigation.isClear(x, z, y)) continue;
         if (this.soldiers.some((other) => other.alive && other !== soldier && Math.hypot(x - other.position.x, z - other.position.z) < 1.6)) continue;
@@ -271,6 +272,8 @@ export class MatchSimulation {
       const totalSlots = 42;
       for (let slot = 0; slot < totalSlots; slot++) {
         const index = (slot + (soldier.isPlayer ? 21 : soldier.id * 7)) % totalSlots;
+        // The outer lanes of the yard end at a dugout wall. Bots walk around it.
+        if (soldier.isPlayer && !post && Math.abs(index % 7 - 3) > 1) continue;
         const x = base.x + (index % 7 - 3) * 4.4;
         const z = base.z + direction * (Math.floor(index / 7) * 3.8 - 6.5);
         const y = this.terrain.getStandingHeight(x, z);

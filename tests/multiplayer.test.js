@@ -247,3 +247,23 @@ test('a guest follows a Conquest match and sees objectives change hands', t => {
   assert.equal(point.material.seen.length, 1);
   assert.equal(point.ring.material.seen.length, 1);
 });
+
+test('every player in a full room can walk straight out of the spawn', t => {
+  const sim = new MultiplayerSimulation({ mapId: 'rolling_hills', modeId: 'ctf', teamSize: 8 });
+  t.after(() => sim.dispose());
+  const players = Array.from({ length: 16 }, (_, i) => sim.addPlayer('p' + i, 'P' + i).state.player);
+  for (const s of sim.soldiers) if (!players.includes(s)) s.position.y += 500;
+  const spots = players.map(p => p.position.clone());
+  players.forEach((p, i) => {
+    for (let j = 0; j < i; j++) assert.ok(players[j].team !== p.team || spots[i].distanceTo(spots[j]) > 1.5, 'nobody spawns inside a team mate');
+  });
+  for (const p of players) p.position.y += 500;
+  players.forEach((p, i) => {
+    p.position.copy(spots[i]);
+    p.velocity.set(0, 0, 0);
+    const ahead = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw));
+    for (let step = 0; step < 240; step++) p.update(1 / 60, ahead, sim.terrain, sim);
+    assert.ok(Math.hypot(p.position.x - spots[i].x, p.position.z - spots[i].z) > 12, `player ${i} is blocked`);
+    p.position.y += 500;
+  });
+});
