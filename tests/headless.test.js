@@ -2292,10 +2292,10 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.equal(gunBuilt.crew.length, 3, 'Howitzer visual model includes 3 articulated crewmen');
   gunBuilt.dispose();
 
-  // Place a dense cluster of 4 blue soldiers far from red artillery -> red crew autonomously targets & shells that cluster!
-  const blueSquad = simNav.soldiers.filter(s => s.team === 'blue').slice(0, 4);
+  // Place the largest cluster (7 blue soldiers) at (-15..0, -120) -> red crew autonomously targets & shells that exact cluster!
+  const blueSquad = simNav.soldiers.filter(s => s.team === 'blue').slice(0, 7);
   for (let i = 0; i < blueSquad.length; i++) {
-    const x = -15 + i * 2.5, z = -120;
+    const x = -15 + i * 2.0, z = -120;
     blueSquad[i].spawnAt(new THREE.Vector3(x, simNav.terrain.getHeight(x, z), z));
   }
   const artyClanks = [];
@@ -2304,7 +2304,7 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   redArty.cooldown = 0;
   simNav.artillery.update(0.1);
   assert.ok(redArty.shots.length >= 1, 'Red artillery autonomously shells the largest Blue enemy cluster');
-  assert.ok(Math.hypot(redArty.shots[0].x - (-11.25), redArty.shots[0].z - (-120)) < 25, 'Shell aimed at the enemy cluster centroid');
+  assert.ok(Math.hypot(redArty.shots[0].x - (-9), redArty.shots[0].z - (-120)) < 25, 'Shell aimed at the enemy cluster centroid');
   for (let i = 0; i < 180; i++) simNav.artillery.update(1 / 30);
   assert.deepEqual(artyClanks, ['open', 'ram', 'lock'], 'Artillery plays 3-stage metallic breech clanks while reloading');
 
