@@ -191,7 +191,7 @@ export class ProjectileManager {
       const dx = s.position.x - origin.x, dy = s.position.y + s.getCurrentHeight() * .6 - origin.y;
       const dz = s.position.z - origin.z;
       const along = THREE.MathUtils.clamp(dx * dir.x + dy * dir.y + dz * dir.z, 0, bestDist);
-      if ((dx - along * dir.x) ** 2 + (dy - along * dir.y) ** 2 + (dz - along * dir.z) ** 2 < 3.5 ** 2) {
+      if ((dx - along * dir.x) ** 2 + (dy - along * dir.y) ** 2 + (dz - along * dir.z) ** 2 < 5.0 ** 2) {
         bot.noticeIncoming(dir.x, dir.z, engine.elapsed);
       }
     }

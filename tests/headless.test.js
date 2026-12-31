@@ -2796,3 +2796,50 @@ test('directional tank armor reduces frontal small-arms and bazooka hits without
 
   assert.ok(Math.abs(shellFront - shellRear) < 0.1, `Tank cannon must deal full damage front & rear (front=${shellFront}, rear=${shellRear})`);
 });
+
+test('soldiers never slide backwards or render 90-deg horizontal, bots react to rear fire, and drones launch from cover with toss animation', t => {
+  const sim = newMatch(t, { teamSize: 8, modeId: 'conquest', mapId: 'rolling_hills' });
+  const p = sim.player;
+
+  // 1. Backwards crouch never triggers a slide (forward slide still works)
+  p.spawnAt(new THREE.Vector3(0, sim.terrain.getHeight(0, 0), 0));
+  p.yaw = 0; // facing +Z
+  p.velocity.set(0, 0, -9.5); // moving backwards (-Z)
+  p.slideGrace = 0.25;
+  p.update(DT, { z: -1, crouch: true }, sim.terrain, sim);
+  assert.equal(p.slideTimer, 0, 'Running backwards + crouch must never trigger a slide');
+  assert.equal(p.crawlBlend, 0, 'Crawl blend must stay 0 so soldiers never render horizontal');
+
+  // 2. Field drone operator moves upright (never 90-deg horizontal crawl) and deploys from cover with throwTime animation
+  const redBots = sim.bots.filter(b => b.soldier.team === 'red');
+  const op = redBots[3];
+  op.update(DT, sim);
+  assert.equal(op.soldier.crawlBlend, 0);
+  const cover = op._findDroneCover(sim);
+  assert.ok(cover, 'Drone operator finds nearby cover to deploy from');
+  op.soldier.spawnAt(cover.point.clone());
+  op.droneLaunchCooldown = 0;
+  op.patrol.rally = null;
+  op._droneCover = cover;
+  const launched = op._stageAndLaunchQuadDrone(DT, sim, op.patrol, 58);
+  assert.ok(launched && op.soldier.activeDrone, 'Drone operator launches quad FPV from cover');
+  assert.ok(op.soldier.activeDrone.throwTime > 0.35, 'Bot drone launch triggers arm-toss deployment animation');
+  assert.ok(op.soldier.activeDrone.patrol.points.length >= 4, 'Roaming drone has multi-waypoint map search route');
+
+  // 3. Bot shot from behind immediately alerts and acquires the shooter with LOS (even facing away at 45m!)
+  for (const s of sim.soldiers) if (s.team === p.team && s !== p) s.alive = false;
+  const bot = redBots[0];
+  const bx = sim.terrain.airfields.blue.x, bz = sim.terrain.airfields.blue.z;
+  bot.soldier.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz + 45), bz + 45));
+  bot.soldier.yaw = 0; // facing +Z
+  p.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz)); // 45m directly BEHIND bot on open apron
+  assert.ok(bot._canSeeEnemy(p, sim.terrain), 'Test setup must have direct LOS');
+  bot.incoming = null;
+  bot.targetEnemy = null;
+  bot._pickEnemy(sim);
+  assert.equal(bot.targetEnemy, null, 'Unalerted bot does not see 70m directly behind it');
+  bot.soldier.takeDamage(12, p, 'Assault Rifle', new THREE.Vector3(0, 0, 2), sim);
+  assert.ok(bot.incoming && bot.thinkTimer === 0, 'Hit bot immediately alerts with zero think delay');
+  bot._pickEnemy(sim);
+  assert.equal(bot.targetEnemy, p, 'Shot bot immediately acquires shooter behind it when LOS exists');
+});

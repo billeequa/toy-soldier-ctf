@@ -457,12 +457,29 @@ export class Soldier {
     const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
     this.rig.root.visible = !hideForScope;
 
+    const deployingGun = this.activeWeaponId === 'heavy_mg' && !this.equippedGearId &&
+      this.onGround && !this.isSwimming && moveInput.aiming && !moveInput.jump;
+    const wishX = deployingGun ? 0 : moveInput.x || 0;
+    const wishZ = deployingGun ? 0 : moveInput.z || 0;
+    const wishLen = Math.hypot(wishX, wishZ);
+    const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
+    const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
+
     const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
-    this.slideTimer = this.onGround && moveInput.crouch ? Math.max(0, this.slideTimer - dt) : 0;
-    this.slideGrace = this.isSprinting && speed > baseSpeed ? .25 : Math.max(0, this.slideGrace - dt);
-    if (!this.onGround || moveInput.jump || this.parachuting) this.slideGrace = 0;
-    if (this.slideGrace > 0 && moveInput.crouch && speed > baseSpeed * .72) {
+    const sinYaw = Math.sin(this.yaw), cosYaw = Math.cos(this.yaw);
+    const fwdDot = speed > 0.05 ? (this.velocity.x * sinYaw + this.velocity.z * cosYaw) / speed : 0;
+    const wishDot = wishLen > 0.05 ? (nx * sinYaw + nz * cosYaw) : 1;
+
+    // Only allow sliding while moving FORWARD in the facing direction — never slide backwards!
+    this.slideTimer = this.onGround && moveInput.crouch && !moveInput.noSlide && fwdDot > 0.15
+      ? Math.max(0, this.slideTimer - dt)
+      : 0;
+    this.slideGrace = this.isSprinting && speed > baseSpeed && fwdDot > 0.45
+      ? .25
+      : Math.max(0, this.slideGrace - dt);
+    if (!this.onGround || moveInput.jump || this.parachuting || fwdDot <= 0.15) this.slideGrace = 0;
+    if (!moveInput.noSlide && this.slideGrace > 0 && moveInput.crouch && speed > baseSpeed * .72 && fwdDot > 0.45 && wishDot >= 0) {
       this.slideGrace = 0;
       const boost = Math.max(1, baseSpeed * 1.28 / speed);
       this.velocity.x *= boost;
@@ -473,17 +490,8 @@ export class Soldier {
     const sliding = this.slideTimer > 0;
     this.isCrouching = Boolean(moveInput.crouch && this.onGround && !this.parachuting);
     const targetCrouch = this.isCrouching ? 1 : 0;
-    const crawling = this.isCrouching && moveInput.crawl && !this.isSwimming;
-    this.crawlBlend += ((crawling ? 1 : 0) - this.crawlBlend) * (1 - Math.exp(-8 * dt));
+    this.crawlBlend = 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
-
-    const deployingGun = this.activeWeaponId === 'heavy_mg' && !this.equippedGearId &&
-      this.onGround && !this.isSwimming && moveInput.aiming && !moveInput.jump;
-    const wishX = deployingGun ? 0 : moveInput.x || 0;
-    const wishZ = deployingGun ? 0 : moveInput.z || 0;
-    const wishLen = Math.hypot(wishX, wishZ);
-    const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
-    const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
     // Timed sprint with a 2.8-second cooldown when exhausted.
     if (moveInput.toggleSprint) this.sprintToggled = !this.sprintToggled;
@@ -973,14 +981,15 @@ export class Soldier {
     if (!this.alive || (this.vehicle?.type === 'tank' && this.seatIndex === 0)) return;
 
     let incoming = amount;
-    // Eliminate unfair 1-shot bot deaths against the player so firefights are readable & tactical!
+    // Keep bot fire genuinely dangerous while preventing cheap 1-shot insta-deaths from full HP+shield.
     if (this.isPlayer && attacker && !attacker.isPlayer && incoming < 500) {
       const isExplosive = /cannon|grenade|rocket|bazooka|drone|missile|bomb|flak|barrel/i.test(weaponName || '');
-      const singleHitCap = isExplosive ? 58 : 34;
+      const isHeavyPrecision = isHeadshot || /sniper|anti-tank/i.test(weaponName || '');
+      const singleHitCap = isExplosive ? 92 : isHeavyPrecision ? 75 : 48;
       incoming = Math.min(incoming, singleHitCap);
       const now = engine?.elapsed ?? 0;
-      if (this._lastBotHitAt !== undefined && now - this._lastBotHitAt < 0.18) {
-        incoming *= 0.52;
+      if (this._lastBotHitAt !== undefined && now - this._lastBotHitAt < 0.07) {
+        incoming *= 0.78;
       }
       this._lastBotHitAt = now;
     }

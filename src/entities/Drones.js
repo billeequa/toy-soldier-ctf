@@ -1,6 +1,6 @@
 import { blastDamageFactor } from './Blast.js';
 import { teamSlot } from './InfantryTeam.js';
-import { advancePatrol } from './DronePatrol.js';
+import { advancePatrol, createDroneSearchRoute } from './DronePatrol.js';
 import * as THREE from '#three';
 import { airfoilBlade, spindle, wingSkin } from './VehicleParts.js';
 import { bevelBox, sideCut } from '../world/Shapes.js';
@@ -488,7 +488,7 @@ export class DroneManager {
         continue;
       }
 
-      if (d.isBotControlled) {
+      if (d.isBotControlled && !(d.throwTime > 0)) {
         this._steerBotDrone(d, dt, engine);
         if (!d.alive) { this.drones.splice(i, 1); continue; }
       }
@@ -610,8 +610,12 @@ export class DroneManager {
         }
       }
 
-      // Impact detection (skip hangar rail self-collision during catapult launch!)
-      let impacted = Boolean(structure || d.position.y <= groundY || (!(d.launchTime > 0) && terrain.hitsObstacle(d.position)));
+      // Impact detection (skip hangar rail / cover self-collision during catapult or hand-toss launch!)
+      let impacted = Boolean(
+        structure ||
+        d.position.y <= groundY ||
+        (!(d.launchTime > 0) && !(d.throwTime > 0) && terrain.hitsObstacle(d.position))
+      );
 
       if (!impacted) {
         for (const s of soldiers) {
@@ -703,13 +707,13 @@ export class DroneManager {
         }
       }
       if (!best) {
-        let bestDist = isDelta ? 420 : d.patrol ? 65 : 260;
+        let bestDist = isDelta ? 420 : d.patrol ? 135 : 260;
         for (const s of engine.soldiers) {
           if (!s.alive || s.team === d.team) continue;
           const dist = d.position.distanceTo(s.position);
-          if (d.patrol && dist > 15) {
+          if (d.patrol && dist > 45) {
             const bearing = Math.atan2(s.position.x - d.position.x, s.position.z - d.position.z);
-            if (Math.cos(bearing - d.yaw) < .15) continue;
+            if (Math.cos(bearing - d.yaw) < -.25) continue;
           }
           if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(s))) {
             bestDist = dist;
@@ -717,27 +721,37 @@ export class DroneManager {
           }
         }
       }
+      if (!best && !isDelta && engine.vehicles) {
+        // Roaming FPV drones also opportunistically hunt exposed enemy vehicles when no infantry is closer!
+        let bestVehDist = d.patrol ? 125 : 220;
+        for (const v of engine.vehicles) {
+          if (!v.alive) continue;
+          const occTeam = v.getOccupiedTeam?.();
+          if (!occTeam || occTeam === d.team) continue;
+          const dist = d.position.distanceTo(v.position);
+          if (dist < bestVehDist && engine.terrain.hasLineOfSight(d.position, targetCenter(v))) {
+            bestVehDist = dist;
+            best = v;
+          }
+        }
+      }
       if (best) d.botTarget = best;
     }
 
-    if (!d.botTarget && d.patrol) {
-      const point = advancePatrol(d.patrol, d.position, engine.elapsed);
+    if (!d.botTarget) {
+      if (!d.patrol) d.patrol = createDroneSearchRoute(d.operator, engine);
+      const point = advancePatrol(d.patrol, d.position, engine.elapsed, isDelta ? 24 : 12, 18);
       const dx = point.x - d.position.x, dz = point.z - d.position.z;
-      const sweep = Math.sin(engine.elapsed * 1.1 + d.operator.id) * .62;
+      const sweep = Math.sin(engine.elapsed * 0.95 + d.operator.id) * (isDelta ? .28 : .65);
       const angle = Math.atan2(dx, dz) + sweep - d.yaw;
-      d.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * 3);
+      d.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * (isDelta ? 2.4 : 3.4));
       const floor = engine.terrain.getHeight(d.position.x, d.position.z);
       const ceiling = engine.terrain.getCeiling(d.position.x, d.position.z, floor, .5, .5);
-      const desiredY = Math.min(ceiling - 2, Math.max(point.y, floor) + 12);
-      d.inputLift = THREE.MathUtils.clamp((desiredY - d.position.y) * .32, -1, 1);
-      d.pitch = damp(d.pitch, .02, 3, dt);
-      d.inputForward = d.altitudeAGL < 4 ? .25 : .7;
-      return;
-    }
-    if (!d.botTarget) {
-      d.yaw += dt * 0.38;
-      d.pitch = damp(d.pitch, d.altitudeAGL < 24 ? 0.22 : 0.02, 2.2, dt);
-      d.inputForward = 0.6;
+      const cruiseAlt = isDelta ? 30 : 15 + Math.sin(engine.elapsed * 0.6 + d.operator.id) * 4;
+      const desiredY = Math.min(ceiling - 2, Math.max(point.y, floor) + cruiseAlt);
+      d.inputLift = THREE.MathUtils.clamp((desiredY - d.position.y) * .36, -1, 1);
+      d.pitch = damp(d.pitch, isDelta ? THREE.MathUtils.clamp((desiredY - d.position.y) * .025, -.25, .28) : .02, 3, dt);
+      d.inputForward = isDelta ? 0.85 : (d.altitudeAGL < 4 ? .35 : .88);
       return;
     }
 
