@@ -9,7 +9,7 @@ export const HELI_STORES = {
   napalm: { name: 'Napalm', ammo: 3, cooldown: 3.2, description: 'Drop a canister that leaves a brief damage zone.' },
   missiles: { name: 'Air-to-surface missiles', ammo: 2, cooldown: 3.4, description: 'Use FLIR to lock a fixed ground marker before firing.' },
   harm: { name: 'HARM Anti-Radiation', ammo: 2, cooldown: 3.6, description: 'Supersonic anti-radar missile that automatically locks onto enemy SAM & AA sites.' },
-  aam: { name: 'Air-to-air missiles', ammo: 2, cooldown: 3.0, description: 'Heat-seeking AIM-9X missiles (x2) that lock onto enemy helicopters & drones.' },
+  aam: { name: 'Air-to-air missiles', ammo: 3, cooldown: 3.0, description: 'Heat-seeking AIM-9X missiles (x3) that lock onto enemy helicopters & drones.' },
 };
 
 const NPC_LOADOUTS = [
@@ -33,8 +33,9 @@ export class HelicopterStores {
     );
     this.marker.visible = false;
     scene.add(this.marker);
-    // Dedicated built-in wingtip Air-to-Air Missiles (2x AIM-9X launched with [SHIFT]!)
-    this.aamMax = isDrone ? 0 : 2;
+    // Dedicated built-in wingtip Air-to-Air Missiles (3x AIM-9X launched with [SHIFT]!)
+    this.aamMax = isDrone ? 0 : 3;
+    this.clearAirLock();
     this.aamAmmo = this.aamMax;
     this.aamCooldown = 0;
     this.wingtipAamMeshes = [];
@@ -49,10 +50,10 @@ export class HelicopterStores {
     const stripe = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
     const cyl = (r, len) => new THREE.CylinderGeometry(r, r, len, 8).rotateX(Math.PI / 2);
 
-    for (const side of [-1, 1]) {
+    for (const side of [-1, 1, -1]) {
       const m = new THREE.Group();
       m.name = side < 0 ? 'wingtip-aam-left' : 'wingtip-aam-right';
-      m.position.set(side * 2.18, 0.92, 0.44);
+      m.position.set(side * (this.wingtipAamMeshes.length === 2 ? 1.68 : 2.18), 0.92, 0.44);
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.4), rack);
       rail.position.set(-side * 0.1, 0.08, 0);
       const tube = new THREE.Mesh(cyl(0.075, 1.85), body);
@@ -183,7 +184,49 @@ export class HelicopterStores {
     return best;
   }
 
+  clearAirLock() {
+    this.airLock = null;
+    this.airCandidate = null;
+    this.airCandidateTime = 0;
+  }
+
+  updateAirLock(dt, engine, pilot) {
+    if (!this.totalAamAmmo) { this.clearAirLock(); return; }
+    const camera = engine.camera;
+    camera.updateMatrixWorld();
+    const projected = this._airProjection ??= new THREE.Vector3();
+    let best = null, bestScore = Infinity, oldVisible = false;
+    const consider = (unit, pos) => {
+      const range = camera.position.distanceToSquared(pos);
+      if (range < 10 ** 2 || range > 440 ** 2) return;
+      projected.copy(pos).project(camera);
+      if (projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1) return;
+      const score = (projected.x * camera.aspect) ** 2 + projected.y ** 2;
+      if (score >= bestScore && unit !== this.airLock) return;
+      if (!engine.terrain.hasLineOfSight(camera.position, pos)) return;
+      if (unit === this.airLock) oldVisible = true;
+      if (score < bestScore) { bestScore = score; best = unit; }
+    };
+    for (const v of engine.vehicles) {
+      if (v.alive && v.type === 'helicopter' && v !== this.helicopter &&
+          (v.occupants[0]?.team ?? v.team) !== pilot.team) consider(v, v.getCenter());
+    }
+    for (const d of engine.drones?.drones ?? []) {
+      if (d.alive && d.team !== pilot.team) consider(d, d.position);
+    }
+    if (!oldVisible) this.airLock = null;
+    if (best !== this.airCandidate) {
+      this.airCandidate = best;
+      this.airCandidateTime = 0;
+    }
+    if (best && best !== this.airLock) {
+      this.airCandidateTime += dt;
+      if (this.airCandidateTime + 1e-6 >= .5) this.airLock = best;
+    }
+  }
+
   findAirTarget(engine, pilot, aim = null) {
+    if (pilot.isPlayer && !this.isDrone) return this.airLock?.alive ? this.airLock : null;
     const origin = this.helicopter.position;
     const aimDir = aim ? aim.clone().sub(origin).normalize() : null;
     let best = null;
@@ -235,9 +278,10 @@ export class HelicopterStores {
     }
     if (this.aamCooldown > 0) return false;
 
-    const side = this.aamAmmo % 2 === 0 ? -1 : 1;
+    const mount = this.wingtipAamMeshes[this.aamAmmo - 1];
     const quat = heli.mesh.quaternion;
-    const origin = new THREE.Vector3(side * 2.18, 0.88, 0.95).applyQuaternion(quat).add(heli.position);
+    const origin = mount.getWorldPosition(new THREE.Vector3())
+      .add(new THREE.Vector3(0, 0, .51).applyQuaternion(quat));
     const airTarget = this.findAirTarget(engine, pilot, aim);
     const aimPos = airTarget
       ? (typeof airTarget.getCenter === 'function' ? airTarget.getCenter() : airTarget.position)

@@ -22,6 +22,9 @@ export function buildWorld(sim) {
       occupants: v.occupants.map(s => s?.id ?? null),
       aftYaw: v.aftTurret?.rotation.y, lockTarget: v.lockTarget?.id, orbitMarker: v.orbitMarker?.visible ? vec(v.orbitMarker.position) : null,
       stores: v.stores ? { loadout: v.stores.loadout, ammo: v.stores.ammo, activeSlot: v.stores.activeSlot, cooldown: v.stores.cooldown,
+        aamAmmo: v.stores.aamAmmo, aamCooldown: v.stores.aamCooldown,
+        airLock: v.stores.airLock ? v.stores.airLock.type === 'helicopter'
+          ? { vehicle: v.stores.airLock.id } : { drone: sim.replicaId(v.stores.airLock) } : null,
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,
     })),
     deltaCooldown: { ...sim.drones.deltaCooldown },

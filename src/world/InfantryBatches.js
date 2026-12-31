@@ -80,7 +80,8 @@ export class InfantryBatches {
       this.bounds.center.copy(rig.root.position);
       this.bounds.center.y += 1;
       const seen = this.frustum.intersectsSphere(this.bounds);
-      if (seen || shadows) this.append(rig.visual.visible ? rig.visual : rig.distant?.model);
+      const castsNearby = shadows === true || (shadows && this.bounds.center.distanceToSquared(shadows) < 245 ** 2);
+      if (seen || castsNearby) this.append(rig.visual.visible ? rig.visual : rig.distant?.model);
       if (seen && s.hpBarGroup?.visible) this.append(s.hpBarGroup);
     }
     for (const { mesh, material, bars } of this.groups.values()) {

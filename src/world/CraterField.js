@@ -17,6 +17,8 @@ export class CraterField {
     this.free = [];
     this.used = 0;
     this.revision = 0;
+    this.dirtyStamp = 0;
+    this.cellChanges = new Uint32Array(segments ** 2);
     this.capacity = Math.min(segments ** 2, LIMIT * (Math.ceil(8.8 / this.step) + 1) ** 2);
     this.heights = new Float32Array(this.capacity * N);
   }
@@ -89,7 +91,11 @@ export class CraterField {
     if (this.entries[slot]) update(this.entries[slot], false);
     this.entries[slot] = entry;
     update(entry, true);
-    for (const key of dirty) this.rebuild(key);
+    const stamp = ++this.dirtyStamp;
+    for (const key of dirty) {
+      this.cellChanges[key] = stamp;
+      this.rebuild(key);
+    }
     for (const key of dirty) {
       const anchors = this.anchors.get(key);
       if (anchors) for (const a of anchors) a.move(this.terrain.getHeight(a.x, a.z));

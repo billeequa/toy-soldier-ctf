@@ -1193,7 +1193,7 @@ test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, le
   assert.equal(sim.settings.shakeScale, 0.15);
 
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
-  assert.equal(heli.stores.aamAmmo, 2);
+  assert.equal(heli.stores.aamAmmo, 3);
   assert.deepEqual(heli.stores.loadout, ['rockets', 'strafe_rockets']);
 
   heli.addOccupant(sim.player);
@@ -1218,7 +1218,7 @@ test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, le
 
   // Shift launches built-in wingtip A2A missile
   advance(sim, 1, { keys: ['ShiftLeft'] });
-  assert.equal(heli.stores.aamAmmo, 1);
+  assert.equal(heli.stores.aamAmmo, 2);
 
   // Tank camera stays level to horizon even on tilted terrain
   heli.removeOccupant(sim.player, sim);
@@ -1771,4 +1771,57 @@ test('tank cupola gun can hit a drone off-axis while the cannon is still travers
   assert.ok(tank.fireMachineGun(sim, drone.position));
   assert.ok(drone.hp < before);
   assert.ok(tank.getAimDirection().distanceTo(cannon) < 1e-6);
+});
+
+test('helicopter air lock tracks the crosshair after half a second and drops behind cover', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === sim.player.team);
+  const operators = sim.soldiers.filter(s => s.team !== sim.player.team);
+  heli.addOccupant(sim.player);
+  const left = sim.drones.launchDrone(operators[0], 0, 0);
+  const right = sim.drones.launchDrone(operators[1], 0, 0);
+  left.position.set(0, 70, 120);
+  right.position.set(9, 70, 35);
+  sim.camera.position.set(0, 70, 0);
+  sim.camera.lookAt(left.position);
+  sim.terrain.hasLineOfSight = () => true;
+  for (let i = 0; i < 14; i++) heli.stores.updateAirLock(DT, sim, sim.player);
+  assert.equal(heli.stores.airLock, null);
+  heli.stores.updateAirLock(DT, sim, sim.player);
+  assert.equal(heli.stores.airLock, left);
+  sim.camera.lookAt(right.position);
+  for (let i = 0; i < 14; i++) heli.stores.updateAirLock(DT, sim, sim.player);
+  assert.equal(heli.stores.airLock, left);
+  heli.stores.updateAirLock(DT, sim, sim.player);
+  assert.equal(heli.stores.airLock, right);
+  sim.terrain.hasLineOfSight = () => false;
+  heli.stores.updateAirLock(DT, sim, sim.player);
+  assert.equal(heli.stores.airLock, null);
+});
+
+test('hangar roofs support falling soldiers and block passage from below', t => {
+  const sim = newMatch(t);
+  const p = sim.player, terrain = sim.terrain;
+  const roof = terrain.airfields.blue.hangarRoof;
+  const top = roof.baseY + roof.height;
+  p.spawnAt(new THREE.Vector3(roof.x, top + 3, roof.z));
+  p.onGround = false;
+  for (let i = 0; i < 35; i++) p.update(DT, {}, terrain, sim);
+  assert.ok(p.onGround && Math.abs(p.position.y - top) < .005);
+  assert.equal(terrain.getCeiling(roof.x, roof.z, roof.baseY - 3, .3, 1.7), roof.baseY);
+  assert.ok(terrain.getStandingHeight(roof.x, roof.z, roof.baseY - 3) < roof.baseY);
+});
+
+test('tank cannon aim stays steady when the crosshair crosses near terrain at the horizon', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  tank.addOccupant(sim.player);
+  sim.cameraRig.yaw = tank.yaw;
+  sim.cameraRig.pitch = 0;
+  for (const range of [260, 2, 260]) {
+    sim.projectiles.aimInfantry = camera => camera.getWorldDirection(new THREE.Vector3())
+      .multiplyScalar(range).add(camera.position);
+    sim._updateControlledPlayers(DT);
+    assert.ok(Math.abs(tank.targetGunPitch) < .025);
+  }
 });

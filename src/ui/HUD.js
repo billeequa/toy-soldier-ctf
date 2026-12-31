@@ -435,16 +435,16 @@ export class HUD {
         this.elHeliWarning.classList.remove('sam-launch');
       }
 
-      if (heliScoped) {
-        this._updateFlirThreatBoxes(engine, heli);
+      if (heliScoped || heli.stores.airLock) {
+        this._updateFlirThreatBoxes(engine, heli, heliScoped);
       } else if (this.elFlirThreats && this.elFlirThreats.childElementCount) {
-        this.elFlirThreats.innerHTML = '';
+        for (const box of this.elFlirThreats.children) box.hidden = true;
       }
     } else {
       this.elHeliWarning.classList.add('hidden');
       this.elHeliWarning.classList.remove('sam-launch');
       if (this.elFlirThreats && this.elFlirThreats.childElementCount) {
-        this.elFlirThreats.innerHTML = '';
+        for (const box of this.elFlirThreats.children) box.hidden = true;
       }
     }
 
@@ -762,14 +762,14 @@ export class HUD {
     this.elHeliMarkerStatus.textContent = status;
   }
 
-  _updateFlirThreatBoxes(engine, heli) {
+  _updateFlirThreatBoxes(engine, heli, scoped) {
     if (!this.elFlirThreats || !engine.camera) return;
     engine.camera.updateMatrixWorld();
     const targets = [];
     const camPos = engine.camera.position;
 
-    // 1. Active enemy SAM launchers (highlight in red box so pilot can spot & neutralize them!)
-    for (const v of engine.vehicles) {
+    // Surface threats and missiles appear only in FLIR.
+    if (scoped) for (const v of engine.vehicles) {
       if (!v.alive || v.type !== 'aa_truck' || v.aaKind !== 'sam') continue;
       const enemyTeam = (v.occupants[1]?.team ?? v.occupants[0]?.team ?? v.team) !== engine.player.team;
       if (!enemyTeam) continue;
@@ -781,22 +781,25 @@ export class HUD {
 
     // 2. Incoming active SAM missiles homing on our helicopter!
     const missiles = engine.remote?.replica.explosives.values() ?? engine.projectiles.explosives;
-    for (const missile of missiles) {
+    if (scoped) for (const missile of missiles) {
       if (missile.homingTarget === heli) {
         targets.push({ pos: missile.pos, label: 'MISSILE!', isMissile: true });
       }
     }
 
     // 3. Highlight enemy helicopters & drones in FLIR whenever AAMs are carried ([SHIFT] or pylon)!
-    if ((heli.stores?.totalAamAmmo ?? 0) > 0 || heli.stores?.selected === 'aam') {
+    const lock = heli.stores.airLock?.alive ? heli.stores.airLock : null;
+    if (lock) targets.push({ pos: lock.type === 'helicopter' ? lock.getCenter() : lock.position,
+      label: lock.type === 'helicopter' ? 'ENEMY HELI' : 'ENEMY DRONE', locked: true });
+    if (scoped && (heli.stores?.totalAamAmmo ?? 0) > 0) {
       for (const v of engine.vehicles) {
-        if (!v.alive || v.type !== 'helicopter' || v === heli) continue;
+        if (!v.alive || v.type !== 'helicopter' || v === heli || v === lock) continue;
         if ((v.occupants[0]?.team ?? v.team) === engine.player.team) continue;
         targets.push({ pos: v.getCenter(), label: 'ENEMY HELI', isMissile: false });
       }
       if (engine.drones) {
         for (const dr of engine.drones.drones) {
-          if (!dr.alive || dr === heli || dr.team === engine.player.team) continue;
+          if (!dr.alive || dr === heli || dr === lock || dr.team === engine.player.team) continue;
           targets.push({ pos: dr.position.clone(), label: 'ENEMY DRONE', isDrone: true });
         }
       }
@@ -804,7 +807,7 @@ export class HUD {
 
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
-    const frag = document.createDocumentFragment();
+    let visible = 0;
     for (const t of targets) {
       const dist = Math.round(t.pos.distanceTo(camPos));
       this._flirProj.copy(t.pos).project(engine.camera);
@@ -814,20 +817,24 @@ export class HUD {
       const sy = (-this._flirProj.y * 0.5 + 0.5) * h;
       if (sx < -40 || sx > w + 40 || sy < -40 || sy > h + 40) continue;
 
-      const box = document.createElement('div');
+      let box = this.elFlirThreats.children[visible++];
+      if (!box) {
+        box = document.createElement('div');
+        const label = document.createElement('div');
+        label.className = 'flir-threat-label';
+        box.appendChild(label);
+        this.elFlirThreats.appendChild(box);
+      }
+      box.hidden = false;
       box.className = 'flir-threat-box';
-      if (t.isMissile) box.classList.add('missile');
-      if (t.isDrone) box.classList.add('drone');
-      box.style.left = `${Math.round(sx)}px`;
-      box.style.top = `${Math.round(sy)}px`;
-
-      const lbl = document.createElement('div');
-      lbl.className = 'flir-threat-label';
-      lbl.textContent = `${t.label} ${dist}m`;
-      box.appendChild(lbl);
-      frag.appendChild(box);
+      box.classList.toggle('missile', Boolean(t.isMissile));
+      box.classList.toggle('drone', Boolean(t.isDrone));
+      box.classList.toggle('locked', Boolean(t.locked));
+      box.style.transform = 'translate(' + Math.round(sx) + 'px,' + Math.round(sy) + 'px) translate(-50%, -50%)';
+      const label = t.label + ' ' + dist + 'm';
+      if (box.firstChild.textContent !== label) box.firstChild.textContent = label;
     }
-    this.elFlirThreats.replaceChildren(frag);
+    for (let i = visible; i < this.elFlirThreats.children.length; i++) this.elFlirThreats.children[i].hidden = true;
   }
 
   _renderObjectives(points) {

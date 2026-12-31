@@ -162,6 +162,15 @@ export class Replica {
     }
 
     this.syncDrones(world.drones, soldierMap);
+    for (const data of world.vehicles) {
+      const stores = vehicleMap.get(data.id)?.stores;
+      if (!stores || !data.stores) continue;
+      stores.aamAmmo = data.stores.aamAmmo ?? stores.aamMax;
+      stores.aamCooldown = data.stores.aamCooldown ?? 0;
+      const lock = data.stores.airLock;
+      stores.airLock = lock ? vehicleMap.get(lock.vehicle) ?? this.droneMap.get(lock.drone) ?? null : null;
+      stores._syncWingtipAAMs();
+    }
     Object.assign(e.drones.deltaCooldown, world.deltaCooldown);
     this.syncTransient(world, vehicleMap);
     e.tick = world.tick; e.elapsed = world.elapsed;

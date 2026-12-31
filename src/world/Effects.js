@@ -42,6 +42,10 @@ export class EffectsManager {
     this.trails = new WeakMap();
     this.treads = new THREE.InstancedMesh(this.scars.geometry, this.scars.material, 8192);
     this.treads.count = this.treadCursor = 0;
+    this.treads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.scars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.treadCells = new Uint32Array(this.treads.instanceMatrix.count);
+    this.scarCells = new Uint32Array(this.scars.instanceMatrix.count);
     this.treads.frustumCulled = false;
     scene.add(this.scars, this.treads);
     this._dummy = new THREE.Object3D();
@@ -376,6 +380,12 @@ export class EffectsManager {
     const pool = tread ? this.treads : this.scars;
     const cursor = tread ? this.treadCursor : this.scarCursor;
     pool.setMatrixAt(cursor, obj.matrix);
+    const field = t.craters;
+    if (field?.cellChanges) {
+      const col = Math.floor((x + t.halfSize) / field.step);
+      const row = Math.floor((z + t.halfSize) / field.step);
+      (tread ? this.treadCells : this.scarCells)[cursor] = row * field.segments + col;
+    }
     pool.count = Math.min(pool.instanceMatrix.count, pool.count + 1);
     if (tread) this.treadCursor = (cursor + 1) % pool.instanceMatrix.count;
     else this.scarCursor = (cursor + 1) % pool.instanceMatrix.count;
@@ -385,12 +395,17 @@ export class EffectsManager {
 
   updateTankTrails(dt, vehicles) {
     if (this._quality === 'off') return;
-    const rev = this.terrain.craters.revision;
-    if (rev !== this.scarRevision) {
-      this.scarRevision = rev;
+    const field = this.terrain.craters;
+    if (this.scarField !== field) {
+      this.scarField = field;
+      this.scarStamp = 0;
+    }
+    if (field.dirtyStamp !== this.scarStamp) {
       for (const pool of [this.scars, this.treads]) {
         const buffer = pool.instanceMatrix;
+        const cells = pool === this.treads ? this.treadCells : this.scarCells;
         for (let i = 0; i < pool.count; i++) {
+          if (!(field.cellChanges[cells[i]] > this.scarStamp)) continue;
           const n = i * 16;
           const y = this.terrain.getHeight(buffer.array[n + 12], buffer.array[n + 14]);
           if (Math.abs(y - buffer.array[n + 13]) > .10) {
@@ -400,6 +415,7 @@ export class EffectsManager {
           }
         }
       }
+      this.scarStamp = field.dirtyStamp;
     }
     for (const v of vehicles) {
       if (v.type !== 'tank' || !v.alive) continue;

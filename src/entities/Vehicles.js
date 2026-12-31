@@ -1406,6 +1406,7 @@ export class HelicopterVehicle extends BaseVehicle {
     this.flightState = 'free';
     this.orbitMarker.visible = false;
     this.stores.clearMarker();
+    this.stores.clearAirLock();
     this.scopeBlend = 0;
     this.mesh.visible = this.alive;
 

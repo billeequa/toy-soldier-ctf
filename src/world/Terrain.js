@@ -322,7 +322,16 @@ export class Terrain {
   getStandingHeight(x, z, previousY = -Infinity) {
     const terrain = this.getHeight(x, z);
     const site = this._structureAt(x, z, 0.43);
-    if (!site) return terrain;
+    if (!site) {
+      for (const field of this.airfieldList) {
+        const roof = field.hangarRoof;
+        if (roof?.alive && previousY >= roof.baseY + .12 &&
+            Math.abs(roof.x - x) <= roof.halfWidth && Math.abs(roof.z - z) <= roof.halfDepth) {
+          return Math.max(terrain, roof.baseY + roof.height);
+        }
+      }
+      return terrain;
+    }
     if (site.plan === 'gallery') {
       const previous = site.roof.alive ? previousY - site.y : -Infinity;
       return Math.max(terrain, site.y + galleryHeight(x - site.x, z - site.z, previous));
@@ -337,6 +346,13 @@ export class Terrain {
       }
     }
     return height;
+  }
+
+  getFootSupport(x, z, feet) {
+    const floor = this.getStandingHeight(x, z, feet + .25);
+    // On a deck edge use the character's current support until the foot
+    // transfers its weight. Let the root fall first when walking off a ledge.
+    return floor < feet - .35 ? feet : floor;
   }
 
   resolveFieldAircraft(aircraft, previousAltitude) {
@@ -419,13 +435,22 @@ export class Terrain {
     pos.z = Math.max(-limit, Math.min(limit, pos.z));
   }
 
-  resolveObstacleCollision(pos, entityRadius, entityY = null, bodyHeight = 0, previousY = entityY) {
+  resolveObstacleCollision(pos, entityRadius, entityY = null, bodyHeight = 0, previousY = entityY, infantry = false) {
     const cx = Math.floor(pos.x / this._cellSize);
     const cz = Math.floor(pos.z / this._cellSize);
     const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
     if (!bucket) return;
     for (const ob of bucket) {
-      if (!ob.alive || ob.slab) continue;
+      if (!ob.alive) continue;
+      if (ob.slab) {
+        // Roof edges have thickness. A soldier walking into the side of
+        // a raised platform cannot move through it with their head or chest.
+        if (infantry && !ob.fixed && previousY < ob.baseY + ob.height - .32 &&
+            previousY + bodyHeight > ob.baseY && entityY + bodyHeight > ob.baseY) {
+          this._resolveBoxCollision(pos, entityRadius, ob);
+        }
+        continue;
+      }
       if (entityY !== null && entityY >= ob.baseY + ob.height) continue;
       if (ob.halfWidth !== undefined) {
         if (ob.bounds) {
@@ -450,8 +475,16 @@ export class Terrain {
 
   getCeiling(x, z, feet, radius, bodyHeight) {
     const site = this._structureAt(x, z, radius + 0.45);
-    if (!site) return Infinity;
     let ceiling = Infinity;
+    if (!site) {
+      for (const field of this.airfieldList) {
+        const roof = field.hangarRoof;
+        if (roof?.alive && roof.baseY >= feet + bodyHeight - .01 &&
+            Math.abs(roof.x - x) < roof.halfWidth + radius &&
+            Math.abs(roof.z - z) < roof.halfDepth + radius) ceiling = Math.min(ceiling, roof.baseY);
+      }
+      return ceiling;
+    }
     for (const ob of site.boxes) {
       if (!ob.alive || ob.baseY < feet + bodyHeight - 0.01 || ob.baseY >= ceiling) continue;
       if (Math.abs(ob.x - x) < ob.halfWidth + radius && Math.abs(ob.z - z) < ob.halfDepth + radius) ceiling = ob.baseY;

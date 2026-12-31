@@ -844,6 +844,7 @@ export class MatchSimulation {
 
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
+      heli.stores.updateAirLock(dt, this, p);
 
       if (heli.flightState === 'select_orbit') {
         const aimPt = this.cameraRig.getCrosshairAimPoint(this.terrain, 320);
@@ -973,16 +974,14 @@ export class MatchSimulation {
       this.cameraRig.update(dt, p, this.terrain, false);
       const sight = this.camera.getWorldDirection(new THREE.Vector3());
       const aimPoint = this.projectiles.aimInfantry(this.camera, p, this, 260, false);
-      const toAim = tank.getGunPivotWorldPos().negate().add(aimPoint);
-      // An obstruction behind the gun must never turn the turret around
-      // as the view passes from open sky to the horizon.
-      if (toAim.dot(sight) < 6) tank.aimAtDirection(sight);
-      else tank.aimAtDirection(toAim.normalize());
+      // Terrain intersections change abruptly at the horizon. Use the
+      // mouse angle for the cannon and retain point aiming for the cupola.
+      tank.aimAtDirection(sight);
       tank.aimMachineGun(aimPoint, sight);
       if (this.input.isPointerLocked) {
         const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);
         const machineGun = tank.machineGunCooldown <= 0 && this.input.isMouseDown(2);
-        if (cannon) tank.fireCannon(this, aimPoint);
+        if (cannon) tank.fireCannon(this);
         if (machineGun) tank.fireMachineGun(this, aimPoint, sight);
       }
       return;

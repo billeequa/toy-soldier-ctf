@@ -71,7 +71,8 @@ function stride(g, state, side, boot) {
     const { terrain, position, sin, cos } = state.ground;
     const fx = position.x + x * cos + z * sin;
     const fz = position.z - x * sin + z * cos;
-    ground = clamp(terrain.getStandingHeight(fx, fz, position.y) - position.y, -0.13, 0.29);
+    const support = terrain.getFootSupport?.(fx, fz, position.y) ?? terrain.getStandingHeight(fx, fz, position.y);
+    ground = clamp(support - position.y, -0.13, 0.29);
   }
   const y = sole + rollY + lift + ground * (1 - arc * 0.5);
   boot.pos.set(x, mix(mix(y, side > 0 ? 0.42 : 0.26, airborne), 0.51, seated),

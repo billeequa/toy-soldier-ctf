@@ -40,7 +40,7 @@ export class Soldier {
     this.hasThermalGoggles = false;
     this.thermalActive = false;
     this.parachuting = false;
-    // Timed Sprint Burst + Cooldown (4.0s sprint -> 2.8s cooldown if exhausted)
+    // Sprint stamina and exhaustion cooldown
     this.sprintToggled = false;
     this.sprintStamina = 1.0; // 0..1
     this.sprintCooldown = 0; // seconds locked out after exhausting sprint
@@ -605,7 +605,7 @@ export class Soldier {
         this.velocity.y = 0;
       }
     }
-    terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y, bodyHeight, previousY);
+    terrain.resolveObstacleCollision(this.position, this.modelDef.radius, this.position.y, bodyHeight, previousY, true);
     const groundY = terrain.getStandingHeight(this.position.x, this.position.z, previousY);
     // Enter the water on the crossing frame, before testing for a ground impact.
     if (waterY !== null && waterY - groundY > .85 && this.position.y <= waterY - .25) {

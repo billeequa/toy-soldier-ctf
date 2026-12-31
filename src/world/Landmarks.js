@@ -61,13 +61,13 @@ export const LANDMARKS = {
 const steps = 20;
 const rise = (4.05 - 0.12) / steps;
 export function galleryHeight(x, z, previous) {
-  if (Math.abs(z) > 10.45) return 0;
+  if (Math.abs(z) > 10) return 0;
   // Roof deck: underside is at 3.65, top is 4.05; capture anything above 3.45 so soldiers never fall through!
-  if (Math.abs(x) <= 5.65) return previous >= 3.45 ? 4.05 : 0.12;
+  if (Math.abs(x) <= 5.5) return previous >= 3.45 ? 4.05 : 0.12;
   const along = z * Math.sign(x);
-  if (Math.abs(x) > 8.75 || along < -4.35) return 0;
-  if (along <= 0.25) return 4.05;
-  return 0.12 + Math.min(steps, Math.floor((10 - along) * 2) + 1) * rise;
+  if (Math.abs(x) > 8.5 || along < -4) return 0;
+  if (along <= 0) return 4.05;
+  return 0.12 + Math.min(steps, Math.max(1, Math.ceil((10 - along) * 2))) * rise;
 }
 
 export function buildGallery(terrain, site, group, box, wall, trim, floor, roof) {

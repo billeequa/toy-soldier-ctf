@@ -77,7 +77,7 @@ export class GameEngine extends MatchSimulation {
     this.infantryBatches = new InfantryBatches(this.scene);
     this.scene.onBeforeRender = (renderer, scene, camera) => {
       const shadows = renderer.shadowMap;
-      this.infantryBatches.update(this.soldiers, camera, shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate),
+      this.infantryBatches.update(this.soldiers, camera, shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate) ? this.sunLight.target.position : null,
         this._thermalView && this._thermalMaterial);
     };
     this.effects = new EffectsManager(this.scene);
@@ -308,7 +308,8 @@ export class GameEngine extends MatchSimulation {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
-    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight, this.sunLight.target);
+    this._sunOffset = new THREE.Vector3();
 
     // Soft opposing light keeps uniforms readable on the shaded side of a ridge.
     this.fillLight = new THREE.DirectionalLight(0xc1cdd1, 0.38);
@@ -371,17 +372,19 @@ export class GameEngine extends MatchSimulation {
     this._baseHemiIntensity = atmo.hemiIntensity;
     this.sunLight.intensity = atmo.sunIntensity;
     this.hemiLight.intensity = atmo.hemiIntensity;
-    this.sunLight.position.fromArray(atmo.sunPosition).multiplyScalar(def.scale ?? 1);
+    this._sunOffset.fromArray(atmo.sunPosition).normalize().multiplyScalar(215);
+    this.sunLight.target.position.set(0, 0, 0);
+    this.sunLight.position.copy(this._sunOffset);
     this.fillLight.position.copy(this.sunLight.position).multiplyScalar(-0.85);
     this.fillLight.position.y = 94;
     this.fillLight.color.setHex(atmo.hemiSky);
     this.fillLight.intensity = atmo.rimIntensity;
     this.renderer.toneMappingExposure = atmo.exposure;
-    const extent = this.terrain.halfSize * 1.12;
+    const extent = this.running ? 115 : this.terrain.halfSize * 1.12;
     Object.assign(this.sunLight.shadow.camera, {
       left: -extent, right: extent, top: extent, bottom: -extent, far: 560 * (def.scale ?? 1),
     });
-    this.sunLight.shadow.normalBias = 0.22;
+    this.sunLight.shadow.normalBias = .13;
     this.sunLight.shadow.camera.updateProjectionMatrix();
     this.renderer.shadowMap.needsUpdate = true;
 
@@ -567,6 +570,26 @@ export class GameEngine extends MatchSimulation {
     return true;
   }
 
+  _updateShadowCoverage() {
+    if (!this.terrain || !this.renderer.shadowMap.enabled) return;
+    const target = this.sunLight.target.position;
+    const shadow = this.sunLight.shadow.camera;
+    const radius = this.running ? (this.settings.shadowQuality === 'high' ? 155 : 115) : this.terrain.halfSize * 1.12;
+    if (shadow.right !== radius) {
+      Object.assign(shadow, { left: -radius, right: radius, top: radius, bottom: -radius });
+      shadow.updateProjectionMatrix();
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    const camera = this.camera.position;
+    const x = this.running ? Math.round(camera.x / 9) * 9 : 0;
+    const z = this.running ? Math.round(camera.z / 9) * 9 : 0;
+    if (target.x !== x || target.z !== z) {
+      target.set(x, 0, z);
+      this.sunLight.position.copy(target).add(this._sunOffset);
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
   _updateWaterTint() {
     const water = this.terrain?.getWaterLevel() ?? null;
     const camera = this.camera;
@@ -601,6 +624,7 @@ export class GameEngine extends MatchSimulation {
 
   _renderScene() {
     this._updateWaterTint();
+    this._updateShadowCoverage();
     if (this.terrain?.sky) this.terrain.sky.position.copy(this.camera.position);
     const p = this.player;
     const thermal = Boolean(this.running && this.terrain?.atmosphere.isNight &&
