@@ -3043,6 +3043,3 @@ tr.is-player {
 
 #heli-scope .hs-corner, #heli-scope .flir-scanlines { display: none; }
 #heli-hud:not(.ground) .heli-frame { border: 0; box-shadow: none; }
-
-.heli-battery { display: inline-flex; align-items: center; gap: .4em; }
-.heli-battery meter { width: 6em; accent-color: #86efac; }

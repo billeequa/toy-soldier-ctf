@@ -1187,7 +1187,7 @@ test('Ctrl+W keeps forward input, guards tab closure and releases fullscreen W o
   assert.deepEqual(locks, [['KeyW'], null]);
 });
 
-test('helicopter FLIR +10 deg gimbal with backpedal tilt, X A2A missiles, level tank camera and spawn cooldowns', t => {
+test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, level tank camera and spawn cooldowns', t => {
   const sim = newMatch(t, { teamSize: 10 });
   sim.bots = [];
   assert.equal(sim.settings.shakeScale, 0.15);
@@ -1216,8 +1216,8 @@ test('helicopter FLIR +10 deg gimbal with backpedal tilt, X A2A missiles, level 
   }
   assert.ok((heli.turretPitch * 180) / Math.PI > 28);
 
-  // X launches the built-in wingtip missile.
-  advance(sim, 1, { keys: ['KeyX'] });
+  // Shift launches built-in wingtip A2A missile
+  advance(sim, 1, { keys: ['ShiftLeft'] });
   assert.equal(heli.stores.aamAmmo, 2);
 
   // Tank camera stays level to horizon even on tilted terrain
@@ -1826,26 +1826,16 @@ test('tank cannon aim stays steady when the crosshair crosses near terrain at th
   }
 });
 
-test('helicopter boost costs a fifth of the battery and is available once per flight', t => {
-  const sim = newMatch(t, { teamSize: 10 });
-  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === sim.player.team);
-  heli.addOccupant(sim.player);
-  heli.position.set(0, 80, 0);
-  heli.velocity.set(0, 0, 26);
-  heli.altitudeAGL = 50;
-  assert.ok(heli.startFlightBoost());
-  assert.equal(heli.batterySeconds, 96);
-  assert.equal(heli.flightBoostRemaining, 10);
-  heli.setFlightInput(1, 0, 0);
-  heli.update(DT, sim.terrain, sim);
-  assert.ok(heli.velocity.z > 26 && heli.velocity.z < 52);
-  assert.ok(heli.batterySeconds < 96 && !heli.startFlightBoost());
-  heli.flightBoostRemaining = 0;
-  assert.ok(!heli.startFlightBoost());
-  heli.position.copy(sim.terrain.airfields.blue.spawn);
-  heli.position.y = sim.terrain.getHeight(heli.position.x, heli.position.z) + .14;
-  heli.velocity.set(0, 0, 0);
-  for (let i = 0; i < 65; i++) heli.update(DT, sim.terrain, sim);
-  assert.equal(heli.batterySeconds, 120);
-  assert.equal(heli.flightBoostUsed, false);
+test('drone boost costs 20% of a two-minute battery and works once per launch', t => {
+  const sim = newMatch(t);
+  const drone = sim.drones.launchDrone(sim.player, 0, 0);
+  assert.equal(drone.battery, 120);
+  drone.position.y = 80;
+  assert.ok(sim.drones.startBoost(drone));
+  assert.equal(drone.battery, 96);
+  assert.equal(drone.boostRemaining, 10);
+  drone.inputForward = 1;
+  sim.drones.update(DT, sim);
+  assert.ok(drone.battery < 96 && drone.boostRemaining < 10);
+  assert.ok(!sim.drones.startBoost(drone));
 });

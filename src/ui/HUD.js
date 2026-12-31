@@ -26,6 +26,7 @@ export class HUD {
     this.elGroundControls = this.elHeliHud.querySelector('.ground-controls');
     this.elFpvHud = document.getElementById('fpv-hud');
     this.elFpvStats = document.getElementById('fpv-stats');
+    this.elFpvBoost = document.getElementById('fpv-boost');
     this.elHeliAlt = document.getElementById('heli-alt');
     this.elHeliSpd = document.getElementById('heli-spd');
     this.elHeliHdg = document.getElementById('heli-hdg');
@@ -44,9 +45,6 @@ export class HUD {
     this.elSecondaryBar = document.getElementById('vehicle-secondary-bar');
     this.elHeliAamCard = document.getElementById('heli-aam-card');
     this.elHeliAamAmmo = document.getElementById('heli-aam-ammo');
-    this.elHeliBattery = document.getElementById('heli-battery');
-    this.elHeliBatteryPct = document.getElementById('heli-battery-pct');
-    this.elHeliBoost = document.getElementById('heli-boost');
     this.elHeliAamLock = document.getElementById('heli-aam-lock');
     this.elHeliAamBar = document.getElementById('heli-aam-bar');
     this.elTankTurretSvg = document.getElementById('tank-turret-svg');
@@ -357,16 +355,19 @@ export class HUD {
     this.elFpvHud.classList.toggle('hidden', !inFpv);
     if (inFpv) {
       const dr = activeDrone;
+      const battery = Math.max(0, Math.ceil(dr.battery / dr.maxBattery * 100));
+      this.elFpvBoost.textContent = dr.boostRemaining > 0 ? 'Boost ' + dr.boostRemaining.toFixed(1) + 's' :
+        dr.boostUsed ? 'Boost used' : battery <= 20 ? 'Boost unavailable' : 'Boost ready';
       const dist = Math.round(dr.position.distanceTo(player.position));
       const spd = Math.round(dr.velocity.length());
       const topEl = this.elFpvHud.querySelector('.fpv-top');
       this.elFpvHud.classList.toggle('fixed-wing', dr.kind === 'delta_kamikaze');
       if (dr.kind === 'delta_kamikaze') {
         if (topEl) topEl.textContent = '● DELTA-WING PUSHER-PROP KAMIKAZE DRONE — LIVE LINK';
-        this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${dr.battery.toFixed(1)}s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+        this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${battery}% • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       } else {
         if (topEl) topEl.textContent = dr.kind === 'hex_fpv' ? '● FPV HEX — SHAPED CHARGE' : '● FPV QUAD — STANDARD';
-        this.elFpvStats.textContent = `BAT ${dr.battery.toFixed(1)}s • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+        this.elFpvStats.textContent = `BAT ${battery}% • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       }
     }
 
@@ -693,11 +694,6 @@ export class HUD {
       }
     }
     this.elHeliFlares.textContent = flareTxt;
-    const battery = heli.batterySeconds ?? 120;
-    this.elHeliBattery.value = battery;
-    this.elHeliBatteryPct.textContent = Math.ceil(battery / 1.2) + '%';
-    this.elHeliBoost.textContent = heli.flightBoostRemaining > 0 ? 'Boost ' + heli.flightBoostRemaining.toFixed(1) + 's' :
-      heli.flightBoostUsed ? 'Boost used' : battery < 24 ? 'Boost unavailable' : 'Boost ready';
     this.elHeliMinigunAmmo.textContent = String(heli.minigunAmmo);
     const names = { strafe_rockets: 'Strafe', aam: 'Air-to-air', missiles: 'Air-to-ground', harm: 'HARM' };
     this.elHeliStore.textContent = names[selected] ?? store?.name ?? '';
@@ -716,7 +712,7 @@ export class HUD {
       this.elSecondaryBar.classList.toggle('reloading', stores.cooldown > 0);
     }
 
-    // Built-in wingtip AIM-9X A2A missile card ([X])
+    // Built-in wingtip AIM-9X A2A missile card ([SHIFT])
     const aamTotal = stores.totalAamAmmo ?? stores.aamAmmo ?? 0;
     const airTarget = aamTotal > 0 ? stores.findAirTarget(engine, player) : null;
     if (this.elHeliAamAmmo) {
@@ -764,7 +760,7 @@ export class HUD {
       status = !scoped ? 'PRESS [V] FOR FLIR TO MARK A TARGET' : stores.marker.visible
         ? 'TARGET MARKED · [RMB] LAUNCH' : 'AIM AT THE GROUND · [T] MARK TARGET';
     } else if (selected === 'harm' && stores.findHarmTarget(engine, player)) status = 'SAM IN SIGHT · [RMB] LAUNCH';
-    else if (airTarget && stores.aamCooldown <= 0) status = `AIR TARGET LOCKED (${airTarget.type === 'helicopter' ? 'HELI' : 'DRONE'}) · [X] FOX-2!`;
+    else if (airTarget && stores.aamCooldown <= 0) status = `AIR TARGET LOCKED (${airTarget.type === 'helicopter' ? 'HELI' : 'DRONE'}) · [SHIFT] FOX-2!`;
 
     this.elHeliMarkerStatus.classList.toggle('hidden', !status);
     this.elHeliMarkerStatus.textContent = status;
@@ -795,7 +791,7 @@ export class HUD {
       }
     }
 
-    // 3. Highlight enemy helicopters & drones in FLIR whenever AAMs are carried ([X] or pylon)!
+    // 3. Highlight enemy helicopters & drones in FLIR whenever AAMs are carried ([SHIFT] or pylon)!
     const lock = heli.stores.airLock?.alive ? heli.stores.airLock : null;
     if (lock) targets.push({ pos: lock.type === 'helicopter' ? lock.getCenter() : lock.position,
       label: lock.type === 'helicopter' ? 'ENEMY HELI' : 'ENEMY DRONE', locked: true });

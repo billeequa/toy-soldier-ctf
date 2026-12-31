@@ -43,6 +43,15 @@ export class DroneManager {
     this._redLedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   }
 
+  startBoost(drone) {
+    const cost = drone.maxBattery * .2;
+    if (!drone.alive || drone.throwTime || drone.boostUsed || drone.battery <= cost) return false;
+    drone.boostUsed = true;
+    drone.boostRemaining = 10;
+    drone.battery -= cost;
+    return true;
+  }
+
   launchDrone(operator, yaw, pitch, isBotControlled = false, hex = false) {
     if (!operator || !operator.alive || operator.activeDrone) return null;
 
@@ -99,8 +108,10 @@ export class DroneManager {
       hp: 35,
       maxHp: 35,
       hitRadius: 0.95,
-      battery: 26.0,
-      maxBattery: 26.0,
+      battery: 120,
+      maxBattery: 120,
+      boostRemaining: 0,
+      boostUsed: false,
       alive: true,
       mesh: group,
       rotors,
@@ -225,8 +236,10 @@ export class DroneManager {
       hp: 65,
       maxHp: 65,
       hitRadius: 1.6,
-      battery: 58.0,
-      maxBattery: 58.0,
+      battery: 120,
+      maxBattery: 120,
+      boostRemaining: 0,
+      boostUsed: false,
       speed: isBotControlled ? 25 : 28,
       alive: true,
       mesh: group,
@@ -384,6 +397,8 @@ export class DroneManager {
       }
 
       d.battery -= dt;
+      d.boostRemaining = Math.max(0, d.boostRemaining - dt);
+      const speedMultiplier = d.boostRemaining > 0 ? 2 : 1;
       if (d.battery <= 0) {
         this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone');
         this.drones.splice(i, 1);
@@ -426,7 +441,7 @@ export class DroneManager {
         const targetSpeed = d.isBotControlled
           ? 25
           : 28 + d.inputForward * (d.inputForward > 0 ? 9 : 10);
-        d.speed = damp(d.speed, targetSpeed, 3.0, dt);
+        d.speed = damp(d.speed, targetSpeed * speedMultiplier, 3.0, dt);
         const desiredVx = fwd.x * d.speed;
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5;
         const desiredVz = fwd.z * d.speed;
@@ -436,10 +451,10 @@ export class DroneManager {
       } else {
         const heavy = d.kind === 'hex_fpv';
         const response = heavy ? 3.6 : 5.2;
-        const cruiseSpeed = heavy ? 21 : d.isBotControlled ? 24 : 30;
+        const cruiseSpeed = (heavy ? 21 : d.isBotControlled ? 24 : 30) * speedMultiplier;
         const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
         const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
-        const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * (heavy ? 11 : 16);
+        const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * (heavy ? 11 : 16) * speedMultiplier;
         d.velocity.x = damp(d.velocity.x, desiredVx, response, dt);
         d.velocity.y = damp(d.velocity.y, desiredVy, response, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, response, dt);
