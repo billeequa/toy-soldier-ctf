@@ -15,6 +15,23 @@ const UP = new THREE.Vector3(0, 1, 0);
 // Seconds a flooded ground vehicle lasts, with a crew and once they have left it.
 export const FLOOD_LIMIT = 10, ABANDONED_FLOOD_LIMIT = 2.5;
 
+// Tiered point rewards for destroying different enemy vehicle classes (more for tanks!)
+export const VEHICLE_DESTROY_POINTS = Object.freeze({
+  tank: 250,
+  helicopter: 200,
+  gunboat: 150,
+  aa_truck: 125,
+  jeep: 100,
+});
+
+const VEHICLE_KILL_NAMES = Object.freeze({
+  tank: 'M60 Tank',
+  helicopter: 'AH-1 Cobra',
+  gunboat: 'PBR Gunboat',
+  aa_truck: 'SAM Truck',
+  jeep: 'Technical',
+});
+
 export function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
@@ -291,6 +308,7 @@ export class BaseVehicle {
   }
 
   destroy(attacker, weaponName, engine) {
+    if (!this.alive) return;
     this.alive = false;
     this.hp = 0;
     this.armor = 0;
@@ -299,6 +317,24 @@ export class BaseVehicle {
     const isTank = this.type === 'tank';
     const airborne = this.type === 'helicopter' && this.position.y > engine.terrain.getHeight(this.position.x, this.position.z) + 1.5;
     const crewTeam = this.occupants[0]?.team ?? this.team;
+
+    // Award tiered destruction points (more for tanks!) + 100pt cross-class Tank <-> Helicopter bonuses!
+    if (attacker && attacker.team !== crewTeam) {
+      let pts = VEHICLE_DESTROY_POINTS[this.type] ?? 100;
+      const tankVsHeli = this.type === 'helicopter' &&
+        (attacker.vehicle?.type === 'tank' || /tank cannon|tank machine gun|tank crush/i.test(weaponName || ''));
+      const heliVsTank = this.type === 'tank' &&
+        (attacker.vehicle?.type === 'helicopter' || /^(m134 minigun|bombs|rockets|strafing rockets|napalm|air-to-surface missiles|harm anti-radiation|air-to-air missiles)$/i.test(weaponName || ''));
+      const bonus = (tankVsHeli || heliVsTank) ? 100 : 0;
+      pts += bonus;
+      attacker.points += pts;
+      const vLabel = VEHICLE_KILL_NAMES[this.type] ?? this.type;
+      if (attacker.isPlayer && engine?.hud) {
+        const bonusTag = tankVsHeli ? ' · TANK VS HELI +100' : heliVsTank ? ' · HELI VS TANK +100' : '';
+        engine.hud.showBanner(`${vLabel.toUpperCase()} DESTROYED  +${pts} PTS${bonusTag}`, bonus ? 2.6 : 2.0, 'kill');
+      }
+      engine?.hud?.addKillFeed?.(attacker.name, attacker.team, `${crewTeam.toUpperCase()} ${vLabel}`, crewTeam, weaponName || 'Destroyed');
+    }
 
     const directTankShot = this.type === 'helicopter' && /tank cannon/i.test(weaponName || '');
     for (let i = 0; i < this.occupants.length; i++) {
@@ -316,7 +352,13 @@ export class BaseVehicle {
       this.falling = this.uncontrolled = this.mesh.visible = true;
       this.crashAttacker = attacker;
       this.crashTeam = crewTeam;
-      engine.effects.spawnExplosion(this.getCenter(), 5, 0xff7622);
+      const center = this.getCenter();
+      engine.effects.spawnExplosion(center, 11.5, 0xff6b1a, 'helicopter');
+      engine.sound.playWorldExplosion(center, 11.5);
+      if (engine.player) {
+        const dist = center.distanceTo(engine.player.position);
+        if (dist < 56) engine.cameraRig.addShake(0.95 * (1 - dist / 56));
+      }
       return;
     }
     this._wreck(engine, attacker, crewTeam);
@@ -371,10 +413,15 @@ export class BaseVehicle {
     const dive = heli && this.diveCrash;
     this.diveCrash = false;
     const radius = dive ? 24 : tank ? 6.5 : heli ? 12 : 9.2;
+    const fxRadius = tank ? 15.5 : heli ? Math.max(17, radius) : radius;
     if (dive) engine.terrain.damageObstaclesInRadius(center, radius, 440, engine, attacker);
     engine.terrain.craters.dig(this.position, radius);
-    engine.effects.spawnExplosion(center, radius, 0xff6b1a, this.type);
-    engine.sound.playWorldExplosion(center, Math.max(radius, tank ? 11 : radius));
+    engine.effects.spawnExplosion(center, fxRadius, 0xff6b1a, this.type);
+    engine.sound.playWorldExplosion(center, tank ? 11 : Math.max(radius, heli ? 14 : 0));
+    if ((tank || heli) && engine.player) {
+      const dist = center.distanceTo(engine.player.position);
+      if (dist < 62) engine.cameraRig.addShake(1.1 * (1 - dist / 62));
+    }
     if (tank || heli) {
       for (const s of engine.soldiers) {
         if (!s.alive || (!dive && s.team === team) || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;

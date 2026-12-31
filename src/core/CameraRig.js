@@ -118,11 +118,19 @@ export class CameraRig {
       this.camera.fov = damp(this.camera.fov, THREE.MathUtils.lerp(Math.min(105, this.baseFov + (dr.overhead ? 0 : 10)), 26, zoom), 12, dt);
       this.camera.updateProjectionMatrix();
       if (dr.kind === 'delta_kamikaze') {
+        // Keep the camera on the tail-top housing while riding the hangar catapult launch & climb-out!
+        if (dr.launchTime > 0) {
+          const launchProgress = 1 - THREE.MathUtils.clamp(dr.launchTime / (dr.launchDuration || 1.6), 0, 1);
+          const ease = launchProgress * launchProgress * (3 - 2 * launchProgress);
+          const kickFov = Math.min(112, this.baseFov + 10 + (1 - ease) * 9);
+          this.camera.fov = damp(this.camera.fov, kickFov, 14, dt);
+          this.camera.updateProjectionMatrix();
+        }
         this.camera.position.set(0, 0.57, -1.12).applyQuaternion(dr.mesh.quaternion).add(dr.mesh.position);
         this.camera.quaternion.copy(dr.mesh.quaternion);
         this.camera.rotateY(Math.PI);
         this.camera.rotateX(-0.085);
-        this._clipCamera(terrain, dr.mesh.position, .13);
+        if (!(dr.launchTime > 0)) this._clipCamera(terrain, dr.mesh.position, .13);
       } else if (dr.overhead) {
         this.camera.position.copy(dr.mesh.position).y -= .3;
         this.camera.rotation.set(dr.gimbal, dr.yaw + Math.PI, 0, 'YXZ');

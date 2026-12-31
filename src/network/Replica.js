@@ -259,7 +259,7 @@ export class Replica {
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }
-      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive overhead gimbal autoAim'.split(' '));
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime launchTime launchDuration underRoof altitudeAGL alive overhead gimbal autoAim'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
       dr.mesh.visible = dr.throwTime > 0 || operator !== e.player || dr.kind === 'delta_kamikaze';
       dr.targetRotation = quat(data.rotation);

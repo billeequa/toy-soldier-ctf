@@ -517,7 +517,8 @@ export class BotAI {
 
     if (s.seatIndex === 0) {
       const dist = Math.hypot(this.objectivePos.x - jeep.position.x, this.objectivePos.z - jeep.position.z);
-      const toObj = this._groundDriveVector(jeep, this.objectivePos, engine.terrain);
+      const rawVec = this._groundDriveVector(jeep, this.objectivePos, engine.terrain);
+      const { vec: toObj, tankBlocked } = this._applyVehicleRepulsion(jeep, rawVec, engine);
       const playerInBack = jeep.occupants.some((o, idx) => idx > 0 && o && o.isPlayer);
       if (dist < 12 && !playerInBack) {
         jeep.removeOccupant(s, engine);
@@ -526,8 +527,11 @@ export class BotAI {
       let angleDiff = Math.atan2(toObj.x, toObj.z) - jeep.yaw;
       while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
       while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-      this._driveWithRecovery(jeep, dt, dist < 14 ? .35 : Math.abs(angleDiff) > 1.4 ? -.4 : .82,
-        THREE.MathUtils.clamp(angleDiff * 1.4, -1, 1));
+      const throttle = tankBlocked ? -0.55 : dist < 14 ? .35 : Math.abs(angleDiff) > 1.4 ? -.4 : .82;
+      const steer = tankBlocked
+        ? (angleDiff >= 0 ? -1 : 1)
+        : THREE.MathUtils.clamp(angleDiff * 1.55, -1, 1);
+      this._driveWithRecovery(jeep, dt, throttle, steer, tankBlocked);
     } else {
       const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
       if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
@@ -706,6 +710,58 @@ export class BotAI {
       if (lane !== null) return { x: lane - vehicle.position.x, z: lookZ - vehicle.position.z };
     }
     return { x: goal.x - vehicle.position.x, z: dz };
+  }
+
+  /**
+   * Steers light ground vehicles (jeeps / AA trucks) cleanly around nearby tanks & vehicles
+   * with strong tank repulsion + flank-bypass tangent so they never jam against tanks at base!
+   */
+  _applyVehicleRepulsion(vehicle, driveVec, engine) {
+    const len = Math.hypot(driveVec.x, driveVec.z) || 1;
+    let dx = driveVec.x / len;
+    let dz = driveVec.z / len;
+    let repX = 0;
+    let repZ = 0;
+    let tankBlocked = false;
+    const fwdX = Math.sin(vehicle.yaw);
+    const fwdZ = Math.cos(vehicle.yaw);
+
+    for (const other of engine.vehicles) {
+      if (other === vehicle || !other.alive || other.type === 'helicopter' || other.type === 'gunboat') continue;
+      if (Math.abs(other.position.y - vehicle.position.y) > 4.5) continue;
+      const awayX = vehicle.position.x - other.position.x;
+      const awayZ = vehicle.position.z - other.position.z;
+      const d = Math.hypot(awayX, awayZ);
+      const isTank = other.type === 'tank';
+      const repelRadius = isTank ? 18.5 : 11.5;
+      if (d >= repelRadius || d < 0.01) continue;
+
+      const nx = awayX / d;
+      const nz = awayZ / d;
+      const t = (repelRadius - d) / repelRadius;
+      const weight = (isTank ? 3.4 : 1.6) * t * (0.45 + t);
+      repX += nx * weight;
+      repZ += nz * weight;
+
+      // Add a consistent flank-bypass tangent around the outer side of the tank so the jeep swings around it!
+      const sideSign = Math.abs(awayX) > 0.5 ? Math.sign(awayX) : (vehicle.position.x >= 0 ? 1 : -1);
+      const tx = -nz * sideSign;
+      const tz = nx * sideSign;
+      // Ensure tangent keeps making forward progress along desired route rather than looping backward
+      const tangentSign = (tx * dx + tz * dz) >= -0.15 ? 1 : -1;
+      repX += tx * tangentSign * weight * 0.85;
+      repZ += tz * tangentSign * weight * 0.85;
+
+      // If bumper-to-bumper directly behind/against a tank, back out and turn wide!
+      const forwardDot = (-nx * fwdX) + (-nz * fwdZ);
+      if (isTank && d < 7.4 && forwardDot > 0.45) {
+        tankBlocked = true;
+      }
+    }
+
+    dx += repX;
+    dz += repZ;
+    return { vec: { x: dx, z: dz }, tankBlocked };
   }
 
   _considerVehicles(engine) {

@@ -102,7 +102,7 @@ export class VehicleAudio {
 
   drive(voice, { source: v, kind, distance }, engine, dt) {
     const { ctx, listener, waterLevel } = this.sound, now = ctx.currentTime, spec = KINDS[kind];
-    const player = engine.player, own = v === player?.vehicle || v === player?.activeDrone;
+    const player = engine.player, own = v === player?.vehicle && !player.activeDrone;
     const { position } = listener, e = listener.matrixWorld.elements;
     const x = v.position.x - position.x, y = v.position.y - position.y, z = v.position.z - position.z;
     const d = Math.max(own ? spec.near : 1, distance);
@@ -147,7 +147,7 @@ export class VehicleAudio {
       layer('heli_rotor', spin ** 1.4 * slap, .32 + spin * .68);
       layer('heli_turbine', spin ** 1.2 * .72 / (1 + d * .012), .45 + spin * .55);
       // The cabin keeps the hiss out and lets the beat through.
-      if (own) { muffle = v.isScopedGunnerActive?.() ? 1100 : 3600; level = .62; }
+      if (own) { muffle = v.isScopedGunnerActive?.() ? 1100 : 2600; level = .55; }
     } else if (kind === 'gunboat') {
       const rpm = gearbox(voice, clamp(speed / 16), clamp(push), dt, 1);
       layer('engine_light', crewed ? .8 : 0, .42 + rpm * .42);
@@ -155,10 +155,8 @@ export class VehicleAudio {
     } else if (kind === 'drone') {
       const work = clamp(speed / 22);
       layer('quad_motors', .85, (v.kind === 'spotter' ? .66 : v.kind === 'hex_fpv' ? .8 : 1) * (.92 + work * .28));
-      if (own) level = .34;
     } else if (kind === 'delta') {
       layer('delta_motor', 1, .9 + clamp(speed / 60) * .2);
-      if (own) level = .42;
     } else {
       const running = v.occupants[0] && !v.stalled;
       const rpm = gearbox(voice, clamp(speed / 24), clamp(push), dt, 4), truck = kind === 'aa_truck';

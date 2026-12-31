@@ -600,8 +600,14 @@
       <div id="fpv-hud" class="hidden">
         <div class="fpv-scanlines"></div>
         <div class="fpv-frame">
-          <div class="fpv-top">● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE</div>
-          <div class="fpv-stats" id="fpv-stats">BAT 26.0s • SPD 0 • DIST 0m</div>
+          <div class="fpv-header">
+            <div class="fpv-top">● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE</div>
+            <div class="fpv-match" id="fpv-match"></div>
+            <div class="fpv-telemetry-group">
+              <div class="fpv-stats" id="fpv-stats">BAT 100% • SPD 0 • DIST 0m</div>
+              <div class="fpv-op-vitals" id="fpv-op-vitals">OP HP 100 • SHD 50</div>
+            </div>
+          </div>
           <div class="fpv-reticle">+</div>
           <div id="spotter-hud" aria-live="off">
             <div class="spotter-ring"></div>
@@ -611,14 +617,14 @@
           <div class="fpv-bottom spotter-controls">
             <strong><kbd>LEFT CLICK</kbd> CALL IN A SHELL</strong>
             <span><kbd>T</kbd> <b id="spotter-auto">Auto-aim</b> &nbsp; <kbd>R</kbd> Retarget shell in the air &nbsp; <kbd>RIGHT CLICK</kbd> Zoom</span>
-            <div><kbd>V</kbd> <b id="spotter-view">Overhead view</b> &nbsp; <kbd>E</kbd> Recall drone &nbsp; <kbd>SHIFT</kbd> <b id="spotter-boost">Boost ready</b></div>
+            <div><kbd>V</kbd> <b id="spotter-view">Overhead view</b> &nbsp; <kbd>E</kbd> Recall drone &nbsp; <kbd>SHIFT</kbd> <b id="spotter-boost">Boost ready</b> &nbsp; <kbd>TAB</kbd> Map</div>
             <div><kbd>WASD</kbd> Fly &nbsp; <kbd>SPACE</kbd> Rise &nbsp; <kbd>CTRL</kbd> Descend</div>
           </div>
           <div class="fpv-bottom strike-controls">
             <strong><kbd>LEFT CLICK</kbd> DETONATE</strong>
             <span>Also <kbd>E</kbd> / <kbd>Q</kbd> or impact</span>
             <div class="rotor-controls"><kbd>WASD</kbd> Fly &nbsp; <kbd>SPACE</kbd> Rise &nbsp; <kbd>CTRL</kbd> Dive</div>
-            <div><kbd>SHIFT</kbd> <b id="fpv-boost">Boost ready</b></div>
+            <div><kbd>SHIFT</kbd> <b id="fpv-boost">Boost ready</b> &nbsp; <kbd>TAB</kbd> Map</div>
             <div class="wing-controls"><kbd>W/S</kbd> Speed &nbsp; <kbd>A/D</kbd> Bank &nbsp; <kbd>Mouse</kbd> Steer</div>
           </div>
         </div>

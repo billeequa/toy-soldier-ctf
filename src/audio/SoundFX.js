@@ -82,6 +82,7 @@ export class SoundFX {
     this.output = null;
     this._resume = null;
     this.muted = false;
+    this.inCockpit = false;
     this.ambience = new Ambience(this);
     this.vehicles = new VehicleAudio(this);
     this.waterLevel = -Infinity;
@@ -330,6 +331,13 @@ export class SoundFX {
 
       lastBrown = (lastBrown + 0.04 * white) / 1.04;
       b[i] = Math.max(-1, Math.min(1, lastBrown * 3.5));
+    }
+
+    // Blend the ends so that these loop without a click.
+    const xf = Math.floor(ctx.sampleRate * .08);
+    for (const data of [p, b]) for (let i = 0; i < xf; i++) {
+      const a = i / xf;
+      data[data.length - xf + i] = data[data.length - xf + i] * (1 - a) + data[i] * a;
     }
   }
 
@@ -593,17 +601,21 @@ export class SoundFX {
       return;
     }
 
-    // Default Assault Rifle: real recorded AK-47 / rifle shot!
-    const ok = this._playSample('rifle', { gain: v * 0.9, rateJitter: 0.045, lowpass: lpRemote,
-      reverb: isRemote ? 0.47 : 0.26, dur: 0.54, pan });
-    if (distance < 48) {
-      this._playSample('rifle_snap', { gain: v * 0.42, highpass: 1300, lowpass: lpRemote,
-        rateJitter: 0.08, dur: 0.13, reverb: 0.16, pan });
-      if (!isRemote) this._playSample('tread_clank', { gain: v * 0.17, highpass: 1800,
-        delay: 0.052, dur: 0.084, rate: 1.48, reverb: 0.04 });
-    }
-    this._punch(ctx, { start: now, dur: 0.09, f0: 175, f1: 44, gain: v * 0.48, distort: true, pan });
-    if (!ok) {
+    // Assault rifle. rifle.ogg is a recorded burst, so only its first crack is used.
+    const okSnap = this._playSample('rifle_snap', {
+      gain: v * 0.78, rate: 0.94, rateJitter: 0.055, lowpass: lpRemote,
+      distort: true, reverb: isRemote ? 0.44 : 0.24, dur: 0.28, pan,
+    });
+    const okBody = this._playSample('sniper', {
+      gain: v * 0.54, rate: 1.44, rateJitter: 0.05, highpass: 140, lowpass: lpRemote || 5200,
+      distort: true, reverb: isRemote ? 0.48 : 0.26, dur: 0.21, pan,
+    });
+    const okCrack = this._playSample('rifle', {
+      gain: v * 0.52, rate: 1.02, rateJitter: 0.05, lowpass: lpRemote,
+      reverb: 0.14, dur: 0.085, pan,
+    });
+    this._punch(ctx, { start: now, dur: 0.075, f0: 168, f1: 44, gain: v * 0.44, distort: true, pan });
+    if (!okSnap && !okBody && !okCrack) {
       this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: v * 1.05, filterType: 'highpass', f0: 2100, f1: 750, distort: true, reverb: 0.45, pan });
     }
   }
@@ -676,6 +688,8 @@ export class SoundFX {
     // Barrages overlap. Keep the loud ones and let the crowd of quiet ones go.
     this._blasts = this._blasts.filter(b => b.until > now);
     if (this._blasts.length >= 7 && this._blasts.every(b => b.level >= level)) return;
+    // Canopy, headset and rotor swallow everything but the thump.
+    const cabin = this.inCockpit && distance > 18 ? 420 : 17000;
     this._blasts.push({ level, until: now + distance / SOUND_SPEED + (kind.name === 'large' ? 1.5 : .8) });
     this._lag = distance / SOUND_SPEED;
     try {
@@ -688,9 +702,10 @@ export class SoundFX {
       // sound suddenly changes: detail falls away and the echo takes its place.
       const far = Math.min(1, Math.max(0, (distance / kind.near - .9) / 5.5));
       if (far < 1) this._playSample(this._pick('blast_' + kind.name, 3), { gain: level * Math.sqrt(1 - far), rateJitter: .045, pan: pan === null ? null : pan * .8,
-        reverb: .08, lowpass: distance > 12 ? Math.max(650, 17000 / (1 + distance * .055)) : null });
+        reverb: .08, lowpass: distance > 12 ? Math.min(cabin, Math.max(650, 17000 / (1 + distance * .055))) : null });
       if (far > 0) this._playSample(this._pick('blast_far', 3), { gain: level * Math.sqrt(far) * 1.35,
-        rate: kind.name === 'large' ? .82 : kind.name === 'medium' ? 1 : 1.2, rateJitter: .06, pan, reverb: 0 });
+        rate: kind.name === 'large' ? .82 : kind.name === 'medium' ? 1 : 1.2, rateJitter: .06, pan, reverb: 0,
+        lowpass: cabin < 1000 ? cabin : null });
       if (distance < kind.near * 1.8) this._duck(kind.name === 'small' ? .6 : .3, .35);
     } finally { this._lag = 0; }
   }

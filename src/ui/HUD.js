@@ -33,7 +33,9 @@ export class HUD {
     this.elPrimary = document.getElementById('vehicle-primary');
     this.elGroundControls = this.elHeliHud.querySelector('.ground-controls');
     this.elFpvHud = document.getElementById('fpv-hud');
+    this.elFpvMatch = document.getElementById('fpv-match');
     this.elFpvStats = document.getElementById('fpv-stats');
+    this.elFpvOpVitals = document.getElementById('fpv-op-vitals');
     this.elFpvBoost = document.getElementById('fpv-boost');
     this.elHeliAlt = document.getElementById('heli-alt');
     this.elHeliSpd = document.getElementById('heli-spd');
@@ -362,13 +364,15 @@ export class HUD {
       this.elRespawn.classList.add('hidden');
     }
 
-    const inAircraft = player.alive && player.vehicle?.type === 'helicopter' && !player.activeDrone;
-    const inTank = player.alive && player.vehicle?.type === 'tank' && player.seatIndex === 0;
-    const gunning = player.alive && player.vehicle?.type === 'jeep' && player.seatIndex === 1;
+    const activeDrone = player.alive && player.activeDrone && player.activeDrone.alive ? player.activeDrone : null;
+    const inFpv = Boolean(activeDrone && !activeDrone.throwTime);
+    const inAircraft = player.alive && player.vehicle?.type === 'helicopter' && !activeDrone;
+    const inTank = player.alive && player.vehicle?.type === 'tank' && player.seatIndex === 0 && !activeDrone;
+    const gunning = player.alive && player.vehicle?.type === 'jeep' && player.seatIndex === 1 && !activeDrone;
     const groundPanel = inTank || gunning;
     this.elHud.classList.toggle('piloting-heli', inAircraft || groundPanel);
     this.elHud.classList.toggle('piloting-tank', inTank);
-    this.elInfantryLoadout.classList.toggle('hidden', inAircraft || groundPanel || player.vehicle?.type === 'tank');
+    this.elInfantryLoadout.classList.toggle('hidden', inAircraft || groundPanel || player.vehicle?.type === 'tank' || inFpv);
     if (!this.elInfantryLoadout.classList.contains('hidden')) this._updateInfantryLoadout(player);
     const { squad } = engine;
     this.elSquad.classList.toggle('hidden', !squad?.order);
@@ -377,8 +381,6 @@ export class HUD {
       const status = 'SQUAD ' + active + '/' + squad.members.length + ' · ' + squad.label;
       if (this.elSquad.textContent !== status) this.elSquad.textContent = status;
     }
-    const activeDrone = player.alive && player.activeDrone && player.activeDrone.alive ? player.activeDrone : null;
-    const inFpv = Boolean(activeDrone && !activeDrone.throwTime);
     this.elHud.classList.toggle('piloting-drone', inFpv);
 
     this.elFpvHud.classList.toggle('hidden', !inFpv);
@@ -403,6 +405,24 @@ export class HUD {
       } else {
         if (topEl) topEl.textContent = dr.kind === 'hex_fpv' ? '● FPV HEX — SHAPED CHARGE' : '● FPV QUAD — STANDARD';
         this.elFpvStats.textContent = `BAT ${battery}% • SPD ${spd} m/s • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
+      }
+      if (this.elFpvMatch && engine.mode) {
+        const st = engine.mode.getHUDStatus();
+        let extra = '';
+        if (st.objectives) {
+          const blueOwned = st.objectives.filter(o => o.owner === 'blue').length;
+          const redOwned = st.objectives.filter(o => o.owner === 'red').length;
+          extra = ` · OBJ B${blueOwned}/R${redOwned}`;
+        } else if (/TAKEN|DROPPED/i.test(st.blueSub) || /TAKEN|DROPPED/i.test(st.redSub)) {
+          extra = ` · ${st.blueSub} | ${st.redSub}`;
+        }
+        this.elFpvMatch.textContent = `BLUE ${st.blueScore} — ${st.redScore} RED · ${st.modeTitle}${extra}`;
+      }
+      if (this.elFpvOpVitals) {
+        const opHp = Math.ceil(player.hp);
+        const opSh = Math.ceil(player.shield);
+        this.elFpvOpVitals.textContent = `OPERATOR HP ${opHp} • SHD ${opSh} • ${player.points} PTS`;
+        this.elFpvOpVitals.classList.toggle('low', opHp < 60);
       }
     }
 
@@ -491,7 +511,7 @@ export class HUD {
 
     // Bed-mounted SAM lock status.
     const inAAGunner = Boolean(
-      player.alive && player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1
+      player.alive && !activeDrone && player.vehicle && player.vehicle.type === 'aa_truck' && player.seatIndex === 1
     );
     this.elAAHud.classList.toggle('hidden', !inAAGunner);
     if (inAAGunner) {
@@ -513,8 +533,11 @@ export class HUD {
       }
     }
 
-    // Vehicle Banner / Enter Prompt
-    if (player.vehicle) {
+    // Vehicle Banner / Enter Prompt (always suppressed while flying a drone so nothing overlaps the OSD!)
+    if (inFpv) {
+      this.elInteract.classList.add('hidden');
+      this.elVehicleBanner.classList.add('hidden');
+    } else if (player.vehicle) {
       this.elInteract.classList.add('hidden');
       this.elVehicleBanner.classList.remove('hidden');
       const v = player.vehicle;

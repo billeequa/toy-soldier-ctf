@@ -52,6 +52,7 @@ export class GameEngine extends MatchSimulation {
     this._canPostProcess = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
 
     this.sound = new SoundFX();
+    this._audioListener = new THREE.Object3D();
     this.sound.listener = this.camera;
     this.music = new MusicPlayer(this.sound);
     this.hud = new HUD();
@@ -699,6 +700,21 @@ export class GameEngine extends MatchSimulation {
     }
   }
 
+  _syncAudioListener() {
+    // A drone pilot still hears with their own ears: the drone fades as it
+    // leaves, and footsteps behind them stay audible.
+    const p = this.player;
+    this.sound.inCockpit = Boolean(this.running && p?.alive && p.vehicle?.type === 'helicopter' && !p.activeDrone);
+    if (this.running && p?.alive && p.activeDrone?.alive) {
+      p.getEyeWorldPosition(this._audioListener.position);
+      this._audioListener.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
+      this._audioListener.updateMatrixWorld(true);
+      this.sound.listener = this._audioListener;
+    } else {
+      this.sound.listener = this.camera;
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame(this._loop);
 
@@ -738,7 +754,8 @@ export class GameEngine extends MatchSimulation {
     this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 
     const playing = this.running && !this.paused && !this.matchEnded;
-    this.sound.ambience.update(this.terrain, this.camera.position, playing);
+    this._syncAudioListener();
+    this.sound.ambience.update(this.terrain, this.sound.listener.position, playing);
     this.sound.vehicles.update(dt, this, playing);
 
     if (!this.running) {
@@ -763,12 +780,12 @@ export class GameEngine extends MatchSimulation {
     }
 
     this.step(dt);
-
     this._updateRenderScale();
     this._renderScene();
   }
 
   dispose() {
+    this.sound?.vehicles.release();
     for (const terrain of this._previewCache.values()) terrain.dispose();
     this._previewCache.clear();
     for (const env of this._envCache.values()) env.dispose();

@@ -1727,7 +1727,7 @@ kbd {
 
 .fpv-frame {
   position: absolute;
-  inset: 22px;
+  inset: 34px 22px 22px;
   border: 2px solid rgba(255, 255, 255, 0.25);
   border-radius: 14px;
   font-family: Consolas, monospace;
@@ -1735,23 +1735,74 @@ kbd {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
-.fpv-top {
+.fpv-header {
   position: absolute;
-  top: 14px;
-  left: 18px;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.fpv-top {
   font-size: 13px;
   font-weight: 900;
   color: #f87171;
   letter-spacing: 1px;
+  background: rgba(8, 17, 26, 0.72);
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+}
+
+.fpv-match {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  color: #e2e8f0;
+  background: rgba(8, 17, 26, 0.78);
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.fpv-telemetry-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }
 
 .fpv-stats {
-  position: absolute;
-  top: 14px;
-  right: 18px;
   font-size: 13px;
   font-weight: 800;
   color: #fde047;
+  background: rgba(8, 17, 26, 0.72);
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(253, 224, 71, 0.24);
+  white-space: nowrap;
+}
+
+.fpv-op-vitals {
+  font-size: 12px;
+  font-weight: 800;
+  color: #bae6fd;
+  background: rgba(8, 17, 26, 0.72);
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  white-space: nowrap;
+}
+
+.fpv-op-vitals.low {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.88);
+  border-color: #f87171;
 }
 
 .fpv-reticle {
@@ -1764,8 +1815,31 @@ kbd {
   color: rgba(255, 255, 255, 0.85);
 }
 
-.piloting-drone :is(.hud-bottom-right, .hud-bottom-left),
+/* Remove all underneath soldier/vehicle/chrome HUD panels while piloting any drone so nothing overlaps! */
+.piloting-drone :is(
+  .hud-top,
+  #conquest-status,
+  .hud-bottom-right,
+  .hud-bottom-left,
+  #minimap-wrap,
+  #interact-prompt,
+  #vehicle-banner,
+  #aa-hud,
+  #heli-hud,
+  #muzzle-warning,
+  #crosshair,
+  #tank-barrel-reticle
+),
 .fixed-wing .rotor-controls, :not(.fixed-wing) > .fpv-frame .wing-controls { display: none; }
+
+.piloting-drone #kill-feed {
+  top: 106px !important;
+  right: 38px;
+}
+
+.piloting-drone #banner-toast {
+  top: 96px;
+}
 
 .fpv-bottom {
   position: absolute;
@@ -1791,8 +1865,6 @@ kbd {
 .spotter #spotter-hud { display: block; position: absolute; inset: 0; }
 /* The gunner needs the picture, so the key list stays small and out of the way. */
 .fpv-bottom.spotter-controls { left: 18px; bottom: 16px; transform: none; text-align: left; font-size: 13px; line-height: 1.75; background: rgba(8, 17, 26, .66); }
-.spotter .fpv-stats { right: 178px; }
-.spotter .fpv-top { top: 40px; }
 #spotter-hud { --aim: #ffd365; }
 #spotter-hud.ready { --aim: #7cf29a; }
 #spotter-hud.near, #spotter-hud.far, #spotter-hud.none { --aim: #ff7a68; }

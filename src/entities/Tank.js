@@ -109,9 +109,9 @@ export class TankVehicle extends BaseVehicle {
       }),
       { neutral: 0x626660, blue: 0x3b6380, red: 0x874a3c }
     );
-    const fittings = new THREE.MeshStandardMaterial({ color: 0x2e332c, map: surface.map, roughness: 0.48, metalness: 0.58, envMapIntensity: 1.25 });
-    const tread = new THREE.MeshStandardMaterial({ color: 0x262824, roughness: 0.82, metalness: 0.35 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0x1d2228, roughness: 0.28, metalness: 0.84, envMapIntensity: 1.5 });
+    const fittings = new THREE.MeshStandardMaterial({ color: 0x2e332c, map: surface.map, roughness: 0.56, metalness: 0.44, envMapIntensity: 0.85 });
+    const tread = new THREE.MeshStandardMaterial({ color: 0x262824, roughness: 0.95, metalness: 0.05, envMapIntensity: 0.25 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x1d2228, roughness: 0.44, metalness: 0.65, envMapIntensity: 0.9 });
     const marking = this._registerTeamMaterial(
       new THREE.MeshStandardMaterial({ color: 0x9ca3a8, roughness: 0.38, metalness: 0.3 }),
       { neutral: 0x9ca3a8, blue: 0x38bdf8, red: 0xf97316 }

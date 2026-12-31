@@ -2,6 +2,13 @@
 
 A lightweight, modular 3rd-person WebGL sandbox game (Fortnite-style over-the-shoulder view) built with Three.js ES modules.
 
+![Infantry crossing Flanders Field under shellfire](docs/flanders-field.jpg)
+
+| | |
+| --- | --- |
+| ![Firing the tank's main gun in Mekong Valley](docs/tank.jpg) | ![Cobra cockpit over the river](docs/helicopter.jpg) |
+| ![Calling in artillery from the spotter drone](docs/artillery-spotter.jpg) | ![Glacier Outpost](docs/glacier-outpost.jpg) |
+
 ## Quick Start
 
 **Downloaded game** — Extract the ZIP. On Windows double-click **play.bat**. On other systems open **Toy-Soldier-CTF.html** in a desktop browser. This runs entirely from your computer. Solo games work offline. Internet access is needed for room codes.
@@ -33,16 +40,22 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 ## Features
 
 - **Shoulder camera**: Smooth right-click aim and a camera that pulls in around walls and close cover. The reticle warns when a muzzle cannot clear cover.
-- **Six battlefields** (five 500 m squares and one 412.5 m square) with distinct routes, elevations, cover, and enterable depots, lodges, relay stations and lookout posts. Multiple entrances let infantry flank defenders, while separate graded routes connect the bases and keep vehicle access open.
+- **Nine battlefields** with distinct routes, elevations, cover, and enterable depots, lodges, relay stations and lookout posts. Multiple entrances let infantry flank defenders, while separate graded routes connect the bases and keep vehicle access open.
   - **Mekong Valley** links Supply Depot, Signal Hill and Terrace Farm. The wooded west bluff gives a longer approach above the valley.
   - **Alpine Fjord** climbs from Avalanche Gate and Glacier Depot to Weather Station. The pine ridge offers higher sightlines and approaches from either end.
   - **Redrock Oasis** links Wash Crossing, Mesa Yard and Oasis Market. The canyon shelf overlooks the lower road and offers cover across its approaches.
   - **Pacific Island** links the beachhead and the north battery across a volcanic ridge.
   - **Maple Hollow** follows a Vermont village and a wooded flank.
+  - **Flanders Field** is a First World War front: churned mud, flooded shell holes, trench lines, duckboards, wrecked tanks and a ruined Cloth Hall.
+  - **Deep Salt Mine** and **Glacier Outpost** are described below.
   - **Coral Lagoon** connects Reed Landing, Radio Island and Palm Landing by a low road and a western island route, with a boat channel along the opposite shore.
 - **Living maps**: every map has its own horizon, set pieces, trees and ground cover. The Deep Salt Mine is a quartz-white cavern with ore trains, stepped quarries, brine pools and rows of floodlights with dim ground between them. It has no time of day or weather. Glacier Outpost has a trapped icebreaker, a crashed plane, crevasses, hot springs and an aurora.
 - **Tank ruts**: tracks press a trough between two ridges of soil. Repeated passes over the same ground wear it deeper and flatten the grass.
 - **Steep ground slows you down**: soldiers scramble up banks instead of sprinting up them.
+- **Sunken spawns**: each team starts in a dugout cut into its trench line, with three ramps up to open ground.
+- **Craters**: shells, bombs and wrecks dig holes that last the whole match. Repeated hits overlap and deepen them. They give infantry cover, and tanks drive straight through.
+- **Water**: a tank, pickup or truck that stays under water for ten seconds is lost with its crew. An abandoned one is lost within a few seconds and leaves a wreck.
+- **Vehicle rewards**: destroying a tank pays 250 points, a helicopter 200, a gunboat 150, a SAM pickup 125 and a technical 100. A tank that kills a helicopter, or a helicopter that kills a tank, earns 100 more.
 - **Trenches and armories**. Open the map with `Tab` to find the brown trench lines. Each team has a roofed armory behind its flag with a front ramp and two side exits. Use `B` inside or elsewhere in the friendly base zone.
 - **Drone controls**. Steer with the mouse. Use `WASD`, `Space` and `Ctrl` for rotorcraft, or `W/S` for throttle and `A/D` for bank on a fixed wing. Left click, `E` or `Q` detonates the warhead. Colliding drones detonate even on the same team.
 - **Landmark routes**. Press `Tab` to see the road, ridge or island flank, connecting trails and named buildings. Gold footprints mark Lantern Temple, Summit Tram, Sun Gate, Beacon Point, Coastal Battery and Cider Mill. Each has a covered passage and opposing stairs to an exposed firing deck.
@@ -55,8 +68,8 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 - **SAM pickup**. Use the rear seat to aim the launcher. Keep an enemy helicopter in sight until the lock completes, then launch with the left mouse button.
 - **M60 Patton tank**: One tank per team parks just forward of its base on every map. Board it with `E`, drive with `WASD`, pivot in place with `A`/`D`, and aim the turret with the mouse in third person. The turret elevation limits follow the slope under the tank. Face uphill for extra elevation or downhill for extra depression. The tank has 600 hull HP and 300 armor. Drive through light cover or build up speed to breach walls. Shells travel at 1,500 m/s. Hits open gaps in walls and destroy nearby cover. A direct main gun hit destroys an enemy helicopter. The ring shows where the gun points and settles on the crosshair. If a bank or wall would stop the shell first, the ring turns red and its dot moves to the real impact point. Press `V` for the stabilized gun sight. Fire the cannon with `LMB`, use the machine gun with `RMB`, and brake with `Space`. The centered panel shows the 32-shell rack and 200-round coax belt. Empty racks and belts reload automatically. Entering a friendly bot-driven tank gives you control. Two exposed riders can sit on the rear deck. Use `F` to switch seats.
 - **Anti-tank equipment**: The Point Shop sells the Anti-Tank Rifle (slot `6`, 200 points), Bazooka (slot `7`, 300 points), and two sticky grenades (90 points). The rifle and Bazooka use finite spare rounds that refill on respawn. Start with one sticky grenade and press `X` to throw it. It travels with an enemy ground vehicle if it sticks to the hull.
-- **Artillery**: a howitzer stands in a sandbagged pit behind each base, except in the Deep Salt Mine. Press `E` beside it to launch a spotter drone. Fly it like an FPV drone, press `V` for the overhead camera, hold `RMB` to zoom and press `LMB` to call a shell onto the crosshair. Press `R` to move the newest shell in the air to a new point, which restarts its splash countdown. The gun reaches from 300 m to 3 km, fires every 6.5 seconds, and shows the range, flight time and where each shell will land. The drone is unarmed and can be shot down, and the gunner stays exposed at the pit. Bots use idle guns too. A falling shell whistles, so move when you hear it.
-- **AH-1 Cobras and airbases**. The cockpit panel shows attitude, speed, altitude, weapons, hull and systems. The FLIR view keeps its own overlay. Each of the six maps has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Land at your base or its airfield service area and stay still for two seconds to replenish the minigun and equipped stores. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
+- **Artillery**: a howitzer stands in a sandbagged pit behind each base, except in the Deep Salt Mine. Press `E` beside it to launch a spotter drone. Fly it like an FPV drone, press `V` for the overhead camera, hold `RMB` to zoom and press `LMB` to call a shell onto the crosshair. Press `T` for auto-aim, which follows the largest group of enemies in sight and leads it by the shell's flight time. Moving the mouse takes over again. Press `R` to move the newest shell in the air to a new point, which restarts its splash countdown. The gun reaches from 300 m to 3 km, fires every 6.5 seconds, and shows the range, flight time and where each shell will land. The drone is unarmed and can be shot down, and the gunner stays exposed at the pit. When nobody is at the controls, the three-man crew shells the largest group of enemies that a teammate is close enough to report. A falling shell whistles, so move when you hear it.
+- **AH-1 Cobras and airbases**. The cockpit panel shows attitude, speed, altitude, weapons, hull and systems. The FLIR view keeps its own overlay. Each map has a Blue and Red airbase with a walk-in hangar, ground access path, and marked apron. Land at your base or its airfield service area and stay still for two seconds to replenish the minigun and equipped stores. Abandoned helicopters can return to a clear helipad after 30 seconds. Occupied helicopters stay in play.
 - **Vehicle supply**: Each team starts with one of each enabled vehicle class. The fleet can spawn one more vehicle per enabled class every 30 seconds of active play when a pad is clear.
 - **FPV and FLIR**. The FPV tab sells quads and shaped-charge hexes. A direct hit from a fixed wing can destroy a fully armored tank. Drone feeds use half the configured render scale. Helicopter FLIR uses 88%. The cockpit uses the configured scale.
 - **Hangar loadouts**. Press `F` near a parked friendly helicopter at its airbase to refill the minigun and fit up to two stores. New helicopters carry standard rockets and 24 strafing rockets. Select a store with `1`, `2` or the scroll wheel. Fire the minigun with the left mouse button and the selected store with the right mouse button. Strafing rockets fire in three-round salvos from the cockpit.
@@ -78,7 +91,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
 | `Q` | Launch a quad first, then a hex when quads run out, or detonate in flight |
 | `Left Click` | Fire / Tank cannon / Helicopter minigun / Confirm orbit center |
 | `Right Click` | Aim or scope / Tank machine gun / Fire selected helicopter store / Cancel orbit selection |
-| `T` | Lock or clear a virtual ground marker with missiles selected in FLIR. Aim at dry ground in range, lock, then fire. |
+| `T` | Artillery auto-aim while flying the spotter drone. In a helicopter: lock or clear a virtual ground marker with missiles selected in FLIR. Aim at dry ground in range, lock, then fire. |
 | `G` / `X` | Throw frag grenade / Throw anti-tank sticky grenade on foot |
 | `1`–`7` / Scroll | Switch infantry weapons. In a helicopter use `1` or `2` to select a fitted store. |
 | `8` / `9` / `0` | Order the squad to follow / defend here / capture or advance |
@@ -105,11 +118,13 @@ The corner minimap remains available while playing and can be disabled in **Cont
 - **Mekong Valley** has wet red earth and green slopes under late-morning light. **Alpine Fjord** has bright snow, cool slate, and light flurries. **Redrock Oasis** has terracotta rock, amber afternoon light, and drifting dust. **Coral Lagoon** has clear tropical midday light, turquoise shallows, and sun-bleached timber.
 - Graded routes show worn shoulders and wheel tracks. Field buildings have weathered walls, roofs, interior finishes, and signs for their role on the map. Hangars have marked service bays and worn apron paving. Vehicles use riveted paintwork, scratches, and lower-panel grime.
 - The **Smoke & Weather** setting controls the pooled smoke, dust, splash puffs, and local weather. Reduced limits puffs and omits ambient flurries and dust. Off hides the soft effects. Tracers, muzzle flashes, and solid impact particles stay visible.
-- **Settings → Audio** saves music and effects/ambience volumes independently. Default levels are 30% music and 75% effects. Mute silences the whole mix and retains both sliders. The first click, tap, or key press enables sound. Nearby shots, impacts, explosions, and drones pan with the camera and fade with distance. Regional wind, water and calls sit under the action, with a quieter bed under roofs.
+- **Settings → Audio** saves music and effects/ambience volumes independently. Default levels are 30% music and 75% effects. Mute silences the whole mix and retains both sliders. The first click, tap, or key press enables sound. Nearby shots, impacts, explosions, vehicles and drones pan with the listener and fade with distance. Regional wind, water and calls sit under the action, with a quieter bed under roofs.
 - All 11 previous rock and metal recordings remain in rotation alongside five original instrumentals, **Neon Relay**, **Afterburn Lane**, **Track Breaker**, **Redline** and **Blacktop Siege**. The first battle prioritizes a new track. All 16 tracks work offline. Press `]` to skip. See [music credits](assets/music/LICENSE-CC0.txt) and [effects credits](assets/sfx/LICENSE-CC0.txt).
 - Vehicle bars show hull and armor. Damage numbers reflect damage after mitigation. Fallen soldiers stay on the battlefield until the match resets.
 
 To benchmark at native 2560×1440 with Chrome and Python Playwright installed, run `python scripts/benchmark.py --move --seconds 14`. Add `--team 20 --performance` for the largest match on the Performance preset. Use `python scripts/benchmark.py --battle` for an uncapped 20v20 team deathmatch with a ten-minute timeout. This run sprints for ten seconds, sweeps the camera, and reports the final score, completion flag, 99th percentile frame time and percentage of frames exceeding the 144 FPS budget. The test uncaps the renderer and reports the GPU, actual drawing buffer size, average FPS, and 95th percentile frame time.
+
+Engines, rotors, tracks, drone motors, explosions, heavy guns and reloads are built by `python scripts/make-sfx.py`, which needs numpy, scipy and ffmpeg. Explosions are chosen by blast size and distance and arrive at the speed of sound. While you fly a drone you hear the world from where your soldier stands.
 
 ## Multiplayer foundation (MP1)
 

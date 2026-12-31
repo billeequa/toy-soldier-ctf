@@ -13,6 +13,8 @@ const STATUS = { ready: 'READY TO FIRE', loading: 'LOADING', near: 'TOO CLOSE', 
 const TEAMS = ['blue', 'red'];
 // People keep heading the same way for a few seconds, not for a whole flight.
 const HEADING_HOLDS = 5.5;
+// Seconds between shells while the crew works alone, and how far a report reaches.
+const AUTO_INTERVAL = 20, REPORT_RANGE = 150;
 const THREAT = { tank: 3.2, aa_truck: 2.2, gunboat: 1.6, jeep: 1.6, helicopter: 0 };
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -38,7 +40,8 @@ export class ArtilleryBatteries {
       if (!site) continue;
       const station = {
         team, position: new THREE.Vector3(site.x, site.y, site.z), yaw: site.yaw, elevation: .5,
-        cooldown: 0, droneCooldown: 0, recoil: 0, operator: null, shots: [], botTimer: 24 + (team === 'red' ? 8 : 0),
+        cooldown: 0, droneCooldown: 0, recoil: 0, operator: null, shots: [],
+        autoTimer: 20 + Math.random() * 6, autoTarget: null,
         gun: headless ? null : site.buildGun(),
       };
       if (station.gun) {
@@ -71,18 +74,16 @@ export class ArtilleryBatteries {
     return station.droneCooldown > 0 ? `SPOTTER DRONE READY IN ${Math.ceil(station.droneCooldown)}s` : '';
   }
 
-  operate(soldier, bot = false) {
+  operate(soldier) {
     const station = this.near(soldier);
     if (!station || this.blocked(station)) return null;
     const { drones, sound, hud } = this.sim;
-    const drone = drones.launchDrone(soldier, station.yaw, .35, bot, 'spotter');
+    const drone = drones.launchDrone(soldier, station.yaw, .35, false, 'spotter');
     if (!drone) return null;
     drone.velocity.set(Math.sin(drone.yaw) * 7, 12, Math.cos(drone.yaw) * 7);
     station.operator = soldier;
-    if (!bot) {
-      sound.playVehicleToggle(true);
-      hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [T] AUTO-AIM', 3.4);
-    }
+    sound.playVehicleToggle(true);
+    hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [T] AUTO-AIM', 3.4);
     return drone;
   }
 
@@ -123,10 +124,18 @@ export class ArtilleryBatteries {
     if (!station || station.operator !== owner) return false;
     const solution = this.solution(drone, station);
     if (solution.state !== 'ready') {
-      if (!drone.isBotControlled) sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
+      sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
       return false;
     }
-    const { point, range } = solution;
+    const shot = this._launch(station, solution.point, solution.range, owner);
+    // The gunner hears the report over the link however far the drone has gone.
+    sim.sound.playShot('howitzer', .3);
+    sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
+    return true;
+  }
+
+  _launch(station, point, range, owner) {
+    const { sim } = this;
     const target = this.scatter(point, range);
     const shot = this.trajectory(station, target);
     station.yaw = shot.yaw;
@@ -142,12 +151,7 @@ export class ArtilleryBatteries {
     sim.effects.spawnMuzzleFlash(shot.from, shot.velocity.clone().normalize());
     sim.effects.spawnSurfaceEffect(station.position, sim.terrain.getSurfaceAt(station.position), true);
     sim.sound.playWorldShot('howitzer', .95, station.position, 900);
-    if (!drone.isBotControlled) {
-      // The gunner hears the report over the link however far the drone has gone.
-      sim.sound.playShot('howitzer', .3);
-      sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
-    }
-    return true;
+    return shot;
   }
 
   // Longer shots land less precisely.
@@ -171,7 +175,7 @@ export class ArtilleryBatteries {
     const mark = station.shots.findLast(s => sim.projectiles.explosives.includes(s.shell));
     const solution = this.solution(drone, station), reachable = solution.state === 'ready' || solution.state === 'loading';
     if (!mark || !reachable) {
-      if (!drone.isBotControlled) sim.hud.showBanner(mark ? ArtilleryBatteries.describe(solution, station) : 'NO SHELL IN THE AIR', 1.1);
+      sim.hud.showBanner(mark ? ArtilleryBatteries.describe(solution, station) : 'NO SHELL IN THE AIR', 1.1);
       return false;
     }
     const { shell } = mark, target = this.scatter(solution.point, solution.range), time = solution.flight;
@@ -181,7 +185,7 @@ export class ArtilleryBatteries {
     shell.whistled = false;
     const { x, y, z } = solution.point;
     Object.assign(mark, { x, y, z, eta: time });
-    if (!drone.isBotControlled) sim.hud.showBanner(`SHELL RETARGETED · SPLASH IN ${time.toFixed(0)}s`, 1.6);
+    sim.hud.showBanner(`SHELL RETARGETED · SPLASH IN ${time.toFixed(0)}s`, 1.6);
     return true;
   }
 
@@ -312,7 +316,7 @@ export class ArtilleryBatteries {
       if (s.operator) {
         const drone = s.operator.activeDrone;
         if (drone?.kind === 'spotter' && drone.alive) {
-          if (drone.autoAim && !drone.isBotControlled) this._autoAim(drone, dt);
+          if (drone.autoAim) this._autoAim(drone, dt);
           const point = this._lookPoint(drone);
           if (point && s.cooldown < ARTILLERY.reload - 1.2) {
             const turn = wrap(Math.atan2(point.x - s.position.x, point.z - s.position.z) - s.yaw);
@@ -322,8 +326,9 @@ export class ArtilleryBatteries {
           s.operator = null;
           s.droneCooldown ||= ARTILLERY.relaunch;
         }
+      } else {
+        this._autoFire(s, dt);
       }
-      this._crewWithBots(s, dt);
       this.animate(s, dt);
     }
   }
@@ -333,35 +338,44 @@ export class ArtilleryBatteries {
     return f.y < -.05 ? drone.position.clone().addScaledVector(f, Math.min(600, -(drone.altitudeAGL ?? 40) / f.y)) : null;
   }
 
-  // An idle gun is worth a few shells now and then. One bot that happens to be
-  // beside it flies a short mission, so shooting its drone down ends the barrage.
-  _crewWithBots(station, dt) {
-    if (station.operator || station.droneCooldown > 0) return;
-    station.botTimer -= dt;
-    if (station.botTimer > 0) return;
-    station.botTimer = 6;
-    const { sim } = this;
-    const crew = sim.bots.find(({ soldier: s }) => s.team === station.team && s.alive && !s.isPlayer && !s.vehicle && !s.activeDrone &&
-      !s.parachuting && !s.carryingFlag && s.position.distanceTo(station.position) < 75 && !sim.getSquadForBot(sim.bots.find(b => b.soldier === s)));
-    if (!crew) return;
-    // The runner's trip is folded into the wait between missions.
-    const drone = sim.drones.launchDrone(crew.soldier, station.yaw, .35, true, 'spotter');
-    if (!drone) return;
-    drone.velocity.set(0, 12, 0);
-    drone.battery = Math.min(drone.battery, 75);
-    drone.shellsLeft = 4;
-    station.operator = crew.soldier;
-    station.botTimer = 55 + Math.random() * 30;
+  /**
+   * With nobody at the spotter controls the crew works from what the team
+   * reports: any enemy within REPORT_RANGE of a living teammate. It lays the
+   * gun on the best target first and leads it like every other shot.
+   */
+  _autoFire(station, dt) {
+    station.autoTimer -= dt;
+    if (station.autoTimer > 4) return;
+    station.scanTimer = (station.scanTimer ?? 0) - dt;
+    if (station.scanTimer <= 0) {
+      station.scanTimer = .5;
+      const spotters = this.sim.soldiers.filter(s => s.alive && !s.parachuting && s.team === station.team);
+      station.autoTarget = this.bestTarget(station.team, enemy =>
+        spotters.some(s => s.position.distanceToSquared(enemy.position) < REPORT_RANGE ** 2));
+    }
+    const target = station.autoTarget;
+    if (!target) return;
+    const turn = wrap(Math.atan2(target.x - station.position.x, target.z - station.position.z) - station.yaw);
+    if (station.cooldown < ARTILLERY.reload - 1.2) station.yaw += THREE.MathUtils.clamp(turn, -.75 * dt, .75 * dt);
+    if (station.autoTimer > 0 || station.cooldown > 0 || Math.abs(turn) > .2) return;
+    // The score goes to somebody on the team, never to the player.
+    const credit = this.sim.soldiers.find(s => s.team === station.team && !s.isPlayer);
+    if (!credit) return;
+    const point = new THREE.Vector3(target.x, target.y, target.z);
+    this._launch(station, point, Math.hypot(point.x - station.position.x, point.z - station.position.z), credit);
+    station.autoTarget = null;
+    station.autoTimer = AUTO_INTERVAL + Math.random() * 8;
   }
 
   animate(s, dt) {
     s.recoil = Math.max(0, s.recoil - dt * 1.1);
-    s.elevation += ((s.operator ? ARTILLERY.elevation : .5) - s.elevation) * -Math.expm1(-1.6 * dt);
+    const active = Boolean(s.operator || s.autoTarget || s.cooldown > 0);
+    s.elevation += ((active ? ARTILLERY.elevation : .5) - s.elevation) * -Math.expm1(-1.6 * dt);
     if (!s.gun) return;
     this.pose(s);
     const { camera } = this.sim, near = !camera || camera.position.distanceToSquared(s.position) < (150 * 60 / (camera.fov ?? 60)) ** 2;
     s.crew.root.visible = near;
-    if (near) s.crew.update(dt, s.cooldown, ARTILLERY.reload, Boolean(s.operator));
+    if (near) s.crew.update(dt, s.cooldown, ARTILLERY.reload, active);
   }
 
   pose(s) {

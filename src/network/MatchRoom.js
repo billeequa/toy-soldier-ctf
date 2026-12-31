@@ -22,6 +22,7 @@ export function createMatchRoom(config = {}) {
   const checkPassword = config.checkPassword ?? ((candidate, expected) => candidate === expected);
   const maxHumans = Math.max(1, Math.min(40, Number.isInteger(config.maxHumans) ? config.maxHumans : 20));
   const clients = new Map();
+  let cratersSent = { revision: -1, at: 0 };
   let sim = null, host = null, epoch = 0, timer = null, closed = false;
   const capacity = () => Math.min(maxHumans, (sim?.teamSize ?? defaults.teamSize) * 2);
   const status = () => ({
@@ -43,6 +44,7 @@ export function createMatchRoom(config = {}) {
     sim?.dispose();
     sim = new MultiplayerSimulation(options);
     epoch++;
+    cratersSent = { revision: -1, at: 0 };
     for (const c of clients.values()) {
       const ctx = sim.addPlayer(c.id, c.name);
       if (!ctx) throw new Error('Match too small for connected players');
@@ -51,7 +53,11 @@ export function createMatchRoom(config = {}) {
   }
   function publish() {
     if (!sim || !clients.size) return;
-    const world = buildWorld(sim), events = sim.events.splice(0), players = roster();
+    const world = buildWorld(sim);
+    const now = Date.now();
+    if (world.craterRevision === cratersSent.revision && now - cratersSent.at < 1000) delete world.craters;
+    else cratersSent = { revision: world.craterRevision, at: now };
+    const events = sim.events.splice(0), players = roster();
     for (const c of clients.values()) {
       const ctx = sim.contexts.get(c.id);
       if (!ctx) continue;

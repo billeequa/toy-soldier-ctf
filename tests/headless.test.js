@@ -779,16 +779,23 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
   assert.equal(sim.projectiles._armorProjectileContact(shell, start, sim), 'impact');
   assert.ok(shell.pos.z < 24);
   const positions = field.geo.attributes.position.array;
-  for (let i = 0; i < 120; i++) {
+  const singleDepth = ground.getHeight(45, 20);
+  field.dig(new THREE.Vector3(45, singleDepth, 20), 10.5);
+  const afterOne = ground.getHeight(45, 20);
+  field.dig(new THREE.Vector3(45, afterOne, 20), 10.5);
+  const afterTwo = ground.getHeight(45, 20);
+  assert.ok(afterTwo < afterOne - 1.1, 'stacked craters must dig deeper than a single crater');
+  for (let i = 0; i < 118; i++) {
     const x = 45 + (i % 8) * .1;
     field.dig(new THREE.Vector3(x, ground.getHeight(x, 20), 20), 10.5);
   }
-  assert.equal(field.entries.length, 48);
-  assert.ok(field.used <= field.capacity);
+  assert.ok(field.entries.length < 60, 'a saturated hole stops adding craters');
+  assert.ok(ground.getHeight(45, 20) > singleDepth - 4.2, 'repeated hits never dig a pit nobody can leave');
+  assert.ok(field.used <= field.capacity && field.geo.drawRange.count <= field.geo.index.count);
   assert.equal(field.geo.attributes.position.array, positions);
-  assert.equal(ground.getHeight(30, 20), y);
+  assert.ok(ground.getHeight(30, 20) < y - 1.5);
   replica.craters.sync(field.revision, field.entries);
-  assert.equal(replica.getHeight(30, 20), y);
+  assert.equal(replica.getHeight(30, 20), ground.getHeight(30, 20));
   assert.equal(replica.getHeight(45, 20), ground.getHeight(45, 20));
 });
 
@@ -2218,6 +2225,32 @@ test('tanks roll straight through craters of every size', t => {
   }
 });
 
+test('ground shelled over and over stays passable for tanks and infantry', t => {
+  const sim = newMatch(t, { teamSize: 1 });
+  sim.bots.length = 0;
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue'), field = sim.terrain;
+  const x = tank.position.x, z = tank.position.z + 24;
+  for (const blast of [22, 10.5]) for (let i = 0; i < 40; i++) {
+    const dx = Math.sin(i * 2.4) * (i % 5), dz = Math.cos(i * 2.4) * (i % 7);
+    field.craters.dig(new THREE.Vector3(x + dx, field.getHeight(x + dx, z + dz), z + dz), blast);
+  }
+  tank.addOccupant(sim.player);
+  tank.yaw = 0;
+  const drive = (seconds, throttle) => { for (let i = 0; i < seconds * 60; i++) { tank.setDriveInput(throttle, 0, false); tank.update(1 / 60, field, sim); } };
+  drive(12, 1);
+  assert.ok(tank.position.z > z + 14, `stopped at ${(tank.position.z - z).toFixed(1)} m`);
+  tank.position.set(x, field.getHeight(x, z) + .2, z);
+  tank.speed = 0; tank._prevFloor = null;
+  drive(8, 1);
+  assert.ok(tank.position.z > z + 14, `could not climb out: ${(tank.position.z - z).toFixed(1)} m`);
+  tank.removeOccupant(sim.player, sim);
+  const p = sim.player;
+  p.spawnAt(new THREE.Vector3(x, field.getHeight(x, z), z));
+  p.position.set(x, field.getHeight(x, z), z);
+  for (let i = 0; i < 60 * 12; i++) p.update(1 / 60, new THREE.Vector3(0, 0, 1), field, sim);
+  assert.ok(p.position.z > z + 12, `infantry stuck at ${(p.position.z - z).toFixed(1)} m`);
+});
+
 test('a flooded tank drowns its crew after ten seconds and is lost at once when abandoned', t => {
   const sim = newMatch(t, { mapId: 'rolling_hills', teamSize: 2 });
   sim.bots.length = 0;
@@ -2266,6 +2299,19 @@ test('artillery target finding leads a marching group and spares friendlies', t 
   assert.ok(!safe || Math.hypot(safe.x - blue[0].position.x, safe.z - blue[0].position.z) > 30, 'never on its own side');
 });
 
+test('an FPV drone inside an obstacle hits it', t => {
+  const sim = newMatch(t, { teamSize: 1 });
+  sim.bots.length = 0;
+  const drone = sim.drones.launchDrone(sim.player, 0, 0, false, 'quad_fpv');
+  drone.throwTime = 0;
+  drone.position.y += 30;
+  sim.drones.update(DT, sim);
+  assert.equal(drone.alive, true);
+  sim.terrain.hitsObstacle = () => true;
+  sim.drones.update(DT, sim);
+  assert.equal(drone.alive, false);
+});
+
 test('the salt mine has no artillery', () => {
   const sim = new MatchSimulation();
   try {
@@ -2273,4 +2319,132 @@ test('the salt mine has no artillery', () => {
     assert.equal(sim.artillery.stations.length, 0);
     assert.equal(sim.artillery.near(sim.player), null);
   } finally { sim.dispose(); }
+});
+
+test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing launch anim, 2x spotter battery, enemy artillery, jeep-tank repulsion, beaconless loot & wilted heli hulk', t => {
+  const sim = newMatch(t, { teamSize: 10, modeId: 'tdm', mapId: 'rolling_hills' });
+  const p = sim.player;
+
+  // 1. Tiered vehicle destruction points (tank > heli > gunboat > aa_truck > jeep) + 100pt Tank<->Heli bonuses!
+  sim.bots = [];
+  const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  const redHeli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  const redJeep = sim.vehicles.find(v => v.type === 'jeep' && v.team === 'red');
+  const blueTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  const blueHeli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+
+  p.points = 0;
+  redJeep.destroy(p, 'Bazooka', sim);
+  const jeepPts = p.points;
+  assert.equal(jeepPts, 100, 'Jeep destroy awards 100 pts');
+
+  p.points = 0;
+  redTank.destroy(p, 'Bazooka', sim);
+  const tankPts = p.points;
+  assert.ok(tankPts > jeepPts && tankPts === 250, `Tank destroy awards 250 pts (got ${tankPts})`);
+
+  // Tank destroys helicopter -> 200 base + 100 bonus = 300 pts!
+  p.points = 0;
+  blueTank.addOccupant(p);
+  redHeli.position.y = sim.terrain.getHeight(redHeli.position.x, redHeli.position.z) + 28;
+  redHeli.destroy(p, 'Tank Cannon', sim);
+  assert.equal(p.points, 300, 'Destroying a helicopter with a tank awards 200 + 100 bonus = 300 pts');
+  blueTank.removeOccupant(p, sim);
+
+  // While airborne helicopter falls, it keeps its live falling mesh (NOT yet a ground hulk!)
+  assert.equal(redHeli.falling, true);
+  assert.equal(redHeli.mesh.visible, true);
+  const hulksWhileFalling = sim.terrain.hulks.filter(h => h.vehicleType === 'helicopter').length;
+  // Once it hits the ground, it switches into the wilted-blade & wilted-barrel helicopter hulk!
+  for (let i = 0; i < 240 && redHeli.falling; i++) redHeli.update(DT, sim.terrain, sim);
+  assert.equal(redHeli.falling, false);
+  const heliHulk = sim.terrain.hulks.filter(h => h.vehicleType === 'helicopter').at(-1);
+  assert.ok(heliHulk && sim.terrain.hulks.filter(h => h.vehicleType === 'helicopter').length === hulksWhileFalling + 1);
+  assert.equal(heliHulk.wiltedHeliHulk, true, 'Crashed helicopter becomes wilted-blade/barrel hulk on ground impact');
+  let hulkMeshes = 0;
+  heliHulk.mesh.traverse(n => { if (n.isMesh) hulkMeshes++; });
+  assert.equal(hulkMeshes, 1, 'Wilted helicopter hulk stays flattened into 1 draw call');
+
+  // Helicopter destroys tank -> 250 base + 100 bonus = 350 pts!
+  redTank.respawn(sim.terrain);
+  // Nobody stands close enough for the wreck to add a kill.
+  for (const s of sim.soldiers) if (s !== p && s.position.distanceTo(redTank.position) < 40) s.position.x += 80;
+  p.points = 0; p.kills = 0;
+  blueHeli.addOccupant(p);
+  redTank.destroy(p, 'Rockets', sim);
+  assert.equal(p.kills, 0);
+  assert.equal(p.points, 350, 'Destroying a tank with a helicopter awards 250 + 100 bonus = 350 pts');
+  blueHeli.removeOccupant(p, sim);
+
+  // 2. Fixed-wing drone deployment launch animation from hangar catapult rail + tail camera ride
+  const delta = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields.blue, false);
+  assert.ok(delta && delta.launchTime > 1.0, 'Fixed-wing drone starts with deployment launch animation');
+  const startY = delta.position.y;
+  const startZ = delta.position.z;
+  sim.cameraRig.update(DT, p, sim.terrain, false);
+  const launchFov = sim.camera.fov;
+  for (let i = 0; i < 65; i++) {
+    sim.drones.update(DT, sim);
+    sim.cameraRig.update(DT, p, sim.terrain, false);
+  }
+  assert.equal(delta.alive, true, 'Fixed-wing drone cleanly clears hangar during catapult launch');
+  assert.equal(delta.launchTime, 0, 'Launch animation finishes cleanly');
+  assert.ok(delta.position.y > startY + 6, 'Fixed-wing drone climbs cleanly off launch rail');
+  assert.ok(Math.abs(delta.position.z - startZ) > 30, 'Fixed-wing drone accelerates out of the hangar');
+  assert.ok(launchFov > sim.camera.fov - 1, 'Camera rides the tail mount cleanly through catapult launch');
+  sim.drones.recallDrone(delta, sim);
+
+  // 3. Artillery spotter drone has 2x the battery life of standard drones (240s vs 120s)
+  const quad = sim.drones.launchDrone(p, 0, 0, false, 'quad_fpv');
+  const quadMaxBat = quad.maxBattery;
+  sim.drones.recallDrone(quad, sim);
+  const blueArty = sim.artillery.forTeam('blue');
+  p.position.copy(blueArty.position).add(new THREE.Vector3(2, 0, -2));
+  const spotter = sim.artillery.operate(p);
+  assert.equal(spotter.maxBattery, quadMaxBat * 2, `Spotter battery (${spotter.maxBattery}) should be 2x standard drone (${quadMaxBat})`);
+  sim.artillery.recall(spotter);
+
+  // 4. Loot drops have NO vertical beacon markers and matte non-emissive materials (no distant sparkle!)
+  sim.loot.clear();
+  sim.loot.spawnEnemyDrop(new THREE.Vector3(0, 0, 0), sim.terrain);
+  assert.ok(sim.loot.drops.length >= 1);
+  for (const drop of sim.loot.drops) {
+    assert.equal(drop.mesh.children.length, 1, 'Loot drop has only item mesh, zero vertical beacon beams');
+    assert.ok(drop.itemMesh.material.roughness >= 0.75 && drop.itemMesh.material.emissiveIntensity === 0);
+  }
+
+  // 5. Jeep repulsion from nearby tank steers it away onto an alternate route
+  const simNav = newMatch(t, { teamSize: 10, modeId: 'tdm', mapId: 'rolling_hills' });
+  const jeep = simNav.vehicles.find(v => v.type === 'jeep' && v.team === 'blue');
+  const tank = simNav.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  const bot = simNav.bots.find(b => b.soldier.team === 'blue');
+  jeep.position.set(14, simNav.terrain.getHeight(14, 10), 10);
+  tank.position.set(10, simNav.terrain.getHeight(10, 14), 14);
+  const raw = { x: -4, z: 4 }; // aimed straight into the tank!
+  const { vec: steered } = bot._applyVehicleRepulsion(jeep, raw, simNav);
+  assert.ok(steered.x > 0, `Expected tank repulsion to steer jeep outward away from tank (+X), got x=${steered.x.toFixed(2)}`);
+
+  // 6. Both guns work on their own: the crew shells the largest reported group and is not part of the head count.
+  const soldierCountBefore = simNav.soldiers.length;
+  const redArty = simNav.artillery.forTeam('red');
+  assert.ok(redArty && simNav.artillery.forTeam('blue'), 'Both teams have artillery stations');
+  assert.equal(simNav.soldiers.length, soldierCountBefore);
+  const blueSquad = simNav.soldiers.filter(s => s.team === 'blue');
+  const put = (s, x, z) => s.spawnAt(new THREE.Vector3(x, simNav.terrain.getHeight(x, z), z));
+  const reds = simNav.soldiers.filter(s => s.team === 'red');
+  simNav.bots = [];
+  blueSquad.forEach((s, i) => i < 7 ? put(s, -15 + i * 2, -120) : put(s, 150, -190));
+  reds.forEach(s => put(s, 170, 190));
+  redArty.autoTimer = 0;
+  const work = seconds => { for (let i = 0; i < seconds * 30; i++) simNav.artillery.update(1 / 30); };
+  work(5);
+  assert.equal(redArty.shots.length, 0, 'nobody on the team has seen them yet');
+  put(reds[0], 40, -40);
+  work(5);
+  assert.equal(redArty.shots.length, 1, 'fires once a teammate reports the group');
+  assert.ok(Math.hypot(redArty.shots[0].x + 9, redArty.shots[0].z + 120) < 12, 'on the middle of the group');
+
+  // Back of hangar has spare drones staged on the floor!
+  assert.ok(simNav.terrain.airfields.blue.spareDroneCount >= 5, 'Blue hangar has spare drones sitting on the floor at the back');
+  assert.ok(simNav.terrain.airfields.red.spareDroneCount >= 5, 'Red hangar has spare drones sitting on the floor at the back');
 });

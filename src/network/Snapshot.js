@@ -30,7 +30,7 @@ export function buildWorld(sim) {
     })),
     deltaCooldown: { ...sim.drones.deltaCooldown }, artillery: sim.artillery.state(),
     drones: sim.drones.drones.filter(d => d.alive).map(d => ({
-      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive team overhead gimbal autoAim'),
+      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime launchTime launchDuration underRoof altitudeAGL alive team overhead gimbal autoAim'),
       position: vec(d.position), velocity: vec(d.velocity), rotation: vec(d.mesh.quaternion),
     })),
     explosives: sim.projectiles.explosives.map(e => ({
