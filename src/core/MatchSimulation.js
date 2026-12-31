@@ -774,7 +774,6 @@ export class MatchSimulation {
           if (!dr.overhead) dr.pitch = -.3;
         }
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) this.artillery.fire(dr);
-        if (this.input.wasPressed('KeyR')) this.artillery.retarget(dr);
         if (this.input.wasPressed('KeyT')) this.artillery.toggleAutoAim(dr);
         if (this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ')) this.artillery.recall(dr);
         return;
@@ -1147,6 +1146,9 @@ export class MatchSimulation {
       return;
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
+    if (this.input.wasPressed('KeyV') && !p.equippedGearId && p.activeWeaponId === 'rifle') {
+      p.bayonetAttack(this, this.cameraRig.getForwardVector());
+    }
     if (!p.equippedGearId && this.input.isPointerLocked && this.input.wasMousePressed(0)) p.fireBuffer = 0.12;
     if (!this.input.isPointerLocked || p.equippedGearId) p.fireBuffer = 0;
     if (!p.equippedGearId && (this.input.isMouseDown(0) || p.fireBuffer > 0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {

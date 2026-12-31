@@ -77,10 +77,15 @@ export class ArtilleryBatteries {
   operate(soldier) {
     const station = this.near(soldier);
     if (!station || this.blocked(station)) return null;
-    const { drones, sound, hud } = this.sim;
+    const { drones, sound, hud, terrain } = this.sim;
     const drone = drones.launchDrone(soldier, station.yaw, .35, false, 'spotter');
     if (!drone) return null;
-    drone.velocity.set(Math.sin(drone.yaw) * 7, 12, Math.cos(drone.yaw) * 7);
+    // Play the exact same hand-toss deployment animation as quad/hex FPV drones!
+    drone.throwTime = 0.42;
+    drone.underRoof = Boolean(terrain.mapDef.underground || terrain.isSheltered(soldier.position));
+    drone.position.copy(soldier.getEyeWorldPosition());
+    drone.position.y -= 0.25;
+    drone.velocity.set(Math.sin(drone.yaw) * 4.5, 8, Math.cos(drone.yaw) * 4.5);
     station.operator = soldier;
     sound.playVehicleToggle(true);
     hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [T] AUTO-AIM', 3.4);
@@ -162,30 +167,6 @@ export class ArtilleryBatteries {
     target.z += Math.sin(angle) * off;
     target.y = this.sim.terrain.getHeight(target.x, target.z);
     return target;
-  }
-
-  /**
-   * Steers the newest shell in the air onto the ground under the crosshair.
-   * It climbs away again and takes a full flight to arrive, so the splash
-   * countdown starts over. The gun's reload is not affected.
-   */
-  retarget(drone) {
-    const { sim } = this, station = this.forTeam(drone.team);
-    if (!station || station.operator !== drone.operator) return false;
-    const mark = station.shots.findLast(s => sim.projectiles.explosives.includes(s.shell));
-    const solution = this.solution(drone, station), reachable = solution.state === 'ready' || solution.state === 'loading';
-    if (!mark || !reachable) {
-      sim.hud.showBanner(mark ? ArtilleryBatteries.describe(solution, station) : 'NO SHELL IN THE AIR', 1.1);
-      return false;
-    }
-    const { shell } = mark, target = this.scatter(solution.point, solution.range), time = solution.flight;
-    shell.vel.set((target.x - shell.pos.x) / time, (target.y - shell.pos.y) / time + ARTILLERY.gravity * time / 2, (target.z - shell.pos.z) / time);
-    shell.fuse = time + 3;
-    shell.flight = time;
-    const { x, y, z } = solution.point;
-    Object.assign(mark, { x, y, z, eta: time });
-    sim.hud.showBanner(`SHELL RETARGETED · SPLASH IN ${time.toFixed(0)}s`, 1.6);
-    return true;
   }
 
   // ---- target finding ----

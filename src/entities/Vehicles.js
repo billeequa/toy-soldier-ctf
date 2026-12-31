@@ -1740,7 +1740,7 @@ export class HelicopterVehicle extends BaseVehicle {
         engine.sound.playShot('minigun', 0.24);
         engine.cameraRig.addShake(inFlir ? 0.01 : 0.022);
       } else {
-        engine.sound.playWorldShot('minigun', 0.19, this.position, 132);
+        engine.sound.playWorldShot('heli_minigun', 0.72, this.position, 420);
       }
     }
   }

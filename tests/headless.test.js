@@ -356,10 +356,10 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
   assert.equal(shell.blastRadius, 10.5);
 });
 
-test('all eleven previous tracks and five original instrumentals are playable in a single shuffle', () => {
+test('all eleven previous tracks and four battle openers are playable in a single shuffle', () => {
   const old = ['menu_rock', 'megasong', 'combat_rock', 'heavy_battle_2', 'shadows', 'jrpg_rock',
     'punk_metal', 'determination', 'bravery_demon', 'bravery_vampire', 'isle_of_avalon'];
-  const additions = ['track_breaker', 'redline', 'blacktop_siege', 'neon_relay', 'afterburn_lane'];
+  const additions = ['track_breaker', 'redline', 'blacktop_siege', 'broken_curb'];
   const music = new MusicPlayer({});
   assert.deepEqual(new Set(music.playlist.map(track => track.id)), new Set([...old, ...additions]));
   for (const track of music.playlist) assert.ok(statSync(new URL('../' + track.url, import.meta.url)).size > 0);
@@ -369,7 +369,7 @@ test('all eleven previous tracks and five original instrumentals are playable in
   music.setState('menu');
   music.setState('combat');
   assert.equal(music.playlist[music.index], opener);
-  assert.equal(new Set(music.playlist).size, 16);
+  assert.equal(new Set(music.playlist).size, 15);
 });
 
 test('drone turns ease into a bank and fixed-wing FPV uses the visible tail mount', t => {
@@ -2403,7 +2403,7 @@ test('artillery lobs shells onto the spotted point and respects its range', () =
   } finally { sim.dispose(); }
 });
 
-test('retargeting a shell moves its splash and restarts the countdown', () => {
+test('artillery spotter drone plays throw animation and does not allow retargeting shells in flight', () => {
   const sim = new MatchSimulation();
   try {
     sim.startMatch({ mapId: 'rolling_hills', modeId: 'team_deathmatch', teamSize: 1 });
@@ -2411,39 +2411,17 @@ test('retargeting a shell moves its splash and restarts the countdown', () => {
     const p = sim.player, station = sim.artillery.forTeam('blue');
     p.position.copy(station.position).add(new THREE.Vector3(3, 0, -3));
     const drone = sim.artillery.operate(p);
-    const over = (x, range) => {
-      const z = station.position.z + range;
-      drone.position.set(x, sim.terrain.getHeight(x, z) + 80, z);
-      drone.overhead = true;
-      drone.gimbal = -Math.PI / 2;
-    };
-    over(-20, 420);
-    assert.equal(sim.artillery.retarget(drone), false, 'nothing in the air yet');
-    assert.equal(sim.artillery.fire(drone), true);
-    const shell = sim.projectiles.explosives.at(-1), mark = station.shots[0];
-    const run = seconds => { for (let t = 0; t < seconds && sim.projectiles.explosives.includes(shell); t += 1 / 30) sim.step(1 / 30); };
-    run(4);
-    const left = mark.eta, reload = station.cooldown;
-    over(-20, 200);
-    assert.equal(sim.artillery.retarget(drone), false, 'the minimum range still applies');
-    assert.equal(mark.eta, left);
-    over(30, 460);
-    const { point, flight } = sim.artillery.solution(drone);
-    assert.equal(sim.artillery.retarget(drone), true, 'works while the gun reloads');
-    assert.equal(station.shots.length, 1);
-    assert.equal(mark.eta, flight);
-    assert.ok(flight > left + 3, 'the countdown starts over');
-    assert.equal(station.cooldown, reload, 'the reload carries on');
-    const last = new THREE.Vector3();
-    let time = 0;
-    while (sim.projectiles.explosives.includes(shell) && time < 30) {
-      over(30, 460);
-      last.copy(shell.pos);
-      sim.step(1 / 30);
-      time += 1 / 30;
-    }
-    assert.ok(Math.abs(time - flight) < .6, `flight ${time} against ${flight}`);
-    assert.ok(Math.hypot(last.x - point.x, last.z - point.z) < 7, 'lands on the new mark');
+    assert.ok(drone && drone.alive, 'Spotter drone launches');
+    assert.ok(drone.throwTime > 0.35, 'Spotter drone uses hand-toss throw animation like other FPV drones');
+    assert.equal(typeof sim.artillery.retarget, 'undefined', 'Shell retargeting in the air is removed');
+    // Step through throw animation and confirm shell fires normally
+    for (let i = 0; i < 20; i++) sim.step(1 / 30);
+    assert.equal(drone.throwTime, 0, 'Throw animation completes cleanly');
+    const z = station.position.z + 420;
+    drone.position.set(-20, sim.terrain.getHeight(-20, z) + 80, z);
+    drone.overhead = true;
+    drone.gimbal = -Math.PI / 2;
+    assert.equal(sim.artillery.fire(drone), true, 'Spotter drone still calls in artillery shells');
   } finally { sim.dispose(); }
 });
 
@@ -3056,4 +3034,65 @@ test('bots spot and shoot enemy drones, and each team has distinct skill tiers w
   hunter._lookAndFire(DT, hunter._droneAimPoint(drone, 28), 28, sim, false, true);
   assert.notEqual(hunter.soldier.activeWeaponId, 'bazooka', 'Bot switches off bazooka to shoot drones');
   assert.ok(hunter.soldier.shotSerial > shotsBefore, 'Bot fires at the enemy drone');
+});
+
+test('rifle bayonet on V works for players and bots, near-miss bullets trigger whizz, and heli minigun is audible on the ground', t => {
+  const sim = newMatch(t, { teamSize: 4, modeId: 'tdm', mapId: 'rolling_hills' });
+  const p = sim.player;
+  const enemyBot = sim.bots.find(b => b.soldier.team === 'red');
+  const enemy = enemyBot.soldier;
+  const bx = sim.terrain.airfields.blue.x, bz = sim.terrain.airfields.blue.z;
+
+  // 1. Player bayonet melee on standard rifle damages/kills close enemy in front and respects cooldown
+  p.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz), 0);
+  enemy.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz + 2.2), bz + 2.2), Math.PI);
+  const thrustSounds = [];
+  const hitSounds = [];
+  sim.sound.playBayonetThrust = (...args) => thrustSounds.push(args);
+  sim.sound.playBayonetHit = (...args) => hitSounds.push(args);
+  const beforeHp = enemy.hp + enemy.shield;
+  assert.equal(p.bayonetAttack(sim, new THREE.Vector3(0, 0, 1)), true, 'Player bayonet executes with standard rifle');
+  assert.equal(thrustSounds.length, 1);
+  assert.equal(hitSounds.length, 1);
+  assert.ok((enemy.hp + enemy.shield) < beforeHp - 100 || !enemy.alive, 'Bayonet deals heavy close-quarters damage');
+  assert.equal(p.bayonetAttack(sim, new THREE.Vector3(0, 0, 1)), false, 'Bayonet respects cooldown');
+
+  // 2. Bot uses bayonet automatically when close with standard rifle
+  enemy.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz + 2.3), bz + 2.3), Math.PI);
+  p.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz), 0);
+  p.hp = 100; p.shield = 50;
+  enemy.selectWeapon('rifle');
+  enemy.bayonetCooldown = 0;
+  enemyBot.targetEnemy = p;
+  const pBefore = p.hp + p.shield;
+  enemyBot._lookAndFire(DT, p.getEyeWorldPosition(), 2.3, sim);
+  assert.ok(enemy.bayonetCooldown > 0 && (p.hp + p.shield) < pBefore, 'Bot uses rifle bayonet in close quarters');
+
+  // 3. Enemy near-miss bullet triggers playBulletWhizz for the player
+  const whizzes = [];
+  sim.sound.playBulletWhizz = (...args) => whizzes.push(args);
+  p.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz), 0);
+  const eye = p.getEyeWorldPosition();
+  sim.projectiles.fireHitscan({
+    origin: eye.clone().add(new THREE.Vector3(1.4, 0, -12)),
+    direction: new THREE.Vector3(0, 0, 1),
+    maxRange: 30,
+    owner: enemy,
+    damage: 25,
+    infantryShot: true,
+    engine: sim,
+  });
+  assert.equal(whizzes.length, 1, 'Close enemy bullet pass triggers bullet whizz sound');
+
+  // 4. Remote helicopter minigun uses long-range heli_minigun ground audio (>= 350m)
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  if (heli) {
+    heli.addOccupant(enemy, true);
+    const worldShots = [];
+    sim.sound.playWorldShot = (...args) => worldShots.push(args);
+    heli.minigunSoundCooldown = 0;
+    heli.fireMinigun(0.05, sim, p.position.clone());
+    assert.ok(worldShots.some(([id, vol, _pos, range]) => id === 'heli_minigun' && vol >= 0.5 && range >= 350),
+      `Expected long-range heli_minigun ground sound, got ${JSON.stringify(worldShots)}`);
+  }
 });

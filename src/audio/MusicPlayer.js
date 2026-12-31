@@ -1,7 +1,6 @@
 // All tracks ship offline. These instrumentals can open the first match.
 const BATTLE_TRACKS = [
-  { id: 'neon_relay', title: 'Neon Relay (80s Arena Rock)', url: './assets/music/neon_relay.mp3' },
-  { id: 'afterburn_lane', title: 'Afterburn Lane (80s Hard Rock)', url: './assets/music/afterburn_lane.mp3' },
+  { id: 'broken_curb', title: 'Broken Curb (Rock)', url: './assets/music/broken_curb.mp3' },
   { id: 'track_breaker', title: 'Track Breaker (Groove Metal)', url: './assets/music/track_breaker.mp3' },
   { id: 'redline', title: 'Redline (Thrash Metal)', url: './assets/music/redline.mp3' },
   { id: 'blacktop_siege', title: 'Blacktop Siege (Hard Rock)', url: './assets/music/blacktop_siege.mp3' },

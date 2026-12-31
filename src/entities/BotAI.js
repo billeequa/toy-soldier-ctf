@@ -1693,9 +1693,12 @@ export class BotAI {
     const enemy = this.targetEnemy.position;
     const dx = (enemy.x - s.position.x) / enemyDist, dz = (enemy.z - s.position.z) / enemyDist;
     const hurt = s.hp < s.maxHp * .35;
-    const pushBias = (hurt || enemyDist < this.preferredStandOff * .45)
-      ? -.65
-      : (!this.sharpshooter && enemyDist > this.preferredStandOff * .85 ? .55 : .22);
+    const bayonetCharge = !hurt && !this.sharpshooter && s.activeWeaponId === 'rifle' && !this.targetEnemy.vehicle && enemyDist < 4.5;
+    const pushBias = bayonetCharge
+      ? .78
+      : (hurt || enemyDist < this.preferredStandOff * .45)
+        ? -.65
+        : (!this.sharpshooter && enemyDist > this.preferredStandOff * .85 ? .55 : .22);
     const x = -dz * this.strafeSign + dx * pushBias, z = dx * this.strafeSign + dz * pushBias;
     const length = Math.hypot(x, z) || 1;
     const step = this._strafeStep ??= new THREE.Vector3();
@@ -1942,6 +1945,17 @@ export class BotAI {
   _lookAndFire(dt, aimPos, dist, engine, suppressing = false, targetingDrone = false) {
     const s = this.soldier;
     this._facePoint(dt, aimPos, targetingDrone || this.skill.tier === 'lion' ? 15 : 10);
+    // Bots use the rifle bayonet in close quarters when holding the standard rifle!
+    if (!targetingDrone && !suppressing && this.targetEnemy?.alive && !this.targetEnemy.vehicle &&
+        dist < 3.1 && s.onGround && !s.isSwimming && s.bayonetCooldown <= 0) {
+      if (s.activeWeaponId !== 'rifle' && s.unlockedWeapons.has('rifle') && (s.reloadTimer > 0 || s.ammo[s.activeWeaponId] === 0)) {
+        s.selectWeapon('rifle');
+      }
+      if (s.activeWeaponId === 'rifle') {
+        const dir = this.targetEnemy.position.clone().sub(s.position).setY(0);
+        if (dir.lengthSq() > 1e-4 && s.bayonetAttack(engine, dir.normalize())) return;
+      }
+    }
     const againstTank = !targetingDrone && this.targetEnemy?.vehicle?.type === 'tank';
     const bestInfantryWeapon = () => ['heavy_mg', 'smg', 'shotgun', 'rifle', 'pistol'].find((id) =>
       s.unlockedWeapons.has(id) && (s.ammo[id] > 0 || s.reserveAmmo[WEAPONS[id].ammoType] > 0)) || 'rifle';

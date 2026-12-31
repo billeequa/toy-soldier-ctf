@@ -95,6 +95,10 @@ const GUNS = {
     b.box('metal', BRIGHT, -.028, .07, .1, .004, .026, .075); b.box('metal', BLACK, 0, .112, -.066, .05, .012, .03); b.box('metal', BLACK, .03, .045, .03, .01, .012, .022);
     b.grip(tan); b.trigger(); b.mag(0x4b4538, .164, .185); b.redDot(.09);
     b.cut('matte', tan, .034, [[.43, .02], [.485, .02], [.47, -.085], [.43, -.085]], .009);
+    // Fixed steel bayonet beneath the standard rifle barrel (melee [V])
+    b.box('metal', BLACK, 0, .034, .74, .016, .034, .048);
+    b.box('metal', STEEL, 0, .014, .765, .026, .052, .011);
+    b.cut('metal', BRIGHT, .007, [[.77, .03], [1.02, .026], [1.08, .015], [1.02, .003], [.77, .003]], .002);
   },
   pistol(b) {
     b.box('metal', STEEL, 0, .075, .09, .045, .055, .24);

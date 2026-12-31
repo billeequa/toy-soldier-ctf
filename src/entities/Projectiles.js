@@ -183,7 +183,7 @@ export class ProjectileManager {
     }
   }
 
-  _alertNearMisses({ origin, owner, engine }, { dir, bestDist }) {
+  _alertNearMisses({ origin, owner, engine }, { dir, bestDist, hitSoldier }) {
     if (!owner || bestDist <= 0) return;
     for (const bot of engine.bots ?? []) {
       const s = bot.soldier;
@@ -193,6 +193,21 @@ export class ProjectileManager {
       const along = THREE.MathUtils.clamp(dx * dir.x + dy * dir.y + dz * dir.z, 0, bestDist);
       if ((dx - along * dir.x) ** 2 + (dy - along * dir.y) ** 2 + (dz - along * dir.z) ** 2 < 4.3 ** 2) {
         bot.noticeIncoming(dir.x, dir.z, engine.elapsed);
+      }
+    }
+    // Ballistic bullet whizz / snap when enemy gunfire passes close to the player!
+    const player = engine.player;
+    if (player?.alive && player.team !== owner.team && hitSoldier !== player && !player.activeDrone) {
+      const ear = player.getEyeWorldPosition();
+      const dx = ear.x - origin.x, dy = ear.y - origin.y, dz = ear.z - origin.z;
+      const along = THREE.MathUtils.clamp(dx * dir.x + dy * dir.y + dz * dir.z, 0, bestDist);
+      if (along > 2.0) {
+        const rx = dx - along * dir.x, ry = dy - along * dir.y, rz = dz - along * dir.z;
+        const distSq = rx * rx + ry * ry + rz * rz;
+        if (distSq < 4.6 ** 2) {
+          const closest = new THREE.Vector3(origin.x + along * dir.x, origin.y + along * dir.y, origin.z + along * dir.z);
+          engine.sound?.playBulletWhizz?.(closest, Math.sqrt(distSq));
+        }
       }
     }
   }

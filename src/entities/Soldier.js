@@ -84,6 +84,8 @@ export class Soldier {
     this.reloadTimer = 0;
     this.reloadDuration = 1.4;
     this.grenadeCooldown = 0;
+    this.bayonetCooldown = 0;
+    this.bayonetAnim = 0;
 
     this.vehicle = null;
     this.seatIndex = -1;
@@ -402,6 +404,8 @@ export class Soldier {
     this.fireBuffer = 0;
     this.shotSerial = 0;
     this.reloadTimer = 0;
+    this.bayonetCooldown = 0;
+    this.bayonetAnim = 0;
     this.smoothMove = 0;
     this.grenades = Math.max(this.grenades, 2);
     if (this.isPlayer) this.stickyGrenades = Math.max(this.stickyGrenades, 1);
@@ -442,6 +446,8 @@ export class Soldier {
     this.fireCooldown = this.fireCooldown > 0 ? this.fireCooldown - dt : 0;
     this.fireBuffer = Math.max(0, this.fireBuffer - dt);
     this.grenadeCooldown = Math.max(0, this.grenadeCooldown - dt);
+    this.bayonetCooldown = Math.max(0, this.bayonetCooldown - dt);
+    this.bayonetAnim = Math.max(0, this.bayonetAnim - dt);
     this.manpadsCooldown = Math.max(0, this.manpadsCooldown - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
@@ -779,6 +785,13 @@ export class Soldier {
       const lift = Math.sin(Math.PI * (1 - this.activeDrone.throwTime / .42));
       this.rig.rightArm.rotation.x = -lift * (this.activeDrone.underRoof ? 1.55 : 2.55);
     }
+    if (this.bayonetAnim > 0 && this.rig.rightArm && this.rig.weaponMount) {
+      const t = 1 - this.bayonetAnim / 0.28;
+      const thrust = Math.sin(Math.PI * Math.min(1, t));
+      this.rig.rightArm.rotation.x -= thrust * 0.65;
+      if (this.rig.leftArm) this.rig.leftArm.rotation.x -= thrust * 0.55;
+      this.rig.weaponMount.position.z += thrust * 0.36;
+    }
     this.animPhase = animState.animPhase;
     this.smoothMove = animState.smoothMove;
 
@@ -916,6 +929,55 @@ export class Soldier {
     const [pitch, yaw] = shotRecoil(w.id, this.shotSerial, isAiming);
     engine.presentInfantryShot(this, w.id, muzzle, baseDir, pitch, yaw);
 
+    return true;
+  }
+
+  /** Close-quarters bayonet thrust with the standard rifle ([V]). */
+  bayonetAttack(engine, aimDir = null) {
+    if (!this.alive || this.vehicle || this.parachuting || this.activeDrone || this.equippedGearId) return false;
+    if (this.activeWeaponId !== 'rifle' || this.bayonetCooldown > 0) return false;
+    this.bayonetCooldown = 0.65;
+    this.bayonetAnim = 0.28;
+    this.fireCooldown = Math.max(this.fireCooldown, 0.28);
+    this.reloadTimer = 0;
+
+    const dir = aimDir
+      ? aimDir.clone().normalize()
+      : new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).normalize();
+    const horizLen = Math.hypot(dir.x, dir.z) || 1;
+    const fx = dir.x / horizLen, fz = dir.z / horizLen;
+    if (this.onGround && !this.isSwimming) {
+      this.velocity.x += fx * 4.8;
+      this.velocity.z += fz * 4.8;
+    }
+    engine.sound.playBayonetThrust?.(this.position, this.isPlayer);
+
+    const eye = this.getEyeWorldPosition();
+    const reach = 3.25;
+    let bestTarget = null;
+    let bestDist = reach;
+    for (const other of engine.soldiers || []) {
+      if (!other.alive || other.team === this.team || other.vehicle) continue;
+      const to = other.position.clone().sub(this.position);
+      if (Math.abs(to.y) > 1.85) continue;
+      const dist = Math.hypot(to.x, to.z);
+      if (dist > bestDist) continue;
+      const dot = dist < 0.05 ? 1 : (to.x * fx + to.z * fz) / dist;
+      if (dot < 0.45) continue;
+      if (!engine.terrain.hasLineOfSight(eye, other.getEyeWorldPosition())) continue;
+      bestDist = dist;
+      bestTarget = other;
+    }
+
+    if (bestTarget) {
+      const impactPos = bestTarget.position.clone();
+      impactPos.y += bestTarget.getCurrentHeight() * 0.62;
+      const kb = new THREE.Vector3(fx * 5.2, 1.8, fz * 5.2);
+      bestTarget.takeDamage(125, this, 'Bayonet', kb, engine, impactPos, false);
+      engine.effects?.spawnImpact?.(impactPos, 0xef4444, 5);
+      engine.sound.playBayonetHit?.(impactPos, this.isPlayer || bestTarget.isPlayer);
+      if (this.isPlayer) engine.cameraRig?.addShake?.(0.14);
+    }
     return true;
   }
 

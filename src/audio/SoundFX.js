@@ -552,6 +552,18 @@ export class SoundFX {
       return;
     }
 
+    if (weaponId === 'heli_minigun') {
+      // Heavy rotary cannon burst audible from the ground across the battlefield!
+      const lpHeli = isRemote ? Math.max(950, 5600 / (1 + distance * 0.012)) : null;
+      const heliGain = Math.min(1.05, volume * 1.45);
+      const ok = this._playSample('minigun', { gain: heliGain, rate: 0.88, rateJitter: 0.06, lowpass: lpHeli, distort: true, reverb: isRemote ? 0.34 : 0.14, pan });
+      this._punch(ctx, { start: now, dur: 0.045, f0: 145, f1: 58, gain: heliGain * 0.32, type: 'sawtooth', distort: true, pan });
+      if (!ok) {
+        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.055, gain: heliGain * 0.85, filterType: 'bandpass', f0: 1200, f1: 320, q: 1.1, distort: true, pan });
+      }
+      return;
+    }
+
     const heavy = weaponId === 'anti_tank_rifle' || weaponId === 'heavy_mg';
     const sample = weaponId === 'anti_tank_rifle' ? 'sniper' : weaponId === 'heavy_mg' ? 'minigun'
       : ['smg', 'shotgun', 'sniper', 'minigun'].includes(weaponId) ? weaponId : 'rifle';
@@ -812,6 +824,49 @@ export class SoundFX {
       const ctx = this.activeContext;
       if (ctx) this._burst(ctx, this.whiteBuf, { dur: 0.035, gain: 0.22, filterType: 'bandpass', f0: high ? 2400 : 1500, q: 2.4 });
     }
+  }
+
+  /** Supersonic ballistic bullet whizz & air snap for close near-misses (small arms/MG only). */
+  playBulletWhizz(pos, missDist = 2.0) {
+    const ctx = this.activeContext;
+    if (!ctx || !pos) return;
+    const now = ctx.currentTime;
+    if (now - (this._lastWhizzTime || 0) < 0.09) return;
+    this._lastWhizzTime = now;
+    const prox = Math.max(0.22, Math.min(1, 1 - missDist / 4.8));
+    this._spatial(pos, 18, (gain, pan) => {
+      const g = Math.min(0.75, gain * (0.35 + prox * 0.55));
+      if (g < 0.02) return;
+      // Sharp ballistic crack + fast air-tear whizz past the ear
+      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: g * 0.85, filterType: 'bandpass', f0: 4400, f1: 1850, q: 1.9, pan });
+      this._burst(ctx, this.pinkBuf, { start: now + 0.012, dur: 0.075, gain: g * 0.72, filterType: 'bandpass', f0: 2550, f1: 980, q: 2.6, pan });
+    });
+  }
+
+  /** Crisp steel-and-air lunge swoosh for rifle bayonet thrust ([V]). */
+  playBayonetThrust(pos, direct = false) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const play = (gain, pan) => {
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.12, gain: gain * 0.52, filterType: 'bandpass', f0: 1450, f1: 520, q: 1.4, pan });
+      this._burst(ctx, this.whiteBuf, { start: now + 0.02, dur: 0.07, gain: gain * 0.25, filterType: 'highpass', f0: 2200, q: 1.2, pan });
+    };
+    if (direct || !pos) play(0.85, null);
+    else this._spatial(pos, 26, (gain, pan) => play(gain * 0.8, pan));
+  }
+
+  /** Heavy melee impact crunch when a bayonet lands. */
+  playBayonetHit(pos, direct = false) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const play = (gain, pan) => {
+      this._punch(ctx, { start: now, dur: 0.09, f0: 165, f1: 48, gain: gain * 0.65, distort: true, pan });
+      this._burst(ctx, this.pinkBuf, { start: now, dur: 0.08, gain: gain * 0.55, filterType: 'bandpass', f0: 1950, f1: 460, q: 1.6, distort: true, pan });
+    };
+    if (direct || !pos) play(0.95, null);
+    else this._spatial(pos, 32, (gain, pan) => play(gain * 0.85, pan));
   }
 
   playChime(high = true) {
