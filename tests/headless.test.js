@@ -3088,7 +3088,8 @@ test('rifle bayonet on V works for players and bots, near-miss bullets trigger w
   });
   assert.equal(whizzes.length, 1, 'Close enemy bullet pass triggers bullet whizz sound');
 
-  // 4. Remote helicopter minigun uses long-range heli_minigun ground audio (>= 350m)
+  // 4. Remote helicopter minigun uses ground-audible heli_minigun audio (~235m) so troops nearby hear it,
+  // while distant artillery/drone operators back at base do not.
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
   if (heli) {
     heli.addOccupant(enemy, true);
@@ -3096,7 +3097,7 @@ test('rifle bayonet on V works for players and bots, near-miss bullets trigger w
     sim.sound.playWorldShot = (...args) => worldShots.push(args);
     heli.minigunSoundCooldown = 0;
     heli.fireMinigun(0.05, sim, p.position.clone());
-    assert.ok(worldShots.some(([id, vol, _pos, range]) => id === 'heli_minigun' && vol >= 0.5 && range >= 350),
-      `Expected long-range heli_minigun ground sound, got ${JSON.stringify(worldShots)}`);
+    assert.ok(worldShots.some(([id, vol, _pos, range]) => id === 'heli_minigun' && vol >= 0.4 && range >= 200 && range <= 250),
+      `Expected ~235m heli_minigun ground sound, got ${JSON.stringify(worldShots)}`);
   }
 });

@@ -789,6 +789,7 @@ export class GameEngine extends MatchSimulation {
     }
 
     this.step(dt);
+    this._syncAudioListener();
     this._updateRenderScale();
     this._renderScene();
   }

@@ -553,13 +553,15 @@ export class SoundFX {
     }
 
     if (weaponId === 'heli_minigun') {
-      // Heavy rotary cannon burst audible from the ground across the battlefield!
-      const lpHeli = isRemote ? Math.max(950, 5600 / (1 + distance * 0.012)) : null;
-      const heliGain = Math.min(1.05, volume * 1.45);
-      const ok = this._playSample('minigun', { gain: heliGain, rate: 0.88, rateJitter: 0.06, lowpass: lpHeli, distort: true, reverb: isRemote ? 0.34 : 0.14, pan });
-      this._punch(ctx, { start: now, dur: 0.045, f0: 145, f1: 58, gain: heliGain * 0.32, type: 'sawtooth', distort: true, pan });
+      // Heavy rotary cannon burst audible from the ground underneath/nearby,
+      // fading out past ~235m so distant drone operators at base don't hear it.
+      const lpHeli = isRemote ? Math.max(700, 4800 / (1 + distance * 0.02)) : null;
+      const heliGain = Math.min(0.88, volume * 1.15);
+      const closeEnough = !isRemote || distance < 130;
+      const ok = this._playSample('minigun', { gain: heliGain, rate: 0.88, rateJitter: 0.06, lowpass: lpHeli, distort: closeEnough, reverb: isRemote ? 0.28 : 0.14, pan });
+      this._punch(ctx, { start: now, dur: 0.045, f0: 145, f1: 58, gain: heliGain * 0.28, type: 'sawtooth', distort: closeEnough, pan });
       if (!ok) {
-        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.055, gain: heliGain * 0.85, filterType: 'bandpass', f0: 1200, f1: 320, q: 1.1, distort: true, pan });
+        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.055, gain: heliGain * 0.8, filterType: 'bandpass', f0: 1200, f1: 320, q: 1.1, pan });
       }
       return;
     }
@@ -807,12 +809,14 @@ export class SoundFX {
     }
   }
 
-  playHit(isKill = false, isShield = false, isHeadshot = false) {
+  // TODO: Critical/headshot hit audio is intentionally removed for now;
+  // revisit later to design and wire a proper critical shot sound.
+  playHit(isKill = false, isShield = false, _isHeadshot = false) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     // Gritty tactical ballistic thud / steel plate crack (zero 8-bit tones!)
-    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: 0.28, filterType: 'bandpass', f0: isShield ? 3600 : isHeadshot ? 5100 : 1800, f1: 520, q: 1.8, distort: true });
+    this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: 0.28, filterType: 'bandpass', f0: isShield ? 3600 : 1800, f1: 520, q: 1.8, distort: true });
     this._punch(ctx, { start: now, dur: 0.045, f0: isShield ? 900 : 220, f1: 72, gain: 0.22, distort: true });
     if (isKill) {
       this._playSample('tread_clank', { gain: 0.42, rate: 1.2, dur: 0.1 });
