@@ -757,6 +757,7 @@ export class GameEngine extends MatchSimulation {
 
     if (!this.running) {
       this.sound.silenceDrones();
+      this.sound.silenceTanks();
       this._previewAngle += dt * 0.1;
       if (this._previewSwoop > 0.001) {
         this._previewSwoop = Math.max(0, this._previewSwoop - dt * 2.4);
@@ -779,7 +780,9 @@ export class GameEngine extends MatchSimulation {
 
     this.step(dt);
     this._syncAudioListener();
-    this.sound.updateDrones(this.running && !this.paused && !this.matchEnded ? this.drones.drones : [], this.player);
+    const activeWorld = this.running && !this.paused && !this.matchEnded;
+    this.sound.updateDrones(activeWorld ? this.drones.drones : [], this.player);
+    this.sound.updateTanks(activeWorld ? this.vehicles : [], this.player);
 
     this._updateRenderScale();
     this._renderScene();
@@ -787,6 +790,7 @@ export class GameEngine extends MatchSimulation {
 
   dispose() {
     this.sound?.silenceDrones?.();
+    this.sound?.silenceTanks?.();
     for (const terrain of this._previewCache.values()) terrain.dispose();
     this._previewCache.clear();
     for (const env of this._envCache.values()) env.dispose();

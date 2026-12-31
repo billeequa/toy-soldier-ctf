@@ -745,7 +745,7 @@ export class ProjectileManager {
     }
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' || e.shape === 'howitzer' ? 'shell' : '');
-    engine.sound.playWorldExplosion(e.pos, 0.85, e.shape === 'howitzer' ? 420 : 220);
+    engine.sound.playWorldExplosion(e.pos, 0.85, e.shape === 'howitzer' ? 520 : 220);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
