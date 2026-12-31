@@ -49,7 +49,7 @@ def match_and_squad_controls(page):
     expect(page.get_by_label("Helicopters", exact=True)).to_be_checked()
     expect(page.get_by_label("Tanks", exact=True)).to_be_checked()
     page.locator(".wizard-step[data-step='multiplayer']").click()
-    assert page.get_by_label("Players per team").input_value() == "5"
+    assert page.get_by_label("Players per team").input_value() == "20"
     print("PASS interactive match settings, reset, deployment, and squad keys")
 
 

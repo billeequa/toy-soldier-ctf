@@ -5,6 +5,8 @@ import { WebSocket } from 'ws';
 import * as THREE from '#three';
 import { createGameServer } from '../server/server.js';
 import { MultiplayerSimulation } from '../server/MultiplayerSimulation.js';
+import { MatchSimulation } from '../src/core/MatchSimulation.js';
+import { Replica } from '../src/network/Replica.js';
 import { buildWorld, buildPrivate } from '../server/Snapshot.js';
 import { PROTOCOL_VERSION } from '../src/network/Protocol.js';
 
@@ -222,4 +224,26 @@ test('local room codes round-trip with or without grouping, and reject URLs', as
   }
   assert.equal(parseRoomCode('ABCD'), null);
   assert.equal(parseRoomCode('0000-0000-0000'), null);
+});
+
+test('a guest follows a Conquest match and sees objectives change hands', t => {
+  const host = new MultiplayerSimulation({ mapId: 'rolling_hills', modeId: 'conquest', teamSize: 2 });
+  const guest = new MatchSimulation();
+  t.after(() => { host.dispose(); guest.dispose(); });
+  guest.startReplica = options => guest.startMatch(options);
+  guest.updateReplicaUI = () => {};
+  const context = host.addPlayer('guest', 'Guest');
+  const replica = new Replica(guest);
+  // Stand-ins for what the browser draws on each site.
+  const color = () => { const seen = []; return { seen, color: { set: c => seen.push(c) } }; };
+  const send = () => replica.update(JSON.parse(JSON.stringify({ epoch: 1, options: { mapId: 'rolling_hills', modeId: 'conquest', teamSize: 2 },
+    world: buildWorld(host), self: buildPrivate(context), events: [] })), []);
+  send();
+  const [point] = guest.mode.points;
+  point.material = color(); point.ring = { material: color() };
+  host.mode.points[0].owner = 'red';
+  send();
+  assert.equal(point.owner, 'red');
+  assert.equal(point.material.seen.length, 1);
+  assert.equal(point.ring.material.seen.length, 1);
 });

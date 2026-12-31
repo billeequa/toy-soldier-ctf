@@ -155,7 +155,8 @@ export class Replica {
       const point = e.mode.points.find(o => o.id === p.id);
       Object.assign(point, p);
       const color = OBJECTIVE_COLORS[point.contested || point.underAttack ? 'contested' : point.owner || 'neutral'];
-      point.material.color.set(color); point.ring.material.color.set(color); point.label.material.color.set(color);
+      point.material?.color.set(color);
+      point.ring?.material.color.set(color);
     }
     for (const change of world.obstacles) {
       const ob = e.terrain.obstacles[change.id];
