@@ -2284,8 +2284,8 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   // 6. Enemy (red) AND friendly (blue) artillery have a 3-man non-player crew, shell the largest enemy concentration autonomously, clank on reload, and hangars stage spare drones at the back!
   const soldierCountBefore = simNav.soldiers.length;
   const redArty = simNav.artillery.forTeam('red');
-  const blueArty = simNav.artillery.forTeam('blue');
-  assert.ok(redArty && blueArty, 'Both teams have artillery stations');
+  const blueArtyNav = simNav.artillery.forTeam('blue');
+  assert.ok(redArty && blueArtyNav, 'Both teams have artillery stations');
   assert.equal(redArty.crewCount, 3, 'Artillery has a 3-man scenic crew');
   assert.equal(simNav.soldiers.length, soldierCountBefore, 'Artillery crew does not inflate player/soldier count');
   const gunBuilt = simNav.terrain.artillerySites.red.buildGun();
