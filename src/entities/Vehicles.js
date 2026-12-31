@@ -13,6 +13,23 @@ const barColors = [0x101827, 0x54d788, 0x5cbaff, 0xff7849].map(color =>
 
 const UP = new THREE.Vector3(0, 1, 0);
 
+// Tiered point rewards for destroying different enemy vehicle classes (more for tanks!)
+export const VEHICLE_DESTROY_POINTS = Object.freeze({
+  tank: 250,
+  helicopter: 200,
+  gunboat: 150,
+  aa_truck: 125,
+  jeep: 100,
+});
+
+const VEHICLE_KILL_NAMES = Object.freeze({
+  tank: 'M60 Tank',
+  helicopter: 'AH-1 Cobra',
+  gunboat: 'PBR Gunboat',
+  aa_truck: 'SAM Truck',
+  jeep: 'Technical',
+});
+
 export function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
@@ -287,6 +304,7 @@ export class BaseVehicle {
   }
 
   destroy(attacker, weaponName, engine) {
+    if (!this.alive) return;
     this.alive = false;
     this.hp = 0;
     this.armor = 0;
@@ -295,6 +313,24 @@ export class BaseVehicle {
     const isTank = this.type === 'tank';
     const airborne = this.type === 'helicopter' && this.position.y > engine.terrain.getHeight(this.position.x, this.position.z) + 1.5;
     const crewTeam = this.occupants[0]?.team ?? this.team;
+
+    // Award tiered destruction points (more for tanks!) + 100pt cross-class Tank <-> Helicopter bonuses!
+    if (attacker && attacker.team !== crewTeam) {
+      let pts = VEHICLE_DESTROY_POINTS[this.type] ?? 100;
+      const tankVsHeli = this.type === 'helicopter' &&
+        (attacker.vehicle?.type === 'tank' || /tank cannon|tank machine gun|tank crush/i.test(weaponName || ''));
+      const heliVsTank = this.type === 'tank' &&
+        (attacker.vehicle?.type === 'helicopter' || /^(m134 minigun|bombs|rockets|strafing rockets|napalm|air-to-surface missiles|harm anti-radiation|air-to-air missiles)$/i.test(weaponName || ''));
+      const bonus = (tankVsHeli || heliVsTank) ? 100 : 0;
+      pts += bonus;
+      attacker.points += pts;
+      const vLabel = VEHICLE_KILL_NAMES[this.type] ?? this.type;
+      if (attacker.isPlayer && engine?.hud) {
+        const bonusTag = tankVsHeli ? ' · TANK VS HELI +100' : heliVsTank ? ' · HELI VS TANK +100' : '';
+        engine.hud.showBanner(`${vLabel.toUpperCase()} DESTROYED  +${pts} PTS${bonusTag}`, bonus ? 2.6 : 2.0, 'kill');
+      }
+      engine?.hud?.addKillFeed?.(attacker.name, attacker.team, `${crewTeam.toUpperCase()} ${vLabel}`, crewTeam, weaponName || 'Destroyed');
+    }
 
     const directTankShot = this.type === 'helicopter' && /tank cannon/i.test(weaponName || '');
     for (let i = 0; i < this.occupants.length; i++) {

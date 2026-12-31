@@ -640,17 +640,22 @@ export class SoundFX {
       return;
     }
 
-    // Default Assault Rifle: real recorded AK-47 / rifle shot!
-    const ok = this._playSample('rifle', { gain: v * 0.9, rateJitter: 0.045, lowpass: lpRemote,
-      reverb: isRemote ? 0.47 : 0.26, dur: 0.54, pan });
-    if (distance < 48) {
-      this._playSample('rifle_snap', { gain: v * 0.42, highpass: 1300, lowpass: lpRemote,
-        rateJitter: 0.08, dur: 0.13, reverb: 0.16, pan });
-      if (!isRemote) this._playSample('tread_clank', { gain: v * 0.17, highpass: 1800,
-        delay: 0.052, dur: 0.084, rate: 1.48, reverb: 0.04 });
-    }
-    this._punch(ctx, { start: now, dur: 0.09, f0: 175, f1: 44, gain: v * 0.48, distort: true, pan });
-    if (!ok) {
+    // Default Assault Rifle: ONE single crisp, punchy military rifle report per shot!
+    // (Trim rifle.ogg strictly to 0.085s so only the first single crack plays, never the burst tail.)
+    const okSnap = this._playSample('rifle_snap', {
+      gain: v * 0.78, rate: 0.94, rateJitter: 0.055, lowpass: lpRemote,
+      distort: true, reverb: isRemote ? 0.44 : 0.24, dur: 0.28, pan,
+    });
+    const okBody = this._playSample('sniper', {
+      gain: v * 0.54, rate: 1.44, rateJitter: 0.05, highpass: 140, lowpass: lpRemote || 5200,
+      distort: true, reverb: isRemote ? 0.48 : 0.26, dur: 0.21, pan,
+    });
+    const okCrack = this._playSample('rifle', {
+      gain: v * 0.52, rate: 1.02, rateJitter: 0.05, lowpass: lpRemote,
+      reverb: 0.14, dur: 0.085, pan,
+    });
+    this._punch(ctx, { start: now, dur: 0.075, f0: 168, f1: 44, gain: v * 0.44, distort: true, pan });
+    if (!okSnap && !okBody && !okCrack) {
       this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: v * 1.05, filterType: 'highpass', f0: 2100, f1: 750, distort: true, reverb: 0.45, pan });
     }
   }

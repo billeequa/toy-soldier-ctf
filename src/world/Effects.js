@@ -67,26 +67,32 @@ function rutGeometry() {
 }
 
 // Prints overlap by half, so their end fades add up to one continuous rut.
+// Distance-attenuated detail & opacity eliminate distant tank-track sparkling/aliasing.
 function rutMaterial() {
   const material = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -4 });
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;\nvarying float vRutDist;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vStamp = uv;
-        vSoil = (instanceMatrix * vec4(position, 1.)).xyz;`);
+        vSoil = (instanceMatrix * vec4(position, 1.)).xyz;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vRutDist = -mvPosition.z;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;\n${PUFF_NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vStamp;\nvarying vec3 vSoil;\nvarying float vRutDist;\n${PUFF_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        float distFade = 1. - smoothstep(60., 130., vRutDist);
+        if (distFade <= 0.005) discard;
+        float detailFade = 1. - smoothstep(16., 58., vRutDist);
         float side = abs(vStamp.x - .5) * 2.;
         float floorArea = 1. - smoothstep(.42, .58, side);
-        float lumps = puffNoise(vSoil.xz * 9.) * .6 + puffNoise(vSoil.xz * 23.) * .4;
-        float cleat = smoothstep(.22, .5, abs(fract(vStamp.y * 6.) - .5) * 2.);
+        float lumps = mix(.5, puffNoise(vSoil.xz * 9.) * .6 + puffNoise(vSoil.xz * 23.) * .4, detailFade);
+        float cleat = mix(.48, smoothstep(.22, .5, abs(fract(vStamp.y * 6.) - .5) * 2.), detailFade);
         float wall = smoothstep(.40, .52, side) * (1. - smoothstep(.55, .66, side));
         diffuseColor.rgb *= mix(.74 + lumps * .5, mix(.36, .60, cleat), floorArea) * (1. - wall * .38);
         diffuseColor.a = (1. - abs(vStamp.y - .5) * 2.) * (1. - smoothstep(.70, 1., side + (lumps - .5) * .4)) * mix(.88, .96, floorArea);
-        diffuseColor.a = min(1., diffuseColor.a * 1.5);
+        diffuseColor.a = min(1., diffuseColor.a * 1.5) * distFade;
       `);
   };
   material.customProgramCacheKey = () => 'track-rut';

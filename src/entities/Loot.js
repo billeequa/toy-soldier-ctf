@@ -36,14 +36,13 @@ export class LootManager {
       const group = new THREE.Group();
       group.position.set(x, y, z);
 
-      // Stylized item mesh
+      // Clean matte pickup mesh (no beacons/markers and no bright specular/emissive sparkle from afar!)
       let itemMesh;
       const mat = new THREE.MeshStandardMaterial({
         color: pick.color,
-        emissive: pick.color,
-        emissiveIntensity: 0.45,
-        roughness: 0.25,
-        metalness: 0.2,
+        roughness: 0.84,
+        metalness: 0.04,
+        envMapIntensity: 0.3,
       });
 
       if (pick.kind === 'shield') {
@@ -56,14 +55,6 @@ export class LootManager {
         itemMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), mat);
       }
       group.add(itemMesh);
-
-      // Subtle Fortnite-style vertical loot beacon beam
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.22, 4.2, 8),
-        new THREE.MeshBasicMaterial({ color: pick.color, transparent: true, opacity: 0.24, depthWrite: false })
-      );
-      beam.position.y = 2.0;
-      group.add(beam);
 
       this.scene.add(group);
       this.drops.push({
@@ -89,8 +80,11 @@ export class LootManager {
         continue;
       }
 
-      d.itemMesh.rotation.y += dt * 2.4;
-      d.mesh.position.y = d.baseY + Math.sin(this._time * 3.2 + d.phase) * 0.18;
+      d.itemMesh.rotation.y += dt * 1.4;
+      d.mesh.position.y = d.baseY + Math.sin(this._time * 2.6 + d.phase) * 0.12;
+      if (engine.camera) {
+        d.mesh.visible = engine.camera.position.distanceToSquared(d.mesh.position) < 95 * 95;
+      }
 
       // Check pickup by living soldiers (player or bots)
       for (const s of engine.soldiers) {

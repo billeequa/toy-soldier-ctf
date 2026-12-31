@@ -748,11 +748,14 @@ export class Terrain {
     hulkGroup.userData.isHulk = true;
     hulkGroup.position.set(x, groundY + (vehicle.type === 'helicopter' ? 0.12 : 0.02), z);
 
-    // Clone visual silhouette (skipping InstancedMesh/Sprite/flag mounts) with scorched metal material
+    // Clone visual silhouette (skipping InstancedMesh/Sprite/flag mounts) with scorched metal material.
+    // For crashed helicopters on the ground, replace intact blades & minigun with heat-wilted wreckage!
+    const isHeli = vehicle.type === 'helicopter';
     const cloneParts = (src, dst) => {
       for (const child of src.children) {
         if (!child.visible || child.isSprite || child.isInstancedMesh) continue;
         if (child === vehicle.healthBar || child === vehicle.flagMount) continue;
+        if (isHeli && (child === vehicle.mainRotor || child === vehicle.tailRotor || child === vehicle.minigunBarrel)) continue;
         let copy;
         if (child.isMesh) {
           copy = new THREE.Mesh(child.geometry, this._hulkMat);
@@ -769,6 +772,10 @@ export class Terrain {
       }
     };
     cloneParts(vehicle.mesh, hulkGroup);
+    if (isHeli) {
+      this._addWiltedHeliParts(hulkGroup, vehicle, this._hulkMat);
+      hulkGroup.userData.wiltedHeliHulk = true;
+    }
     // A wreck is one material that never animates. Draw it as one mesh.
     flatten(hulkGroup, this._hulkMat);
 
@@ -791,6 +798,7 @@ export class Terrain {
       radius: radiusByType[vehicle.type] ?? 2.4,
       kind: 'hulk',
       vehicleType: vehicle.type,
+      wiltedHeliHulk: isHeli,
       surface: 'metal',
       hp,
       maxHp: hp,
@@ -804,6 +812,110 @@ export class Terrain {
     this._indexObstacle(ob);
     this.navigation?.clearCache();
     return ob;
+  }
+
+  /**
+   * Builds visibly heat-wilted, bent main rotor blades, crooked tail rotor, and a sagging
+   * drooping chin minigun barrel for crashed helicopter hulks on the ground.
+   */
+  _addWiltedHeliParts(hulkGroup, vehicle, mat) {
+    // 1. Wilted Main Rotor: central hub + two drooping, asymmetrically kinked blades curving down toward the dirt!
+    const rotorRoot = new THREE.Group();
+    if (vehicle.mainRotor) {
+      rotorRoot.position.copy(vehicle.mainRotor.position);
+      rotorRoot.rotation.y = vehicle.mainRotor.rotation.y;
+    } else {
+      rotorRoot.position.set(0, 3.19, -0.4);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.24, 12), mat);
+    rotorRoot.add(hub);
+
+    const bladeSegs = 5;
+    const segLen = 1.12;
+    for (const side of [-1, 1]) {
+      let curX = side * 0.36;
+      let curY = 0.0;
+      let curZ = 0.0;
+      // Each blade droops dramatically downward (more severe sag on blade +1, slight bent twist on -1)
+      const droopScale = side > 0 ? 1.0 : 0.82;
+      const sweepTwist = side > 0 ? 0.06 : -0.11;
+      for (let i = 0; i < bladeSegs; i++) {
+        const frac = (i + 0.5) / bladeSegs;
+        const droopAngle = (0.14 + frac * frac * 0.78) * droopScale; // bends down from ~8° to ~52°!
+        const nextX = curX + side * Math.cos(droopAngle) * segLen;
+        const nextY = curY - Math.sin(droopAngle) * segLen;
+        const nextZ = curZ + sweepTwist * segLen * frac;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.06, 0.065, 0.38), mat);
+        seg.position.set((curX + nextX) * 0.5, (curY + nextY) * 0.5, (curZ + nextZ) * 0.5);
+        seg.rotation.order = 'YXZ';
+        seg.rotation.z = -side * droopAngle;
+        seg.rotation.y = sweepTwist * frac * 0.8;
+        seg.rotation.x = side * 0.14 * frac; // subtle heat-warp twist along chord
+        rotorRoot.add(seg);
+        curX = nextX;
+        curY = nextY;
+        curZ = nextZ;
+      }
+    }
+    hulkGroup.add(rotorRoot);
+
+    // 2. Wilted Tail Rotor: bent / kinked tail blades drooping outward & downward
+    const tailRoot = new THREE.Group();
+    if (vehicle.tailRotor) {
+      tailRoot.position.copy(vehicle.tailRotor.position);
+      tailRoot.rotation.x = vehicle.tailRotor.rotation.x;
+    } else {
+      tailRoot.position.set(0.22, 2.56, -7.35);
+    }
+    const tailHub = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.14, 10).rotateZ(Math.PI / 2), mat);
+    tailRoot.add(tailHub);
+    for (const side of [-1, 1]) {
+      const tb1 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.52, 0.18), mat);
+      tb1.position.set(0.04, side * 0.28, 0);
+      tb1.rotation.z = side * -0.22;
+      const tb2 = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.55, 0.17), mat);
+      tb2.position.set(0.18, side * 0.72, -0.08);
+      tb2.rotation.z = side * -0.68;
+      tb2.rotation.x = side * 0.24;
+      tailRoot.add(tb1, tb2);
+    }
+    hulkGroup.add(tailRoot);
+
+    // 3. Wilted Chin Minigun Barrel: 6-barrel cluster curving / drooping sharply downward toward the ground!
+    const gunRoot = new THREE.Group();
+    if (vehicle.minigunBarrel) {
+      gunRoot.position.copy(vehicle.minigunBarrel.position);
+    } else {
+      gunRoot.position.set(0, 0.57, 3.06);
+    }
+    const gunSegs = 4;
+    const gunSegLen = 0.24;
+    let gy = 0;
+    let gz = 0;
+    for (let s = 0; s < gunSegs; s++) {
+      const frac = (s + 0.5) / gunSegs;
+      const droopPitch = 0.16 + frac * frac * 0.74; // sags downward up to ~51° at muzzle tip!
+      const ny = gy - Math.sin(droopPitch) * gunSegLen;
+      const nz = gz + Math.cos(droopPitch) * gunSegLen;
+      const segGroup = new THREE.Group();
+      segGroup.position.set(0, (gy + ny) * 0.5, (gz + nz) * 0.5);
+      segGroup.rotation.x = droopPitch;
+      for (let b = 0; b < 6; b++) {
+        const bx = Math.cos(b * Math.PI / 3) * 0.062;
+        const by = Math.sin(b * Math.PI / 3) * 0.062;
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, gunSegLen + 0.02, 6).rotateX(Math.PI / 2), mat);
+        tube.position.set(bx, by, 0);
+        segGroup.add(tube);
+      }
+      if (s === 0 || s === 2 || s === 3) {
+        const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.06, 10).rotateX(Math.PI / 2), mat);
+        segGroup.add(clamp);
+      }
+      gunRoot.add(segGroup);
+      gy = ny;
+      gz = nz;
+    }
+    hulkGroup.add(gunRoot);
   }
 
   _removeHulk(ob) {

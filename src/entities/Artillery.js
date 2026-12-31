@@ -32,7 +32,8 @@ export class ArtilleryBatteries {
       if (!site) continue;
       const station = {
         team, position: new THREE.Vector3(site.x, site.y, site.z), yaw: site.yaw, elevation: .5,
-        cooldown: 0, droneCooldown: 0, recoil: 0, operator: null, shots: [], botTimer: 24 + (team === 'red' ? 8 : 0),
+        cooldown: 0, droneCooldown: 0, recoil: 0, operator: null, shots: [],
+        botTimer: team === 'red' ? 14 : 22,
         gun: headless ? null : site.buildGun(),
       };
       if (station.gun) {
@@ -212,25 +213,35 @@ export class ArtilleryBatteries {
     return f.y < -.05 ? drone.position.clone().addScaledVector(f, Math.min(600, -(drone.altitudeAGL ?? 40) / f.y)) : null;
   }
 
-  // An idle gun is worth a few shells now and then. One bot that happens to be
-  // beside it flies a short mission, so shooting its drone down ends the barrage.
+  // Both teams regularly crew their howitzer: pick the nearest available gunner on the
+  // team (preferring bots near base, falling back to any non-vehicle/non-flag soldier)
+  // so both blue AND red actively fly shootable spotter drones and call in barrages!
   _crewWithBots(station, dt) {
     if (station.operator || station.droneCooldown > 0) return;
     station.botTimer -= dt;
     if (station.botTimer > 0) return;
-    station.botTimer = 6;
+    station.botTimer = 4;
     const { sim } = this;
-    const crew = sim.bots.find(({ soldier: s }) => s.team === station.team && s.alive && !s.isPlayer && !s.vehicle && !s.activeDrone &&
-      !s.parachuting && !s.carryingFlag && s.position.distanceTo(station.position) < 75 && !sim.getSquadForBot(sim.bots.find(b => b.soldier === s)));
-    if (!crew) return;
-    // The runner's trip is folded into the wait between missions.
+    const candidates = sim.bots.filter((bot) => {
+      const s = bot.soldier;
+      return s.team === station.team && s.alive && !s.isPlayer && !s.vehicle && !s.activeDrone &&
+        !s.parachuting && !s.carryingFlag && !sim.getSquadForBot(bot);
+    });
+    if (!candidates.length) return;
+    candidates.sort((a, b) =>
+      a.soldier.position.distanceToSquared(station.position) -
+      b.soldier.position.distanceToSquared(station.position)
+    );
+    const crew = candidates[0];
+    // Launch the spotter drone from the artillery site while the gunner holds position on the link.
     const drone = sim.drones.launchDrone(crew.soldier, station.yaw, .35, true, 'spotter');
     if (!drone) return;
-    drone.velocity.set(0, 12, 0);
-    drone.battery = Math.min(drone.battery, 75);
+    drone.position.set(station.position.x, station.position.y + 3.2, station.position.z);
+    drone.velocity.set(Math.sin(station.yaw) * 10, 14, Math.cos(station.yaw) * 10);
+    drone.battery = Math.min(drone.battery, 150);
     drone.shellsLeft = 4;
     station.operator = crew.soldier;
-    station.botTimer = 55 + Math.random() * 30;
+    station.botTimer = 34 + Math.random() * 18;
   }
 
   animate(s, dt) {

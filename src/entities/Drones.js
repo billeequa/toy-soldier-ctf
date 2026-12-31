@@ -222,8 +222,8 @@ export class DroneManager {
       hp: 35,
       maxHp: 35,
       hitRadius: 0.95,
-      battery: spotter ? 180 : 120,
-      maxBattery: spotter ? 180 : 120,
+      battery: spotter ? 240 : 120,
+      maxBattery: spotter ? 240 : 120,
       boostRemaining: 0,
       boostUsed: false,
       alive: true,
@@ -252,11 +252,8 @@ export class DroneManager {
     if (this.deltaCooldown[team] > 0) return null;
 
     const facingYaw = team === 'blue' ? 0 : Math.PI;
-    const startPos = new THREE.Vector3(
-      airfield.x,
-      airfield.y + 14.5,
-      airfield.z + airfield.facing * 8
-    );
+    const bay = airfield.droneBayPos ?? new THREE.Vector3(airfield.x, airfield.y + 0.16, airfield.z + airfield.facing * -15.2);
+    const startPos = new THREE.Vector3(bay.x, bay.y + 1.25, bay.z);
 
     const group = new THREE.Group(), propeller = new THREE.Group(), parts = this._deltaParts(team);
     // Each aircraft disposes its own copy when it is destroyed.
@@ -268,6 +265,8 @@ export class DroneManager {
     group.add(skin, propeller);
 
     group.position.copy(startPos);
+    group.rotation.order = 'YXZ';
+    group.rotation.set(-0.22, facingYaw, 0);
     this.scene.add(group);
 
     this.deltaCooldown[team] = 45.0;
@@ -278,10 +277,10 @@ export class DroneManager {
       team,
       isBotControlled,
       position: startPos,
-      velocity: new THREE.Vector3(Math.sin(facingYaw) * 26, 2.0, Math.cos(facingYaw) * 26),
+      velocity: new THREE.Vector3(Math.sin(facingYaw) * 18, 4.0, Math.cos(facingYaw) * 18),
       yaw: facingYaw,
       previousYaw: facingYaw,
-      pitch: 0.02,
+      pitch: 0.22,
       roll: 0,
       hp: 65,
       maxHp: 65,
@@ -291,6 +290,8 @@ export class DroneManager {
       boostRemaining: 0,
       boostUsed: false,
       speed: isBotControlled ? 25 : 28,
+      launchTime: 1.6,
+      launchDuration: 1.6,
       alive: true,
       mesh: group,
       rotors: [],
@@ -298,7 +299,7 @@ export class DroneManager {
       inputForward: 0,
       inputStrafe: 0,
       inputLift: 0,
-      altitudeAGL: 14.5,
+      altitudeAGL: 1.4,
       botTarget: null,
     };
 
@@ -486,6 +487,9 @@ export class DroneManager {
         d.throwTime = Math.max(0, d.throwTime - dt);
         d.velocity.y = d.underRoof ? .4 : 2 + d.throwTime * 12;
       }
+      if (d.launchTime > 0) {
+        d.launchTime = Math.max(0, d.launchTime - dt);
+      }
       if (!d.isBotControlled) {
         const blend = -Math.expm1(-dt * (fixedWing ? 9 : 13));
         const dx = (d.lookX || 0) * blend, dy = (d.lookY || 0) * blend;
@@ -513,17 +517,21 @@ export class DroneManager {
       right.set(-Math.cos(d.yaw), 0, Math.sin(d.yaw)).normalize();
 
       if (fixedWing) {
-        // Fixed-wing pusher-prop kamikaze drone: slower, controllable, shootable flight with throttle & bank!
-        const targetSpeed = d.isBotControlled
-          ? 25
-          : 28 + d.inputForward * (d.inputForward > 0 ? 9 : 10);
-        d.speed = damp(d.speed, targetSpeed * speedMultiplier, 3.0, dt);
+        // Fixed-wing pusher-prop kamikaze drone: catapult boost off the hangar rail, then smooth controllable flight!
+        const launching = d.launchTime > 0;
+        const launchFrac = launching ? d.launchTime / (d.launchDuration || 1.6) : 0;
+        const targetSpeed = launching
+          ? THREE.MathUtils.lerp(28, 16, launchFrac)
+          : d.isBotControlled
+            ? 25
+            : 28 + d.inputForward * (d.inputForward > 0 ? 9 : 10);
+        d.speed = damp(d.speed, targetSpeed * speedMultiplier, launching ? 6.5 : 3.0, dt);
         const desiredVx = fwd.x * d.speed;
-        const desiredVy = fwd.y * d.speed + d.inputLift * 6.5;
+        const desiredVy = fwd.y * d.speed + d.inputLift * 6.5 + (launching ? 5.6 * (1 - launchFrac * 0.45) : 0);
         const desiredVz = fwd.z * d.speed;
-        d.velocity.x = damp(d.velocity.x, desiredVx, 4.2, dt);
-        d.velocity.y = damp(d.velocity.y, desiredVy, 4.2, dt);
-        d.velocity.z = damp(d.velocity.z, desiredVz, 4.2, dt);
+        d.velocity.x = damp(d.velocity.x, desiredVx, launching ? 7.0 : 4.2, dt);
+        d.velocity.y = damp(d.velocity.y, desiredVy, launching ? 6.5 : 4.2, dt);
+        d.velocity.z = damp(d.velocity.z, desiredVz, launching ? 7.0 : 4.2, dt);
       } else {
         const heavy = d.kind === 'hex_fpv';
         const response = heavy ? 3.6 : 5.2;
@@ -540,7 +548,7 @@ export class DroneManager {
       (d.frameStart ??= new THREE.Vector3()).copy(previous);
       d.position.addScaledVector(d.velocity, dt);
       terrain.clampToWorld(d.position, 6);
-      const structure = terrain.structureBetween(previous, d.position, d.hitRadius * 0.35);
+      const structure = d.launchTime > 0 ? null : terrain.structureBetween(previous, d.position, d.hitRadius * 0.35);
       if (structure) {
         const delta = d.position.sub(previous);
         delta.setLength(Math.max(0, structure.distance - 0.05)).add(previous);
@@ -595,8 +603,8 @@ export class DroneManager {
         }
       }
 
-      // Impact detection
-      let impacted = Boolean(structure || d.position.y <= groundY || terrain.hitsObstacle(d.position));
+      // Impact detection (skip hangar rail self-collision during catapult launch!)
+      let impacted = Boolean(structure || d.position.y <= groundY || (d.launchTime <= 0 && terrain.hitsObstacle(d.position)));
 
       if (!impacted) {
         for (const s of soldiers) {
@@ -668,14 +676,14 @@ export class DroneManager {
       const people = engine.soldiers.filter(s => s.alive && !s.parachuting);
       let best = null, value = 0;
       for (const enemy of people) {
-        if (enemy.team === d.team || station.position.distanceTo(enemy.position) < 310) continue;
-        let score = 1;
+        if (enemy.team === d.team || station.position.distanceTo(enemy.position) < 305) continue;
+        let score = enemy.vehicle?.type === 'tank' ? 3.5 : enemy.vehicle ? 2.2 : 1;
         for (const other of people) {
           if (other === enemy) continue;
           const gap = other.position.distanceTo(enemy.position);
-          if (other.team === d.team ? gap < 30 : gap < 13) score += other.team === d.team ? -9 : 1;
+          if (other.team === d.team ? gap < 20 : gap < 14) score += other.team === d.team ? -6 : 1.2;
         }
-        score -= Math.hypot(enemy.position.x - d.position.x, enemy.position.z - d.position.z) * .004;
+        score -= Math.hypot(enemy.position.x - d.position.x, enemy.position.z - d.position.z) * .003;
         if (score > value) { value = score; best = enemy; }
       }
       d.botTarget = best;
