@@ -1,24 +1,28 @@
 // All tracks ship offline. These instrumentals can open the first match.
 const BATTLE_TRACKS = [
-  { id: 'broken_curb', title: 'Broken Curb (Rock)', url: './assets/music/broken_curb.mp3' },
-  { id: 'track_breaker', title: 'Track Breaker (Groove Metal)', url: './assets/music/track_breaker.mp3' },
-  { id: 'redline', title: 'Redline (Thrash Metal)', url: './assets/music/redline.mp3' },
-  { id: 'blacktop_siege', title: 'Blacktop Siege (Hard Rock)', url: './assets/music/blacktop_siege.mp3' },
+  { id: 'apex_engagement', title: 'Apex Engagement', url: './assets/music/apex_engagement.mp3' },
+  { id: 'broken_curb', title: 'Broken Curb', url: './assets/music/broken_curb.mp3' },
+  { id: 'concrete_teeth', title: 'Concrete Teeth', url: './assets/music/concrete_teeth.mp3' },
+  { id: 'iron_momentum', title: 'Iron Momentum', url: './assets/music/iron_momentum.mp3' },
+  { id: 'point_of_impact', title: 'Point of Impact', url: './assets/music/point_of_impact.mp3' },
+  { id: 'track_breaker', title: 'Track Breaker', url: './assets/music/track_breaker.mp3' },
+  { id: 'redline', title: 'Redline', url: './assets/music/redline.mp3' },
+  { id: 'blacktop_siege', title: 'Blacktop Siege', url: './assets/music/blacktop_siege.mp3' },
 ];
 
 export const ROCK_PLAYLIST = [
   ...BATTLE_TRACKS,
-  { id: 'menu_rock', title: 'Heavy Dungeon (Hard Rock)', url: './assets/music/menu_rock.mp3' },
-  { id: 'megasong', title: 'Megasong (Drop-Tuned Metal)', url: './assets/music/megasong.mp3' },
-  { id: 'combat_rock', title: 'Iron Thrash (Thrash Metal)', url: './assets/music/combat_rock.mp3' },
-  { id: 'heavy_battle_2', title: 'Heavy Battle II (185 BPM Metal)', url: './assets/music/heavy_battle_2.mp3' },
-  { id: 'shadows', title: 'Shadows Awaken (Heavy Metal)', url: './assets/music/shadows.mp3' },
-  { id: 'jrpg_rock', title: 'Epic Rock Assault (Power Rock)', url: './assets/music/jrpg_rock.mp3' },
-  { id: 'punk_metal', title: 'W4CK Garage Punk (Punk Metal)', url: './assets/music/punk_metal.mp3' },
-  { id: 'determination', title: 'Determination (Melodic Metal)', url: './assets/music/determination.mp3' },
-  { id: 'bravery_demon', title: 'Bravery Demon (Punk Rock)', url: './assets/music/bravery_demon.ogg' },
-  { id: 'bravery_vampire', title: 'Bravery Vampire (Rock)', url: './assets/music/bravery_vampire.ogg' },
-  { id: 'isle_of_avalon', title: 'Isle of Avalon (Gothic Metal)', url: './assets/music/isle_of_avalon.mp3' },
+  { id: 'menu_rock', title: 'Heavy Dungeon', url: './assets/music/menu_rock.mp3' },
+  { id: 'megasong', title: 'Megasong', url: './assets/music/megasong.mp3' },
+  { id: 'combat_rock', title: 'Iron Thrash', url: './assets/music/combat_rock.mp3' },
+  { id: 'heavy_battle_2', title: 'Heavy Battle II', url: './assets/music/heavy_battle_2.mp3' },
+  { id: 'shadows', title: 'Shadows Awaken', url: './assets/music/shadows.mp3' },
+  { id: 'jrpg_rock', title: 'Epic Rock Assault', url: './assets/music/jrpg_rock.mp3' },
+  { id: 'punk_metal', title: 'W4CK Garage Punk', url: './assets/music/punk_metal.mp3' },
+  { id: 'determination', title: 'Determination', url: './assets/music/determination.mp3' },
+  { id: 'bravery_demon', title: 'Bravery Demon', url: './assets/music/bravery_demon.ogg' },
+  { id: 'bravery_vampire', title: 'Bravery Vampire', url: './assets/music/bravery_vampire.ogg' },
+  { id: 'isle_of_avalon', title: 'Isle of Avalon', url: './assets/music/isle_of_avalon.mp3' },
 ];
 
 export function shufflePlaylist(items, previous = null) {
@@ -46,7 +50,7 @@ export class MusicPlayer {
   }
 
   getCurrentTrackLabel() {
-    return this.playlist[this.index].title + ' (' + (this.index + 1) + '/' + this.playlist.length + ')';
+    return this.playlist[this.index].title;
   }
 
   setVolume(volume) {

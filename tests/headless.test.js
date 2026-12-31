@@ -356,20 +356,24 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
   assert.equal(shell.blastRadius, 10.5);
 });
 
-test('all eleven previous tracks and four battle openers are playable in a single shuffle', () => {
+test('all eleven previous tracks and eight battle openers are playable in a single shuffle', () => {
   const old = ['menu_rock', 'megasong', 'combat_rock', 'heavy_battle_2', 'shadows', 'jrpg_rock',
     'punk_metal', 'determination', 'bravery_demon', 'bravery_vampire', 'isle_of_avalon'];
-  const additions = ['track_breaker', 'redline', 'blacktop_siege', 'broken_curb'];
+  const additions = [
+    'apex_engagement', 'broken_curb', 'concrete_teeth', 'iron_momentum',
+    'point_of_impact', 'track_breaker', 'redline', 'blacktop_siege',
+  ];
   const music = new MusicPlayer({});
   assert.deepEqual(new Set(music.playlist.map(track => track.id)), new Set([...old, ...additions]));
   for (const track of music.playlist) assert.ok(statSync(new URL('../' + track.url, import.meta.url)).size > 0);
   music.setState('combat');
   const opener = music.playlist[music.index];
   assert.ok(additions.includes(opener.id));
+  assert.equal(music.getCurrentTrackLabel(), opener.title);
   music.setState('menu');
   music.setState('combat');
   assert.equal(music.playlist[music.index], opener);
-  assert.equal(new Set(music.playlist).size, 15);
+  assert.equal(new Set(music.playlist).size, 19);
 });
 
 test('drone turns ease into a bank and fixed-wing FPV uses the visible tail mount', t => {
