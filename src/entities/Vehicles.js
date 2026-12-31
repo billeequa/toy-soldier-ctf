@@ -1851,7 +1851,7 @@ export class HelicopterVehicle extends BaseVehicle {
       if (this.flightState === 'orbit') {
         this.orbitRadius = Math.max(24, Math.min(64, this.orbitRadius - this.inputForward * 14 * dt));
         this.orbitAltitude = Math.max(16, Math.min(62, this.orbitAltitude + this.inputLift * 14 * dt));
-        this.orbitAngle += this.orbitDirection * (23 / Math.max(20, this.orbitRadius)) * dt;
+        this.orbitAngle += this.orbitDirection * (19 / Math.max(20, this.orbitRadius)) * dt;
 
         const targetX = this.orbitCenter.x + Math.sin(this.orbitAngle) * this.orbitRadius;
         const targetZ = this.orbitCenter.z + Math.cos(this.orbitAngle) * this.orbitRadius;
@@ -1862,9 +1862,9 @@ export class HelicopterVehicle extends BaseVehicle {
         const desiredVy = (targetY - this.position.y) * 2.2;
         const desiredVz = (targetZ - this.position.z) * 2.0;
 
-        this.velocity.x = damp(this.velocity.x, Math.max(-36, Math.min(36, desiredVx)), 3.5, dt);
+        this.velocity.x = damp(this.velocity.x, Math.max(-30.5, Math.min(30.5, desiredVx)), 3.5, dt);
         this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 3.8, dt);
-        this.velocity.z = damp(this.velocity.z, Math.max(-36, Math.min(36, desiredVz)), 3.5, dt);
+        this.velocity.z = damp(this.velocity.z, Math.max(-30.5, Math.min(30.5, desiredVz)), 3.5, dt);
 
         if (Math.hypot(this.velocity.x, this.velocity.z) > 2.0) {
           this.yaw = dampAngle(this.yaw, Math.atan2(this.velocity.x, this.velocity.z), 3.0, dt);
@@ -1893,7 +1893,7 @@ export class HelicopterVehicle extends BaseVehicle {
         const fwdZ = Math.cos(this.yaw);
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
-        const nudge = this.flightState === 'hover' ? (this.inputForward < -0.1 ? 17 : 14) : 6;
+        const nudge = this.flightState === 'hover' ? (this.inputForward < -0.1 ? 14.75 : 11.25) : 5;
         this.velocity.x = damp(this.velocity.x, (fwdX * this.inputForward + rightX * this.inputStrafe) * nudge, 3.6, dt);
         this.velocity.z = damp(this.velocity.z, (fwdZ * this.inputForward + rightZ * this.inputStrafe) * nudge, 3.6, dt);
         this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.0, dt);
@@ -1908,11 +1908,11 @@ export class HelicopterVehicle extends BaseVehicle {
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
 
-        const maxHoriz = 40;
+        const maxHoriz = 33;
         const desiredVx = (fwdX * this.inputForward + rightX * this.inputStrafe) * maxHoriz;
         const desiredVz = (fwdZ * this.inputForward + rightZ * this.inputStrafe) * maxHoriz;
 
-        let desiredVy = this.inputLift * 20;
+        let desiredVy = this.inputLift * 18;
         if (Math.abs(this.inputForward) > 0.1) {
           desiredVy += -this.pitch * this.inputForward * 13;
           if (this.altitudeAGL < 4 && this.inputForward > 0 && desiredVy < 5) {

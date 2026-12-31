@@ -258,48 +258,64 @@ def room(x, mix=.25, hi=2600):
     return wet(x, ir, mix)
 
 
+def small_arms():
+    # Preserve each recording's attack, shape its body, then add short outdoor returns.
+    profiles = [
+        ('rifle', 'rifle_snap.ogg', .14, 115, .38),
+        ('smg', 'smg.wav', .075, 155, .19),
+        ('shotgun', 'shotgun.wav', .21, 83, .48),
+        ('sniper', 'sniper.wav', .24, 92, .72),
+        ('minigun', 'minigun_shot.wav', .09, 120, .24),
+    ]
+    for i, (name, source, length, pitch, tail) in enumerate(profiles):
+        seed(610 + i)
+        t = t_of(length)
+        report = fit(recording(source), len(t)) * np.exp(-t * 2 / length)
+        add(report, thud(pitch, length), .004, .43)
+        report *= np.minimum(1, (length - t) / .016)
+        x = np.zeros(n_of(length + tail))
+        add(x, report)
+        echo = band(report, 160, 1650)
+        for lag, gain in ((.16, .22), (.37, .13), (.63, .07)):
+            add(x, echo, tail * lag, gain)
+        finish(name + '_report', x, .23, fade=.05)
+
+
+def mechanism(x, at, pitch, gain):
+    # A dull structural knock with just a short edge from the metal contact.
+    add(x, thud(pitch, .18), at, gain)
+    add(x, struck(pitch * 3.6, .095, .55, soft=2300), at + .006, gain * .38)
+
+
 def reloads():
     seed(300)
-    # Tank: 2.7 s between rounds. Recoil and case out, round up, home, breech shut.
     x = np.zeros(n_of(2.55))
-    add(x, thud(74, .3), .05, .55)
-    add(x, clank('clank2.wav', .62), .06, .36)               # breech drops open
-    add(x, struck(690, .75, .84), .2, .42)                   # hot case hits the deck
-    add(x, struck(730, .4, .8), .46, .19)
-    add(x, struck(715, .3, .78), .6, .1)
-    add(x, slide(.26, 260, 2100), .92, .2)                   # round out of the rack
-    add(x, thud(120, .16), 1.13, .34)
-    add(x, slide(.3, 340, 3000, 40), 1.42, .3)               # rammed up the chamber
-    add(x, thud(96, .2), 1.7, .62)
-    add(x, struck(410, .28, .72, soft=3200), 1.7, .3)
-    add(x, clank('clank3.wav', .7), 1.95, .58)               # block slams up
-    add(x, thud(62, .3), 1.955, .7)
-    add(x, struck(1250, .16, .7), 2.2, .16)                  # safety to fire
-    finish('tank_reload', room(x, .3), .2, fade=.1)
+    mechanism(x, .06, 106, .45)
+    add(x, slide(.42, 110, 1200), .19, .31)
+    mechanism(x, .62, 76, .54)
+    add(x, slide(.54, 170, 1750, 17), .97, .37)
+    mechanism(x, 1.48, 105, .49)
+    add(x, slide(.25, 95, 860), 1.82, .35)
+    mechanism(x, 2.07, 64, .92)
+    mechanism(x, 2.24, 167, .27)
+    finish('tank_reload', room(x, .14), .19, fade=.09)
 
     seed(320)
-    # Howitzer: 6.5 s. Separate shell and charge, all by hand.
     x = np.zeros(n_of(6.1))
-    add(x, slide(.5, 90, 620, 14), .15, .22)                 # tube runs back out
-    add(x, thud(58, .34), .62, .5)
-    add(x, struck(520, .3, .7, soft=3000), .98, .28)         # handle over
-    add(x, clank('clank1.wav', .56), 1.2, .46)               # screw block swings open
-    add(x, thud(70, .3), 1.22, .5)
-    add(x, slide(.34, 500, 5200, 34), 1.62, .11)             # swab the chamber
-    add(x, slide(.34, 500, 5200, 34), 1.96, .09)
-    add(x, thud(86, .24), 2.5, .66)                          # shell on the tray
-    add(x, struck(340, .4, .74, soft=2600), 2.505, .34)
-    add(x, slide(.42, 200, 1900, 30), 2.95, .3)              # long ram
-    add(x, thud(66, .32), 3.36, .85)
-    add(x, struck(300, .5, .76, soft=2400), 3.36, .4)
-    add(x, slide(.2, 280, 1500, 18), 3.95, .15)              # bagged charge
-    add(x, thud(130, .14), 4.13, .24)
-    add(x, clank('clank3.wav', .55), 4.62, .64)              # block closed
-    add(x, thud(56, .36), 4.63, .75)
-    add(x, struck(640, .26, .74), 4.95, .34)                 # locked
-    add(x, struck(1420, .14, .7), 5.45, .15)                 # primer in
-    finish('howitzer_reload', wet(x, impulse(.7, 2200, 3), .12), .2, fade=.1)
+    add(x, slide(.82, 70, 890, 9), .06, .29)
+    mechanism(x, .87, 81, .58)
+    add(x, slide(.47, 220, 1350), 1.32, .26)
+    mechanism(x, 1.82, 107, .42)
+    add(x, slide(.94, 100, 1600, 12), 2.30, .42)
+    mechanism(x, 3.24, 68, .78)
+    add(x, slide(.52, 250, 1900, 10), 3.79, .22)
+    add(x, slide(.66, 80, 950, 13), 4.58, .39)
+    mechanism(x, 5.23, 59, .93)
+    mechanism(x, 5.64, 135, .35)
+    finish('howitzer_reload', wet(x, impulse(.45, 1700, 2), .09), .20, fade=.1)
 
+
+def hull_hit():
     seed(330)
     x = np.zeros(n_of(1.1))
     add(x, struck(230, 1.05, .8, soft=2600), 0, .8)
@@ -363,6 +379,23 @@ def level_loop(name, x, level):
     write(name, x)
 
 
+def tracks():
+    seed(520)
+    sec = 4.8
+    n = n_of(sec)
+    # Two belts move together with slightly different slack over the rollers.
+    x = loop_noise(n, 44, 230) * .75 + loop_noise(n, 240, 1080) * .22
+    for offset, weight in ((0, .85), (.027, .57)):
+        for i in range(72):
+            at = i * sec / 72 + offset + rng.uniform(-.005, .005)
+            load = weight * rng.uniform(.52, 1)
+            wrap_add(x, thud(rng.uniform(82, 118), .078), at, .54 * load)
+            wrap_add(x, slide(.045, 320, 1850), at + .008, .32 * load)
+            if i % 4 == 1:
+                wrap_add(x, struck(rng.uniform(210, 345), .09, .62), at, .54 * load)
+    level_loop('tank_tracks', wrap_band(x, 46, 3300), .145)
+
+
 def loops():
     seed(500)
     x = engine(720, 12, 11, 58, .34, 1, 1500)
@@ -379,23 +412,7 @@ def loops():
     x = drive(x * .62, 1.8) + turbo + loop_noise(n, 30, 160) * .55 + loop_noise(n, 500, 3200) * .22
     level_loop('tank_drive', wrap_band(x, 30, 6500), .2)
 
-    seed(520)
-    # Tracks at 8 m/s: links over the sprocket, and slack slapping the rollers.
-    sec = 2.4
-    x = np.zeros(n_of(sec))
-    links = 84
-    clacks = [struck(rng.uniform(420, 900), .13, .74, 8) for _ in range(7)]
-    heavy = [recording('tread_clank.wav', r) for r in (.62, .7, .8)] + [recording('tread_metal.wav', r) for r in (.6, .72)]
-    for i in range(links):
-        at = i * sec / links + rng.normal(0, .0022)
-        wrap_add(x, clacks[rng.integers(7)], at, rng.uniform(.16, .42) * (1.35 if i % 6 == 0 else 1))
-        if i % 3 == 0: wrap_add(x, heavy[rng.integers(5)][:n_of(.22)], at, rng.uniform(.1, .32))
-        if i % 6 == 2: wrap_add(x, thud(rng.uniform(70, 105), .12), at, rng.uniform(.3, .55))
-    n = len(x)
-    t = np.arange(n) / SR
-    squeal = np.sin(2 * np.pi * np.round(1180 * sec) / sec * t + 2.4 * np.sin(2 * np.pi * 3 / sec * t))
-    x = x / np.std(x) + squeal * np.clip(loop_noise(n, None, 3) * 2, 0, 1) * .22 + loop_noise(n, 60, 700) * .8
-    level_loop('tank_tracks', wrap_band(x, 45, 5200), .17)
+    tracks()
 
     seed(530)
     sec = 1.5
@@ -472,7 +489,7 @@ def loops():
 
 
 if __name__ == '__main__':
-    explosions(); guns(); reloads(); loops()
+    explosions(); guns(); small_arms(); reloads(); hull_hit(); loops()
     with ThreadPoolExecutor(8) as pool: list(pool.map(lambda j: j(), jobs))
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f'assets/sfx is {size / 1e6:.2f} MB')

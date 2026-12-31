@@ -2,12 +2,11 @@ import { Ambience } from './Ambience.js';
 import { VehicleAudio } from './VehicleAudio.js';
 
 const SAMPLE_FILES = {
-  rifle: './assets/sfx/rifle.ogg',
-  rifle_snap: './assets/sfx/rifle_snap.ogg',
-  sniper: './assets/sfx/sniper.wav',
-  shotgun: './assets/sfx/shotgun.wav',
-  smg: './assets/sfx/smg.wav',
-  minigun: './assets/sfx/minigun_shot.wav',
+  rifle: './assets/sfx/rifle_report.ogg',
+  sniper: './assets/sfx/sniper_report.ogg',
+  shotgun: './assets/sfx/shotgun_report.ogg',
+  smg: './assets/sfx/smg_report.ogg',
+  minigun: './assets/sfx/minigun_report.ogg',
   cannon_alt: './assets/sfx/cannon_alt.ogg',
   // Built by scripts/make-sfx.py
   blast_small_1: './assets/sfx/blast_small_1.ogg',
@@ -88,6 +87,7 @@ export class SoundFX {
     this.waterLevel = -Infinity;
     this._lag = 0;
     this._blasts = [];
+    this._ringUntil = 0;
     this._recent = {};
     this.listener = null;
     this._lastShotTime = -Infinity;
@@ -193,7 +193,7 @@ export class SoundFX {
     this._samplesLoading = true;
     const ctx = this.ctx;
     const INSTANT_KEYS = new Set([
-      'rifle', 'rifle_snap', 'sniper', 'shotgun', 'smg', 'minigun',
+      'rifle', 'sniper', 'shotgun', 'smg', 'minigun',
       'cannon_alt', 'clank1', 'clank2', 'clank3', 'tread_clank',
     ]);
     for (const [key, url] of Object.entries(SAMPLE_FILES)) {
@@ -433,18 +433,18 @@ export class SoundFX {
   /** `size` is the blast radius. It decides the recording, loudness and reach. */
   playWorldExplosion(point, size) {
     const kind = BLASTS.find(b => size < b.upTo);
+    const ctx = this.activeContext, ears = this.playerEars;
+    if (ctx && ears && ctx.currentTime >= this._ringUntil) {
+      const distance = Math.hypot(point.x - ears.x, point.y - ears.y, point.z - ears.z);
+      const proximity = 1 - distance / (kind.near * .6);
+      if (proximity > 0) {
+        const start = ctx.currentTime + distance / SOUND_SPEED + .08;
+        const duration = 2.2 + proximity * 1.4;
+        this._ringUntil = start + duration;
+        this._punch(ctx, { start, dur: duration, f0: 2380, f1: 2250, gain: .007 + .043 * proximity });
+      }
+    }
     this._spatial(point, kind.range, (_, pan, distance) => this.playExplosion(kind, pan, distance, point.y < this.waterLevel + .3));
-  }
-
-  /** Falling heavy shell: a whistle that slides down as it arrives. */
-  playWorldShellWhistle(point, volume) {
-    this._spatial(point, 150, (falloff, pan) => {
-      const ctx = this.activeContext;
-      if (!ctx) return;
-      const start = ctx.currentTime, gain = volume * Math.min(1, falloff * 1.6);
-      this._punch(ctx, { start, dur: 1.45, f0: 1500, f1: 430, gain: gain * .2, pan });
-      this._burst(ctx, this.whiteBuf, { start, dur: 1.45, gain: gain * .3, filterType: 'bandpass', f0: 2300, f1: 620, q: 6, pan });
-    });
   }
 
   playWorldImpact(surface, point, volume, range = 52) {
@@ -548,43 +548,6 @@ export class SoundFX {
     const lpRemote = isRemote ? Math.max(850, 7500 / (1 + distance * 0.028)) : null;
     const v = isRemote ? Math.min(1.0, volume * 1.45) : Math.min(1.05, volume * 1.3);
 
-    if (weaponId === 'sniper' || weaponId === 'anti_tank_rifle') {
-      const rate = weaponId === 'anti_tank_rifle' ? 0.76 : 0.96;
-      const ok = this._playSample('sniper', { gain: v * 1.18, rate, rateJitter: 0.05, lowpass: lpRemote, distort: true, reverb: 0.65, pan });
-      this._punch(ctx, { start: now, dur: 0.22, f0: 145, f1: 26, gain: v * 0.72, distort: true, pan });
-      if (!ok) {
-        this._burst(ctx, this.whiteBuf, { start: now, dur: 0.12, gain: v * 1.1, filterType: 'highpass', f0: 1400, f1: 420, distort: true, reverb: 0.7, pan });
-      }
-      return;
-    }
-
-    if (weaponId === 'shotgun') {
-      const ok = this._playSample('shotgun', { gain: v * 1.2, rate: 0.94, rateJitter: 0.06, lowpass: lpRemote, distort: true, reverb: 0.55, pan });
-      this._punch(ctx, { start: now, dur: 0.22, f0: 138, f1: 26, gain: v * 0.78, distort: true, pan });
-      if (!isRemote) this._playSample('pump', { gain: v * 0.58, rate: 1.0, rateJitter: 0.04, delay: 0.22 });
-      if (!ok) {
-        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.22, gain: v * 1.0, filterType: 'lowpass', f0: 2100, f1: 220, distort: true, pan });
-      }
-      return;
-    }
-
-    if (weaponId === 'smg') {
-      const ok = this._playSample('smg', { gain: v * 0.95, rate: 1.06, rateJitter: 0.08, lowpass: lpRemote, distort: true, reverb: 0.3, dur: 0.28, pan });
-      if (!ok) {
-        this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.85, filterType: 'bandpass', f0: 2100, f1: 680, distort: true, pan });
-      }
-      return;
-    }
-
-    if (weaponId === 'minigun' || weaponId === 'heavy_mg') {
-      const ok = this._playSample('minigun', { gain: v * 0.92, rate: 1.14, rateJitter: 0.1, lowpass: lpRemote, distort: true, reverb: 0.28, dur: 0.16, pan });
-      this._punch(ctx, { start: now, dur: 0.05, f0: 130, f1: 42, gain: v * 0.42, type: 'sawtooth', distort: true, pan });
-      if (!ok) {
-        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.06, gain: v * 0.8, filterType: 'bandpass', f0: 1600, f1: 400, distort: true, pan });
-      }
-      return;
-    }
-
     if (weaponId === 'grenade_launcher') {
       const ok = this._playSample('cannon_alt', { gain: v * 0.88, rate: 1.32, rateJitter: 0.06, lowpass: lpRemote || 1600, distort: true, reverb: 0.45, dur: 0.45, pan });
       this._punch(ctx, { start: now, dur: 0.2, f0: 155, f1: 38, gain: v * 0.82, distort: true, pan });
@@ -601,23 +564,16 @@ export class SoundFX {
       return;
     }
 
-    // Assault rifle. rifle.ogg is a recorded burst, so only its first crack is used.
-    const okSnap = this._playSample('rifle_snap', {
-      gain: v * 0.78, rate: 0.94, rateJitter: 0.055, lowpass: lpRemote,
-      distort: true, reverb: isRemote ? 0.44 : 0.24, dur: 0.28, pan,
-    });
-    const okBody = this._playSample('sniper', {
-      gain: v * 0.54, rate: 1.44, rateJitter: 0.05, highpass: 140, lowpass: lpRemote || 5200,
-      distort: true, reverb: isRemote ? 0.48 : 0.26, dur: 0.21, pan,
-    });
-    const okCrack = this._playSample('rifle', {
-      gain: v * 0.52, rate: 1.02, rateJitter: 0.05, lowpass: lpRemote,
-      reverb: 0.14, dur: 0.085, pan,
-    });
-    this._punch(ctx, { start: now, dur: 0.075, f0: 168, f1: 44, gain: v * 0.44, distort: true, pan });
-    if (!okSnap && !okBody && !okCrack) {
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.055, gain: v * 1.05, filterType: 'highpass', f0: 2100, f1: 750, distort: true, reverb: 0.45, pan });
+    const heavy = weaponId === 'anti_tank_rifle' || weaponId === 'heavy_mg';
+    const sample = weaponId === 'anti_tank_rifle' ? 'sniper' : weaponId === 'heavy_mg' ? 'minigun'
+      : ['smg', 'shotgun', 'sniper', 'minigun'].includes(weaponId) ? weaponId : 'rifle';
+    const played = this._playSample(sample, { gain: v * 1.16, rate: heavy ? .82 : 1,
+      rateJitter: .045, lowpass: lpRemote, reverb: isRemote ? .18 : .09, pan });
+    if (!played) {
+      this._burst(ctx, this.pinkBuf, { start: now, dur: .09, gain: v, filterType: 'lowpass', f0: 4900, f1: 580, pan });
+      this._punch(ctx, { start: now, dur: .12, f0: 155, f1: 46, gain: v * .45, pan });
     }
+    if (!isRemote && sample === 'shotgun') this._playSample('pump', { gain: v * .34, delay: .25 });
   }
 
   playFootstep(surface, volume) {

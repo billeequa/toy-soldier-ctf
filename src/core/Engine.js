@@ -705,8 +705,8 @@ export class GameEngine extends MatchSimulation {
     // leaves, and footsteps behind them stay audible.
     const p = this.player;
     this.sound.inCockpit = Boolean(this.running && p?.alive && p.vehicle?.type === 'helicopter' && !p.activeDrone);
-    if (this.running && p?.alive && p.activeDrone?.alive) {
-      p.getEyeWorldPosition(this._audioListener.position);
+    this.sound.playerEars = this.running && p?.alive ? p.getEyeWorldPosition(this._audioListener.position) : null;
+    if (this.sound.playerEars && p.activeDrone?.alive) {
       this._audioListener.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
       this._audioListener.updateMatrixWorld(true);
       this.sound.listener = this._audioListener;

@@ -528,10 +528,10 @@ export class DroneManager {
         const launching = d.launchTime > 0;
         const launchFrac = launching ? d.launchTime / (d.launchDuration || 1.6) : 0;
         const targetSpeed = launching
-          ? THREE.MathUtils.lerp(44, 20, launchFrac)
+          ? THREE.MathUtils.lerp(36, 18, launchFrac)
           : d.isBotControlled
-            ? 38
-            : 44 + d.inputForward * (d.inputForward > 0 ? 14 : 16);
+            ? 31.5
+            : 36 + d.inputForward * (d.inputForward > 0 ? 11.5 : 13);
         d.speed = damp(d.speed, targetSpeed * speedMultiplier, launching ? 6.5 : 3.0, dt);
         const desiredVx = fwd.x * d.speed;
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5 + (launching ? 5.6 * (1 - launchFrac * 0.45) : 0);

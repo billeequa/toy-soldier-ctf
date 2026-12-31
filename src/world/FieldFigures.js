@@ -62,11 +62,29 @@ function uniform(team) {
   part(accent, 0, 0.41, -0.29, 0.17, 0.07, 0.02);
   part(0xbb886a, 0.04, 0.77, 0.02, 0.3, 0.32, 0.32, 0, true);
   part(kit, 0.04, 0.89, 0, 0.4, 0.32, 0.42, 0, true);
+  const strap = 0x555945;
+  part(dark, 0, .005, 0, .45, .14, .34);
+  part(strap, 0, .24, -.29, .335, .055, .042);
+  part(kit, 0, .53, -.22, .37, .14, .18, 0, true); // rolled field blanket
+  part(black, .04, .84, -.005, .37, .045, .39);
+  function limb(color, ax, ay, bx, by, width, depth) {
+    part(color, (ax + bx) / 2, (ay + by) / 2, 0, width,
+      Math.hypot(bx - ax, by - ay) + .035, depth, -Math.atan2(bx - ax, by - ay));
+  }
   for (const s of [-1, 1]) {
-    part(dark, s * 0.19, -0.35, 0, 0.19, 0.79, 0.21, s * 0.19);
-    part(black, s * 0.28, -0.8, 0.01, 0.19, 0.22, 0.29, s * 0.23);
-    part(primary, s * 0.38, 0.35, 0, 0.16, 0.44, 0.19, s * 0.68);
-    part(kit, s * 0.6, s > 0 ? 0.32 : 0.09, 0, 0.15, 0.34, 0.17, s > 0 ? -0.7 : -1.1);
+    const kneeX = s * (s < 0 ? .32 : .23), footX = kneeX + s * (s < 0 ? .19 : .04);
+    limb(dark, s * .115, -.035, kneeX, -.39, .235, .23);
+    limb(primary, kneeX, -.39, footX, -.735, .18, .20);
+    part(dark, kneeX, -.39, -.035, .20, .16, .17, 0, true);
+    part(black, footX, -.77, .018, .19, .20, .27, -s * .14);
+    part(0x333633, footX, -.855, .018, .20, .048, .27, -s * .14);
+    const elbowY = s > 0 ? .26 : .17, handY = s > 0 ? .40 : -.025;
+    limb(primary, s * .21, .50, s * .43, elbowY, .20, .21);
+    limb(dark, s * .43, elbowY, s * .60, handY, .15, .17);
+    part(black, s * .62, handY, 0, .15, .14, .13, s * .35, true);
+    part(accent, s * .31, (.50 + elbowY) / 2, -.098, .10, .052, .026, s * .55);
+    part(strap, s * .125, .34, -.295, .037, .34, .04);
+    part(kit, s * .196, .04, -.12, .115, .14, .11);
   }
   const fallen = combine(pieces, material);
   const result = { thigh, torso, head, rifle, fallen };

@@ -325,7 +325,7 @@ export class Replica {
     }
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
-      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt','playWorldShellWhistle','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
       hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber','showDamageDirection'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;

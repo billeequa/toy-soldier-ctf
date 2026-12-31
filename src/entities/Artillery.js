@@ -182,7 +182,6 @@ export class ArtilleryBatteries {
     shell.vel.set((target.x - shell.pos.x) / time, (target.y - shell.pos.y) / time + ARTILLERY.gravity * time / 2, (target.z - shell.pos.z) / time);
     shell.fuse = time + 3;
     shell.flight = time;
-    shell.whistled = false;
     const { x, y, z } = solution.point;
     Object.assign(mark, { x, y, z, eta: time });
     sim.hud.showBanner(`SHELL RETARGETED · SPLASH IN ${time.toFixed(0)}s`, 1.6);

@@ -465,11 +465,6 @@ export class ProjectileManager {
         }
       } else if (e.shape === 'shell' || e.shape === 'howitzer') {
         e.mesh.lookAt(travel.copy(e.pos).add(e.vel));
-        // Everyone under it gets a second and a half of warning.
-        if (e.shape === 'howitzer' && !e.whistled && e.vel.y < 0 && e.pos.y - terrain.getHeight(e.pos.x, e.pos.z) < -e.vel.y * 1.5) {
-          e.whistled = true;
-          engine.sound.playWorldShellWhistle(travel.copy(e.pos).addScaledVector(e.vel, 1.3), .5);
-        }
       } else if (e.shape === 'flak') {
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
