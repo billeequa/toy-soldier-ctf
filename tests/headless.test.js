@@ -837,7 +837,7 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
 test('MANPADS needs continuous aim, launches a physical missile and reacts to flares', t => {
   const sim = newMatch(t, { username: 'Falcon', teamSize: 10 });
   const p = sim.player;
-  assert.equal(p.name, 'Falcon');
+  assert.equal(p.name, 'Maj. Falcon');
   p.points = 1000;
   assert.equal(p.buyConsumable('manpads'), true);
   assert.equal(p.manpadsAmmo, 2);
@@ -3021,6 +3021,15 @@ test('bots spot and shoot enemy drones, and each team has distinct skill tiers w
   assert.ok(redLions[0].skill.aimScale < redRookies[0].skill.aimScale, 'Lions aim tighter than rookies');
   assert.ok(redLions[0].skill.reactionScale < redRookies[0].skill.reactionScale, 'Lions react faster than rookies');
   assert.ok(redLions[0].skill.spotMult > redRookies[0].skill.spotMult, 'Lions spot farther than rookies');
+
+  // Army ranks & 1940s American (blue) / Russian (red) names match tiers
+  assert.ok(sim.player.name.startsWith('Maj. ') && sim.player.rank === 'major', `Player should be Major, got ${sim.player.name}`);
+  assert.ok(redLions.every(b => b.soldier.name.startsWith('Capt. ') && b.soldier.rank === 'captain'), 'Red lions are Captains');
+  assert.ok(blueLions.every(b => b.soldier.name.startsWith('Capt. ') && b.soldier.rank === 'captain'), 'Blue lions are Captains');
+  assert.ok(redRookies.every(b => b.soldier.name.startsWith('Pvt. ') && b.soldier.rank === 'private'), 'Rookies are Privates');
+  assert.ok(blueBots.some(b => /Sullivan|Kowalski|Murphy|Callahan/.test(b.soldier.name)), 'Blue team uses 1940s American names');
+  assert.ok(redBots.some(b => /Volkov|Petrov|Sokolov|Morozov/.test(b.soldier.name)), 'Red team uses Russian names');
+  assert.ok(redLions[0].soldier.rankBadge && redLions[0].soldier.rankBadge.children.length === 2, 'Captains have double gold bars insignia');
 
   // Infantry bot spots and fires at an enemy drone hovering in LOS (and switches off bazooka if holding one)
   const hunter = redLions.find(b => !b.soldier.vehicle && !b.soldier.carryingFlag) || redBots[0];

@@ -6,7 +6,7 @@ import { Terrain } from '../world/Terrain.js';
 import { Soldier } from '../entities/Soldier.js';
 import { Squad } from '../entities/Squad.js';
 import { BOT_DIFFICULTIES, normalizeMatchOptions } from './MatchOptions.js';
-import { BotAI } from '../entities/BotAI.js';
+import { BotAI, RANK_BY_TIER, skillTierForSlot, formatRankedName } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
 import { DroneManager } from '../entities/Drones.js';
@@ -19,23 +19,25 @@ import { infantryMoveInput } from './InfantryInput.js';
 import { SimulationInput } from './SimulationInput.js';
 import { createSilentPresentation } from './SimulationPresentation.js';
 
+// 1940s American surnames for the player's team (Blue)
 const BOT_NAMES_BLUE = [
-  'Alpha-1', 'Bravo-2', 'Charlie-3', 'Delta-4', 'Echo-5',
-  'Foxtrot-6', 'Golf-7', 'Hotel-8', 'India-9', 'Juliet-10',
-  'Kilo-11', 'Lima-12', 'Mike-13', 'Nov-14', 'Oscar-15',
-  'Papa-16', 'Quebec-17', 'Romeo-18', 'Sierra-19', 'Tango-20',
-  'Uniform-21', 'Victor-22', 'Whiskey-23', 'Xray-24', 'Yankee-25',
-  'Zulu-26', 'Atlas-27', 'Bolt-28', 'Comet-29', 'Draco-30',
-  'Eagle-31', 'Forge-32',
+  'Miller', 'Sullivan', 'Kowalski', 'Murphy', 'Callahan',
+  "O'Connor", 'Henderson', 'Bauer', 'Gallagher', 'Whitaker',
+  'Crawford', 'Donovan', 'Keller', 'Benson', 'Hargrove',
+  'Walsh', 'Ramirez', 'Brooks', 'Delgado', 'Vance',
+  'Fletcher', 'Prescott', 'Dalton', 'Barton', 'Reyes',
+  'Halvorsen', 'Graves', 'Sutton', 'Brenner', 'McAllister',
+  'Holloway', 'Chambers',
 ];
+// Russian surnames for the enemy team (Red)
 const BOT_NAMES_RED = [
-  'Viper-1', 'Cobra-2', 'Hawk-3', 'Wolf-4', 'Bear-5',
-  'Shark-6', 'Falcon-7', 'Lynx-8', 'Raven-9', 'Tiger-10',
-  'Rhino-11', 'Jackal-12', 'Mantis-13', 'Hornet-14', 'Puma-15',
-  'Bison-16', 'Condor-17', 'Dingo-18', 'Osprey-19', 'Kestrel-20',
-  'Panther-21', 'Scorpion-22', 'Wasp-23', 'Hyena-24', 'Cougar-25',
-  'Badger-26', 'Vulture-27', 'Coyote-28', 'Python-29', 'Grizzly-30',
-  'Orca-31', 'Talon-32',
+  'Volkov', 'Petrov', 'Sokolov', 'Morozov', 'Orlov',
+  'Kuznetsov', 'Lebedev', 'Kozlov', 'Novikov', 'Smirnov',
+  'Ivanov', 'Popov', 'Vasiliev', 'Fedorov', 'Mikhailov',
+  'Karpov', 'Zhukov', 'Tarasov', 'Baranov', 'Grigorov',
+  'Belyaev', 'Belov', 'Komarov', 'Gusev', 'Titov',
+  'Voronov', 'Makarov', 'Egorov', 'Pavlov', 'Stepanov',
+  'Nikolaev', 'Zaitsev',
 ];
 
 export class MatchSimulation {
@@ -152,20 +154,26 @@ export class MatchSimulation {
     let nextId = 1;
     this.player = new Soldier({
       id: nextId++,
-      name: options.username || 'YOU',
+      name: formatRankedName(options.username || 'Miller', 'major'),
       team: 'blue',
       isPlayer: true,
+      rank: 'major',
       modelId: 'soldier',
       scene: this.scene,
     });
     this.soldiers.push(this.player);
 
     for (let i = 0; i < teamSize - 1; i++) {
+      const id = nextId++;
+      const teamIdx = (id - 1) % teamSize;
+      const tier = skillTierForSlot(teamIdx, teamSize);
+      const rankInfo = RANK_BY_TIER[tier];
       const bot = new Soldier({
-        id: nextId++,
-        name: BOT_NAMES_BLUE[i % BOT_NAMES_BLUE.length],
+        id,
+        name: formatRankedName(BOT_NAMES_BLUE[(i + 1) % BOT_NAMES_BLUE.length], rankInfo.id),
         team: 'blue',
         isPlayer: false,
+        rank: rankInfo.id,
         modelId: 'soldier',
         scene: this.scene,
       });
@@ -175,11 +183,16 @@ export class MatchSimulation {
     }
 
     for (let i = 0; i < teamSize; i++) {
+      const id = nextId++;
+      const teamIdx = (id - 1) % teamSize;
+      const tier = skillTierForSlot(teamIdx, teamSize);
+      const rankInfo = RANK_BY_TIER[tier];
       const bot = new Soldier({
-        id: nextId++,
-        name: BOT_NAMES_RED[i % BOT_NAMES_RED.length],
+        id,
+        name: formatRankedName(BOT_NAMES_RED[i % BOT_NAMES_RED.length], rankInfo.id),
         team: 'red',
         isPlayer: false,
+        rank: rankInfo.id,
         modelId: 'soldier',
         scene: this.scene,
       });

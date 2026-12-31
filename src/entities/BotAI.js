@@ -11,6 +11,35 @@ import * as THREE from '#three';
  * - Drives technical pickups and operates mounted guns (and chauffeurs the player!)
  * - Still has charmingly imperfect infantry aim & occasional goofy wanders.
  */
+export const RANK_BY_TIER = Object.freeze({
+  rookie: { id: 'private', prefix: 'Pvt.' },
+  regular: { id: 'corporal', prefix: 'Cpl.' },
+  lion: { id: 'captain', prefix: 'Capt.' },
+});
+
+export function skillTierForSlot(teamIdx, teamSize) {
+  if (teamSize >= 12) {
+    if (teamIdx === 0 || teamIdx === 5 || teamIdx === 11 || (teamIdx > 11 && teamIdx % 10 === 0 && teamIdx < 30)) {
+      return 'lion';
+    }
+    if (teamIdx % 6 === 4) return 'rookie';
+    return 'regular';
+  }
+  if (teamSize >= 4) {
+    if (teamIdx === 0 || (teamSize >= 7 && teamIdx === 5)) return 'lion';
+    if (teamSize >= 5 && teamIdx % 6 === 4) return 'rookie';
+    return 'regular';
+  }
+  return 'regular';
+}
+
+export function formatRankedName(baseName, rankId) {
+  const clean = String(baseName || 'Soldier').trim();
+  if (/^(Maj|Capt|Sgt|Cpl|Pvt)\.?\s/i.test(clean)) return clean;
+  const prefix = rankId === 'major' ? 'Maj.' : rankId === 'captain' ? 'Capt.' : rankId === 'private' ? 'Pvt.' : 'Cpl.';
+  return `${prefix} ${clean}`;
+}
+
 const SKILL_PROFILES = Object.freeze({
   lion: Object.freeze({
     tier: 'lion',
@@ -102,22 +131,13 @@ export class BotAI {
   }
 
   _assignSkillTier(teamIdx, teamSize) {
-    let tier = 'regular';
-    if (teamSize >= 12) {
-      if (teamIdx === 0 || teamIdx === 5 || teamIdx === 11 || (teamIdx > 11 && teamIdx % 10 === 0 && teamIdx < 30)) {
-        tier = 'lion';
-      } else if (teamIdx % 6 === 4) {
-        tier = 'rookie';
-      }
-    } else if (teamSize >= 4) {
-      if (teamIdx === 0 || (teamSize >= 7 && teamIdx === 5)) {
-        tier = 'lion';
-      } else if (teamSize >= 5 && teamIdx % 6 === 4) {
-        tier = 'rookie';
-      }
-    }
+    const tier = skillTierForSlot(teamIdx, teamSize);
     this.skillTier = tier;
     this.skill = SKILL_PROFILES[tier];
+    const rankInfo = RANK_BY_TIER[tier];
+    if (rankInfo && this.soldier.rank !== rankInfo.id) {
+      this.soldier.setRank(rankInfo.id);
+    }
   }
 
   _pickRole(id) {
@@ -1619,10 +1639,13 @@ export class BotAI {
   }
 
   _droneAimPoint(drone, dist) {
-    const leadTime = Math.min(0.45, dist / 180) * this.skill.leadMult;
+    // Small, agile drones are tough to track: weak lead and extra dispersion that grows with drone speed.
+    const leadTime = Math.min(0.28, dist / 240) * this.skill.leadMult * 0.38;
+    const speed = drone.velocity ? drone.velocity.length() : 0;
+    const wobble = Math.min(2.2, Math.max(0.55, dist / 26)) * this._aimSettle() * (1.25 + (speed / 24) * 0.75);
     const aim = drone.position.clone();
     if (drone.velocity) aim.addScaledVector(drone.velocity, leadTime);
-    aim.addScaledVector(this.aimNoise, Math.min(0.9, dist / 65) * this._aimSettle() * 0.72);
+    aim.addScaledVector(this.aimNoise, wobble);
     return aim;
   }
 
@@ -1982,7 +2005,8 @@ export class BotAI {
     }
     const spread = engine.terrain.atmosphere?.isNight ? 0.065 : 0.038;
     const precise = this.sharpshooter && s.activeWeaponId === 'sniper';
-    s.fireAt(aimPos, engine, precise, spread * engine.botDifficulty.aimError * this.skill.spreadScale * (precise ? .2 : targetingDrone ? .45 : .55));
+    const droneSpread = targetingDrone ? (this.skill.tier === 'lion' ? 1.15 : 1.55) : .55;
+    s.fireAt(aimPos, engine, precise, spread * engine.botDifficulty.aimError * this.skill.spreadScale * (precise ? .2 : droneSpread));
   }
 
   _lerpAngle(a, b, t) {

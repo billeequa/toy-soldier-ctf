@@ -21,11 +21,12 @@ const RECOVERY_DELAY = 6;
 const RECOVERY_RATE = 11;
 
 export class Soldier {
-  constructor({ id, name, team, isPlayer = false, modelId = 'soldier', scene }) {
+  constructor({ id, name, team, isPlayer = false, modelId = 'soldier', rank = null, scene }) {
     this.id = id;
     this.name = name;
     this.team = team;
     this.isPlayer = isPlayer;
+    this.rank = rank ?? (isPlayer ? 'major' : Soldier.inferRankFromName(name));
     this.scene = scene;
 
     this.position = new THREE.Vector3();
@@ -144,6 +145,61 @@ export class Soldier {
     }
   }
 
+  static inferRankFromName(name) {
+    const text = String(name || '');
+    if (/^Maj\.?\s/i.test(text)) return 'major';
+    if (/^Capt\.?\s/i.test(text)) return 'captain';
+    if (/^Pvt\.?\s/i.test(text)) return 'private';
+    return 'corporal';
+  }
+
+  setRank(rank) {
+    this.rank = rank;
+    if (this.hpBarGroup) this._rebuildRankBadge();
+  }
+
+  _rebuildRankBadge() {
+    if (this.rankBadge) {
+      this.hpBarGroup.remove(this.rankBadge);
+      disposeModel(this.rankBadge);
+      this.rankBadge = null;
+    }
+    const badge = new THREE.Group();
+    badge.position.set(0, 0.16, 0.015);
+    const bar = (w, h, color, x = 0, y = 0, rz = 0) => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false })
+      );
+      m.position.set(x, y, 0);
+      m.rotation.z = rz;
+      return m;
+    };
+    if (this.rank === 'major') {
+      // Gold oak-leaf / diamond star for Majors (players)
+      badge.add(bar(0.16, 0.16, 0xfbbf24, 0, 0.02, Math.PI / 4));
+      badge.add(bar(0.08, 0.08, 0xfef08a, 0, 0.02, 0));
+    } else if (this.rank === 'captain') {
+      // Classic double gold Captain bars (Lions!)
+      badge.add(bar(0.055, 0.16, 0xfacc15, -0.055, 0.02, 0));
+      badge.add(bar(0.055, 0.16, 0xfacc15, 0.055, 0.02, 0));
+    } else if (this.rank === 'corporal') {
+      // Two subtle chevrons for Corporals (Regulars)
+      const col = this.team === 'blue' ? 0xcbd5e1 : 0xfca5a5;
+      for (const y of [0, 0.055]) {
+        badge.add(bar(0.09, 0.024, col, -0.036, y, 0.45));
+        badge.add(bar(0.09, 0.024, col, 0.036, y, -0.45));
+      }
+    } else {
+      // Single chevron for Privates (Rookies)
+      const col = this.team === 'blue' ? 0x94a3b8 : 0xf87171;
+      badge.add(bar(0.085, 0.022, col, -0.034, 0, 0.45));
+      badge.add(bar(0.085, 0.022, col, 0.034, 0, -0.45));
+    }
+    this.rankBadge = badge;
+    this.hpBarGroup.add(badge);
+  }
+
   _attachOverheadBar() {
     const g = new THREE.Group();
     g.position.set(0, 2.16, 0);
@@ -163,6 +219,7 @@ export class Soldier {
     this.hpBarGroup = g;
     this.hpBarFill = hpFill;
     this.shieldBarFill = shFill;
+    this._rebuildRankBadge();
   }
 
   _equipWeaponMesh(weaponId) {
@@ -748,11 +805,13 @@ export class Soldier {
     const distance = camera.position.distanceTo(this.position);
     const ally = viewer ? viewer.team === this.team : this.team === 'blue';
     const bar = this._barUntil > now && distance < (ally ? 30 : 90);
+    const officerSpot = !bar && !ally && (this.rank === 'captain' || this.rank === 'major') && distance < 42;
     const pip = !bar && ally && distance < 75;
-    this.hpBarGroup.visible = bar || pip;
+    this.hpBarGroup.visible = bar || pip || officerSpot;
     if (!this.hpBarGroup.visible) return;
     this.hpBarBack.visible = this.hpBarFill.visible = bar;
     this.teamPip.visible = pip;
+    if (this.rankBadge) this.rankBadge.visible = bar || officerSpot || (pip && distance < 48);
     const shield = Math.max(0, this.shield / this.maxShield);
     this.shieldBarFill.visible = bar && shield > .01;
     const ratio = Math.max(.001, this.hp / this.maxHp);

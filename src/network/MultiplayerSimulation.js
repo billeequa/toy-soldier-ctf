@@ -3,7 +3,7 @@ import { MatchSimulation } from '../core/MatchSimulation.js';
 import { CameraRig } from '../core/CameraRig.js';
 import { SimulationInput } from '../core/SimulationInput.js';
 import { Soldier } from '../entities/Soldier.js';
-import { BotAI } from '../entities/BotAI.js';
+import { BotAI, RANK_BY_TIER, skillTierForSlot, formatRankedName } from '../entities/BotAI.js';
 import { Squad } from '../entities/Squad.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { WEAPONS, SHOP_CONSUMABLES } from '../registries/weapons.js';
@@ -128,7 +128,10 @@ export class MultiplayerSimulation extends MatchSimulation {
     if (old.activeDrone) this.drones.loseLink(old.activeDrone, this);
     old.alive = false;
     old.dispose();
-    const soldier = new Soldier({ id: old.id, name, team: old.team, isPlayer, modelId: 'soldier', scene: this.scene });
+    const teamIdx = (old.id - 1) % this.teamSize;
+    const rankId = isPlayer ? 'major' : RANK_BY_TIER[skillTierForSlot(teamIdx, this.teamSize)].id;
+    const rankedName = formatRankedName(name, rankId);
+    const soldier = new Soldier({ id: old.id, name: rankedName, team: old.team, isPlayer, rank: rankId, modelId: 'soldier', scene: this.scene });
     if (this.selectedModeId === 'hardcore') {
       soldier.deaths = old.deaths;
       soldier.eliminated = old.eliminated;
