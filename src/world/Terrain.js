@@ -47,7 +47,7 @@ function relief(x, z) {
  *   sandbags crumble, boulders have high HP!)
  */
 export class Terrain {
-  constructor(scene, mapId = 'rolling_hills', { conquest = false, headless = false, timeOfDay = 'auto', weather = 'dynamic' } = {}) {
+  constructor(scene, mapId = 'rolling_hills', { conquest = false, headless = false, timeOfDay = 'auto', weather = 'auto' } = {}) {
     this.scene = scene;
     this.mapDef = getMap(mapId);
     this.atmosphere = resolveAtmosphere(this.mapDef, timeOfDay, weather);
@@ -104,6 +104,26 @@ export class Terrain {
       }
     }
 
+    this.foxholes = [];
+    if (!this.mapDef.underground) {
+      // Survey both flanks in successive strips from one base to the other.
+      for (let strip = -2; strip <= 2; strip++) for (const side of [-1, 1]) {
+        for (let attempt = 0; attempt < 64; attempt++) {
+          const x = side * (22 + random() * (this.halfSize * .69 - 22));
+          const z = (strip + random() * .7 - .35) * bz * .36;
+          const clear = [-16, 0, 16].every(dx => {
+            const tx = x + dx;
+            return this.mapDef.getHeight(tx, z) > (this.getWaterLevel() ?? -Infinity) + 2.4 &&
+              !this._inVehicleMobilityArea(tx, z, 5) && !this._structureAt(tx, z, 18) &&
+              !this._inTrench(tx, z) && !this.conquestPoints.some(p => Math.hypot(tx - p.x, z - p.z) < 15);
+          });
+          if (!clear) continue;
+          this.trenches.push({ x, z, facing: side });
+          this.foxholes.push({ x, z: z + side * 7 });
+          break;
+        }
+      }
+    }
     // The client and server sample the same two triangles as the rendered
     // ground. Cache vertices lazily so headless matches only grade used cells.
     this._heights = new Float32Array((TERRAIN_SEGMENTS + 1) ** 2).fill(NaN);
@@ -291,6 +311,11 @@ export class Terrain {
       }
     }
     for (const airfield of this.airfieldList) height = airfield.grade(x, z, height);
+    for (const hole of this.foxholes) {
+      if (Math.abs(hole.x - x) > 5 || Math.abs(hole.z - z) > 5) continue;
+      const depth = 1.65 * (1 - THREE.MathUtils.smoothstep(Math.hypot(x - hole.x, z - hole.z), 2, 5));
+      height -= Math.min(depth, Math.max(0, height - (water ?? -Infinity) - .4));
+    }
     return cutTrenches(this, x, z, height, water);
   }
 

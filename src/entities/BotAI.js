@@ -1,3 +1,4 @@
+import { WEAPONS } from '../registries/weapons.js';
 import * as THREE from '#three';
 
 /**
@@ -131,11 +132,11 @@ export class BotAI {
         ((!s.unlockedWeapons.has('bazooka') && s.buyWeapon('bazooka')) ||
          (!s.unlockedWeapons.has('anti_tank_rifle') && s.buyWeapon('anti_tank_rifle')) ||
          (s.stickyGrenades === 0 && s.buyConsumable('sticky_grenades')));
-      if (!boughtArmorGear && s.points >= 350 && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.4) {
+      if (!boughtArmorGear && s.points >= WEAPONS.grenade_launcher.cost && !s.unlockedWeapons.has('grenade_launcher') && Math.random() < 0.4) {
         s.buyWeapon('grenade_launcher');
-      } else if (!boughtArmorGear && s.points >= 200 && !s.unlockedWeapons.has('shotgun') && Math.random() < 0.4) {
+      } else if (!boughtArmorGear && s.points >= WEAPONS.shotgun.cost && !s.unlockedWeapons.has('shotgun') && Math.random() < 0.4) {
         s.buyWeapon('shotgun');
-      } else if (!boughtArmorGear && s.points >= 150 && !s.unlockedWeapons.has('smg') && Math.random() < 0.55) {
+      } else if (!boughtArmorGear && s.points >= WEAPONS.smg.cost && !s.unlockedWeapons.has('smg') && Math.random() < 0.55) {
         s.buyWeapon('smg');
       }
     }
@@ -194,7 +195,7 @@ export class BotAI {
 
     // Anti-idle watchdog: if a foot bot is not shooting and barely moved for 2s, break free and push!
     const movedSinceCheck = Math.hypot(s.position.x - this.lastProgressPos.x, s.position.z - this.lastProgressPos.z);
-    if (movedSinceCheck > 1.2 || this.targetEnemy?.alive) {
+    if (movedSinceCheck > 1.2 || this.holdingForShot) {
       this.lastProgressPos.copy(s.position);
       this.idleTimer = 0;
     } else {
@@ -214,6 +215,23 @@ export class BotAI {
     // Independent tactical infantry combat: use cover, flank creatively, avoid swamping, focus-fire armor!
     const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
     const enemyDist = hasEnemy ? s.position.distanceTo(this.targetEnemy.position) : Infinity;
+    const armed = [...s.unlockedWeapons].some(id => s.ammo[id] > 0 || s.reserveAmmo[WEAPONS[id].ammoType] > 0);
+    if (!armed && !s.carryingFlag) {
+      if (rethinking || !engine.loot.drops.includes(this.resupply)) {
+        let nearest = Infinity;
+        this.resupply = null;
+        for (const drop of engine.loot.drops) {
+          if (![...s.unlockedWeapons].some(id => drop.rounds?.[WEAPONS[id].ammoType] > 0)) continue;
+          const distance = s.position.distanceToSquared(drop.pos);
+          if (distance < nearest) { nearest = distance; this.resupply = drop; }
+        }
+      }
+      if (this.resupply) {
+        this.holdingForShot = false;
+        this._moveToward(dt, this.resupply.pos, engine, true);
+        return;
+      }
+    }
     const squadTarget = ordered ? squad.getTarget(this) : null;
 
     if (!squadTarget && hasEnemy && !s.carryingFlag && !s.isSwimming && !(engine.mode?.isRunner?.(s) && s.hp > s.maxHp * .4)) {
@@ -235,7 +253,7 @@ export class BotAI {
 
     const enemyInWater = Boolean(hasEnemy && (this.targetEnemy.isSwimming || (engine.terrain.getWaterLevel() !== null && this.targetEnemy.position.y < engine.terrain.getWaterLevel() + 0.35)));
     const fightingArmor = Boolean(hasEnemy && this.targetEnemy.vehicle?.type === 'tank');
-    // Flag runners keep going and shoot on the move unless someone is right on them.
+    // Flag runners only break stride for close threats.
     const running = !squadTarget && engine.mode?.isRunner?.(s);
     const engageRange = running ? (s.position.distanceTo(this.objectivePos) < 75 ? 0 : 18) : fightingArmor ? 85 : enemyInWater ? 75 : this.tactic === 'marksman' ? 68 : 50;
     const engagingEnemy = !squadTarget && hasEnemy && enemyDist < engageRange && !s.carryingFlag;
@@ -247,8 +265,13 @@ export class BotAI {
       : rawTarget;
     const standOff = squadTarget ? 1.5 : engagingEnemy ? (enemyInWater ? 3.5 : fightingArmor ? 26 : this.preferredStandOff) : 2.2;
     const allowWaterPursuit = Boolean(engagingEnemy || searching || s.isSwimming || (squadTarget && engine.player?.isSwimming));
-    const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff, allowWaterPursuit);
-    if (engagingEnemy && !fightingArmor && !enemyInWater) this._fightMovement(dt, moveInput, enemyDist, engine);
+    this.holdingForShot = armed && hasEnemy && enemyDist < (running || s.carryingFlag || ordered ? 18 : 130) &&
+      !s.isSwimming && s.onGround && s.reloadTimer <= 0 && this.pauseBurstTimer <= 0;
+    const moveInput = this.holdingForShot ? { x: 0, z: 0, aiming: true, crouch: true } :
+      this._computeMoveInput(dt, moveTarget, engine, standOff, allowWaterPursuit);
+    if (!this.holdingForShot && engagingEnemy && !fightingArmor && !enemyInWater) {
+      this._fightMovement(dt, moveInput, enemyDist, engine);
+    }
     s.update(dt, moveInput, engine.terrain, engine);
 
     if (hasEnemy && enemyDist < 130) {
@@ -257,7 +280,8 @@ export class BotAI {
       aimPos.addScaledVector(this.aimNoise, Math.min(1.4, enemyDist / 34) * this._aimSettle());
       if (this.targetEnemy.vehicle?.type === 'tank') aimPos.copy(this.targetEnemy.vehicle.getCenter());
 
-      this._lookAndFire(dt, aimPos, enemyDist, engine);
+      if (this.holdingForShot || this.pauseBurstTimer > 0) this._lookAndFire(dt, aimPos, enemyDist, engine);
+      else this._facePoint(dt, aimPos);
     } else {
       if (Math.hypot(moveInput.x, moveInput.z) > 0.1) {
         s.yaw = this._lerpAngle(s.yaw, Math.atan2(moveInput.x, moveInput.z), Math.min(1, dt * 6));
@@ -386,6 +410,7 @@ export class BotAI {
   }
 
   _leaveVehicle(vehicle, engine) {
+    this._driveRecovery = null;
     vehicle.removeOccupant(this.soldier, engine);
     this.vehicleSkipTimer = 20;
   }
@@ -524,14 +549,28 @@ export class BotAI {
         jeep.removeOccupant(s, engine);
         return;
       }
-      let angleDiff = Math.atan2(toObj.x, toObj.z) - jeep.yaw;
-      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-      const throttle = tankBlocked ? -0.55 : dist < 14 ? .35 : Math.abs(angleDiff) > 1.4 ? -.4 : .82;
-      const steer = tankBlocked
-        ? (angleDiff >= 0 ? -1 : 1)
-        : THREE.MathUtils.clamp(angleDiff * 1.55, -1, 1);
-      this._driveWithRecovery(jeep, dt, throttle, steer, tankBlocked);
+      const desired = Math.atan2(toObj.x, toObj.z);
+      const terrain = engine.terrain;
+      const clearance = heading => {
+        for (const d of [3, 6, 9, 12]) {
+          const x = jeep.position.x + Math.sin(heading) * d, z = jeep.position.z + Math.cos(heading) * d;
+          const y = terrain.getHeight(x, z);
+          if (terrain.isInfantryBlocked(x, y + .4, z, 1.6) || y < (terrain.getWaterLevel() ?? -Infinity)) return d;
+        }
+        return 15;
+      };
+      let heading = desired, room = clearance(desired);
+      if (room < 15) {
+        for (const offset of [.55, -.55, 1.05, -1.05, 1.55, -1.55]) {
+          const available = clearance(desired + offset);
+          if (available > room) { heading = desired + offset; room = available; }
+          if (room === 15) break;
+        }
+      }
+      const diff = Math.atan2(Math.sin(heading - jeep.yaw), Math.cos(heading - jeep.yaw));
+      const throttle = tankBlocked || room < 9 || Math.abs(diff) > 1 || dist < 14 ? .38 : .82;
+      this._driveWithRecovery(jeep, dt, throttle, THREE.MathUtils.clamp(diff * 1.55, -1, 1));
+      if (this._driveRecovery.stalls >= 2) this._leaveVehicle(jeep, engine);
     } else {
       const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
       if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
@@ -676,7 +715,7 @@ export class BotAI {
   _driveWithRecovery(vehicle, dt, throttle, steer, blocked = false) {
     const p = vehicle.position;
     if (this._driveRecovery?.vehicle !== vehicle) {
-      this._driveRecovery = { vehicle, x: p.x, z: p.z, window: 0, time: 0,
+      this._driveRecovery = { vehicle, x: p.x, z: p.z, window: 0, time: 0, stalls: 0,
         turn: this.soldier.id % 2 ? -1 : 1, throttle: 0 };
     }
     const state = this._driveRecovery;
@@ -692,12 +731,14 @@ export class BotAI {
       state.z = p.z;
       state.window = 0;
       if (Math.abs(throttle) > .12 && moved < .85) {
+        state.stalls++;
         state.turn *= -1;
-        state.throttle = throttle > 0 ? -1 : 1;
+        state.throttle = vehicle.type === 'jeep' ? .48 : throttle > 0 ? -1 : 1;
         state.time = 1.45;
         vehicle.setDriveInput(state.throttle, state.turn, false);
         return;
       }
+      if (moved >= .85) state.stalls = 0;
     }
     vehicle.setDriveInput(blocked ? 0 : throttle, steer, blocked);
   }
@@ -1053,12 +1094,17 @@ export class BotAI {
       if (remaining > standOff) {
         const dx = target.x - s.position.x;
         const dz = target.z - s.position.z;
-        const dist = Math.hypot(dx, dz) || 1;
-        const steerAngle = Math.atan2(dx, dz) + (this.pathStall > 0.6 ? this.flankSign * 0.55 : 0);
-        input.x = Math.sin(steerAngle);
-        input.z = Math.cos(steerAngle);
-        input.sprint = remaining > 22 || Boolean(s.carryingFlag);
-        input.jump = this.pathStall > 0.8 && Math.random() < 0.08;
+        const heading = Math.atan2(dx, dz);
+        const side = this.flankSign || this.strafeSign;
+        const probe = this._strafeStep ??= new THREE.Vector3();
+        for (const offset of [0, .65, -.65, 1.3, -1.3, 1.95, -1.95]) {
+          const mx = Math.sin(heading + offset * side), mz = Math.cos(heading + offset * side);
+          probe.set(s.position.x + mx * 2, s.position.y, s.position.z + mz * 2);
+          if (!navigation.canWalk(s.position, probe)) continue;
+          input.x = mx;
+          input.z = mz;
+          break;
+        }
       }
       return input;
     }
@@ -1206,7 +1252,7 @@ export class BotAI {
     const againstTank = this.targetEnemy?.vehicle?.type === 'tank';
     if (againstTank) {
       const armorWeapon = ['bazooka', 'anti_tank_rifle'].find((id) =>
-        s.unlockedWeapons.has(id) && (s.ammo[id] > 0 || s.reserveAmmo[id] > 0));
+        s.unlockedWeapons.has(id) && (s.ammo[id] > 0 || s.reserveAmmo[WEAPONS[id].ammoType] > 0));
       if (armorWeapon) s.selectWeapon(armorWeapon);
       else if (s.getActiveWeapon().antiArmor) s.selectWeapon('rifle');
     }
@@ -1214,6 +1260,13 @@ export class BotAI {
       this.pauseBurstTimer -= dt;
       return;
     }
+    const active = s.getActiveWeapon();
+    if (!s.ammo[active.id] && !(s.reserveAmmo[active.ammoType] > 0)) {
+      const next = [...s.unlockedWeapons].find(id => s.ammo[id] > 0 || s.reserveAmmo[WEAPONS[id].ammoType] > 0);
+      if (!next) return;
+      s.selectWeapon(next);
+    }
+    if (!s.onGround || Math.hypot(s.velocity.x, s.velocity.z) > .45) return;
     if (this.fireBurstTimer <= 0) this.fireBurstTimer = 0.48 + Math.random() * 0.42;
     this.fireBurstTimer -= dt;
     if (this.fireBurstTimer <= 0) this.pauseBurstTimer = (0.34 + Math.random() * 0.36) * engine.botDifficulty.burstPause;
@@ -1222,7 +1275,10 @@ export class BotAI {
     const eye = s.getEyeWorldPosition();
     const direction = aimPos.clone().sub(eye);
     const range = direction.length();
-    if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) return;
+    if (range <= 0 || engine.terrain.traceCover(eye, direction.divideScalar(range), range, { step: 2, nearStep: 0.5 })) {
+      this.pauseBurstTimer = .55;
+      return;
+    }
 
     if (againstTank && dist < 16 && s.throwStickyGrenade(direction, engine)) return;
     if (dist > 14 && dist < 40 && s.grenades > 0 && Math.random() < dt * 0.16) {

@@ -109,7 +109,7 @@ function carveRiver(h, x, z, riverCenterXFn, halfWidth = 17, bedDepth = 0.6) {
 
 const DESIGNS = {
   rolling_hills: {
-    id: 'rolling_hills',
+    id: 'rolling_hills', defaultWeather: 'overcast',
     airbaseX: -32,
     battlefield: BATTLEFIELDS.rolling_hills,
     name: 'Mekong Valley',
@@ -278,7 +278,7 @@ const DESIGNS = {
   },
 
   lagoon_islands: {
-    id: 'lagoon_islands',
+    id: 'lagoon_islands', defaultWeather: 'overcast',
     airbaseX: -32,
     battlefield: BATTLEFIELDS.lagoon_islands,
     name: 'Coral Lagoon',
@@ -346,7 +346,7 @@ const DESIGNS = {
   },
 
   pacific_island: {
-    id: 'pacific_island',
+    id: 'pacific_island', defaultWeather: 'overcast',
     airbaseX: -30,
     battlefield: BATTLEFIELDS.pacific_island,
     name: 'Pacific Island (WW2)',

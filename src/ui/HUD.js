@@ -656,7 +656,7 @@ export class HUD {
     const rounds = player.ammo[weapon.id] ?? 0;
     this.elAmmoCur.textContent = String(rounds);
     this.elAmmoRounds.classList.toggle('low', rounds <= weapon.magSize * .25);
-    this.elAmmoMax.textContent = String(weapon.reserveAmmo !== undefined ? player.reserveAmmo[weapon.id] : weapon.magSize);
+    this.elAmmoMax.textContent = String(rounds + (player.reserveAmmo[weapon.ammoType] ?? 0)) + ' total';
     const selected = gear?.id ?? weapon.id;
     const owned = WEAPON_LIST.filter(def => player.unlockedWeapons.has(def.id));
     const equipment = EQUIPMENT.filter(item => player[item.count] > 0);

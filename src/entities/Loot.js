@@ -1,13 +1,22 @@
 import * as THREE from '#three';
 import { disposeModel } from '../world/disposeModel.js';
 
-/**
- * Fortnite-style glowing loot drops spawned when enemies are eliminated:
- * - Shield Potion (+40 Shield)
- * - Medkit (+40 HP)
- * - Ammo & Grenade Pack (+1 Grenade + full mag)
- * - Bounty Core (+60 Points)
- */
+import { WEAPONS, WEAPON_LIST, buildWeaponMesh } from '../registries/weapons.js';
+
+export function pickupModel({ weaponId }) {
+  if (weaponId) return buildWeaponMesh(weaponId);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(.85, .45, .56),
+    new THREE.MeshStandardMaterial({ color: 0x747746, roughness: .92, metalness: .05, emissiveIntensity: 0 }));
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(.89, .07, .6), box.material);
+  lid.position.y = .21;
+  box.add(lid);
+  const latch = new THREE.Mesh(new THREE.BoxGeometry(.11, .13, .04),
+    new THREE.MeshStandardMaterial({ color: 0x393c31, roughness: .85 }));
+  latch.position.set(0, .13, .295);
+  box.add(latch);
+  return box;
+}
+
 export class LootManager {
   constructor(scene) {
     this.scene = scene;
@@ -15,60 +24,45 @@ export class LootManager {
     this._time = 0;
   }
 
-  spawnEnemyDrop(pos, terrain) {
-    const table = [
-      { kind: 'shield', label: '+40 SHIELD', color: 0x38bdf8 },
-      { kind: 'medkit', label: '+40 HEALTH', color: 0x22c55e },
-      { kind: 'ammo', label: '+1 GRENADE & AMMO', color: 0xfacc15 },
-      { kind: 'points', label: '+60 BONUS PTS', color: 0xf97316 },
-    ];
+  _spawn(data, x, z, terrain, life = 60) {
+    const mesh = new THREE.Group();
+    const itemMesh = pickupModel(data);
+    mesh.add(itemMesh);
+    const baseY = terrain.getHeight(x, z) + (data.fixed ? .225 : .38);
+    mesh.position.set(x, baseY, z);
+    this.scene.add(mesh);
+    this.drops.push({ ...data, mesh, itemMesh, pos: mesh.position, baseY, life, phase: Math.random() * 6.28 });
+  }
 
-    // Drop 1 guaranteed pickup + 40% chance of a second drop!
-    const count = Math.random() < 0.4 ? 2 : 1;
-    for (let i = 0; i < count; i++) {
-      const pick = table[Math.floor(Math.random() * table.length)];
-      const angle = Math.random() * Math.PI * 2;
-      const dist = i === 0 ? 0.6 : 1.9;
-      const x = pos.x + Math.cos(angle) * dist;
-      const z = pos.z + Math.sin(angle) * dist;
-      const y = terrain.getHeight(x, z) + 0.65;
+  stockFoxholes(terrain) {
+    // Roll a family first so several guns sharing a cartridge don't bias the boxes.
+    const supply = new Map(WEAPON_LIST.map(w => [w.ammoType, w.magSize]));
+    const families = [...supply.keys()];
+    for (const { x, z } of terrain.foxholes) {
+      const type = families[Math.floor(Math.random() * families.length)];
+      const count = supply.get(type) * (1 + Math.floor(Math.random() * 2));
+      const offsets = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2]];
+      const spot = offsets.find(([dx, dz]) => !terrain.isInfantryBlocked(x + dx,
+        terrain.getHeight(x + dx, z + dz), z + dz, .7));
+      if (!spot) continue;
+      this._spawn({ kind: 'ammo', fixed: true, rounds: { [type]: count }, label: '+' + count + ' ' + type.toUpperCase() },
+        x + spot[0], z + spot[1], terrain, Infinity);
+    }
+  }
 
-      const group = new THREE.Group();
-      group.position.set(x, y, z);
-
-      // Clean matte pickup mesh (no beacons/markers and no bright specular/emissive sparkle from afar!)
-      let itemMesh;
-      const mat = new THREE.MeshStandardMaterial({
-        color: pick.color,
-        emissive: 0x000000,
-        emissiveIntensity: 0,
-        roughness: 0.84,
-        metalness: 0.04,
-        envMapIntensity: 0.3,
-      });
-
-      if (pick.kind === 'shield') {
-        itemMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.52, 10), mat);
-      } else if (pick.kind === 'medkit') {
-        itemMesh = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.38, 0.44), mat);
-      } else if (pick.kind === 'ammo') {
-        itemMesh = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.36), mat);
-      } else {
-        itemMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), mat);
-      }
-      group.add(itemMesh);
-
-      this.scene.add(group);
-      this.drops.push({
-        kind: pick.kind,
-        label: pick.label,
-        baseY: y,
-        pos: new THREE.Vector3(x, y, z),
-        mesh: group,
-        itemMesh,
-        life: 32,
-        phase: Math.random() * Math.PI * 2,
-      });
+  spawnEnemyDrop(soldier, terrain) {
+    const { x, z } = soldier.position;
+    const rounds = { ...soldier.reserveAmmo };
+    let angle = 0;
+    for (const id of soldier.unlockedWeapons) {
+      const w = WEAPONS[id];
+      rounds[w.ammoType] = (rounds[w.ammoType] ?? 0) + (soldier.ammo[id] ?? 0);
+      if (w.starter) continue;
+      this._spawn({ kind: 'weapon', weaponId: id, label: w.name }, x + Math.cos(angle), z + Math.sin(angle), terrain);
+      angle += 2.4;
+    }
+    if (Object.values(rounds).some(n => n > 0)) {
+      this._spawn({ kind: 'ammo', rounds, label: 'AMMUNITION' }, x, z, terrain);
     }
   }
 
@@ -82,10 +76,10 @@ export class LootManager {
         continue;
       }
 
-      d.itemMesh.rotation.y += dt * 1.4;
+      if (!d.fixed) d.itemMesh.rotation.y += dt * 1.4;
       const { x, z } = d.mesh.position;
-      if (engine.terrain.craters.covers(x, z)) d.baseY = engine.terrain.getHeight(x, z) + .65;
-      d.mesh.position.y = d.baseY + Math.sin(this._time * 2.6 + d.phase) * 0.12;
+      if (engine.terrain.craters.covers(x, z)) d.baseY = engine.terrain.getHeight(x, z) + (d.fixed ? .225 : .38);
+      d.mesh.position.y = d.baseY + (d.fixed ? 0 : Math.sin(this._time * 2.6 + d.phase) * .12);
       if (engine.camera) {
         d.mesh.visible = engine.camera.position.distanceToSquared(d.mesh.position) < 95 * 95;
       }
@@ -94,13 +88,10 @@ export class LootManager {
       for (const s of engine.soldiers) {
         if (!s.alive || (s.vehicle && s.vehicle.type === 'helicopter')) continue;
         const dist = Math.hypot(s.position.x - d.pos.x, s.position.z - d.pos.z);
-        if (dist < 2.4) {
+        if (dist < 2.4 && Math.abs(s.position.y - d.baseY) < 2.5) {
           const applied = this._applyLoot(d, s);
           if (applied) {
-            if (s.isPlayer) {
-              engine.sound.playLootPickup();
-              engine.hud.showBanner(`LOOT PICKED UP: ${d.label}`, 1.5);
-            }
+            if (s.isPlayer) engine.reportPickup(s, d.label);
             this._remove(i);
             break;
           }
@@ -110,24 +101,16 @@ export class LootManager {
   }
 
   _applyLoot(d, soldier) {
-    if (d.kind === 'shield') {
-      if (soldier.shield >= soldier.maxShield) return false;
-      soldier.shield = Math.min(soldier.maxShield, soldier.shield + 40);
+    if (d.weaponId) {
+      if (soldier.unlockedWeapons.has(d.weaponId)) return false;
+      soldier.unlockedWeapons.add(d.weaponId);
+      soldier.ammo[d.weaponId] = 0;
       return true;
     }
-    if (d.kind === 'medkit') {
-      if (soldier.hp >= soldier.maxHp) return false;
-      soldier.hp = Math.min(soldier.maxHp, soldier.hp + 40);
-      return true;
-    }
-    if (d.kind === 'ammo') {
-      const w = soldier.getActiveWeapon();
-      soldier.ammo[w.id] = w.magSize;
-      soldier.grenades = Math.min(9, soldier.grenades + 1);
-      return true;
-    }
-    if (d.kind === 'points') {
-      soldier.points += 60;
+    if (d.rounds) {
+      for (const [type, count] of Object.entries(d.rounds)) {
+        soldier.reserveAmmo[type] = (soldier.reserveAmmo[type] ?? 0) + count;
+      }
       return true;
     }
     return false;

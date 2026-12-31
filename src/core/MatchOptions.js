@@ -13,9 +13,9 @@ export const DEFAULT_MATCH_OPTIONS = Object.freeze({
   teamSize: 20,
   difficulty: 'standard',
   tickets: null,
-  hardcoreLives: 2,
+  hardcoreLives: 3,
   timeOfDay: 'auto',
-  weather: 'dynamic',
+  weather: 'auto',
   vehicles: Object.freeze(Object.fromEntries(VEHICLE_CLASSES.map((kind) => [kind, true]))),
 });
 

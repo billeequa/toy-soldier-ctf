@@ -195,7 +195,7 @@ export function initializeBattlefield(terrain, bz) {
       for (const [advance, offset] of [[44, 35], [56, 35], [36, 35], [68, 35], [45, 66], [60, 66]]) {
         const tx = side * offset, tz = z + facing * advance;
         if (terrain.structureSites.some(s => Math.abs(s.x - tx) < s.w / 2 + 21 && Math.abs(s.z - tz) < s.d / 2 + 10)) continue;
-        if (design.objectives.some(([, ox, oz]) => Math.abs(ox - tx) < 26 && Math.abs(oz - tz) < 14)) continue;
+        if (design.objectives.some(([, , ox, oz]) => Math.abs(ox - tx) < 26 && Math.abs(oz - tz) < 14)) continue;
         if ([-12, 0, 12].some(dx => terrain.mapDef.getHeight(tx + dx, tz) < (terrain.mapDef.waterLevel ?? -Infinity) + 2)) continue;
         terrain.trenches.push({ x: tx, z: tz, facing });
         break;

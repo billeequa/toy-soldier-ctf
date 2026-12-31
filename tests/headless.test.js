@@ -31,6 +31,41 @@ function newMatch(t, options = {}) {
   return sim;
 }
 
+test('three-life defaults, shared reserves and death pickups conserve rounds', t => {
+  const sim = newMatch(t, { modeId: undefined });
+  const p = sim.player, victim = sim.soldiers.find(s => s !== p);
+  assert.equal(sim.mode.lives, 3);
+  assert.equal(sim.terrain.atmosphere.weather, 'overcast');
+  assert.ok(sim.loot.drops.length > 0 && sim.loot.drops.every(d => d.kind === 'ammo'));
+  assert.deepEqual(p.ammo, { rifle: 24, pistol: 12 });
+  assert.deepEqual(p.reserveAmmo, { rifle: 48, pistol: 24 });
+  assert.ok(victim.buyWeapon('sniper'));
+  assert.equal(victim.reserveAmmo.rifle, 58);
+  victim.ammo.sniper = 1;
+  victim.startReload();
+  for (let i = 0; i < 65; i++) victim.update(DT, {}, sim.terrain, sim);
+  assert.equal(victim.ammo.sniper, 5);
+  assert.equal(victim.reserveAmmo.rifle, 54);
+  sim.loot.clear();
+  victim.die(p, 'rifle', sim);
+  assert.deepEqual(sim.loot.drops.filter(d => d.weaponId).map(d => d.weaponId), ['sniper']);
+  p.position.copy(victim.position);
+  sim.loot.update(DT, sim);
+  assert.ok(p.unlockedWeapons.has('sniper'));
+  assert.equal(p.ammo.sniper, 0);
+  assert.equal(p.reserveAmmo.rifle, 48 + 54 + 24 + 5);
+  assert.equal(sim.loot.drops.length, 0);
+  assert.ok(!victim.unlockedWeapons.has('sniper'));
+  p.selectWeapon('sniper');
+  p.reserveAmmo.rifle = 2;
+  p.startReload();
+  for (let i = 0; i < 65; i++) p.update(DT, {}, sim.terrain, sim);
+  assert.equal(p.ammo.sniper, 2);
+  assert.equal(p.reserveAmmo.rifle, 0);
+  p.startReload();
+  assert.ok(p.reloadTimer <= 0);
+});
+
 test('movement integrates consistently across frame rates and buffers a landing jump', t => {
   const sim = newMatch(t);
   const s = sim.player;
@@ -352,6 +387,8 @@ test('cockpit strafing rockets fire in triples and infantry equipment uses the w
   const rounds = p.ammo.rifle;
   sim.input.requestPointerLock();
   advance(sim, 1, { wheel: 1 });
+  assert.equal(p.activeWeaponId, 'pistol');
+  advance(sim, 1, { wheel: 1 });
   assert.equal(p.equippedGearId, 'frag');
   const count = p.grenades;
   advance(sim, 1, { buttons: [0] });
@@ -649,7 +686,7 @@ test('MANPADS needs continuous aim, launches a physical missile and reacts to fl
   const sim = newMatch(t, { username: 'Falcon', teamSize: 10 });
   const p = sim.player;
   assert.equal(p.name, 'Falcon');
-  p.points = 350;
+  p.points = 1000;
   assert.equal(p.buyConsumable('manpads'), true);
   assert.equal(p.manpadsAmmo, 2);
   const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== p.team);
@@ -689,7 +726,7 @@ test('hex inventory, flight and direct vs splash armor damage', t => {
   const sim = newMatch(t);
   const p = sim.player;
   const tank = sim.vehicles.find(v => v.type === 'tank' && v.team !== p.team);
-  p.points = 2000;
+  p.points = 3000;
   assert.ok(p.buyConsumable('fpv_drone'));
   assert.ok(p.buyConsumable('hex_drone'));
   assert.ok(p.buyConsumable('hex_drone'));
@@ -1765,7 +1802,7 @@ test('hardcore exhausts individual lives and ends when the last soldier on a tea
 test('heavy machine gun supports purchase and requires a settled bipod', t => {
   const sim = newMatch(t);
   const p = sim.player;
-  p.points = 300;
+  p.points = WEAPONS.heavy_mg.cost;
   assert.ok(p.buyWeapon('heavy_mg'));
   assert.ok(!p.canShoot());
   for (let i = 0; i < 20; i++) p.update(DT, { aiming: true }, sim.terrain, sim);
@@ -2468,7 +2505,7 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
 
   // 4. Loot drops have NO vertical beacon markers and matte non-emissive materials (no distant sparkle!)
   sim.loot.clear();
-  sim.loot.spawnEnemyDrop(new THREE.Vector3(0, 0, 0), sim.terrain);
+  sim.loot.spawnEnemyDrop(sim.player, sim.terrain);
   assert.ok(sim.loot.drops.length >= 1);
   for (const drop of sim.loot.drops) {
     assert.equal(drop.mesh.children.length, 1, 'Loot drop has only item mesh, zero vertical beacon beams');

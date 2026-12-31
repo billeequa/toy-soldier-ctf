@@ -1,4 +1,6 @@
 import * as THREE from '#three';
+import { pickupModel } from '../entities/Loot.js';
+import { disposeModel } from '../world/disposeModel.js';
 import { Soldier } from '../entities/Soldier.js';
 import { JeepVehicle, HelicopterVehicle } from '../entities/Vehicles.js';
 import { TankVehicle } from '../entities/Tank.js';
@@ -39,7 +41,7 @@ export class Replica {
     for (const collection of [this.explosives, this.loot, this.napalm]) {
       for (const entry of collection.values()) {
         entry.mesh.removeFromParent();
-        if (entry.owned) { entry.mesh.geometry.dispose(); entry.mesh.material.dispose(); }
+        if (entry.owned) disposeModel(entry.mesh);
       }
       collection.clear();
     }
@@ -277,7 +279,7 @@ export class Replica {
       const ids = new Set(entries.map(d => d.id));
       for (const [id, obj] of map) if (!ids.has(id)) {
         obj.mesh.removeFromParent();
-        if (obj.owned) { obj.mesh.geometry.dispose(); obj.mesh.material.dispose(); }
+        if (obj.owned) disposeModel(obj.mesh);
         map.delete(id);
       }
       for (const data of entries) {
@@ -302,9 +304,8 @@ export class Replica {
       e.scene.add(mesh); return { mesh };
     });
     sync(world.loot, this.loot, data => {
-      const color = { shield: 0x38bdf8, medkit: 0x22c55e, ammo: 0xfacc15, points: 0xf97316 }[data.kind] ?? 0xffffff;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(.55,.45,.55), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .45 }));
-      e.scene.add(mesh); return { mesh, owned: true };
+      const mesh = pickupModel(data);
+      e.scene.add(mesh); return { mesh, owned: true, fixed: data.fixed };
     });
   }
 
@@ -425,7 +426,7 @@ export class Replica {
       for (const rotor of dr.rotors) rotor.rotation.y += dt * 48;
       if (dr.propeller) dr.propeller.rotation.z += dt * 65;
     }
-    for (const obj of this.loot.values()) obj.mesh.rotation.y += dt * 2.4;
+    for (const obj of this.loot.values()) if (!obj.fixed) obj.mesh.rotation.y += dt * 1.4;
     if ((this.predictable || p.activeDrone?.alive) && p.alive && !e.paused) {
       // Look responds on the very next render frame, independently of packet RTT.
       e.cameraRig.update(dt, p, e.terrain, p.manpadsRaised || (!p.equippedGearId && e.input.isMouseDown(2)));

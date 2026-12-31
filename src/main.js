@@ -223,9 +223,9 @@ const toggleKillfeed = document.getElementById('toggle-killfeed');
 const toggleMute = document.getElementById('toggle-mute');
 
 let selectedMapId = 'rolling_hills';
-let selectedModeId = 'conquest';
+let selectedModeId = 'hardcore';
 let selectedTimeOfDay = 'auto';
-let selectedWeather = 'dynamic';
+let selectedWeather = 'auto';
 let currentSettings = { ...DEFAULT_SETTINGS };
 
 installCrashLog(canvas);
@@ -637,7 +637,7 @@ function renderMatchOptions(options) {
   ticketInput.value = options.tickets ?? '';
   hardcoreLivesInput.value = options.hardcoreLives;
   selectedTimeOfDay = options.timeOfDay || 'auto';
-  selectedWeather = options.weather || 'dynamic';
+  selectedWeather = options.weather || 'auto';
   if (timeOfDayPills) setActivePill(timeOfDayPills, 'time', selectedTimeOfDay);
   if (weatherPills) setActivePill(weatherPills, 'weather', selectedWeather);
   for (const input of vehicleInputs) input.checked = options.vehicles[input.value];
@@ -658,17 +658,22 @@ function readMatchOptions() {
 function saveMatchOptions(options = readMatchOptions()) {
   renderMatchOptions(options);
   try {
-    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(options));
+    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify({ ...options, defaultsVersion: 2 }));
   } catch (_) {}
   return options;
 }
 
 try {
-  renderMatchOptions(normalizeMatchOptions(JSON.parse(localStorage.getItem(MATCH_STORAGE_KEY))));
+  const saved = JSON.parse(localStorage.getItem(MATCH_STORAGE_KEY));
+  if (saved && !saved.defaultsVersion) {
+    if (saved.weather === 'dynamic') delete saved.weather;
+    if (saved.hardcoreLives === 2) delete saved.hardcoreLives;
+  }
+  renderMatchOptions(normalizeMatchOptions(saved));
 } catch (_) {
   renderMatchOptions(normalizeMatchOptions());
 }
-if (!engine.running && (selectedTimeOfDay !== 'auto' || selectedWeather !== 'dynamic')) {
+if (!engine.running && (selectedTimeOfDay !== 'auto' || selectedWeather !== 'auto')) {
   engine.loadMap(selectedMapId, undefined, { timeOfDay: selectedTimeOfDay, weather: selectedWeather });
 }
 

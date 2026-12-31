@@ -57,9 +57,9 @@ export class Soldier {
 
     this.kills = 0;
     this.deaths = 0;
-    this.points = 0;
+    this.points = 1000;
 
-    this.unlockedWeapons = new Set(['rifle']);
+    this.unlockedWeapons = new Set(['rifle', 'pistol']);
     this.activeWeaponId = 'rifle';
     this.ammo = {};
     this.reserveAmmo = {};
@@ -237,7 +237,7 @@ export class Soldier {
     this.points -= w.cost;
     this.unlockedWeapons.add(weaponId);
     this.ammo[weaponId] = w.magSize;
-    if (w.reserveAmmo !== undefined) this.reserveAmmo[weaponId] = w.reserveAmmo;
+    this.reserveAmmo[w.ammoType] = (this.reserveAmmo[w.ammoType] ?? 0) + 2 * w.magSize;
     this.selectWeapon(weaponId);
     return true;
   }
@@ -258,7 +258,7 @@ export class Soldier {
   startReload(engine = null) {
     const w = this.getActiveWeapon();
     if (this.reloadTimer > 0 || this.ammo[w.id] >= w.magSize) return;
-    if (w.reserveAmmo !== undefined && this.reserveAmmo[w.id] <= 0) return;
+    if (!(this.reserveAmmo[w.ammoType] > 0)) return;
     this.reloadDuration = w.reloadTime;
     this.reloadTimer = w.reloadTime;
     if (this.isPlayer && engine) engine.sound.playReload();
@@ -291,7 +291,7 @@ export class Soldier {
     if (this.weaponMesh) {
       const weapon = this.getActiveWeapon();
       out.set(0, weapon.id === 'bazooka' ? 0.095 : 0.06,
-        weapon.id === 'bazooka' ? 1.17 : weapon.id === 'anti_tank_rifle' ? 1.57 : 0.85);
+        weapon.id === 'bazooka' ? 1.17 : weapon.id === 'anti_tank_rifle' ? 1.57 : weapon.id === 'pistol' ? .22 : 0.85);
       this.weaponMesh.localToWorld(out);
       return out;
     }
@@ -299,9 +299,12 @@ export class Soldier {
   }
 
   _refillWeapons() {
-    for (const w of WEAPON_LIST) {
-      this.ammo[w.id] = w.magSize;
-      if (w.reserveAmmo !== undefined) this.reserveAmmo[w.id] = w.reserveAmmo;
+    this.ammo = {};
+    this.reserveAmmo = {};
+    for (const id of this.unlockedWeapons) {
+      const w = WEAPONS[id];
+      this.ammo[id] = w.magSize;
+      this.reserveAmmo[w.ammoType] = (this.reserveAmmo[w.ammoType] ?? 0) + 2 * w.magSize;
     }
   }
 
@@ -387,13 +390,9 @@ export class Soldier {
       this.reloadTimer -= dt;
       if (this.reloadTimer <= 0) {
         const w = this.getActiveWeapon();
-        if (w.reserveAmmo === undefined) {
-          this.ammo[w.id] = w.magSize;
-        } else {
-          const rounds = Math.min(w.magSize - this.ammo[w.id], this.reserveAmmo[w.id]);
-          this.ammo[w.id] += rounds;
-          this.reserveAmmo[w.id] -= rounds;
-        }
+        const rounds = Math.min(w.magSize - this.ammo[w.id], this.reserveAmmo[w.ammoType] ?? 0);
+        this.ammo[w.id] += rounds;
+        this.reserveAmmo[w.ammoType] -= rounds;
       }
     }
 
@@ -1056,8 +1055,12 @@ export class Soldier {
     engine.effects.spawnSurfaceEffect(this.position, 'dirt');
 
     // Spawn enemy loot drops when eliminated!
-    if (engine.loot && this.team === 'red') {
-      engine.loot.spawnEnemyDrop(this.position, engine.terrain);
+    if (engine.loot) {
+      engine.loot.spawnEnemyDrop(this, engine.terrain);
+      this.unlockedWeapons = new Set(['rifle', 'pistol']);
+      this.selectWeapon('rifle');
+      this.ammo = {};
+      this.reserveAmmo = {};
     }
 
     if (attacker && attacker !== this && attacker.team !== this.team) {

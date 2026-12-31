@@ -17,7 +17,7 @@ export const EQUIPMENT = [
 
 export const WEAPONS = {
   rifle: {
-    id: 'rifle',
+    id: 'rifle', ammoType: 'rifle',
     slot: 1,
     name: 'Assault Rifle',
     shortName: 'Rifle',
@@ -42,13 +42,21 @@ export const WEAPONS = {
     color: 0x334155,
     barrelLen: 0.85,
   },
+  pistol: {
+    id: 'pistol', ammoType: 'pistol', slot: 9, scrollOnly: true, starter: true,
+    name: 'Service Pistol', shortName: 'Pistol', description: 'Standard sidearm. Shares ammunition with the SMG. Scroll to equip.',
+    cost: 0, kind: 'hitscan', damage: 23, headshotMultiplier: 1.45, bloomPerShot: .23,
+    falloffStart: 18, falloffEnd: 65, minDamageMult: .34, fireRate: 4,
+    magSize: 12, reloadTime: 1.1, spread: .043, adsSpread: .018, adsFov: 52,
+    scoped: false, pellets: 1, color: 0x404344, barrelLen: .22,
+  },
   smg: {
-    id: 'smg',
+    id: 'smg', ammoType: 'pistol',
     slot: 2,
     name: 'Tactical SMG',
     shortName: 'SMG',
     description: 'Fast bursts in corridors. Loses damage quickly past 26m.',
-    cost: 150,
+    cost: 550,
     starter: false,
     kind: 'hitscan',
     damage: 25,
@@ -70,12 +78,12 @@ export const WEAPONS = {
     barrelLen: 0.62,
   },
   shotgun: {
-    id: 'shotgun',
+    id: 'shotgun', ammoType: 'shotgun',
     slot: 3,
     name: 'Pump Shotgun',
     shortName: 'Shotgun',
     description: 'Seven pellets for room-length fights. Sharp falloff after 11m.',
-    cost: 200,
+    cost: 600,
     starter: false,
     kind: 'hitscan',
     damage: 22,
@@ -97,12 +105,12 @@ export const WEAPONS = {
     barrelLen: 0.88,
   },
   sniper: {
-    id: 'sniper',
+    id: 'sniper', ammoType: 'rifle',
     slot: 4,
     name: 'Longshot Sniper',
     shortName: 'Sniper',
     description: 'Instant hitscan 4× scoped rifle for exposed approaches. Zero travel lag. Full damage through 165m.',
-    cost: 300,
+    cost: 700,
     starter: false,
     kind: 'hitscan',
     headshotMultiplier: 1.65,
@@ -124,12 +132,12 @@ export const WEAPONS = {
     barrelLen: 1.24,
   },
   grenade_launcher: {
-    id: 'grenade_launcher',
+    id: 'grenade_launcher', ammoType: 'launcher',
     slot: 5,
     name: 'Thumper Launcher',
     shortName: 'G-Launcher',
     description: 'Arcing explosive grenades! Shreds cover, props, & armor.',
-    cost: 350,
+    cost: 750,
     starter: false,
     kind: 'grenade_launcher',
     damage: 88,
@@ -147,12 +155,12 @@ export const WEAPONS = {
     barrelLen: 0.82,
   },
   anti_tank_rifle: {
-    id: 'anti_tank_rifle',
+    id: 'anti_tank_rifle', ammoType: 'anti_tank',
     slot: 6,
     name: 'Anti-Tank Rifle',
     shortName: 'AT Rifle',
-    description: 'Slow-firing armor breaker with a four-round magazine and 12 spare rounds.',
-    cost: 200,
+    description: 'Slow-firing armor breaker with a four-round magazine and eight spare rounds.',
+    cost: 600,
     kind: 'hitscan',
     antiArmor: true,
     damage: 52,
@@ -164,7 +172,6 @@ export const WEAPONS = {
     minDamageMult: 0.72,
     fireRate: 1.3,
     magSize: 4,
-    reserveAmmo: 12,
     reloadTime: 2.4,
     spread: 0.029,
     adsSpread: 0.003,
@@ -175,12 +182,12 @@ export const WEAPONS = {
     barrelLen: 1.35,
   },
   bazooka: {
-    id: 'bazooka',
+    id: 'bazooka', ammoType: 'rocket',
     slot: 7,
     name: 'Bazooka',
     shortName: 'Bazooka',
-    description: 'Single-shot rocket launcher for armored targets. Carries three spare rockets.',
-    cost: 300,
+    description: 'Single-shot rocket launcher for armored targets. Carries two spare rockets.',
+    cost: 700,
     kind: 'rocket',
     antiArmor: true,
     damage: 112,
@@ -188,7 +195,6 @@ export const WEAPONS = {
     blastRadius: 6.8,
     fireRate: 0.5,
     magSize: 1,
-    reserveAmmo: 3,
     reloadTime: 3.1,
     spread: 0.027,
     adsSpread: 0.008,
@@ -200,12 +206,12 @@ export const WEAPONS = {
     barrelLen: 1.25,
   },
   heavy_mg: {
-    id: 'heavy_mg', slot: 8, scrollOnly: true,
+    id: 'heavy_mg', ammoType: 'rifle', slot: 8, scrollOnly: true,
     name: 'Heavy Machine Gun', shortName: 'Heavy MG',
     description: 'Belt-fed support weapon. Hold right click to stop and deploy the bipod. Scroll to equip.',
-    cost: 260, kind: 'hitscan', damage: 31, headshotMultiplier: 1.35,
+    cost: 660, kind: 'hitscan', damage: 31, headshotMultiplier: 1.35,
     bloomPerShot: .1, falloffStart: 95, falloffEnd: 200, minDamageMult: .62,
-    fireRate: 10, magSize: 75, reserveAmmo: 225, reloadTime: 3.8,
+    fireRate: 10, magSize: 75, reloadTime: 3.8,
     spread: .032, adsSpread: .009, adsFov: 48, scoped: false, pellets: 1,
     color: 0x444b46, barrelLen: 1.1,
   },
@@ -227,7 +233,7 @@ export const SHOP_CONSUMABLES = [
     id: 'thermal_goggles',
     name: 'Thermal Goggles',
     description: 'Highlights warm targets during night matches. Toggle on foot with [N].',
-    cost: 125,
+    cost: 525,
     nightOnly: true,
     canBuy: soldier => !soldier.hasThermalGoggles,
     apply(soldier) {
@@ -239,7 +245,7 @@ export const SHOP_CONSUMABLES = [
     id: 'manpads',
     name: 'MANPADS (+2 missiles)',
     description: 'Equip [Y] to auto-lock helicopters, fixed wings or heavy hex drones within 190 m. Click once per missile, twice per pair.',
-    cost: 175,
+    cost: 575,
     canBuy: (soldier) => soldier.manpadsAmmo < MANPADS.capacity,
     apply(soldier) {
       soldier.manpadsAmmo = Math.min(MANPADS.capacity, soldier.manpadsAmmo + 2);
@@ -249,7 +255,7 @@ export const SHOP_CONSUMABLES = [
     id: 'sticky_grenades',
     name: 'Anti-Tank Sticky Grenades (+2)',
     description: 'Sticks to enemy ground vehicles and bursts after a short delay. Throw with [X].',
-    cost: 90,
+    cost: 490,
     canBuy: (soldier) => soldier.stickyGrenades < MAX_STICKY_GRENADES,
     apply(soldier) {
       soldier.stickyGrenades = Math.min(MAX_STICKY_GRENADES, soldier.stickyGrenades + 2);
@@ -259,7 +265,7 @@ export const SHOP_CONSUMABLES = [
     id: 'fpv_drone',
     name: 'Standard FPV Quad (1x)',
     description: 'Fast, agile quad [Q]. Wide blast against infantry and light vehicles.',
-    cost: 275,
+    cost: 675,
     apply(soldier) {
       soldier.fpvDrones = Math.min(2, (soldier.fpvDrones || 0) + 1);
     },
@@ -268,7 +274,7 @@ export const SHOP_CONSUMABLES = [
     id: 'hex_drone',
     name: 'Shaped Charge FPV Hex (1x)',
     description: 'Slower six-rotor drone. Strike armor directly for maximum damage. Scroll to equip, LMB to launch.',
-    cost: 475,
+    cost: 875,
     canBuy: soldier => soldier.hexDrones < 2,
     apply(soldier) { soldier.hexDrones++; },
   },
@@ -276,7 +282,7 @@ export const SHOP_CONSUMABLES = [
     id: 'shield_potion',
     name: 'Shield Potion (+50)',
     description: 'Adds +50 Blue Shield (up to 100) to absorb enemy fire.',
-    cost: 75,
+    cost: 475,
     apply(soldier) {
       soldier.shield = Math.min(soldier.maxShield, soldier.shield + 50);
     },
@@ -285,7 +291,7 @@ export const SHOP_CONSUMABLES = [
     id: 'grenade_pack',
     name: 'Frag Grenades (+3)',
     description: 'Bouncing hand grenades [G]. Great vs props & clusters.',
-    cost: 100,
+    cost: 500,
     apply(soldier) {
       soldier.grenades = Math.min(9, soldier.grenades + 3);
     },
@@ -294,7 +300,7 @@ export const SHOP_CONSUMABLES = [
     id: 'medkit',
     name: 'Field Medkit',
     description: 'Instantly restores you to 100% health.',
-    cost: 75,
+    cost: 475,
     apply(soldier) {
       soldier.hp = soldier.maxHp;
     },

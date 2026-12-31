@@ -1,7 +1,7 @@
 import * as THREE from '#three';
 
 export const TIME_OF_DAY_OPTIONS = Object.freeze(['auto', 'dawn', 'day', 'dusk', 'night']);
-export const WEATHER_OPTIONS = Object.freeze(['dynamic', 'clear', 'storm', 'extreme']);
+export const WEATHER_OPTIONS = Object.freeze(['auto', 'overcast', 'dynamic', 'clear', 'storm', 'extreme']);
 
 const WEATHER_KIND_BY_GROUND = {
   loam: 'rain',
@@ -24,7 +24,8 @@ function mixCss(cssA, cssB, t) {
  * for any combination of map, Time of Day (`auto|dawn|day|dusk|night`),
  * and Weather Intensity (`dynamic|clear|storm|extreme`).
  */
-export function resolveAtmosphere(mapDef, timeOfDay = 'auto', weather = 'dynamic') {
+export function resolveAtmosphere(mapDef, timeOfDay = 'auto', weather = 'auto') {
+  if (weather === 'auto') weather = mapDef.defaultWeather ?? 'dynamic';
   // No sky, night or storm reaches an underground map.
   if (mapDef.underground) { timeOfDay = 'auto'; weather = 'clear'; }
   if (mapDef.clearWeather) weather = 'clear';
@@ -102,16 +103,16 @@ export function resolveAtmosphere(mapDef, timeOfDay = 'auto', weather = 'dynamic
     exposure = 1.04;
   }
 
-  const weatherKind = weather === 'clear' ? 'clear' : (WEATHER_KIND_BY_GROUND[mapDef.groundStyle] ?? 'rain');
+  const weatherKind = weather === 'clear' ? 'clear' : weather === 'overcast' ? 'rain' : (WEATHER_KIND_BY_GROUND[mapDef.groundStyle] ?? 'rain');
   const baseIntensity =
     weather === 'clear' ? 0
-      : weather === 'storm' ? 1.15
+      : weather === 'overcast' ? 1.5 : weather === 'storm' ? 1.15
         : weather === 'extreme' ? 1.65
           : 0.82; // dynamic active combat weather!
 
   // Brooding storm clouds, darker skies, and tighter storm fog!
   if (baseIntensity > 0) {
-    const stormShade = weather === 'extreme' ? 0.64 : weather === 'storm' ? 0.44 : 0.22;
+    const stormShade = weather === 'overcast' ? .92 : weather === 'extreme' ? 0.64 : weather === 'storm' ? 0.44 : 0.22;
     const stormFogHex =
       weatherKind === 'sand'
         ? (isNight ? 0x2a2118 : 0xc79566)
@@ -127,6 +128,12 @@ export function resolveAtmosphere(mapDef, timeOfDay = 'auto', weather = 'dynamic
     sunIntensity *= (1 - stormShade * 0.45);
     hemiIntensity *= (1 - stormShade * 0.22);
     cloudDensity = Math.min(1.4, cloudDensity + stormShade * 0.9);
+  }
+
+  if (weather === 'overcast') {
+    sunIntensity *= .38;
+    rimIntensity *= .45;
+    fogNear *= .75;
   }
 
   return {

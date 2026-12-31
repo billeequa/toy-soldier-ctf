@@ -99,6 +99,10 @@ export class MultiplayerSimulation extends MatchSimulation {
     return [...this.contexts.values()].find(ctx => ctx.state.player === soldier);
   }
   cameraFor(soldier) { return this.contextFor(soldier)?.state.cameraRig ?? this.cameraRig; }
+  reportPickup(soldier, label) {
+    const ctx = this.contextFor(soldier);
+    if (ctx) this.withPlayer(ctx, () => super.reportPickup(soldier, label));
+  }
   reportDamageFeedback(victim, attacker, feedback) {
     const { remaining, hitShield, shieldBroke } = feedback;
     const victimCtx = this.contextFor(victim);

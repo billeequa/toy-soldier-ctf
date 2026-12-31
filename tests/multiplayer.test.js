@@ -154,6 +154,7 @@ test('player input, camera, deployment and inventory contexts are independent', 
   assert.ok(a.state.player.alive && b.state.player.alive);
   sim.playerAction('a', { action: 'shop', open: true });
   assert.ok(a.state.shopOpen); assert.equal(b.state.shopOpen, false);
+  a.state.player.points = 0;
   assert.equal(sim.playerAction('a', { action: 'buyWeapon', id: 'sniper' }), false);
   a.state.player.points = 1000;
   assert.equal(sim.playerAction('a', { action: 'buyWeapon', id: 'sniper' }), true);

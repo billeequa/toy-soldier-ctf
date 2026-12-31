@@ -143,7 +143,7 @@ def interactive_tank(page):
 
     page.keyboard.press("e")
     page.wait_for_function(f"() => {ENGINE}.player.vehicle === null")
-    page.evaluate(f"{ENGINE}.player.points = 1000")
+    page.evaluate(f"{ENGINE}.player.points = 2000")
     shop = page.locator("#shop-overlay")
     # Outside the armory store while alive, pressing B must be blocked
     page.keyboard.press("b")
@@ -221,11 +221,11 @@ def tank_combat_scenarios(page):
         weaponName: 'Test rifle', infantryShot: true, engine: e });
       check(redTank.armor < initialArmor && redTank.armor > initialArmor - 6, 'ordinary bullets are weak against tank armor');
       check(pilot.hp + pilot.shield === pilotHealth, 'closed hull protects the crew from rifle fire');
-      player.points = 600;
+      player.points = 1300;
       check(player.buyWeapon('anti_tank_rifle'), 'buy anti-tank rifle');
       check(player.fireAt(redTank.getCenter(), e, true), 'anti-tank rifle fires from infantry controls');
       check(redTank.armor < initialArmor - 100, 'anti-tank rifle damages armor');
-      check(player.ammo.anti_tank_rifle === 3 && player.reserveAmmo.anti_tank_rifle === 12, 'AT rifle uses a finite magazine');
+      check(player.ammo.anti_tank_rifle === 3 && player.reserveAmmo.anti_tank === 8, 'AT rifle uses a finite magazine');
       check(player.buyWeapon('bazooka'), 'buy Bazooka');
       player.fireCooldown = 0;
       const hull = redTank.hp;
@@ -234,7 +234,7 @@ def tank_combat_scenarios(page):
       for (let i = 0; i < 70 && e.projectiles.explosives.length; i++) e.projectiles.update(0.025, e);
       check(redTank.hp < hull && pilot.hp + pilot.shield === pilotHealth, 'Bazooka hits the hull and crew remains protected');
       player.update(3.2, still, e.terrain, e);
-      check(player.ammo.bazooka === 1 && player.reserveAmmo.bazooka === 2, 'Bazooka reload consumes one spare rocket');
+      check(player.ammo.bazooka === 1 && player.reserveAmmo.rocket === 1, 'Bazooka reload consumes one spare rocket');
 
       player.spawnAt(player.position.clone().set(x, e.terrain.getHeight(x, z + 7), z + 7), 0);
       const direction = redTank.getCenter().sub(player.getEyeWorldPosition()).normalize();

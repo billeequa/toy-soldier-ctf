@@ -37,7 +37,7 @@ export function buildWorld(sim) {
       id: sim.replicaId(e), shape: e.shape, position: vec(e.pos), rotation: vec(e.mesh.quaternion), scale: e.mesh.scale.x, homingVehicle: e.homingTarget?.type ? e.homingTarget.id : undefined,
     })),
     napalm: sim.projectiles.napalmZones.map(e => ({ id: sim.replicaId(e), position: vec(e.pos), radius: e.radius, life: e.life })),
-    loot: sim.loot.drops.map(d => ({ id: sim.replicaId(d), kind: d.kind, position: vec(d.mesh.position) })),
+    loot: sim.loot.drops.map(d => ({ id: sim.replicaId(d), kind: d.kind, fixed: d.fixed, weaponId: d.weaponId, position: vec(d.mesh.position) })),
     obstacles: sim.terrain.obstacles.flatMap((o, id) => !o.fixed && (!o.alive || o.hp < o.maxHp) ? [{ id, hp: o.hp, alive: o.alive }] : []),
     mode,
   };

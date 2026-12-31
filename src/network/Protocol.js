@@ -4,7 +4,8 @@
 // v7 adds artillery stations and spotter drones.
 // v8 adds flooding vehicles, auto-aim and the Flanders map.
 // v9 adds Sands of Aral and its shared ship collision geometry.
-export const PROTOCOL_VERSION = 9;
+// v10 shares field trenches, typed ammunition and dropped weapon models.
+export const PROTOCOL_VERSION = 10;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

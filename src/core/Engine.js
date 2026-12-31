@@ -132,7 +132,10 @@ export class GameEngine extends MatchSimulation {
     this.remote = null;
     const lock = this.input.requestPointerLock;
     this.input.requestPointerLock = () => {};
-    try { super.startMatch(options); }
+    try {
+      super.startMatch(options);
+      this.loot.clear(); // The host snapshot supplies the foxhole boxes.
+    }
     finally { this.input.requestPointerLock = lock; this.remote = remote; }
     this.input.exitPointerLock();
     this.input.pointerLockEnabled = false;

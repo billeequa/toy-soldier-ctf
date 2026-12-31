@@ -151,7 +151,7 @@ def balance_and_large_match(page):
         'SMG versus rifle effective ranges');
       e.startMatch({ mapId: 'rolling_hills', modeId: 'tdm', teamSize: 10 });
       const { player, terrain } = e;
-      player.points = 365;
+      player.points = 1000;
       check(player.buyConsumable('manpads') && player.manpadsAmmo === 2, 'buy portable AA');
       const hostile = e.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
       const friendly = e.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');

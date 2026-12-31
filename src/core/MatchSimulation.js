@@ -86,7 +86,7 @@ export class MatchSimulation {
 
     this.selectedMapId = 'rolling_hills';
     this.selectedTimeOfDay = 'auto';
-    this.selectedWeather = 'dynamic';
+    this.selectedWeather = 'auto';
     this.terrain = null;
     this.projectiles = new ProjectileManager(this.scene);
     this.loot = new LootManager(this.scene);
@@ -97,7 +97,7 @@ export class MatchSimulation {
     this.shopOpen = false;
     this.matchEnded = false;
     this.teamSize = 20;
-    this.selectedModeId = 'conquest';
+    this.selectedModeId = 'hardcore';
     this.selectedModelId = 'soldier';
 
     this.soldiers = [];
@@ -130,13 +130,14 @@ export class MatchSimulation {
   _presentEffects(_dt) {}
   _presentEndMatch() {}
 
-  startMatch({ modeId = 'conquest', mapId = 'rolling_hills', ...options } = {}) {
+  startMatch({ modeId = 'hardcore', mapId = 'rolling_hills', ...options } = {}) {
     this.matchOptions = normalizeMatchOptions(options);
     const { teamSize, difficulty, timeOfDay, weather } = this.matchOptions;
     this.botDifficulty = BOT_DIFFICULTIES[difficulty];
     this._clearMatch();
     this.loadMap(mapId, modeId, { timeOfDay, weather });
 
+    this.loot.stockFoxholes(this.terrain);
     this.teamSize = teamSize;
     this.selectedModeId = modeId;
     this.running = true;
@@ -239,6 +240,11 @@ export class MatchSimulation {
     this.vehicles = [];
     this.player = null;
     this.mode = null;
+  }
+
+  reportPickup(soldier, label) {
+    this.sound.playLootPickup();
+    this.hud.showBanner(`PICKED UP: ${label}`, 1.5);
   }
 
   respawnSoldier(soldier) {

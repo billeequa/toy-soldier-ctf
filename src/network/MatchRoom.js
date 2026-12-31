@@ -9,7 +9,7 @@ const validMaps = new Set(listMaps().map(m => m.id));
 const normalize = opts => ({
   ...normalizeMatchOptions(opts),
   mapId: validMaps.has(opts?.mapId) ? opts.mapId : 'rolling_hills',
-  modeId: typeof opts?.modeId === 'string' && Object.hasOwn(GAME_MODES, opts.modeId) ? opts.modeId : 'ctf',
+  modeId: typeof opts?.modeId === 'string' && Object.hasOwn(GAME_MODES, opts.modeId) ? opts.modeId : 'hardcore',
 });
 const same = x => typeof x === 'string' && x.length <= 128;
 
