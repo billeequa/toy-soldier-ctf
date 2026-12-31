@@ -40,6 +40,8 @@ export class LootManager {
       let itemMesh;
       const mat = new THREE.MeshStandardMaterial({
         color: pick.color,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
         roughness: 0.84,
         metalness: 0.04,
         envMapIntensity: 0.3,

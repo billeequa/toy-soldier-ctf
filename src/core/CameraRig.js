@@ -118,19 +118,15 @@ export class CameraRig {
       this.camera.fov = damp(this.camera.fov, THREE.MathUtils.lerp(Math.min(105, this.baseFov + (dr.overhead ? 0 : 10)), 26, zoom), 12, dt);
       this.camera.updateProjectionMatrix();
       if (dr.kind === 'delta_kamikaze') {
-        // Deployment catapult animation: start just behind the tail on the launch rail and glide smoothly into the tail-top cam!
-        const launchProgress = dr.launchTime > 0
-          ? 1 - THREE.MathUtils.clamp(dr.launchTime / (dr.launchDuration || 1.6), 0, 1)
-          : 1;
-        const ease = launchProgress * launchProgress * (3 - 2 * launchProgress);
-        const camY = THREE.MathUtils.lerp(1.02, 0.57, ease);
-        const camZ = THREE.MathUtils.lerp(-2.55, -1.12, ease);
+        // Keep the camera on the tail-top housing while riding the hangar catapult launch & climb-out!
         if (dr.launchTime > 0) {
+          const launchProgress = 1 - THREE.MathUtils.clamp(dr.launchTime / (dr.launchDuration || 1.6), 0, 1);
+          const ease = launchProgress * launchProgress * (3 - 2 * launchProgress);
           const kickFov = Math.min(112, this.baseFov + 10 + (1 - ease) * 9);
           this.camera.fov = damp(this.camera.fov, kickFov, 14, dt);
           this.camera.updateProjectionMatrix();
         }
-        this.camera.position.set(0, camY, camZ).applyQuaternion(dr.mesh.quaternion).add(dr.mesh.position);
+        this.camera.position.set(0, 0.57, -1.12).applyQuaternion(dr.mesh.quaternion).add(dr.mesh.position);
         this.camera.quaternion.copy(dr.mesh.quaternion);
         this.camera.rotateY(Math.PI);
         this.camera.rotateX(-0.085);

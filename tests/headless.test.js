@@ -2233,12 +2233,13 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.equal(p.points, 350, 'Destroying a tank with a helicopter awards 250 + 100 bonus = 350 pts');
   blueHeli.removeOccupant(p, sim);
 
-  // 2. Fixed-wing drone deployment launch animation from hangar catapult rail + camera glide
+  // 2. Fixed-wing drone deployment launch animation from hangar catapult rail + tail camera ride
   const delta = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields.blue, false);
   assert.ok(delta && delta.launchTime > 1.0, 'Fixed-wing drone starts with deployment launch animation');
   const startY = delta.position.y;
+  const startZ = delta.position.z;
   sim.cameraRig.update(DT, p, sim.terrain, false);
-  const launchCamDist = sim.camera.position.distanceTo(delta.mesh.position);
+  const launchFov = sim.camera.fov;
   for (let i = 0; i < 65; i++) {
     sim.drones.update(DT, sim);
     sim.cameraRig.update(DT, p, sim.terrain, false);
@@ -2246,8 +2247,8 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.equal(delta.alive, true, 'Fixed-wing drone cleanly clears hangar during catapult launch');
   assert.equal(delta.launchTime, 0, 'Launch animation finishes cleanly');
   assert.ok(delta.position.y > startY + 6, 'Fixed-wing drone climbs cleanly off launch rail');
-  const cruiseCamDist = sim.camera.position.distanceTo(delta.mesh.position);
-  assert.ok(launchCamDist > cruiseCamDist + 0.5, 'Camera glides smoothly from launch offset into tail-top FPV mount');
+  assert.ok(Math.abs(delta.position.z - startZ) > 30, 'Fixed-wing drone accelerates out of the hangar');
+  assert.ok(launchFov > sim.camera.fov - 1, 'Camera rides the tail mount cleanly through catapult launch');
   sim.drones.recallDrone(delta, sim);
 
   // 3. Artillery spotter drone has 2x the battery life of standard drones (240s vs 120s)
