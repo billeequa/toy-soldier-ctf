@@ -25,7 +25,7 @@ export const GAME_MODES = {
   hardcore: {
     id: 'hardcore',
     name: 'Hardcore',
-    description: 'Limited lives per soldier. Eliminate the entire opposing team to win.',
+    description: 'Limited lives and a one-time vehicle pool. Drone operators patrol the field. Eliminate the opposing team to win.',
     create: (engine) => new HardcoreMode(engine),
   },
   tdm: {

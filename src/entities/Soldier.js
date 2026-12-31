@@ -36,6 +36,7 @@ export class Soldier {
 
     this.onGround = true;
     this.crouchBlend = 0;
+    this.crawlBlend = 0;
     this.isCrouching = false;
     this.slideGrace = 0;
     this.slideTimer = 0;
@@ -270,12 +271,12 @@ export class Soldier {
   }
 
   getCurrentHeight() {
-    return this.modelDef.height * (1 - this.crouchBlend * 0.28);
+    return this.modelDef.height * (1 - this.crouchBlend * .28 - this.crawlBlend * .35);
   }
 
   getEyeWorldPosition(out = new THREE.Vector3()) {
     out.copy(this.position);
-    const crouchDrop = this.crouchBlend * 0.46 * this.modelDef.scale;
+    const crouchDrop = (this.crouchBlend * .46 + this.crawlBlend * .57) * this.modelDef.scale;
     out.y += this.modelDef.eyeHeight - crouchDrop;
     return out;
   }
@@ -326,6 +327,7 @@ export class Soldier {
     this.respawnTimer = 0;
     this.onGround = true;
     this.crouchBlend = 0;
+    this.crawlBlend = 0;
     this.isCrouching = false;
     this.isSwimming = false;
     this.parachuting = false;
@@ -415,6 +417,7 @@ export class Soldier {
     // Inside a vehicle
     if (this.vehicle) {
       this.crouchBlend = 0;
+      this.crawlBlend = 0;
       this.isCrouching = false;
       this.isSwimming = false;
       this.isSprinting = false;
@@ -470,6 +473,8 @@ export class Soldier {
     const sliding = this.slideTimer > 0;
     this.isCrouching = Boolean(moveInput.crouch && this.onGround && !this.parachuting);
     const targetCrouch = this.isCrouching ? 1 : 0;
+    const crawling = this.isCrouching && moveInput.crawl && !this.isSwimming;
+    this.crawlBlend += ((crawling ? 1 : 0) - this.crawlBlend) * (1 - Math.exp(-8 * dt));
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
 
     const deployingGun = this.activeWeaponId === 'heavy_mg' && !this.equippedGearId &&
@@ -532,7 +537,7 @@ export class Soldier {
     // Integrate exponential steering analytically so the same input travels the same distance at 30 or 144 Hz.
     const speedMul = this.isSwimming
       ? (this.isSprinting ? 0.72 : 0.58)
-      : this.parachuting ? 1.12 : this.isCrouching ? 0.58 : this.isSprinting ? 1.48 : 1.0;
+      : this.parachuting ? 1.12 : this.isCrouching ? .58 - .19 * this.crawlBlend : this.isSprinting ? 1.48 : 1.0;
     let slopeSpeed = 1;
     if (this.onGround && !this.isSwimming && !sliding && wishLen > .05 &&
         !terrain._structureAt?.(this.position.x, this.position.z, 1.5)) {
@@ -699,7 +704,7 @@ export class Soldier {
       inVehicle: false,
       animPhase: this.animPhase,
       velY: this.velocity.y,
-      crouchBlend: this.crouchBlend,
+      crouchBlend: this.crouchBlend, crawlBlend: this.crawlBlend,
       reloadProgress,
       pitch: this.pitch,
       parachuting: this.parachuting,

@@ -169,6 +169,55 @@ test('a real near miss prompts cover without identifying a hidden shooter', t =>
   assert.equal(bot.targetEnemy, sim.player);
 });
 
+test('Hardcore issues a finite fleet and a new round resets the pool', t => {
+  const sim = newMatch(t, { modeId: 'hardcore', teamSize: 20 });
+  const blue = sim.vehicles.filter(v => v.team === 'blue');
+  assert.deepEqual(blue.map(v => v.fleetClass).sort(), ['boat', 'jeep', 'tank']);
+  for (const v of sim.vehicles) v.alive = false;
+  sim.fleet.update(300);
+  assert.ok(sim.vehicles.every(v => !v.alive));
+  assert.equal(sim.fleet.getPadCooldowns().filter(e => e.mode === 'spawn').length, 0);
+  sim.startMatch({ modeId: 'hardcore', teamSize: 24, vehicles: { heli: false } });
+  assert.equal(sim.vehicles.length, 8);
+  assert.ok(sim.vehicles.every(v => v.alive && v.type !== 'helicopter'));
+});
+
+test('infantry scan off their route and can spot a stationary enemy on sight', t => {
+  const sim = newMatch(t), bot = sim.bots[0], s = bot.soldier, p = sim.player;
+  s.position.set(0, 70, 0); s.yaw = 0; p.position.set(0, 70, -40);
+  bot.objectivePos.set(0, 70, 60);
+  bot._pickEnemy(sim);
+  assert.equal(bot.targetEnemy, null);
+  for (let frame = 0; frame < 300 && !bot.targetEnemy; frame++) {
+    sim.elapsed += DT;
+    bot._scanSurroundings(DT, sim, { x: 0, z: 1 });
+    bot._pickEnemy(sim);
+  }
+  assert.equal(bot.targetEnemy, p);
+});
+
+test('field drones report visible campers and lose contact at cover', t => {
+  const sim = newMatch(t, { modeId: 'hardcore', teamSize: 8 });
+  const team = sim.bots.filter(b => b.soldier.team === 'red');
+  const op = team[3], recipient = team[0], p = sim.player;
+  for (const s of sim.soldiers) if (s.team === p.team && s !== p) s.alive = false;
+  op.update(DT, sim);
+  assert.ok(op.patrol.points.length > 2);
+  const d = sim.drones.launchDrone(op.soldier, 0, 0, true);
+  d.patrol = { points: op.patrol.points, index: 0, waypointSince: 0 };
+  d.position.set(0, 70, 0); p.position.set(0, 70, 25);
+  sim.drones._steerBotDrone(d, DT, sim);
+  assert.equal(d.botTarget, p);
+  assert.deepEqual(recipient.droneReport.point.toArray(), p.position.toArray());
+  const last = recipient.droneReport.point.clone(), room = sim.terrain.getArmoryRoom('blue');
+  p.position.set(room.x, room.y + .12, room.z);
+  d.position.set(room.x, room.y + 14, room.z);
+  assert.ok(!sim.terrain.hasLineOfSight(d.position, p.getEyeWorldPosition()));
+  sim.drones._steerBotDrone(d, DT, sim);
+  assert.equal(d.botTarget, null);
+  assert.deepEqual(recipient.droneReport.point.toArray(), last.toArray());
+});
+
 test('movement integrates consistently across frame rates and buffers a landing jump', t => {
   const sim = newMatch(t);
   const s = sim.player;
@@ -1613,6 +1662,10 @@ test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank sl
   const delta = sim32.drones.launchDeltaKamikaze(redOp, sim32.terrain.airfields.red, true);
   p.spawnAt(delta.position.clone().setY(sim32.terrain.getHeight(delta.position.x, delta.position.z)));
   blueTank0.position.set(delta.position.x, sim32.terrain.getHeight(delta.position.x, delta.position.z - 120), delta.position.z - 120);
+  // Put the drone over the armor so hills between the launch pad and tank cannot mask it.
+  delta.position.copy(blueTank0.getCenter()).y += 32;
+  p.position.copy(delta.position).x += 4;
+  assert.ok(sim32.terrain.hasLineOfSight(delta.position, blueTank0.getCenter()));
   sim32.drones._steerBotDrone(delta, DT, sim32);
   assert.equal(delta.botTarget, blueTank0);
 

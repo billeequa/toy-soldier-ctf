@@ -1,4 +1,6 @@
 import { blastDamageFactor } from './Blast.js';
+import { teamSlot } from './InfantryTeam.js';
+import { advancePatrol } from './DronePatrol.js';
 import * as THREE from '#three';
 import { airfoilBlade, spindle, wingSkin } from './VehicleParts.js';
 import { bevelBox, sideCut } from '../world/Shapes.js';
@@ -673,7 +675,7 @@ export class DroneManager {
     const targetCenter = unit => unit.getCenter?.() ?? unit.getEyeWorldPosition();
     const isVehicleTarget = unit => Boolean(unit && typeof unit.getCenter === 'function');
     if (d.botTarget && !d.botTarget.alive) d.botTarget = null;
-    if (d.botTarget && !isDelta && !engine.terrain.hasLineOfSight(d.position, targetCenter(d.botTarget))) {
+    if (d.botTarget && !engine.terrain.hasLineOfSight(d.position, targetCenter(d.botTarget))) {
       d.botTarget = null;
     }
     // For fixed-wing kamikaze drones, re-scan periodically if currently on infantry so we immediately switch to enemy vehicles!
@@ -694,18 +696,22 @@ export class DroneManager {
           if (rawDist > 520) continue;
           const occMult = occTeam ? 0.68 : 1.05;
           const score = rawDist * (typeWeight[v.type] ?? 0.85) * occMult;
-          if (score < bestVehScore) {
+          if (score < bestVehScore && engine.terrain.hasLineOfSight(d.position, targetCenter(v))) {
             bestVehScore = score;
             best = v;
           }
         }
       }
       if (!best) {
-        let bestDist = isDelta ? 420 : 260;
+        let bestDist = isDelta ? 420 : d.patrol ? 65 : 260;
         for (const s of engine.soldiers) {
           if (!s.alive || s.team === d.team) continue;
           const dist = d.position.distanceTo(s.position);
-          if (dist < bestDist && (isDelta || engine.terrain.hasLineOfSight(d.position, targetCenter(s)))) {
+          if (d.patrol && dist > 15) {
+            const bearing = Math.atan2(s.position.x - d.position.x, s.position.z - d.position.z);
+            if (Math.cos(bearing - d.yaw) < .15) continue;
+          }
+          if (dist < bestDist && engine.terrain.hasLineOfSight(d.position, targetCenter(s))) {
             bestDist = dist;
             best = s;
           }
@@ -714,6 +720,20 @@ export class DroneManager {
       if (best) d.botTarget = best;
     }
 
+    if (!d.botTarget && d.patrol) {
+      const point = advancePatrol(d.patrol, d.position, engine.elapsed);
+      const dx = point.x - d.position.x, dz = point.z - d.position.z;
+      const sweep = Math.sin(engine.elapsed * 1.1 + d.operator.id) * .62;
+      const angle = Math.atan2(dx, dz) + sweep - d.yaw;
+      d.yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * Math.min(1, dt * 3);
+      const floor = engine.terrain.getHeight(d.position.x, d.position.z);
+      const ceiling = engine.terrain.getCeiling(d.position.x, d.position.z, floor, .5, .5);
+      const desiredY = Math.min(ceiling - 2, Math.max(point.y, floor) + 12);
+      d.inputLift = THREE.MathUtils.clamp((desiredY - d.position.y) * .32, -1, 1);
+      d.pitch = damp(d.pitch, .02, 3, dt);
+      d.inputForward = d.altitudeAGL < 4 ? .25 : .7;
+      return;
+    }
     if (!d.botTarget) {
       d.yaw += dt * 0.38;
       d.pitch = damp(d.pitch, d.altitudeAGL < 24 ? 0.22 : 0.02, 2.2, dt);
@@ -721,6 +741,19 @@ export class DroneManager {
       return;
     }
 
+    d.inputLift = 0;
+    if (d.patrol && !isVehicleTarget(d.botTarget) && !(d.reportAfter > engine.elapsed)) {
+      // Squadmates receive the last visible location; individual firing decisions still use their own LOS.
+      const report = { enemy: d.botTarget, generation: d.botTarget.spawnGeneration,
+        point: d.botTarget.position.clone(), until: engine.elapsed + 2.5, hitUntil: 0 };
+      const group = Math.floor(teamSlot(d.operator, engine) / 4);
+      for (const bot of engine.bots) {
+        if (bot.soldier.alive && bot.soldier.team === d.team && Math.floor(teamSlot(bot.soldier, engine) / 4) === group) {
+          bot.droneReport = report;
+        }
+      }
+      d.reportAfter = engine.elapsed + .6;
+    }
     const targetPos = targetCenter(d.botTarget).clone();
     const horizDist = Math.hypot(targetPos.x - d.position.x, targetPos.z - d.position.z);
     const groundY = engine.terrain.getHeight(d.position.x, d.position.z);

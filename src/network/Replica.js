@@ -14,7 +14,7 @@ import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch sightRange sightLimited machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining stalled drownTime cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend crawlBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -391,7 +391,7 @@ export class Replica {
           sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: s.manpadsRaised || (local && e.input.isMouseDown(2)),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
-          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
+          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, crawlBlend: s.crawlBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
       }

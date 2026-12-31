@@ -31,8 +31,11 @@ function boundedInteger(value, min, max, fallback) {
  * small matches stay infantry-focused (e.g. 5v5 tanks only, no helis) while
  * large battles scale up to full 2x armor, air, gunboat, and transport pools.
  */
-export function getFleetComposition(teamSize) {
+export function getFleetComposition(teamSize, modeId) {
   const n = boundedInteger(teamSize, 1, MAX_TEAM_SIZE, DEFAULT_MATCH_OPTIONS.teamSize);
+  if (modeId === 'hardcore') return {
+    jeep: 1, tank: Number(n >= 6), boat: Number(n >= 12), sam: Number(n >= 24), heli: Number(n >= 24),
+  };
   if (n <= 3) return { tank: 1, jeep: 1, boat: 0, sam: 0, heli: 0 };
   if (n <= 6) return { tank: 2, jeep: 0, boat: 0, sam: 0, heli: 0 };
   if (n <= 11) return { tank: 2, jeep: 1, boat: 1, sam: 1, heli: 1 };

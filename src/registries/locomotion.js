@@ -123,7 +123,8 @@ export function animateRealisticSoldier(rig, state, dt) {
   const len = Math.hypot(state.localForward || 0, state.localRight || 0);
   const forward = approach('forward', len > 0.03 ? (state.localForward || 0) / len : 0, 20);
   const right = approach('right', len > 0.03 ? (state.localRight || 0) / len : 0, 20);
-  const crouch = g.crouch = state.crouchBlend || 0;
+  const crawl = grounded ? state.crawlBlend || 0 : 0;
+  const crouch = g.crouch = (state.crouchBlend || 0) * (1 - crawl);
   const air = approach('airborne', !state.onGround && !state.inVehicle ? 1 : 0, 16);
   approach('seated', state.inVehicle ? 1 : 0, 22);
   if (grounded && g.falling) g.land = Math.min(0.13, -g.falling * 0.012);
@@ -179,5 +180,10 @@ export function animateRealisticSoldier(rig, state, dt) {
   rig.reloadMag.visible = reload > 0.15 && reload < 0.85;
   reachGrip(rig, -1, rig.rightArm, rig.rightElbow, reload);
   reachGrip(rig, 1, rig.leftArm, rig.leftElbow, reload);
+  // Lower the whole frame onto the forearms, with a small alternating shoulder pull.
+  rig.visual.rotation.x = 1.26 * crawl;
+  rig.visual.position.z -= crawl * .8;
+  rig.visual.position.y += crawl * (.095 + support * .015);
+  rig.head.rotation.x -= .74 * crawl;
   return stepped;
 }

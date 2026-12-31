@@ -35,7 +35,8 @@ export class VehicleFleet {
     this.dispose();
     this.teamSize = teamSize;
     this.playerCount = teamSize * 2;
-    this.composition = getFleetComposition(teamSize);
+    this.limited = this.engine.selectedModeId === 'hardcore';
+    this.composition = getFleetComposition(teamSize, this.engine.selectedModeId);
     this.capPerClass = Math.max(2, Math.max(...Object.values(this.composition)) * 2);
     this.tankCap = this.composition.tank * 2;
     this.classes = CLASSES
@@ -111,6 +112,10 @@ export class VehicleFleet {
   }
 
   update(dt) {
+    if (this.limited) {
+      this._updatePadMarkers(dt);
+      return;
+    }
     const { terrain, vehicles } = this.engine;
     for (const vehicle of vehicles) {
       if (vehicle.type !== 'helicopter' || !vehicle.alive) continue;
@@ -166,10 +171,11 @@ export class VehicleFleet {
    */
   getPadCooldowns() {
     const { terrain, vehicles } = this.engine;
-    if (!terrain || !this.classes.length) return [];
+    if (!terrain) return [];
     const entries = [];
 
     for (const group of this.classes) {
+      if (this.limited) break;
       const active = vehicles.filter((v) => v.alive && v.fleetClass === group.kind);
       const blueCount = active.filter((v) => v.team === 'blue').length;
       const redCount = active.length - blueCount;
