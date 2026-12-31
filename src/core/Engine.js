@@ -47,9 +47,14 @@ export class GameEngine extends MatchSimulation {
     this.renderer.info.autoReset = false;
     this.post = new PostPipeline(this.renderer);
     this.governor = new FrameGovernor(this.renderer.getContext());
-    // Without float render targets the scene draws straight to the canvas.
+    // Without float render targets — or on CPU software renderers like SwiftShader —
+    // draw straight to the canvas instead of running 4x MSAA HDR + SSAO + bloom passes.
     const { extensions } = this.renderer;
-    this._canPostProcess = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
+    const gl = this.renderer.getContext();
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpuName = String((debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+    const isSoftwareGpu = /swiftshader|llvmpipe|software|mesa offscreen|basic render/i.test(gpuName);
+    this._canPostProcess = !isSoftwareGpu && (extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float'));
 
     this.sound = new SoundFX();
     this._audioListener = new THREE.Object3D();

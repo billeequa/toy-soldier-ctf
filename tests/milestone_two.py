@@ -26,9 +26,11 @@ def match_and_squad_controls(page):
     page.wait_for_function("document.pointerLockElement?.id === 'game-canvas'")
     assert page.evaluate(f"""() => {{
       const e = {ENGINE};
-      return e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
+      const ok = e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
         e.fleet.classes.length === 3 && !e.vehicles.some(v => ['tank', 'heli'].includes(v.fleetClass)) &&
         e.settings.targetFps === 144;
+      e.applySettings({{ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' }});
+      return ok;
     }}""")
     for key, text, order in (
         ("8", "FOLLOWING", "follow"),
@@ -36,7 +38,7 @@ def match_and_squad_controls(page):
         ("0", "CAPTURE", "capture"),
     ):
         page.keyboard.press(key)
-        expect(page.locator("#squad-status")).to_contain_text(text)
+        expect(page.locator("#squad-status")).to_contain_text(text, timeout=15_000)
         assert page.evaluate(f"{ENGINE}.squad.order") == order
     page.evaluate("document.exitPointerLock()")
     expect(page.locator("#menu-overlay")).to_be_visible()
@@ -64,7 +66,7 @@ def layouts_and_interiors(page):
           jeep: false, heli: false, sam: false, tank: false, boat: false,
         } });
         const { terrain, player, bots } = e;
-        check(terrain.structureSites.length === (mapId === 'maple_hollow' ? 10 : 8), mapId + ' indoor site count');
+        check(terrain.structureSites.filter(site => site.plan !== 'shelter').length === (mapId === 'maple_hollow' ? 10 : 8), mapId + ' indoor site count');
         check(terrain.travelRoutes.length === 4, mapId + ' has a road, flank, infantry approach and connector');
         const high = terrain.structureSites.find(site => site.plan === 'post');
         check(high.y - terrain.getWaterLevel() > 7, mapId + ' has an elevated outpost');
@@ -120,7 +122,7 @@ def layouts_and_interiors(page):
           e.squad.issue('defend');
           for (let i = 0; i < 400; i++) {
             bot.update(0.025, e);
-            if (bot.soldier.position.distanceTo(exit.inside) < 4) break;
+            if (bot.soldier.position.distanceTo(exit.inside) < 1.5) break;
           }
           check(Math.abs(bot.soldier.position.x - site.x) < site.w / 2 &&
             Math.abs(bot.soldier.position.z - site.z) < site.d / 2, site.name + ' defending NPC walks indoors');

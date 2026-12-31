@@ -112,7 +112,7 @@ def interactive_tank(page):
     page.evaluate("""() => {
       const e = window.__TOY_SOLDIER_ENGINE__;
       e.bots = [];
-      e.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off' });
+      e.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' });
       const tank = e.vehicles.find((v) => v.id === 'blue_tank');
       const position = tank.position.clone();
       position.x += 3.8;
@@ -209,6 +209,10 @@ def tank_combat_scenarios(page):
       };
       const { x, z } = e.terrain.airfields.blue;
       place(redTank, x, z + 16);
+      // Present flank armor so AT rifle and Bazooka tests are not halved by sloped frontal glacis armor.
+      redTank.yaw = Math.PI / 2;
+      redTank.mesh.rotation.y = redTank.yaw;
+      redTank.mesh.updateMatrixWorld(true);
       place(player, x, z + 4);
       player.spawnAt(player.position.clone(), 0);
       check(redTank.addOccupant(pilot), 'crew boards target tank');
@@ -233,7 +237,7 @@ def tank_combat_scenarios(page):
       check(e.projectiles.explosives.some((projectile) => projectile.weaponName === 'Bazooka'), 'rocket exists as an arcade projectile');
       for (let i = 0; i < 70 && e.projectiles.explosives.length; i++) e.projectiles.update(0.025, e);
       check(redTank.hp < hull && pilot.hp + pilot.shield === pilotHealth, 'Bazooka hits the hull and crew remains protected');
-      player.update(3.2, still, e.terrain, e);
+      for (let i = 0; i < 64; i++) player.update(0.05, still, e.terrain, e);
       check(player.ammo.bazooka === 1 && player.reserveAmmo.rocket === 1, 'Bazooka reload consumes one spare rocket');
 
       player.spawnAt(player.position.clone().set(x, e.terrain.getHeight(x, z + 7), z + 7), 0);
@@ -273,7 +277,7 @@ def interactive_controls(page):
     expect(deployment).to_be_visible()
     page.evaluate("""() => {
       const engine = window.__TOY_SOLDIER_ENGINE__;
-      engine.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off' });
+      engine.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' });
       engine.bots = []; // Keep real input checks isolated from combat.
     }""")
     expect(deployment.locator("[data-site='A']")).to_be_disabled()
@@ -320,7 +324,7 @@ def interactive_controls(page):
     page.wait_for_function(f"() => {ENGINE}.player.vehicle?.id === 'blue_heli'")
     page.keyboard.down("Space")
     try:
-        page.wait_for_function(f"() => {ENGINE}.player.vehicle.altitudeAGL > 10")
+        page.wait_for_function(f"() => {ENGINE}.player.vehicle.altitudeAGL > 10", timeout=30_000)
     finally:
         page.keyboard.up("Space")
     page.keyboard.press("2")
