@@ -457,6 +457,7 @@ export class GunboatVehicle extends BaseVehicle {
         minDamageMult: 0.72,
         owner: gunner,
         weaponName: 'PBR Twin .50',
+        smallArms: true,
         color: 0xfef08a,
         engine,
       });
@@ -494,6 +495,7 @@ export class GunboatVehicle extends BaseVehicle {
         minDamageMult: 0.72,
         owner: gunner,
         weaponName: 'PBR Aft .50',
+        smallArms: true,
         color: 0xfef08a,
         engine,
       });

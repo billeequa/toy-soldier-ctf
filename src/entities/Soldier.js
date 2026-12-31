@@ -797,6 +797,7 @@ export class Soldier {
         damage: w.damage,
         vehicleDamage: w.vehicleDamage,
         antiArmor: w.antiArmor,
+        smallArms: true,
         blastRadius: w.blastRadius,
         fuse: rocket ? 4.5 : 3.0,
         acceleration: rocket ? 72 : 0,
@@ -866,6 +867,7 @@ export class Soldier {
       owner: this,
       weaponName: 'Frag Grenade',
       damage: 115,
+      smallArms: true,
       blastRadius: 8.2,
       gravity: 12.5,
       fuse: 2.85,
@@ -955,7 +957,7 @@ export class Soldier {
     velocity.addScaledVector(this.velocity, 0.65);
     engine.projectiles.spawnExplosive({
       origin, velocity, owner: this, weaponName: 'Anti-Tank Sticky Grenade', damage: 64,
-      vehicleDamage: 292, antiArmor: true, sticky: true, blastRadius: 5.0, fuse: 2.8,
+      vehicleDamage: 292, antiArmor: true, smallArms: true, sticky: true, blastRadius: 5.0, fuse: 2.8,
       shape: 'sticky', radius: 0.25, gravity: 23,
     });
     if (this.isPlayer) engine.sound.playGrenadeThrow();

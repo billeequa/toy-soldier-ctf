@@ -2510,3 +2510,101 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.ok(simNav.terrain.airfields.blue.spareDroneCount >= 5, 'Blue hangar has spare drones sitting on the floor at the back');
   assert.ok(simNav.terrain.airfields.red.spareDroneCount >= 5, 'Red hangar has spare drones sitting on the floor at the back');
 });
+
+test('directional tank armor reduces frontal small-arms and bazooka hits without affecting heavy ordnance', t => {
+  const sim = newMatch(t, { teamSize: 5, mapId: 'rolling_hills' });
+  const p = sim.player;
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team !== p.team);
+  sim.vehicles = [tank];
+  sim.soldiers = [p];
+  tank.position.set(0, sim.terrain.getHeight(0, 0) + 8, 0);
+  tank.yaw = 0; // Front faces +Z
+  tank._syncMesh();
+  tank.mesh.position.copy(tank.position);
+
+  const resetTank = () => { tank.alive = true; tank.hp = tank.maxHp; tank.armor = tank.maxArmor; };
+  const totalLost = () => (tank.maxHp - tank.hp) + (tank.maxArmor - tank.armor);
+  const center = tank.getCenter();
+
+  // 1. Anti-Tank Rifle (small arms): front glacis takes 0.42x vs side/rear
+  resetTank();
+  sim.projectiles.fireHitscan({
+    origin: new THREE.Vector3(center.x, center.y, center.z + 10),
+    direction: new THREE.Vector3(0, 0, -1),
+    maxRange: 80, damage: 52, vehicleDamage: 165, antiArmor: true, infantryShot: true,
+    owner: p, weaponName: 'Anti-Tank Rifle', engine: sim,
+  });
+  const atFront = totalLost();
+
+  resetTank();
+  sim.projectiles.fireHitscan({
+    origin: new THREE.Vector3(center.x + 10, center.y, center.z),
+    direction: new THREE.Vector3(-1, 0, 0),
+    maxRange: 80, damage: 52, vehicleDamage: 165, antiArmor: true, infantryShot: true,
+    owner: p, weaponName: 'Anti-Tank Rifle', engine: sim,
+  });
+  const atSide = totalLost();
+
+  resetTank();
+  sim.projectiles.fireHitscan({
+    origin: new THREE.Vector3(center.x, center.y, center.z - 10),
+    direction: new THREE.Vector3(0, 0, 1),
+    maxRange: 80, damage: 52, vehicleDamage: 165, antiArmor: true, infantryShot: true,
+    owner: p, weaponName: 'Anti-Tank Rifle', engine: sim,
+  });
+  const atRear = totalLost();
+
+  assert.ok(atFront > 0 && atSide > 0, 'AT Rifle hits must deal damage');
+  assert.ok(Math.abs(atFront / atSide - 0.42) < 0.02, `Expected frontal AT ratio ~0.42, got ${(atFront / atSide).toFixed(3)}`);
+  assert.ok(Math.abs(atSide - atRear) < 0.01, 'Side and rear small-arms hits take equal standard damage');
+
+  // 2. Bazooka (small-arms rocket): front glacis takes 0.42x vs rear
+  resetTank();
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(center.x, center.y, center.z + 8),
+    velocity: new THREE.Vector3(0, 0, -55),
+    owner: p, weaponName: 'Bazooka', damage: 112, vehicleDamage: 325,
+    antiArmor: true, smallArms: true, blastRadius: 6.8, fuse: 2,
+    explodeOnImpact: true, gravity: 0, shape: 'missile', radius: 0.24,
+  });
+  for (let i = 0; i < 10 && sim.projectiles.explosives.length; i++) sim.projectiles.update(DT, sim);
+  const bazookaFront = totalLost();
+
+  resetTank();
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(center.x, center.y, center.z - 8),
+    velocity: new THREE.Vector3(0, 0, 55),
+    owner: p, weaponName: 'Bazooka', damage: 112, vehicleDamage: 325,
+    antiArmor: true, smallArms: true, blastRadius: 6.8, fuse: 2,
+    explodeOnImpact: true, gravity: 0, shape: 'missile', radius: 0.24,
+  });
+  for (let i = 0; i < 10 && sim.projectiles.explosives.length; i++) sim.projectiles.update(DT, sim);
+  const bazookaRear = totalLost();
+
+  assert.ok(Math.abs(bazookaFront / bazookaRear - 0.42) < 0.02, `Expected frontal Bazooka ratio ~0.42, got ${(bazookaFront / bazookaRear).toFixed(3)}`);
+
+  // 3. Heavy ordnance (Tank 105mm Cannon): NOT reduced by frontal small-arms armor
+  resetTank();
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(center.x, center.y, center.z + 10),
+    velocity: new THREE.Vector3(0, 0, -400),
+    owner: p, weaponName: 'Tank Cannon', damage: 135, vehicleDamage: 350,
+    antiArmor: true, blastRadius: 10.5, fuse: 2,
+    explodeOnImpact: true, gravity: 0, shape: 'shell', radius: 0.17,
+  });
+  for (let i = 0; i < 10 && sim.projectiles.explosives.length; i++) sim.projectiles.update(DT, sim);
+  const shellFront = totalLost();
+
+  resetTank();
+  sim.projectiles.spawnExplosive({
+    origin: new THREE.Vector3(center.x, center.y, center.z - 10),
+    velocity: new THREE.Vector3(0, 0, 400),
+    owner: p, weaponName: 'Tank Cannon', damage: 135, vehicleDamage: 350,
+    antiArmor: true, blastRadius: 10.5, fuse: 2,
+    explodeOnImpact: true, gravity: 0, shape: 'shell', radius: 0.17,
+  });
+  for (let i = 0; i < 10 && sim.projectiles.explosives.length; i++) sim.projectiles.update(DT, sim);
+  const shellRear = totalLost();
+
+  assert.ok(Math.abs(shellFront - shellRear) < 0.1, `Tank cannon must deal full damage front & rear (front=${shellFront}, rear=${shellRear})`);
+});

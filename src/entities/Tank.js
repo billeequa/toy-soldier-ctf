@@ -445,12 +445,49 @@ export class TankVehicle extends BaseVehicle {
     return local;
   }
 
-  takeDamage(amount, attacker, weaponName, engine, isExplosive = false, antiArmor = false) {
+  /**
+   * Sloped heavy frontal glacis armor: small arms (including Bazooka, AT Rifle,
+   * infantry grenades, and light MGs) hitting within the front arc deal heavily
+   * reduced damage; flanking sides/rear or plunging roof shots deal full damage.
+   * Heavy ordnance (tank cannon, artillery, helicopter weapons, drones) ignores this.
+   */
+  getArmorDamageMultiplier(hitInfo) {
+    if (!hitInfo?.smallArms) return { mult: 1.0, hitFront: false };
+    let ux, uy, uz;
+    if (hitInfo.hitDir) {
+      ux = -hitInfo.hitDir.x;
+      uy = -hitInfo.hitDir.y;
+      uz = -hitInfo.hitDir.z;
+    } else if (hitInfo.hitPoint) {
+      const center = this.getCenter();
+      ux = hitInfo.hitPoint.x - center.x;
+      uy = hitInfo.hitPoint.y - center.y;
+      uz = hitInfo.hitPoint.z - center.z;
+    } else {
+      return { mult: 1.0, hitFront: false };
+    }
+    const len = Math.hypot(ux, uy, uz);
+    const horiz = Math.hypot(ux, uz);
+    if (len < 1e-4 || horiz < 1e-4) return { mult: 1.0, hitFront: false };
+    // Steep top-down shots onto the thin turret roof bypass the front glacis plate.
+    if (uy / len > 0.65) return { mult: 1.0, hitFront: false };
+    const frontDot = (ux * Math.sin(this.yaw) + uz * Math.cos(this.yaw)) / horiz;
+    if (frontDot >= 0.52) return { mult: 0.42, hitFront: true };
+    return { mult: 1.0, hitFront: false };
+  }
+
+  takeDamage(amount, attacker, weaponName, engine, isExplosive = false, antiArmor = false, hitInfo = null) {
+    const directional = this.getArmorDamageMultiplier(hitInfo);
     if (engine && this.alive && amount > 4) {
-      engine.sound.playWorldImpact('metal', this.getCenter(), antiArmor || isExplosive ? 0.82 : 0.56, 110);
+      const hitPos = hitInfo?.hitPoint || this.getCenter();
+      engine.sound.playWorldImpact('metal', hitPos, directional.hitFront ? 0.92 : (antiArmor || isExplosive ? 0.82 : 0.56), 115);
+      if (directional.hitFront && hitInfo?.hitPoint) {
+        engine.effects?.spawnImpact?.(hitInfo.hitPoint, 0xffd166, antiArmor || isExplosive ? 7 : 4);
+      }
     }
     // Anti-tank weapons scale +15% higher against tank hulls/armor!
-    super.takeDamage(amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.055), attacker, weaponName, engine, isExplosive || antiArmor);
+    const base = amount * (antiArmor ? 1.15 : isExplosive ? 0.45 : 0.055) * directional.mult;
+    super.takeDamage(base, attacker, weaponName, engine, isExplosive || antiArmor);
   }
 
   respawn(terrain) {

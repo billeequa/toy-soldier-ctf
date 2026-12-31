@@ -183,7 +183,7 @@ export class ProjectileManager {
   }
 
   _resolveShot({
-    origin, damage, vehicleDamage, tankDamage, antiArmor = false, falloffStart = 75,
+    origin, damage, vehicleDamage, tankDamage, antiArmor = false, smallArms = false, falloffStart = 75,
     falloffEnd = 200, minDamageMult = 0.6, falloffExponent = 1,
     headshotMultiplier = 1, owner, weaponName, color = 0xfff3a8,
     lightImpact = false, infantryShot = false, engine,
@@ -222,7 +222,11 @@ export class ProjectileManager {
       if (!(hitVehicle.type === 'tank' && owner?.team === tankTeam)) {
         const baseDamage = hitVehicle.type === 'tank' ? tankDamage ?? vehicleDamage : vehicleDamage;
         const damageToVehicle = baseDamage === undefined ? finalDamage : baseDamage * finalDamage / Math.max(1, damage);
-        hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor);
+        hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor, {
+          smallArms: Boolean(smallArms || infantryShot),
+          hitDir: dir,
+          hitPoint,
+        });
       }
       effects.spawnImpact(hitPoint, 0xf97316, impactCount);
     } else if (hitObstacle) {
@@ -280,6 +284,7 @@ export class ProjectileManager {
     damage = 80,
     vehicleDamage,
     antiArmor = false,
+    smallArms = false,
     sticky = false,
     blastRadius = 7.5,
     fuse = 1.8,
@@ -327,6 +332,7 @@ export class ProjectileManager {
       damage,
       vehicleDamage,
       antiArmor,
+      smallArms,
       sticky,
       attachment: null,
       directVehicle: null,
@@ -792,7 +798,12 @@ export class ProjectileManager {
         const lethal = e.shape === 'shell' && v.type === 'helicopter' &&
           (v === e.directVehicle || dist <= v.hitRadius + 2.4);
         const damage = lethal ? v.hp + v.armor + 100 : (e.vehicleDamage ?? e.damage * 1.25) * blastDamageFactor(falloff);
-        v.takeDamage(damage, e.owner, e.weaponName, engine, true, e.antiArmor);
+        const hitDir = !e.attachment && e.vel.lengthSq() > 1 ? e.vel.clone().normalize() : null;
+        v.takeDamage(damage, e.owner, e.weaponName, engine, true, e.antiArmor, {
+          smallArms: Boolean(e.smallArms),
+          hitDir,
+          hitPoint: e.pos,
+        });
       }
     }
 

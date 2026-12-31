@@ -1008,7 +1008,7 @@ export class JeepVehicle extends PickupVehicle {
     engine.projectiles.fireHitscan({
       origin, direction, maxRange: 300, damage: 30, vehicleDamage: 14, owner: operator,
       falloffStart: 55, falloffEnd: 238, minDamageMult: 0.61,
-      weaponName: 'Technical Machine Gun', preciseCover: true, color: 0xffdc9d, engine,
+      weaponName: 'Technical Machine Gun', smallArms: true, preciseCover: true, color: 0xffdc9d, engine,
     });
     engine.effects.spawnMuzzleFlash(origin, direction, true);
     if (operator.isPlayer) {
