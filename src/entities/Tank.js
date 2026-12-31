@@ -1,6 +1,8 @@
 import { resolveChassis } from './VehicleContacts.js';
 import * as THREE from '#three';
 import { BaseVehicle, damp, dampAngle } from './Vehicles.js';
+import { bevelBox } from '../world/Shapes.js';
+import { builder } from './VehicleParts.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -96,7 +98,7 @@ export class TankVehicle extends BaseVehicle {
       return part;
     };
     const box = (parent, material, w, h, l, x, y, z) =>
-      mesh(parent, new THREE.BoxGeometry(w, h, l), material, x, y, z);
+      mesh(parent, bevelBox(w, h, l), material, x, y, z);
     this.mesh.name = 'M60 Patton';
     const hull = this.mesh;
     const lens = new THREE.MeshStandardMaterial({ color: 0x496879, metalness: 0.34, roughness: 0.17 });
@@ -187,6 +189,37 @@ export class TankVehicle extends BaseVehicle {
       mesh(turret, new THREE.CylinderGeometry(r, r, h, 16), mat, -0.53, y, -0.46);
     }
     mesh(turret, new THREE.SphereGeometry(0.45, 16, 10), paint, -0.53, 1.44, -0.46).scale.y = 0.46;
+    // Working clutter: tow cable, tools, smoke launchers, stowage and spare track.
+    const canvas = new THREE.MeshStandardMaterial({ color: 0x6f6a4a, roughness: .93 }), wood = new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: .8 });
+    const deck = builder(hull), top = builder(turret);
+    for (const side of [-1, 1]) {
+      const cable = [[1.24, 1.92, 1.4], [1.33, 1.93, .4], [1.33, 1.93, -.9], [1.2, 1.93, -1.5]];
+      for (let i = 1; i < cable.length; i++) deck.rod(steel, .024, cable[i - 1].map((v, k) => k ? v : v * side), cable[i].map((v, k) => k ? v : v * side), 6);
+      deck.put(new THREE.TorusGeometry(.075, .022, 6, 14).rotateX(Math.PI / 2), steel, side * 1.22, 1.93, 1.5);
+      // Lamp guards, towing shackles and lifting eyes.
+      deck.rod(steel, .016, [side * 1.5, 1.72, 2.76], [side * 1.5, 1.86, 2.5], 6);
+      deck.rod(steel, .016, [side * 2.07, 1.72, 2.76], [side * 2.07, 1.86, 2.5], 6);
+      deck.rod(steel, .016, [side * 1.5, 1.72, 2.76], [side * 2.07, 1.72, 2.76], 6);
+      deck.put(new THREE.TorusGeometry(.085, .026, 6, 14), steel, side * 1.19, 1.02, 3.44, .3);
+      for (const z of [.95, -.95]) top.put(new THREE.TorusGeometry(.055, .017, 6, 12).rotateY(Math.PI / 2), steel, side * 1.0, .96, z * .8 - .15);
+      // Four-barrel smoke launchers on the turret cheeks.
+      for (let i = 0; i < 4; i++) top.put(new THREE.CylinderGeometry(.045, .045, .26, 10).rotateX(Math.PI / 2 - .4), steel, side * (1.24 + (i % 2) * .11), .42 + (i > 1 ? .12 : 0), .74, 0, side * .4);
+      top.box(fittings, .3, .06, .1, side * 1.27, .38, .62, 0, side * .4);
+      // Wheel-hub bolts.
+      for (const z of [-1.7, -1.02, -.34, .34, 1.02, 1.7]) for (let i = 0; i < 6; i++) {
+        deck.put(new THREE.CylinderGeometry(.018, .018, .03, 6).rotateZ(Math.PI / 2), steel, side * 2.17, .515 + Math.cos(i * 1.047) * .145, z + Math.sin(i * 1.047) * .145);
+      }
+    }
+    deck.rod(wood, .022, [2.0, 1.88, -2.3], [2.0, 1.88, -1.1], 8);
+    deck.box(steel, .2, .03, .26, 2.0, 1.88, -1.0);
+    deck.rod(wood, .022, [-2.0, 1.88, -2.2], [-2.0, 1.88, -1.2], 8);
+    deck.box(steel, .24, .05, .07, -2.0, 1.88, -1.2);
+    for (let i = 0; i < 4; i++) deck.box(tread, .5, .15, .07, 0, 1.13 + i * .165, 3.28 - i * .37 + .06, -.99);
+    for (const [x, z, l] of [[-.42, -1.86, .7], [.5, -1.9, .5]]) top.put(new THREE.CapsuleGeometry(.13, l, 4, 12).rotateZ(Math.PI / 2), canvas, x, .84, z);
+    for (const x of [-.62, -.22, .38, .64]) top.put(new THREE.TorusGeometry(.132, .013, 5, 16).rotateY(Math.PI / 2), steel, x, .84, x < 0 ? -1.86 : -1.9);
+    top.rod(steel, .02, [.3, 1.2, -.38], [.76, 1.2, -.38], 6);
+    top.cut(fittings, .3, [[-.12, 0], [.12, 0], [.08, .16], [-.12, .16]], .2, 1.08, .34);
+    top.drum(steel, .05, .12, .95, .78, -1.17);
     this.cupolaGun = new THREE.Group();
     this.cupolaGun.position.set(-0.53, 1.44, -0.46);
     this.cupolaGun.rotation.order = 'YXZ';
@@ -206,6 +239,8 @@ export class TankVehicle extends BaseVehicle {
     pivot.add(this.barrel);
     mesh(this.barrel, new THREE.CylinderGeometry(0.088, 0.145, 3.66, 16).rotateX(Math.PI / 2), paint, 0, 0, 2.49);
     tube(this.barrel, fittings, 0.17, 0.65, 0, 0, 2.4);
+    for (const z of [2.05, 2.75]) tube(this.barrel, steel, 0.178, 0.045, 0, 0, z);
+    for (const z of [1.15, 1.7, 3.3]) tube(this.barrel, steel, 0.137 - z * .009, 0.03, 0, 0, z);
     tube(this.barrel, steel, 0.103, 0.14, 0, 0, 4.27);
     tube(this.barrel, tread, 0.067, 0.018, 0, 0, 4.345);
     this.flagMount = new THREE.Group();

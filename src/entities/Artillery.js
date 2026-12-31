@@ -73,7 +73,7 @@ export class ArtilleryBatteries {
     station.operator = soldier;
     if (!bot) {
       sound.playVehicleToggle(true);
-      hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL', 3.4);
+      hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [R] RETARGET IT', 3.4);
     }
     return drone;
   }
@@ -119,22 +119,18 @@ export class ArtilleryBatteries {
       return false;
     }
     const { point, range } = solution;
-    const spread = 1.5 + range * .004, angle = Math.random() * Math.PI * 2, off = Math.sqrt(Math.random()) * spread;
-    const target = point.clone();
-    target.x += Math.cos(angle) * off;
-    target.z += Math.sin(angle) * off;
-    target.y = sim.terrain.getHeight(target.x, target.z);
+    const target = this.scatter(point, range);
     const shot = this.trajectory(station, target);
     station.yaw = shot.yaw;
     station.cooldown = ARTILLERY.reload;
     station.recoil = 1;
-    station.shots.push({ x: point.x, y: point.y, z: point.z, eta: shot.time });
     sim.projectiles.spawnExplosive({
       origin: shot.from, velocity: shot.velocity, owner, weaponName: 'Artillery', shape: 'howitzer', radius: .34,
       damage: ARTILLERY.damage, vehicleDamage: ARTILLERY.vehicleDamage, blastRadius: ARTILLERY.blast,
       fuse: shot.time + 3, explodeOnImpact: true, gravity: ARTILLERY.gravity,
     });
-    Object.assign(sim.projectiles.explosives.at(-1), { friendlyFire: true, flight: shot.time });
+    const shell = Object.assign(sim.projectiles.explosives.at(-1), { friendlyFire: true, flight: shot.time });
+    station.shots.push({ x: point.x, y: point.y, z: point.z, eta: shot.time, shell });
     sim.effects.spawnMuzzleFlash(shot.from, shot.velocity.clone().normalize());
     sim.effects.spawnSurfaceEffect(station.position, sim.terrain.getSurfaceAt(station.position), true);
     sim.sound.playWorldShot('tank_cannon', .8, station.position, 420);
@@ -143,6 +139,41 @@ export class ArtilleryBatteries {
       sim.sound.playShot('tank_cannon', .3);
       sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
     }
+    return true;
+  }
+
+  // Longer shots land less precisely.
+  scatter(point, range) {
+    const angle = Math.random() * Math.PI * 2, off = Math.sqrt(Math.random()) * (1.5 + range * .004);
+    const target = point.clone();
+    target.x += Math.cos(angle) * off;
+    target.z += Math.sin(angle) * off;
+    target.y = this.sim.terrain.getHeight(target.x, target.z);
+    return target;
+  }
+
+  /**
+   * Steers the newest shell in the air onto the ground under the crosshair.
+   * It climbs away again and takes a full flight to arrive, so the splash
+   * countdown starts over. The gun's reload is not affected.
+   */
+  retarget(drone) {
+    const { sim } = this, station = this.forTeam(drone.team);
+    if (!station || station.operator !== drone.operator) return false;
+    const mark = station.shots.findLast(s => sim.projectiles.explosives.includes(s.shell));
+    const solution = this.solution(drone, station), reachable = solution.state === 'ready' || solution.state === 'loading';
+    if (!mark || !reachable) {
+      if (!drone.isBotControlled) sim.hud.showBanner(mark ? ArtilleryBatteries.describe(solution, station) : 'NO SHELL IN THE AIR', 1.1);
+      return false;
+    }
+    const { shell } = mark, target = this.scatter(solution.point, solution.range), time = solution.flight;
+    shell.vel.set((target.x - shell.pos.x) / time, (target.y - shell.pos.y) / time + ARTILLERY.gravity * time / 2, (target.z - shell.pos.z) / time);
+    shell.fuse = time + 3;
+    shell.flight = time;
+    shell.whistled = false;
+    const { x, y, z } = solution.point;
+    Object.assign(mark, { x, y, z, eta: time });
+    if (!drone.isBotControlled) sim.hud.showBanner(`SHELL RETARGETED · SPLASH IN ${time.toFixed(0)}s`, 1.6);
     return true;
   }
 

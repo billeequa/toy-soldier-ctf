@@ -1,5 +1,8 @@
 import { blastDamageFactor } from './Blast.js';
 import * as THREE from '#three';
+import { bevelBox, sideCut } from '../world/Shapes.js';
+import { Bench } from '../registries/weaponModels.js';
+import { combine } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 
@@ -30,19 +33,69 @@ export class DroneManager {
     this.deltaCooldown = { blue: 0, red: 0 };
 
     // Shared multicopter geometries & materials (zero GPU leaks!)
-    this._armGeo = new THREE.BoxGeometry(0.92, 0.04, 0.07);
-    this._bodyGeo = new THREE.BoxGeometry(0.28, 0.14, 0.36);
-    this._warheadGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.38, 8).rotateX(Math.PI / 2);
-    this._rotorGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.02, 10);
-    this._cameraGeo = new THREE.SphereGeometry(.13, 14, 10);
-    this._lensMat = new THREE.MeshStandardMaterial({ color: 0x0d1318, roughness: .12, metalness: .5 });
-    this._ledGeo = new THREE.SphereGeometry(0.07, 6, 6);
+    this._airframes = new Map();
+    this._frameMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .35 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .004, 24)), blade = new THREE.Mesh(new THREE.BoxGeometry(.39, .008, .032));
+    blade.position.y = .006;
+    this._rotorGeo = combine([disc, blade], {}).geometry;
+    this._ledGeo = new THREE.SphereGeometry(.03, 10, 8);
 
-    this._frameMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.5, metalness: 0.45 });
-    this._warheadMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.65 });
-    this._rotorMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.55 });
+    this._rotorMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.32, depthWrite: false });
     this._blueLedMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     this._redLedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  }
+
+  // One baked mesh per type: carbon plates and arms, motors, battery, camera and payload.
+  _airframe(kind) {
+    if (this._airframes.has(kind)) return this._airframes.get(kind);
+    const hex = kind === 'hex_fpv', spotter = kind === 'spotter', count = hex ? 6 : 4, span = hex ? .59 : .46, w = hex ? 1.3 : 1;
+    const carbon = 0x22272c, alloy = 0x9aa4ab, wire = 0xb23a2c, b = new Bench();
+    for (const y of [-.03, .055]) b.box('matte', carbon, 0, y, 0, .2 * w, .014, .38 * w);
+    for (const x of [-1, 1]) for (const z of [-1, 0, 1]) b.put('matte', alloy, new THREE.CylinderGeometry(.011, .011, .08, 8), x * .085 * w, .012, z * .165 * w);
+    b.box('matte', 0x2f5a46, 0, .01, 0, .12 * w, .04, .13 * w);
+    for (let i = 0; i < count; i++) {
+      const a = (i + .5) * 2 * Math.PI / count, c = Math.cos(a), s = Math.sin(a), long = span - .05;
+      b.put('matte', carbon, bevelBox(long, .026, .05), c * (long / 2 + .05), -.012, s * (long / 2 + .05), 0, -a);
+      b.box('matte', wire, c * span * .55, .006, s * span * .55, .02, .012, .02);
+      b.put('matte', carbon, new THREE.CylinderGeometry(.048, .05, .02, 16), c * span, -.008, s * span);
+      b.put('matte', alloy, new THREE.CylinderGeometry(.036, .04, .045, 16), c * span, .02, s * span);
+      b.put('matte', wire, new THREE.CylinderGeometry(.01, .014, .022, 8), c * span, .062, s * span);
+      if (spotter) b.put('matte', carbon, new THREE.CylinderGeometry(.009, .009, .2, 6), c * .26, -.12, s * .26, s * .25, 0, -c * .25);
+    }
+    // Battery strapped on top, aerials at the back.
+    b.box('matte', spotter ? 0xa9b2ad : 0x39424a, 0, .092, -.03, .1 * w, .058, .22 * w);
+    for (const z of [-.09, .04]) b.box('matte', 0xd0a13a, 0, .094, z * w, .106 * w, .06, .022);
+    for (const x of [-1, 1]) {
+      b.put('matte', carbon, new THREE.CylinderGeometry(.006, .006, .2, 6), x * .07, .14, -.2 * w, -.5, 0, -x * .4);
+      b.put('matte', 0xc9d0d2, new THREE.CapsuleGeometry(.014, .03, 3, 8), x * .112, .228, -.248 * w, -.5, 0, -x * .4);
+    }
+    // Tilted pilot's camera between two side plates.
+    for (const x of [-1, 1]) b.put('matte', carbon, sideCut([[.12, -.02], [.24, -.02], [.22, .09], [.14, .06]], .01, .002), x * .044 * w);
+    b.box('matte', 0x30383f, 0, .03, .19 * w, .06, .058, .05, -.35);
+    b.put('matte', 0x0a0d10, new THREE.CylinderGeometry(.022, .026, .03, 14).rotateX(Math.PI / 2), 0, .043, .228 * w, -.35);
+    if (spotter) {
+      b.box('matte', 0x8d9893, 0, .06, 0, .17, .05, .3);
+      b.put('matte', carbon, new THREE.CylinderGeometry(.06, .07, .05, 18), 0, -.055, .1);
+      for (const x of [-1, 1]) b.box('matte', 0x59636a, x * .112, -.13, .1, .02, .14, .05);
+      b.put('matte', 0x59636a, new THREE.SphereGeometry(.1, 20, 14), 0, -.17, .1);
+      b.put('matte', 0x080b0e, new THREE.CylinderGeometry(.055, .06, .03, 20).rotateX(Math.PI / 2), 0, -.17, .195);
+      b.put('matte', 0x4b88a6, new THREE.SphereGeometry(.042, 14, 6, 0, Math.PI * 2, 0, 1).rotateX(Math.PI / 2), 0, -.17, .185);
+    } else {
+      // Shaped charge: finned body, copper-ringed cone and a contact probe.
+      const k = hex ? 1.55 : 1, y = hex ? -.18 : -.115, along = g => g.rotateX(Math.PI / 2);
+      b.put('matte', 0x4f5e34, along(new THREE.CylinderGeometry(.074 * k, .07 * k, .22 * k, 18)), 0, y, .03);
+      b.put('matte', 0x4f5e34, along(new THREE.CylinderGeometry(.018 * k, .074 * k, .15 * k, 18)), 0, y, .03 + .185 * k);
+      b.put('matte', 0xb98a45, along(new THREE.CylinderGeometry(.077 * k, .077 * k, .018, 18)), 0, y, .03 + .105 * k);
+      b.put('matte', 0xd8b23f, along(new THREE.CylinderGeometry(.0745 * k, .0735 * k, .02, 18)), 0, y, .03 - .03 * k);
+      b.put('matte', alloy, along(new THREE.CylinderGeometry(.007, .007, .09 * k, 8)), 0, y, .03 + .3 * k);
+      b.put('matte', 0x39422a, along(new THREE.CylinderGeometry(.07 * k, .035 * k, .1 * k, 18)), 0, y, .03 - .16 * k);
+      for (const r of [0, Math.PI / 2]) b.put('matte', 0x39422a, new THREE.BoxGeometry(.17 * k, .007, .08 * k), 0, y, .03 - .18 * k, 0, 0, r + .785);
+      for (const z of [-.05, .08]) b.box('matte', carbon, 0, y / 2 - .01, z, .07 * w, -y - .02, .02);
+    }
+    const geometry = combine(b.matte, this._frameMat).geometry;
+    for (const part of b.matte) part.geometry.dispose();
+    this._airframes.set(kind, geometry);
+    return geometry;
   }
 
   startBoost(drone) {
@@ -64,43 +117,24 @@ export class DroneManager {
     startPos.z += Math.cos(yaw) * 1.3;
 
     const group = new THREE.Group();
-    const body = new THREE.Mesh(this._bodyGeo, this._frameMat);
-    const warhead = new THREE.Mesh(this._warheadGeo, this._warheadMat);
-    warhead.position.set(0, -0.12, 0.04);
+    const body = new THREE.Mesh(this._airframe(kind), this._frameMat);
+    body.castShadow = true;
     const led = new THREE.Mesh(this._ledGeo, operator.team === 'blue' ? this._blueLedMat : this._redLedMat);
-    led.position.set(0, 0.12, 0);
+    led.position.set(0, .13, -.15);
 
     const rotors = [];
     const count = hex ? 6 : 4;
     const span = hex ? 0.59 : 0.46;
-    if (hex) {
-      body.scale.set(1.3, 1.25, 1.2);
-      warhead.scale.set(1.65, 1.65, 1.4);
-      warhead.position.y = -0.20;
-    }
-    if (spotter) {
-      // Reconnaissance airframe: a stabilised camera ball instead of a warhead.
-      warhead.geometry = this._cameraGeo;
-      warhead.material = this._lensMat;
-      warhead.position.set(0, -.15, .1);
-      body.scale.set(1.15, .85, 1.3);
-    }
     for (let i = 0; i < count; i++) {
       const angle = (i + 0.5) * 2 * Math.PI / count;
-      if (i < count / 2) {
-        const arm = new THREE.Mesh(this._armGeo, this._frameMat);
-        arm.rotation.y = -angle;
-        arm.scale.x = span / 0.46;
-        group.add(arm);
-      }
       const rx = span * Math.cos(angle), rz = span * Math.sin(angle);
       const r = new THREE.Mesh(this._rotorGeo, this._rotorMat);
-      r.position.set(rx, 0.05, rz);
+      r.position.set(rx, 0.062, rz);
       group.add(r);
       rotors.push(r);
     }
 
-    group.add(body, warhead, led);
+    group.add(body, led);
     group.position.copy(startPos);
     this.scene.add(group);
 
@@ -201,15 +235,15 @@ export class DroneManager {
     spine.position.set(0, 0.08, 0.08);
     const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 10).rotateX(Math.PI / 2), darkMat);
     nose.position.set(0, 0.08, 1.72);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 0.24), accentMat);
+    const stripe = new THREE.Mesh(bevelBox(1.7, 0.16, 0.24), accentMat);
     stripe.position.set(0, 0.04, -0.58);
     group.add(spine, nose, stripe);
 
     // Wingtip vertical endplate stabilizers (iconic Shahed delta-wing silhouette!)
     for (const sx of [-1.62, 1.62]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.62, 0.65), hullMat);
+      const fin = new THREE.Mesh(bevelBox(0.055, 0.62, 0.65), hullMat);
       fin.position.set(sx, 0.12, -1.02);
-      const finTrim = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.14, 0.56), accentMat);
+      const finTrim = new THREE.Mesh(bevelBox(0.065, 0.14, 0.56), accentMat);
       finTrim.position.set(sx, 0.34, -1.04);
       group.add(fin, finTrim);
     }
@@ -217,16 +251,16 @@ export class DroneManager {
     // Rear 2-Stroke Engine Housing + Tail-Top FPV Camera Pod + Spinning Pusher Propeller!
     const enginePod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.42, 10).rotateX(Math.PI / 2), darkMat);
     enginePod.position.set(0, 0.08, -1.36);
-    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.42), hullMat);
+    const tailFin = new THREE.Mesh(bevelBox(0.06, 0.44, 0.42), hullMat);
     tailFin.position.set(0, 0.34, -1.28);
-    const camPod = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.18), darkMat);
+    const camPod = new THREE.Mesh(bevelBox(0.14, 0.12, 0.18), darkMat);
     camPod.position.set(0, 0.56, -1.24);
     group.add(enginePod, tailFin, camPod);
 
     const propeller = new THREE.Group();
     propeller.position.set(0, 0.08, -1.62);
     const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 8).rotateX(-Math.PI / 2), darkMat);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.085, 0.03), darkMat);
+    const blade = new THREE.Mesh(bevelBox(0.95, 0.085, 0.03), darkMat);
     propeller.add(spinner, blade);
     group.add(propeller);
 

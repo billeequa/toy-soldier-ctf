@@ -1,5 +1,6 @@
 import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
+import { bevelBox } from '../world/Shapes.js';
 
 export const MINIGUN_AMMO = 1000;
 export const HELI_STORES = {
@@ -55,20 +56,20 @@ export class HelicopterStores {
       const m = new THREE.Group();
       m.name = side < 0 ? 'wingtip-aam-left' : 'wingtip-aam-right';
       m.position.set(side * (this.wingtipAamMeshes.length === 2 ? 1.68 : 2.18), 0.92, 0.44);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 1.4), rack);
+      const rail = new THREE.Mesh(bevelBox(0.14, 0.08, 1.4), rack);
       rail.position.set(-side * 0.1, 0.08, 0);
       const tube = new THREE.Mesh(cyl(0.075, 1.85), body);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), seeker);
       dome.position.z = 0.94;
       const band = new THREE.Mesh(cyl(0.08, 0.12), stripe);
       band.position.z = 0.62;
-      const finF1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.2), rack);
+      const finF1 = new THREE.Mesh(bevelBox(0.28, 0.025, 0.2), rack);
       finF1.position.z = 0.52;
-      const finF2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.28, 0.2), rack);
+      const finF2 = new THREE.Mesh(bevelBox(0.025, 0.28, 0.2), rack);
       finF2.position.z = 0.52;
-      const finR1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.028, 0.3), rack);
+      const finR1 = new THREE.Mesh(bevelBox(0.38, 0.028, 0.3), rack);
       finR1.position.z = -0.74;
-      const finR2 = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.38, 0.3), rack);
+      const finR2 = new THREE.Mesh(bevelBox(0.028, 0.38, 0.3), rack);
       finR2.position.z = -0.74;
       m.add(rail, tube, dome, band, finF1, finF2, finR1, finR2);
       this.helicopter.mesh.add(m);
@@ -489,7 +490,7 @@ export class HelicopterStores {
       new THREE.CylinderGeometry(front, back, length, 10).rotateX(Math.PI / 2);
 
     if (!this.isDrone) {
-      add(new THREE.BoxGeometry(1.42, 0.16, 0.40), rack, -side * 0.40, 0.36, 0);
+      add(bevelBox(1.42, 0.16, 0.40), rack, -side * 0.40, 0.36, 0);
     } else if (id === 'aam') {
       // Twin AIM-9X Sidewinder-style Air-to-Air Missiles with dark IR seeker nose domes & sharp fins!
       const seekerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
@@ -498,13 +499,13 @@ export class HelicopterStores {
         add(barrel(0.085, 0.085, 1.95), accent, x, 0, 0.05);
         add(new THREE.SphereGeometry(0.085, 8, 8), seekerMat, x, 0, 1.04);
         add(barrel(0.09, 0.09, 0.12), stripeMat, x, 0, 0.72);
-        add(new THREE.BoxGeometry(0.32, 0.025, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.025, 0.32, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.34), rack, x, 0, -0.78);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.34), rack, x, 0, -0.78);
+        add(bevelBox(0.32, 0.025, 0.22), rack, x, 0, 0.62);
+        add(bevelBox(0.025, 0.32, 0.22), rack, x, 0, 0.62);
+        add(bevelBox(0.42, 0.03, 0.34), rack, x, 0, -0.78);
+        add(bevelBox(0.03, 0.42, 0.34), rack, x, 0, -0.78);
       }
     } else {
-      add(new THREE.BoxGeometry(0.14, 0.32, 0.85), rack, 0, 0.2, 0);
+      add(bevelBox(0.14, 0.32, 0.85), rack, 0, 0.2, 0);
     }
 
     if (id === 'rockets' || id === 'strafe_rockets') {
@@ -521,10 +522,10 @@ export class HelicopterStores {
         add(barrel(0.11, 0.11, 2.05), accent, x, 0, 0.1);
         add(barrel(0, 0.11, 0.48), accent, x, 0, 1.35);
         add(barrel(0.115, 0.115, 0.14), bandMat, x, 0, 0.82);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.44), rack, x, 0, -0.1);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.44), rack, x, 0, -0.1);
-        add(new THREE.BoxGeometry(0.34, 0.03, 0.26), rack, x, 0, -0.82);
-        add(new THREE.BoxGeometry(0.03, 0.34, 0.26), rack, x, 0, -0.82);
+        add(bevelBox(0.42, 0.03, 0.44), rack, x, 0, -0.1);
+        add(bevelBox(0.03, 0.42, 0.44), rack, x, 0, -0.1);
+        add(bevelBox(0.34, 0.03, 0.26), rack, x, 0, -0.82);
+        add(bevelBox(0.03, 0.34, 0.26), rack, x, 0, -0.82);
       }
     } else if (id === 'aam') {
       // Twin AIM-9X Sidewinder-style Air-to-Air Missiles with dark IR seeker nose domes & sharp fins!
@@ -534,18 +535,18 @@ export class HelicopterStores {
         add(barrel(0.085, 0.085, 1.95), accent, x, 0, 0.05);
         add(new THREE.SphereGeometry(0.085, 8, 8), seekerMat, x, 0, 1.04);
         add(barrel(0.09, 0.09, 0.12), stripeMat, x, 0, 0.72);
-        add(new THREE.BoxGeometry(0.32, 0.025, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.025, 0.32, 0.22), rack, x, 0, 0.62);
-        add(new THREE.BoxGeometry(0.42, 0.03, 0.34), rack, x, 0, -0.78);
-        add(new THREE.BoxGeometry(0.03, 0.42, 0.34), rack, x, 0, -0.78);
+        add(bevelBox(0.32, 0.025, 0.22), rack, x, 0, 0.62);
+        add(bevelBox(0.025, 0.32, 0.22), rack, x, 0, 0.62);
+        add(bevelBox(0.42, 0.03, 0.34), rack, x, 0, -0.78);
+        add(bevelBox(0.03, 0.42, 0.34), rack, x, 0, -0.78);
       }
     } else {
       const missile = id === 'missiles';
       for (const x of [-0.24, 0.24]) {
         add(barrel(missile ? 0.13 : 0.22, 0.16, missile ? 1.75 : 1.14), accent, x, 0, 0);
         add(barrel(0, missile ? 0.13 : 0.22, 0.42), accent, x, 0, missile ? 1.07 : 0.78);
-        add(new THREE.BoxGeometry(0.38, 0.035, 0.34), accent, x, 0, -0.58);
-        add(new THREE.BoxGeometry(0.035, 0.42, 0.34), accent, x, 0, -0.58);
+        add(bevelBox(0.38, 0.035, 0.34), accent, x, 0, -0.58);
+        add(bevelBox(0.035, 0.42, 0.34), accent, x, 0, -0.58);
       }
     }
     batchRigidParts(mount);

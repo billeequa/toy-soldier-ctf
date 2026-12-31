@@ -42,14 +42,15 @@ function uniform(team) {
   part(accent, 0, 0.34, -0.32, 0.18, 0.09, 0.02);
   part(kit, 0, 0.31, 0.155, 0.41, 0.37, 0.125);
   for (const side of [-1, 1]) {
-    part(primary, side * 0.255, 0.39, 0.06, 0.18, 0.31, 0.24);
-    part(accent, side * 0.265, 0.33, 0.05, 0.18, 0.052, 0.2);
+    part(primary, side * 0.255, 0.4, 0.05, 0.19, 0.31, 0.21, 0, true);
+    part(accent, side * 0.262, 0.33, 0.05, 0.165, 0.035, 0.18);
     part(kit, side * 0.185, 0.29, 0.22, 0.14, 0.15, 0.4);
   }
   const torso = combine(pieces.splice(0), material);
   part(black, 0, 0, 0.02, 0.29, 0.32, 0.29, 0, true);
   part(kit, 0, 0.105, 0, 0.39, 0.27, 0.405, 0, true);
-  part(0xf29a27, 0, 0, 0.15, 0.23, 0.055, 0.05);
+  part(0x3d5561, 0, 0.012, 0.135, 0.245, 0.075, 0.06);
+  part(black, 0, 0.075, 0.03, 0.36, 0.03, 0.37);
   const head = combine(pieces.splice(0), material);
   part(black, 0, 0.04, 0.15, 0.1, 0.14, 0.73);
   part(black, 0, 0.06, 0.76, 0.062, 0.066, 0.53);

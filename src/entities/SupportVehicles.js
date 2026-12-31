@@ -1,6 +1,7 @@
 import * as THREE from '#three';
 import { BaseVehicle, PickupVehicle, damp, dampAngle } from './Vehicles.js';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
+import { builder, heavyGun, loftHull } from './VehicleParts.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const SAM_LOCK_RANGE = 200;
@@ -35,30 +36,43 @@ export class AATruckVehicle extends PickupVehicle {
     const dark = new THREE.MeshStandardMaterial({ color: 0x282e33, roughness: 0.58, metalness: .60 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x878f91, roughness: 0.31, metalness: .66 });
     const cap = new THREE.MeshStandardMaterial({ color: 0xb86d3f, roughness: 0.48 });
-    const add = (group, geometry, material, x, y, z) => {
-      const part = new THREE.Mesh(geometry, material);
-      part.position.set(x, y, z);
-      part.castShadow = true;
-      group.add(part);
-      return part;
-    };
-
-    add(this.turretYawGroup, new THREE.CylinderGeometry(.52, .58, .17, 16), steel, 0, .1, 0);
-    add(this.turretYawGroup, new THREE.BoxGeometry(.82, .85, .85), dark, 0, .51, 0);
-    add(this.turretPitchGroup, new THREE.BoxGeometry(1.16, .14, 1.28), dark, 0, -.26, -.10);
-    const tube = new THREE.CylinderGeometry(.17, .17, 1.76, 14).rotateX(Math.PI / 2);
-    const rim = new THREE.TorusGeometry(.145, .027, 8, 14);
-    const closure = new THREE.CircleGeometry(.14, 14);
-    for (let i = 0; i < 4; i++) {
-      const x = (i - 1.5) * .38;
-      add(this.turretPitchGroup, tube, olive, x, 0, 0);
-      add(this.turretPitchGroup, rim, steel, x, 0, .88);
-      add(this.turretPitchGroup, rim, dark, x, 0, -.88);
-      add(this.turretPitchGroup, closure, cap, x, 0, .887);
+    const base = builder(this.turretYawGroup), arm = builder(this.turretPitchGroup);
+    // Slewing ring, pedestal with an electronics box, and two trunnion arms.
+    base.drum(steel, .58, .1, 0, .06, 0, .56, 24);
+    base.drum(dark, .5, .12, 0, .16, 0, .44, 24);
+    for (let i = 0; i < 12; i++) base.drum(dark, .022, .03, Math.cos(i * Math.PI / 6) * .53, .12, Math.sin(i * Math.PI / 6) * .53, .022, 6);
+    base.cut(olive, .56, [[-.4, .2], [.36, .2], [.26, .74], [-.3, .74]]);
+    for (const s of [-1, 1]) {
+      base.cut(dark, .09, [[-.32, .2], [.32, .2], [.14, 1.14], [-.14, 1.14]], s * .35);
+      base.put(new THREE.CylinderGeometry(.11, .11, .07, 16).rotateZ(Math.PI / 2), steel, s * .42, 1.04, 0);
+      base.rod(steel, .032, [s * .2, .36, .4], [s * .2, .84, .44]);
     }
-    const antenna = add(this.turretYawGroup, new THREE.BoxGeometry(.52, .37, .11), steel, .59, .76, -.42);
-    antenna.rotation.x = -.30;
-    add(this.turretYawGroup, new THREE.BoxGeometry(.11, .52, .12), dark, .59, .48, -.42);
+    // Two sealed twin-tube canisters, ribbed, with hinged caps.
+    arm.box(dark, 1.36, .1, 1.1, 0, -.25, -.08);
+    arm.box(dark, .14, .4, 1.0, 0, 0, -.08);
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * .37 + Math.sign(i - 1.5) * .05;
+      arm.tube(olive, .155, 1.76, x, 0, 0, .155, 20);
+      for (const z of [-.78, -.36, .06, .48, .8]) arm.box(olive, .345, .345, .05, x, 0, z);
+      arm.tube(cap, .135, .03, x, 0, .89, .12, 20);
+      arm.tube(steel, .035, .02, x, 0, .91, .03, 10);
+      arm.tube(dark, .14, .05, x, 0, -.9, .14, 20);
+      arm.box(steel, .1, .03, .09, x, .18, .8);
+      arm.box(cap, .24, .012, .06, x, .176, .27);
+    }
+    // Tracking radar dish on the left, optical sight on the right.
+    base.rod(dark, .045, [.68, .3, -.36], [.68, .98, -.36]);
+    base.rod(dark, .04, [.3, .34, -.3], [.68, .34, -.36]);
+    const dish = base.put(new THREE.SphereGeometry(.34, 20, 6, 0, Math.PI * 2, 0, .85), steel, .68, 1.32, -.44);
+    dish.rotation.x = -Math.PI / 2 - .2;
+    dish.scale.y = -.8;
+    base.put(new THREE.TorusGeometry(.256, .016, 6, 24), dark, .68, 1.06, -.26, -.2);
+    base.box(dark, .13, .13, .2, .68, 1.08, -.5);
+    base.rod(steel, .01, [.68, 1.1, -.4], [.68, 1.06, -.16]);
+    base.box(steel, .06, .06, .06, .68, 1.06, -.14);
+    base.box(dark, .17, .2, .32, -.66, 1.06, -.1);
+    base.rod(dark, .035, [-.38, .8, -.1], [-.66, .98, -.1]);
+    base.tube(cap, .06, .02, -.66, 1.07, .07);
   }
 
   getTurretEyePos(out = new THREE.Vector3()) {
@@ -286,93 +300,103 @@ export class GunboatVehicle extends BaseVehicle {
     );
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.65, metalness: 0.4 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8594a3, roughness: 0.35, metalness: 0.72 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.35 });
-
-    // Main PBR fiberglass hull + pointed bow
-    const mainHull = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.95, 6.2), hullMat);
-    mainHull.position.set(0, 0.52, -0.2);
-    mainHull.castShadow = true;
-    mainHull.receiveShadow = true;
-    this.mesh.add(mainHull);
-
-    const bowWedge = new THREE.Mesh(new THREE.ConeGeometry(2.02, 2.75, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2), hullMat);
-    bowWedge.scale.set(1.0, 0.48, 1.0);
-    bowWedge.position.set(0, 0.62, 4.1);
-    bowWedge.castShadow = true;
-    this.mesh.add(bowWedge);
-
-    // Side gunwales & deck
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.12, 5.9), deckMat);
-    deck.position.set(0, 1.02, -0.15);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.16, 5.8), accentMat);
-    stripe.position.set(0, 0.78, -0.2);
-    this.mesh.add(deck, stripe);
+    const oliveMat = new THREE.MeshStandardMaterial({ color: 0x59613f, roughness: 0.72 });
+    const canvasMat = new THREE.MeshStandardMaterial({ color: 0x6d6b4c, roughness: 0.92 });
     const safety = new THREE.MeshStandardMaterial({ color: 0xec672b, roughness: 0.68 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.92 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.3, roughness: .08 });
+    const { put, box, tube, drum, cut, rod } = builder(this.mesh);
+
+    // V-bottomed hull with a flared, rising bow.
+    const stations = [[-3.35, 1.4, 1.22, 1.24, .34, .1], [-1.6, 1.46, 1.22, 1.3, .33, .06], [.3, 1.47, 1.23, 1.3, .34, .04], [1.7, 1.42, 1.27, 1.16, .39, .05],
+      [2.8, 1.24, 1.34, .88, .5, .1], [3.7, .94, 1.42, .55, .65, .22], [4.45, .56, 1.5, .27, .84, .46], [5.0, .24, 1.56, .1, 1.05, .78], [5.3, .02, 1.6, .02, 1.24, 1.14]];
+    const boat = loftHull(stations);
+    for (const geometry of [...boat.hull, ...boat.bulwark]) put(geometry, hullMat);
+    put(boat.deck, deckMat);
+    for (const geometry of boat.stripe) put(geometry, accentMat);
+    box(hullMat, 2.7, .22, .1, 0, 1.13, -3.32);
+    // Rubbing strake, bow rails, cleats, tyres hung as fenders.
     for (const side of [-1, 1]) {
-      const buoy = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.078, 7, 20), safety);
-      buoy.rotation.y = Math.PI / 2;
-      buoy.position.set(side * 1.49, 0.76, -1.6);
-      this.mesh.add(buoy);
-      for (const z of [2.36, -2.76]) {
-        const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.32), steelMat);
-        cleat.position.set(side * 1.18, 1.12, z);
-        this.mesh.add(cleat);
+      for (let i = 1; i < stations.length; i++) {
+        const [z0, w0, y0] = stations[i - 1], [z1, w1, y1] = stations[i];
+        rod(rubber, .042, [side * w0, y0 - .02, z0], [side * w1, y1 - .02, z1], 7);
+        if (i > 4 && i < 8) {
+          rod(steelMat, .018, [side * (w0 - .07), y0 + .36, z0], [side * (w1 - .07), y1 + .36, z1], 6);
+          rod(steelMat, .018, [side * (w0 - .07), y0, z0], [side * (w0 - .07), y0 + .36, z0], 6);
+        }
       }
+      for (const z of [-2.4, -.9]) put(new THREE.TorusGeometry(.2, .075, 8, 18).rotateY(Math.PI / 2), rubber, side * 1.52, .84, z);
+      for (const z of [2.2, -2.95]) { box(steelMat, .07, .05, .26, side * 1.28, 1.31, z); box(steelMat, .06, .08, .08, side * 1.28, 1.27, z); }
+      // Ceramic armour panels around the coxswain.
+      cut(hullMat, .06, [[-.55, 1.06], [1.05, 1.06], [1.3, 1.72], [1.02, 1.98], [-.55, 1.98]], side * 1.13);
+      box(darkMat, .03, .05, 1.4, side * 1.165, 1.52, .22);
+      for (const z of [-.5, 1.0]) rod(darkMat, .036, [side * 1.08, 1.9, z], [side * 1.02, 3.06, z * .9], 8);
+      // Exhausts, jet nozzles and ready ammunition aft.
+      tube(darkMat, .22, .5, side * .62, .5, -3.52, .26, 18);
+      tube(steelMat, .17, .06, side * .62, .5, -3.76, .19, 18);
+      tube(rubber, .07, .16, side * 1.1, .74, -3.4, .07, 12);
+      box(oliveMat, .3, .24, .5, side * 1.12, 1.18, -1.2);
+      box(oliveMat, .3, .2, .42, side * 1.12, 1.16, -2.75);
+      box(accentMat, .31, .035, .1, side * 1.12, 1.25, -1.2);
+      box(darkMat, .13, .1, .16, side * .92, 3.18, .85);
     }
+    put(new THREE.TorusGeometry(.24, .062, 8, 24).rotateY(Math.PI / 2), safety, 1.2, 1.5, -.05);
+    // Engine covers with louvres, and a hatch and anchor on the foredeck.
+    cut(deckMat, 1.5, [[-3.1, 1.05], [-3.1, 1.34], [-2.75, 1.42], [-2.72, 1.05]]);
+    for (let i = 0; i < 5; i++) box(darkMat, .2, .03, .2, (i - 2) * .27, 1.405, -2.93, -.2);
+    box(darkMat, .56, .06, .5, 0, 1.24, 3.55, -.07);
+    rod(steelMat, .025, [-.18, 1.36, 4.3], [.18, 1.36, 4.3]); rod(steelMat, .025, [0, 1.36, 4.1], [0, 1.38, 4.66]);
+    drum(darkMat, .08, .14, 0, 1.42, 4.0);
+    put(new THREE.TorusGeometry(.15, .035, 6, 18).rotateX(Math.PI / 2), canvasMat, .34, 1.3, 3.72);
 
-    // Open Vietnam PBR Helm Console + Armored Shield + Radar Arch!
-    const helmConsole = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.05, 1.15), hullMat);
-    helmConsole.position.set(0, 1.5, 0.65);
-    const helmWS = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.55, 0.08), glassMat);
-    helmWS.position.set(0, 2.2, 1.15);
-    helmWS.rotation.x = -0.28;
-    const archTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.16), darkMat);
-    archTop.position.set(0, 3.05, -0.1);
-    const radarBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.18), steelMat);
-    radarBar.position.set(0, 3.25, -0.1);
-    for (const sx of [-1.12, 1.12]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.05, 8), darkMat);
-      post.position.set(sx, 2.04, -0.1);
-      this.mesh.add(post);
-    }
-    this.mesh.add(helmConsole, helmWS, archTop, radarBar);
+    // Helm: sloped console, instrument hood, wheel, throttles and seat back.
+    cut(hullMat, 1.7, [[.42, 1.05], [1.24, 1.05], [1.24, 1.9], [.86, 2.0], [.42, 1.78]], 0, 0, 0, .03);
+    box(darkMat, 1.4, .03, .4, 0, 1.92, .66, .46);
+    for (const x of [-.42, -.2, .38]) drum(steelMat, .07, .02, x, 1.955, .68).rotation.x = .46;
+    box(accentMat, .2, .02, .14, .1, 1.96, .72, .46);
+    put(new THREE.TorusGeometry(.17, .017, 6, 22), darkMat, 0, 1.82, .34, -.35);
+    for (const a of [0, 2.1, 4.2]) rod(steelMat, .01, [0, 1.82, .34], [Math.sin(a) * .17, 1.82 + Math.cos(a) * .16, .34 - Math.cos(a) * .06], 5);
+    for (const x of [.52, .6]) { rod(steelMat, .012, [x, 1.86, .46], [x, 2.04, .4], 5); put(new THREE.SphereGeometry(.028, 8, 6), safety, x, 2.05, .4); }
+    const screen = box(glassMat, 1.8, .52, .03, 0, 2.2, 1.12, -.3);
+    screen.castShadow = false;
+    for (const x of [-.9, 0, .9]) box(darkMat, .035, .54, .05, x, 2.2, 1.12, -.3);
+    box(darkMat, 1.86, .035, .05, 0, 2.45, 1.04, -.3);
+    // Canvas top with radar, whip aerials, searchlight and ensign.
+    cut(canvasMat, 2.24, [[-.66, 3.03], [1.02, 3.03], [1.02, 3.08], [.8, 3.13], [-.5, 3.13], [-.66, 3.08]]);
+    for (const z of [-.45, .15, .8]) box(darkMat, 2.27, .035, .04, 0, 3.12, z);
+    drum(steelMat, .1, .16, 0, 3.2, -.1);
+    put(new THREE.CylinderGeometry(.4, .42, .2, 24), new THREE.MeshStandardMaterial({ color: 0xdfe5e6, roughness: .5 }), 0, 3.36, -.1);
+    put(new THREE.SphereGeometry(.4, 24, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xdfe5e6, roughness: .5 }), 0, 3.46, -.1).scale.y = .3;
+    for (const x of [-.98, .98]) rod(darkMat, .011, [x, 3.1, -.55], [x * 1.05, 4.7, -.95], 5);
+    tube(darkMat, .11, .14, -.55, 3.25, .8, .13, 16);
+    tube(new THREE.MeshBasicMaterial({ color: 0xfff3cf }), .1, .012, -.55, 3.25, .876, .1, 16);
 
-    // Bow Armored Twin .50-Cal Gun Tub (controlled by Helmsman!)
-    const bowTub = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.82, 0.68, 12), darkMat);
-    bowTub.position.set(0, 1.32, 2.55);
-    this.mesh.add(bowTub);
-
+    // Armoured bow tub and its twin fifties.
+    drum(hullMat, .74, .5, 0, 1.38, 2.55, .8, 24);
+    put(new THREE.TorusGeometry(.77, .045, 8, 28).rotateX(Math.PI / 2), darkMat, 0, 1.64, 2.55);
+    const guns = { steel: steelMat, dark: darkMat, olive: oliveMat };
     this.bowTurret.position.set(0, 1.68, 2.55);
-    const bowShield = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.58, 0.09), hullMat);
-    bowShield.position.set(0, 0.14, 0.34);
-    for (const bx of [-0.14, 0.14]) {
-      const brl = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 1.55, 8).rotateX(Math.PI / 2), steelMat);
-      brl.position.set(bx, 0.16, 0.85);
-      this.bowTurret.add(brl);
+    const bow = builder(this.bowTurret);
+    bow.drum(darkMat, .16, .3, 0, -.08, 0);
+    bow.box(darkMat, .42, .06, .4, 0, .04, 0);
+    for (const s of [-1, 1]) {
+      heavyGun(this.bowTurret, guns, s * .14, .16, 1.62, s);
+      bow.box(hullMat, .34, .56, .045, s * .5, .16, .36, 0, s * .45);
     }
-    this.bowTurret.add(bowShield);
+    bow.box(hullMat, .66, .2, .045, 0, -.04, .43);
+    bow.box(hullMat, .66, .13, .045, 0, .38, .43);
     this.mesh.add(this.bowTurret);
 
-    // Aft 360° Pedestal Heavy Machine Gun (for dedicated Gunner Seat 1!)
-    const aftPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.95, 8), darkMat);
-    aftPedestal.position.set(0, 1.48, -1.95);
-    this.mesh.add(aftPedestal);
-
+    // Pedestal fifty aft.
+    drum(darkMat, .3, .06, 0, 1.09, -1.95, .3, 20);
+    drum(steelMat, .16, .8, 0, 1.5, -1.95, .09);
+    for (let i = 0; i < 3; i++) rod(darkMat, .025, [Math.sin(i * 2.1) * .28, 1.1, -1.95 + Math.cos(i * 2.1) * .28], [0, 1.6, -1.95], 6);
     this.aftTurret.position.set(0, 1.98, -1.95);
-    const aftBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.72), darkMat);
-    const aftBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.046, 1.65, 8).rotateX(Math.PI / 2), steelMat);
-    aftBarrel.position.set(0, 0.04, 0.92);
-    const aftShield = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.08), accentMat);
-    aftShield.position.set(0, 0.08, 0.35);
-    this.aftTurret.add(aftBody, aftBarrel, aftShield);
+    const aft = builder(this.aftTurret);
+    aft.box(darkMat, .2, .12, .26, 0, -.1, 0);
+    heavyGun(this.aftTurret, guns, 0, .04, 1.74);
+    for (const s of [-1, 1]) aft.box(accentMat, .36, .6, .04, s * .27, .1, .33, 0, s * .32);
     this.mesh.add(this.aftTurret);
-
-    // Dual Aft Water-Jet Nozzles
-    for (const sx of [-0.65, 0.65]) {
-      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.65, 10).rotateX(Math.PI / 2), darkMat);
-      jet.position.set(sx, 0.56, -3.45);
-      this.mesh.add(jet);
-    }
   }
 
   isNearAftGun(worldPos) {

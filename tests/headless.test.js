@@ -2128,6 +2128,50 @@ test('artillery lobs shells onto the spotted point and respects its range', () =
   } finally { sim.dispose(); }
 });
 
+test('retargeting a shell moves its splash and restarts the countdown', () => {
+  const sim = new MatchSimulation();
+  try {
+    sim.startMatch({ mapId: 'rolling_hills', modeId: 'team_deathmatch', teamSize: 1 });
+    sim.bots.length = 0;
+    const p = sim.player, station = sim.artillery.forTeam('blue');
+    p.position.copy(station.position).add(new THREE.Vector3(3, 0, -3));
+    const drone = sim.artillery.operate(p);
+    const over = (x, range) => {
+      const z = station.position.z + range;
+      drone.position.set(x, sim.terrain.getHeight(x, z) + 80, z);
+      drone.overhead = true;
+      drone.gimbal = -Math.PI / 2;
+    };
+    over(-20, 420);
+    assert.equal(sim.artillery.retarget(drone), false, 'nothing in the air yet');
+    assert.equal(sim.artillery.fire(drone), true);
+    const shell = sim.projectiles.explosives.at(-1), mark = station.shots[0];
+    const run = seconds => { for (let t = 0; t < seconds && sim.projectiles.explosives.includes(shell); t += 1 / 30) sim.step(1 / 30); };
+    run(4);
+    const left = mark.eta, reload = station.cooldown;
+    over(-20, 200);
+    assert.equal(sim.artillery.retarget(drone), false, 'the minimum range still applies');
+    assert.equal(mark.eta, left);
+    over(30, 460);
+    const { point, flight } = sim.artillery.solution(drone);
+    assert.equal(sim.artillery.retarget(drone), true, 'works while the gun reloads');
+    assert.equal(station.shots.length, 1);
+    assert.equal(mark.eta, flight);
+    assert.ok(flight > left + 3, 'the countdown starts over');
+    assert.equal(station.cooldown, reload, 'the reload carries on');
+    const last = new THREE.Vector3();
+    let time = 0;
+    while (sim.projectiles.explosives.includes(shell) && time < 30) {
+      over(30, 460);
+      last.copy(shell.pos);
+      sim.step(1 / 30);
+      time += 1 / 30;
+    }
+    assert.ok(Math.abs(time - flight) < .6, `flight ${time} against ${flight}`);
+    assert.ok(Math.hypot(last.x - point.x, last.z - point.z) < 7, 'lands on the new mark');
+  } finally { sim.dispose(); }
+});
+
 test('the salt mine has no artillery', () => {
   const sim = new MatchSimulation();
   try {

@@ -3,6 +3,8 @@ import { batchRigidParts } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
+import { bevelBox } from '../world/Shapes.js';
+import { builder, heavyGun } from './VehicleParts.js';
 import { HelicopterStores, HELI_STORES, MINIGUN_AMMO } from './HelicopterStores.js';
 
 const barGeometry = new THREE.PlaneGeometry();
@@ -408,7 +410,7 @@ export class PickupVehicle extends BaseVehicle {
     const tailLights = new THREE.MeshBasicMaterial({ color: 0xbf3826 });
     const marker = new THREE.MeshBasicMaterial({ color: 0xc88030 });
     const box = (w, h, d, x, y, z, material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      const mesh = new THREE.Mesh(bevelBox(w, h, d), material);
       mesh.position.set(x, y, z);
       mesh.castShadow = material === paint || material === trim;
       mesh.receiveShadow = true;
@@ -452,9 +454,46 @@ export class PickupVehicle extends BaseVehicle {
     for (let n = 0; n < 4; n++) box(.99, .026, .052, 0, .98 + n * .074, 2.628, steel);
 
     box(1.79, .095, .095, 0, 2.15, -.58, trim);
-    const tireGeo = new THREE.CylinderGeometry(.50, .50, .32, 20).rotateZ(Math.PI / 2);
-    const hubGeo = new THREE.CylinderGeometry(.28, .28, .345, 12).rotateZ(Math.PI / 2);
-    const treadGeo = new THREE.BoxGeometry(.31, .036, .079);
+    const parts = builder(this.mesh);
+    // Bull bar, winch, bonnet vents, wipers, snorkel, roof rack and lamps.
+    for (const side of [-1, 1]) {
+      parts.rod(trim, .035, [side * .56, .72, 2.72], [side * .5, 1.38, 2.8]);
+      parts.rod(trim, .035, [side * .5, 1.38, 2.8], [side * .94, 1.26, 2.7]);
+      parts.rod(trim, .035, [side * .94, 1.26, 2.7], [side * .96, .8, 2.66]);
+      parts.put(new THREE.TorusGeometry(.05, .016, 6, 12), marker, side * .74, .8, 2.76);
+      box(.34, .03, .3, side * .48, 1.435, 1.72, trim).rotation.x = .055;
+      parts.rod(trim, .012, [side * .5, 1.5, 1.24], [side * .12, 1.66, 1.13], 5);
+      parts.rod(trim, .02, [side * .82, 2.32, -.42], [side * .82, 2.32, .58], 6);
+      for (const z of [-.4, .08, .56]) parts.rod(trim, .018, [side * .82, 2.22, z], [side * .82, 2.32, z], 6);
+      for (const x of [.24, .62]) {
+        parts.tube(trim, .085, .1, side * x, 2.33, .66, .095, 16);
+        parts.tube(headlights, .075, .012, side * x, 2.33, .716, .075, 16);
+      }
+      // Door shut lines and a step.
+      box(.02, .6, .02, side * 1.04, 1.1, .82, trim);
+      box(.02, .02, 1.26, side * 1.04, .82, .19, trim);
+    }
+    for (const z of [-.4, .08, .56]) parts.rod(trim, .018, [-.82, 2.32, z], [.82, 2.32, z], 6);
+    parts.rod(trim, .035, [-.5, 1.38, 2.8], [.5, 1.38, 2.8]);
+    parts.put(new THREE.CylinderGeometry(.075, .075, .4, 14).rotateZ(Math.PI / 2), steel, 0, .84, 2.76);
+    parts.rod(trim, .045, [.93, 1.42, 1.1], [.93, 1.5, 1.02], 10);
+    parts.rod(trim, .045, [.93, 1.5, 1.02], [.93, 2.28, .62], 10);
+    box(.13, .14, .16, .93, 2.32, .64, trim);
+    // Spare wheel, bedroll and a jerrycan on the rack.
+    const canvas = new THREE.MeshStandardMaterial({ color: 0x77714f, roughness: .92 }), can = new THREE.MeshStandardMaterial({ color: 0x515a3c, roughness: .6 });
+    parts.put(new THREE.TorusGeometry(.27, .1, 8, 22).rotateX(Math.PI / 2), rubber, -.3, 2.42, .02);
+    parts.drum(steel, .19, .1, -.3, 2.42, .02);
+    parts.put(new THREE.CapsuleGeometry(.1, .62, 4, 12).rotateX(Math.PI / 2), canvas, .28, 2.43, .06);
+    for (const z of [-.16, .26]) parts.put(new THREE.TorusGeometry(.102, .012, 5, 16), trim, .28, 2.43, z);
+    box(.17, .36, .28, .62, 2.5, .04, can);
+    parts.rod(can, .015, [.62, 2.72, -.04], [.62, 2.72, .1], 6);
+    parts.rod(trim, .009, [-.9, 1.4, -.5], [-.98, 3.5, -.72], 5);
+
+    // Rounded shoulders, a dished steel rim with lugs, and staggered tread blocks.
+    const lathe = points => new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 24).rotateZ(Math.PI / 2);
+    const tireGeo = lathe([[.29, -.15], [.42, -.17], [.475, -.145], [.488, -.08], [.488, .08], [.475, .145], [.42, .17], [.29, .15]]);
+    const hubGeo = lathe([[0, -.1], [.13, -.12], [.22, -.09], [.27, -.16], [.3, -.165], [.3, .165], [.27, .16], [.22, .09], [.13, .12], [0, .1]]);
+    const treadGeo = new THREE.BoxGeometry(.14, .036, .085);
     for (const side of [-1, 1]) {
       const sideWindow = new THREE.Shape();
       sideWindow.moveTo(-.27, 1.59);
@@ -497,13 +536,18 @@ export class PickupVehicle extends BaseVehicle {
         const tire = new THREE.Mesh(tireGeo, rubber);
         tire.castShadow = true;
         wheel.add(tire, new THREE.Mesh(hubGeo, steel));
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(.115, .115, .085, 10).rotateZ(Math.PI / 2), trim);
-        cap.position.x = side * .18;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(.075, .085, .07, 12).rotateZ(Math.PI / 2), trim);
+        cap.position.x = side * .14;
         wheel.add(cap);
-        for (let j = 0; j < 14; j++) {
-          const angle = j * 2 * Math.PI / 14;
+        for (let j = 0; j < 6; j++) {
+          const lug = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, .03, 6).rotateZ(Math.PI / 2), trim);
+          lug.position.set(side * .125, Math.cos(j * Math.PI / 3) * .135, Math.sin(j * Math.PI / 3) * .135);
+          wheel.add(lug);
+        }
+        for (let j = 0; j < 40; j++) {
+          const angle = j * 2 * Math.PI / 40;
           const tread = new THREE.Mesh(treadGeo, rubber);
-          tread.position.set(0, .496 * Math.cos(angle), .496 * Math.sin(angle));
+          tread.position.set(j % 2 ? .078 : -.078, .484 * Math.cos(angle), .484 * Math.sin(angle));
           tread.rotation.x = angle;
           wheel.add(tread);
         }
@@ -800,13 +844,18 @@ export class JeepVehicle extends PickupVehicle {
       part.castShadow = true;
       group.add(part);
     };
-    add(this.turretYawGroup, new THREE.CylinderGeometry(.35, .43, .14, 12), steel, 0, .08, 0);
-    add(this.turretYawGroup, new THREE.CylinderGeometry(.105, .17, .96, 12), steel, 0, .53, 0);
-    add(this.turretPitchGroup, new THREE.BoxGeometry(.22, .22, .55), steel, 0, 0, -.05);
-    add(this.turretPitchGroup, new THREE.BoxGeometry(.23, .30, .38), paint, -.24, -.08, -.05);
-    add(this.turretPitchGroup, new THREE.BoxGeometry(.19, .26, .05), steel, 0, -.02, -.49);
-    add(this.turretPitchGroup, new THREE.CylinderGeometry(.045, .081, .95, 12).rotateX(Math.PI / 2), steel, 0, .02, .62);
-    add(this.turretPitchGroup, new THREE.CylinderGeometry(.064, .055, .14, 12).rotateX(Math.PI / 2), steel, 0, .02, 1.12);
+    add(this.turretYawGroup, new THREE.CylinderGeometry(.36, .4, .07, 24), steel, 0, .05, 0);
+    add(this.turretYawGroup, new THREE.CylinderGeometry(.085, .15, .9, 16), steel, 0, .5, 0);
+    const mount = builder(this.turretYawGroup), gun = builder(this.turretPitchGroup);
+    for (let i = 0; i < 4; i++) mount.rod(steel, .022, [Math.sin(i * 1.571 + .785) * .32, .08, Math.cos(i * 1.571 + .785) * .32], [0, .52, 0], 6);
+    for (const side of [-1, 1]) mount.box(steel, .035, .22, .16, side * .1, 1.0, 0);
+    const dark = new THREE.MeshStandardMaterial({ color: 0x22272b, metalness: .6, roughness: .45 });
+    heavyGun(this.turretPitchGroup, { steel, dark, olive: paint }, 0, .02, 1.19, -1);
+    // Gun shield in two raked plates with a sight gap, clear of the gunner's line.
+    for (const side of [-1, 1]) {
+      gun.cut(paint, .03, [[-.26, -.22], [.2, -.22], [.16, .16], [-.2, .16]], 0, 0, 0, .006).position.set(side * .34, -.04, .3);
+      this.turretPitchGroup.children.at(-1).rotation.y = Math.PI / 2 - side * .35;
+    }
     this._finishModel();
   }
 
@@ -1043,7 +1092,7 @@ export class HelicopterVehicle extends BaseVehicle {
       return m;
     };
     const box = (mat, x, y, z, w, h, d, parent) =>
-      part(new THREE.BoxGeometry(w, h, d), mat, x, y, z, parent);
+      part(bevelBox(w, h, d), mat, x, y, z, parent);
     const tube = (mat, radius, from, to, parent) => {
       const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
       const geo = new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), 10);

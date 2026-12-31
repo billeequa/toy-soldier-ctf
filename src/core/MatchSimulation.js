@@ -742,6 +742,7 @@ export class MatchSimulation {
           if (!dr.overhead) dr.pitch = -.3;
         }
         if (this.input.wasMousePressed(0) && this.input.isPointerLocked) this.artillery.fire(dr);
+        if (this.input.wasPressed('KeyR')) this.artillery.retarget(dr);
         if (this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ')) this.artillery.recall(dr);
         return;
       }
