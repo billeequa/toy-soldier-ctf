@@ -44,6 +44,7 @@ export class SoundFX {
     this.whiteBuf = null;
     this.pinkBuf = null;
     this.brownBuf = null;
+    this.twoStrokeBuf = null;
     this.samples = {};
     this._samplesLoading = false;
     this.volume = 0.75;
@@ -296,6 +297,75 @@ export class SoundFX {
       lastBrown = (lastBrown + 0.04 * white) / 1.04;
       b[i] = Math.max(-1, Math.min(1, lastBrown * 3.5));
     }
+
+    this.twoStrokeBuf = this._buildTwoStrokeBuffer(ctx);
+  }
+
+  /**
+   * Procedurally synthesizes a seamless 1.5s looping 2-stroke boxer/moped exhaust sample
+   * (84 individual combustion strokes @ 56 Hz / 3,360 RPM) with natural per-stroke firing
+   * jitter, tinny expansion-chamber resonance, crankcase thump, and gritty exhaust puff!
+   */
+  _buildTwoStrokeBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const duration = 1.5;
+    const len = Math.floor(sr * duration);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const strokes = 84; // 56 Hz firing rate = authentic Shahed / moped 2-stroke cruise!
+    const period = len / strokes;
+    const pulseSamples = Math.floor(sr * 0.026);
+
+    for (let k = 0; k < strokes; k++) {
+      // Natural cycle-to-cycle 2-stroke firing irregularity (prevents robotic synth buzz!)
+      const jitter = (Math.random() - 0.5) * sr * 0.00085;
+      const start = Math.floor(k * period + jitter);
+      const richPop = Math.random() < 0.14 ? 1.24 : 1.0;
+      const amp = (0.80 + Math.random() * 0.36) * richPop;
+      const cavityShift = 0.94 + Math.random() * 0.12;
+      let prevNoise = 0;
+
+      for (let j = 0; j < pulseSamples; j++) {
+        const t = j / sr;
+        const attack = 1 - Math.exp(-t / 0.00075);
+        const envMain = attack * Math.exp(-t / 0.0044);
+        const envLow = attack * Math.exp(-t / 0.0078);
+        const envBlast = attack * Math.exp(-t / 0.0034);
+
+        const white = Math.random() * 2 - 1;
+        prevNoise = prevNoise * 0.42 + white * 0.58;
+
+        // Tinny 2-stroke expansion-chamber muffler harmonics + crankcase thump + exhaust gas bark
+        const muffler =
+          Math.sin(2 * Math.PI * 245 * cavityShift * t) * 0.85 +
+          Math.sin(2 * Math.PI * 498 * cavityShift * t + 0.4) * 0.56 +
+          Math.sin(2 * Math.PI * 845 * cavityShift * t + 1.1) * 0.34;
+        const crankcase = Math.sin(2 * Math.PI * 112 * t) * 0.72;
+        const sample = (muffler * envMain + crankcase * envLow + prevNoise * 0.62 * envBlast) * amp;
+
+        const idx = ((start + j) % len + len) % len;
+        out[idx] += sample;
+      }
+    }
+
+    // Asymmetric exhaust pipe saturation + DC removal + peak normalization
+    let mean = 0;
+    for (let i = 0; i < len; i++) {
+      const x = out[i];
+      out[i] = Math.tanh(x * 1.95 + 0.12 * x * x);
+      mean += out[i];
+    }
+    mean /= len;
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      out[i] -= mean;
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.92 / peak;
+    for (let i = 0; i < len; i++) out[i] *= norm;
+    return buf;
   }
 
   _burst(ctx, buffer, {
@@ -1022,39 +1092,36 @@ export class SoundFX {
     }
 
     const oscs = [];
-    let lfo = null;
-    let amGain = null;
+    let engineSrc = null;
+    let noiseSrc = null;
+    let noiseFilter = null;
 
-    if (isDelta) {
-      // Iconic Shahed/Geran 2-stroke boxer pusher-prop "moped / lawnmower" drone!
-      amGain = ctx.createGain();
-      amGain.gain.value = 0.72;
-      amGain.connect(filter);
+    if (isDelta && this.twoStrokeBuf) {
+      // Authentic 2-stroke boxer / moped / Shahed engine loop played at dynamic RPM & Doppler!
+      engineSrc = ctx.createBufferSource();
+      engineSrc.buffer = this.twoStrokeBuf;
+      engineSrc.loop = true;
+      engineSrc.playbackRate.value = 1.0;
 
-      const ratios = [
-        { type: 'sawtooth', mult: 1.0, gain: 0.56 },
-        { type: 'square', mult: 0.5, gain: 0.34 },
-        { type: 'sawtooth', mult: 2.02, gain: 0.28 },
-      ];
-      for (const r of ratios) {
-        const osc = ctx.createOscillator();
-        osc.type = r.type;
-        osc.frequency.value = 92 * r.mult;
-        const g = ctx.createGain();
-        g.gain.value = r.gain;
-        osc.connect(g).connect(amGain);
-        osc.start();
-        oscs.push({ osc, mult: r.mult });
-      }
+      // Nasal 2-stroke muffler body resonance + raspy exhaust presence
+      const mufflerPeak = ctx.createBiquadFilter();
+      mufflerPeak.type = 'peaking';
+      mufflerPeak.frequency.value = 265;
+      mufflerPeak.Q.value = 1.6;
+      mufflerPeak.gain.value = 5.5;
 
-      // 2-stroke combustion flutter LFO modulating amplitude for authentic engine putter
-      lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 44;
-      const lfoDepth = ctx.createGain();
-      lfoDepth.gain.value = 0.28;
-      lfo.connect(lfoDepth).connect(amGain.gain);
-      lfo.start();
+      const raspPeak = ctx.createBiquadFilter();
+      raspPeak.type = 'peaking';
+      raspPeak.frequency.value = 760;
+      raspPeak.Q.value = 1.4;
+      raspPeak.gain.value = 3.2;
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 1450;
+      filter.Q.value = 1.1;
+
+      engineSrc.connect(mufflerPeak).connect(raspPeak).connect(filter);
+      engineSrc.start(0, Math.random() * 1.2);
     } else {
       // Realistic electric multirotor: slightly detuned multi-prop harmonics beating together!
       const base = isHex ? 235 : isSpotter ? 295 : 355;
@@ -1077,30 +1144,28 @@ export class SoundFX {
     }
 
     // Continuous propeller air-wash / blade chop noise layer
-    let noiseSrc = null;
-    let noiseFilter = null;
-    if (this.whiteBuf) {
+    if (this.whiteBuf && this.pinkBuf) {
       noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = this.whiteBuf;
+      noiseSrc.buffer = isDelta ? this.pinkBuf : this.whiteBuf;
       noiseSrc.loop = true;
       noiseFilter = ctx.createBiquadFilter();
       noiseFilter.type = 'bandpass';
-      noiseFilter.frequency.value = isDelta ? 540 : isHex ? 1150 : 1850;
-      noiseFilter.Q.value = isDelta ? 1.8 : 2.6;
+      noiseFilter.frequency.value = isDelta ? 480 : isHex ? 1150 : 1850;
+      noiseFilter.Q.value = isDelta ? 1.5 : 2.6;
       const noiseGain = ctx.createGain();
-      noiseGain.gain.value = isDelta ? 0.24 : 0.22;
+      noiseGain.gain.value = isDelta ? 0.16 : 0.22;
       noiseSrc.connect(noiseFilter).connect(noiseGain).connect(distLp);
       noiseSrc.start();
     }
 
-    return { kind, oscs, lfo, noiseSrc, noiseFilter, filter, distLp, outGain, panner };
+    return { kind, oscs, engineSrc, noiseSrc, noiseFilter, filter, distLp, outGain, panner };
   }
 
   _disposeDroneVoice(voice) {
     if (!voice) return;
     try {
       for (const { osc } of voice.oscs) osc.stop();
-      voice.lfo?.stop();
+      voice.engineSrc?.stop();
       voice.noiseSrc?.stop();
       voice.outGain.disconnect();
       voice.panner?.disconnect();
@@ -1186,31 +1251,36 @@ export class SoundFX {
         doppler = Math.max(0.78, Math.min(1.32, 343 / Math.max(220, 343 - radialVel)));
       }
 
-      const targetBaseHz = isDelta
-        ? (80 + Math.min(38, speed * 0.95) + diveFactor * 22) * boost * doppler
-        : isHex
+      if (voice.engineSrc) {
+        // Real 2-stroke engine RPM tracks airspeed, dive, boost & Doppler shift!
+        const rpmRate = Math.max(0.65, Math.min(1.65, (0.76 + Math.min(0.42, speed * 0.0125) + diveFactor * 0.28) * boost * doppler));
+        voice.engineSrc.playbackRate.setTargetAtTime(rpmRate, now, 0.05);
+        if (voice.filter) {
+          voice.filter.frequency.setTargetAtTime(Math.min(2400, 920 + speed * 26 + diveFactor * 380), now, 0.05);
+        }
+        if (voice.noiseFilter) {
+          voice.noiseFilter.frequency.setTargetAtTime(420 + speed * 11, now, 0.05);
+        }
+      } else {
+        const targetBaseHz = isHex
           ? (215 + Math.min(200, speed * 7.2) + diveFactor * 35) * boost * doppler
           : isSpotter
             ? (280 + Math.min(165, speed * 6.0)) * boost * doppler
             : (325 + Math.min(320, speed * 9.5) + diveFactor * 55) * boost * doppler;
 
-      for (const { osc, mult } of voice.oscs) {
-        osc.frequency.setTargetAtTime(Math.max(30, targetBaseHz * mult), now, 0.045);
-      }
-      if (voice.lfo) {
-        voice.lfo.frequency.setTargetAtTime(Math.max(24, targetBaseHz * 0.48), now, 0.05);
-      }
-      if (voice.filter) {
-        const fHz = isDelta ? Math.min(1150, 420 + speed * 14) : Math.min(3200, targetBaseHz * 2.4);
-        voice.filter.frequency.setTargetAtTime(fHz, now, 0.05);
-      }
-      if (voice.noiseFilter) {
-        const nHz = isDelta ? 480 + speed * 12 : Math.min(4800, targetBaseHz * 3.6);
-        voice.noiseFilter.frequency.setTargetAtTime(nHz, now, 0.05);
+        for (const { osc, mult } of voice.oscs) {
+          osc.frequency.setTargetAtTime(Math.max(30, targetBaseHz * mult), now, 0.045);
+        }
+        if (voice.filter) {
+          voice.filter.frequency.setTargetAtTime(Math.min(3200, targetBaseHz * 2.4), now, 0.05);
+        }
+        if (voice.noiseFilter) {
+          voice.noiseFilter.frequency.setTargetAtTime(Math.min(4800, targetBaseHz * 3.6), now, 0.05);
+        }
       }
 
-      // Distance air-absorption lowpass (muffles far drones realistically!)
-      const airLp = Math.max(380, (isDelta ? 2600 : 5400) / (1 + dist * 0.024));
+      // Distance air-absorption lowpass (muffles far 2-stroke drones into an ominous distant moped hum!)
+      const airLp = Math.max(260, (isDelta ? 2400 : 5400) / (1 + dist * 0.025));
       voice.distLp.frequency.setTargetAtTime(airLp, now, 0.06);
 
       if (voice.panner) {
