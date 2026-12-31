@@ -1,6 +1,7 @@
 import { InfantryBatches } from '../world/InfantryBatches.js';
 import { updateDetail } from '../world/FieldFigures.js';
 import * as THREE from '#three';
+import { FrameGovernor } from './FrameGovernor.js';
 import { InputManager } from './InputManager.js';
 import { SoundFX } from '../audio/SoundFX.js';
 import { MusicPlayer } from '../audio/MusicPlayer.js';
@@ -11,6 +12,7 @@ import { BattlefieldMap } from '../ui/BattlefieldMap.js';
 import { TacticalDeployment } from '../ui/TacticalDeployment.js';
 import { HangarLoadout } from '../ui/HangarLoadout.js';
 import { PilotShackUI } from '../ui/PilotShackUI.js';
+import { PostPipeline } from '../world/PostPipeline.js';
 import { MatchSimulation } from './MatchSimulation.js';
 
 const FPV_RENDER_SCALE = 0.5;
@@ -39,6 +41,14 @@ export class GameEngine extends MatchSimulation {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
+
+    // Report the whole frame, including shadow and full-screen passes.
+    this.renderer.info.autoReset = false;
+    this.post = new PostPipeline(this.renderer);
+    this.governor = new FrameGovernor(this.renderer.getContext());
+    // Without float render targets the scene draws straight to the canvas.
+    const { extensions } = this.renderer;
+    this._canPostProcess = extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
 
     this.sound = new SoundFX();
     this.sound.listener = this.camera;
@@ -102,6 +112,7 @@ export class GameEngine extends MatchSimulation {
       this._onResize();
     });
     window.addEventListener('resize', () => this._onResize());
+    this._onResize();
     document.addEventListener('pointerlockchange', () => {
       if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.pilotShackOpen && !this.battlefieldMapOpen && !this.matchEnded) {
         this.setPaused(true);
@@ -259,7 +270,7 @@ export class GameEngine extends MatchSimulation {
     }
 
     const size = quality === 'low' ? 512 : quality === 'medium' ? 2048 : 3072;
-    this._shadowFrameSkip = quality === 'low' ? 6 : quality === 'medium' ? 4 : 1;
+    this._shadowFrameSkip = quality === 'low' ? 6 : quality === 'medium' ? 4 : 2;
     this.renderer.shadowMap.type = quality === 'low' ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.enabled = true;
     this.sunLight.castShadow = true;
@@ -491,6 +502,8 @@ export class GameEngine extends MatchSimulation {
   }
 
   _onResize() {
+    // Keep the HUD the same relative size on 1440p and 4K displays.
+    document.documentElement.style.setProperty('--hud-scale', Math.min(2.4, Math.max(1, window.innerHeight / 900)).toFixed(3));
     this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
@@ -623,7 +636,28 @@ export class GameEngine extends MatchSimulation {
     if (!overlay.hidden) overlay.style.clipPath = 'polygon(' + polygon.join(',') + ')';
   }
 
+  // Every view takes the same route. Materials compile per output format, so
+  // mixing canvas and HDR drawing would stall the first switch between views.
+  _drawFrame() {
+    if (!this.settings.postProcessing || !this._canPostProcess) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    const outdoors = !this.terrain?.mapDef.underground;
+    this.post.render(this.scene, this.camera, {
+      sun: outdoors ? this._sunOffset : null, sunColor: this.sunLight.color,
+      haze: this.terrain?.atmosphere.isNight ? .1 : .55, exposure: this.renderer.toneMappingExposure,
+      scale: this.governor.scale, samples: this.settings.antialias,
+    });
+  }
+
   _renderScene() {
+    this.governor.update(this.settings.targetFps, this.settings.dynamicResolution);
+    this.governor.begin();
+    try { this._renderView(); } finally { this.governor.end(); }
+  }
+
+  _renderView() {
     this._updateWaterTint();
     this._updateShadowCoverage();
     if (this.terrain?.sky) this.terrain.sky.position.copy(this.camera.position);
@@ -634,13 +668,14 @@ export class GameEngine extends MatchSimulation {
       this.canvas.classList.toggle('thermal-view', thermal);
       this._thermalView = thermal;
     }
+    this.renderer.info.reset();
     if (!thermal) {
-      this.renderer.render(this.scene, this.camera);
+      this._drawFrame();
       return;
     }
 
     // Use the same meshes and depth buffer so warm figures disappear behind cover.
-    this._thermalMaterial ??= new THREE.MeshBasicMaterial({ color: 0xffefdc, toneMapped: false });
+    this._thermalMaterial ??= new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffefdc).multiplyScalar(2), toneMapped: false });
     const replaced = [];
     for (const soldier of this.soldiers) {
       if (!soldier.alive || !soldier.rig.root.visible) continue;
@@ -653,7 +688,7 @@ export class GameEngine extends MatchSimulation {
     const exposure = this.renderer.toneMappingExposure;
     try {
       this.renderer.toneMappingExposure = exposure * 0.63;
-      this.renderer.render(this.scene, this.camera);
+      this._drawFrame();
     } finally {
       for (const [mesh, material] of replaced) mesh.material = material;
       this.renderer.toneMappingExposure = exposure;
@@ -692,7 +727,10 @@ export class GameEngine extends MatchSimulation {
       }
     }
 
-    if (this.terrain) this.terrain.update(dt);
+    if (this.terrain) {
+      this.terrain.update(dt);
+      this.terrain.grass?.update(dt, this.camera);
+    }
     this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 
     this.sound.ambience.update(this.terrain, this.camera.position, this.running && !this.paused && !this.matchEnded);
@@ -730,6 +768,7 @@ export class GameEngine extends MatchSimulation {
     for (const env of this._envCache.values()) env.dispose();
     this._envCache.clear();
     this._envTarget = null;
+    this.post.dispose();
     super.dispose();
   }
 }

@@ -213,7 +213,33 @@ export class Airfield {
 
     this._buildAccess(terrain, asphalt, paint);
     batchRigidParts(group, destructible);
+    this._batchPanels(group, terrain, destructible);
     this._buildDronePrepBay(group, blue, trim, insignia, paint);
+  }
+
+  // Wall panels break one at a time but share a unit box and a few materials.
+  _batchPanels(group, terrain, panels) {
+    const batches = new Map();
+    for (const obstacle of terrain.obstacles) {
+      if (!panels.has(obstacle.mesh)) continue;
+      const { material } = obstacle.mesh;
+      if (!batches.has(material)) batches.set(material, []);
+      batches.get(material).push(obstacle);
+    }
+    const unit = new THREE.BoxGeometry(1, 1, 1), matrix = new THREE.Matrix4(), scale = new THREE.Vector3();
+    for (const [material, obstacles] of batches) {
+      const mesh = new THREE.InstancedMesh(unit, material, obstacles.length);
+      mesh.castShadow = mesh.receiveShadow = true;
+      obstacles.forEach((obstacle, index) => {
+        const { position, quaternion, geometry: { parameters: p } } = obstacle.mesh;
+        mesh.setMatrixAt(index, matrix.compose(position, quaternion, scale.set(p.width, p.height, p.depth)));
+        obstacle.structureInstance = { mesh, index };
+        group.remove(obstacle.mesh);
+        obstacle.mesh.geometry.dispose();
+      });
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+    }
   }
 
   _buildCrewTech(blue, hasWrench = true) {
@@ -402,6 +428,8 @@ export class Airfield {
       bay.add(c.tech.root);
     }
 
+    batchRigidParts(railGroup);
+    batchRigidParts(bay, new Set([prop, beacon]));
     this._dronePrep = {
       bay,
       drone,

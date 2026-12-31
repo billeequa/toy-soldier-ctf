@@ -2,11 +2,15 @@ import { FallenSoldiers } from './FieldFigures.js';
 import { MAX_TEAM_SIZE } from '../core/MatchOptions.js';
 import * as THREE from '#three';
 
-const MAX_TRACERS = 200;
+const MAX_TRACERS = 256;
 const MAX_PARTICLES = 640;
-const MAX_FLASHES = 24;
+const MAX_GLOWS = 96;
+const FLASH = 0, FIRE = 1;
+const LIGHTS = 2;
+// Burning fragments are brighter than white so the bloom pass picks them up.
+const HOT = new Set([0xfff099, 0xff6b1a, 0xffd166, 0xffe082, 0xff7b1c, 0xfef08a]);
 const MAX_CONTACT_SHADOWS = MAX_TEAM_SIZE * 2;
-const MAX_PUFFS = 128;
+const MAX_PUFFS = 288;
 const MAX_PRECIP = 520;
 const SURFACE_DUST = {
   concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
@@ -18,14 +22,39 @@ const AIR = {
   coral: { dust: 0xc6b38f, wind: .86, drift: 0 },
 };
 const UP = new THREE.Vector3(0, 1, 0);
+const PUFF_NOISE = `
+  float puffHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float puffNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3. - 2. * f);
+    return mix(mix(puffHash(i), puffHash(i + vec2(1., 0.)), f.x), mix(puffHash(i + vec2(0., 1.)), puffHash(i + 1.), f.x), f.y);
+  }`;
+
+// Ground marks fade at their edges. Track prints overlap by half, so their
+// end fades add up to one continuous strip with regular cleats.
+function groundMark(material, track) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vStamp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStamp = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vStamp;\n${PUFF_NOISE}`)
+      .replace('#include <color_fragment>', track ? `
+        float side = abs(vStamp.x - .5) * 2.;
+        float cleat = smoothstep(.2, .45, abs(fract(vStamp.y * 6.) - .5) * 2.);
+        diffuseColor.a *= (1. - abs(vStamp.y - .5) * 2.) * (1. - smoothstep(.72, 1., side)) * mix(.55, 1., cleat);
+      ` : `
+        float edge = length(vStamp - .5) * 2. + (puffNoise(vStamp * 7.) - .5) * .5;
+        diffuseColor.a *= 1. - smoothstep(.35, .95, edge);
+      `);
+  };
+  material.customProgramCacheKey = () => track ? 'track-print' : 'ground-scar';
+  return material;
+}
 
 /**
- * ZERO-ALLOCATION POOLED VISUAL FX MANAGER
- * ========================================
- * Fixes GPU/WebGL lag & crashes during 6000 RPM minigun fire and 20v20 battles:
- * - ALL tracers render in 1 single pre-allocated LineSegments draw call!
- * - Debris and sparks share one instanced batch; soft puffs share a second batch.
- * - Explosion flashes reuse a fixed pool of 14 spheres (zero new materials/geometries per shot!).
+ * Pooled visual effects. Tracers, debris, smoke and burning gas each use one
+ * instanced draw call, and nothing is allocated per shot.
  */
 export class EffectsManager {
   constructor(scene) {
@@ -40,7 +69,8 @@ export class EffectsManager {
     this.stamp = new THREE.Object3D();
     this.stampNormal = new THREE.Vector3();
     this.trails = new WeakMap();
-    this.treads = new THREE.InstancedMesh(this.scars.geometry, this.scars.material, 8192);
+    this.treads = new THREE.InstancedMesh(this.scars.geometry, groundMark(this.scars.material.clone(), true), 8192);
+    groundMark(this.scars.material, false);
     this.treads.count = this.treadCursor = 0;
     this.treads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.scars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -51,21 +81,57 @@ export class EffectsManager {
     this._dummy = new THREE.Object3D();
     this._tmpColor = new THREE.Color();
 
-    // 1. Single LineSegments ring buffer for ALL tracers
-    this._tracerPositions = new Float32Array(MAX_TRACERS * 6);
-    this._tracerColors = new Float32Array(MAX_TRACERS * 6);
+    // 1. Camera-facing streaks. Each tracer runs from the muzzle to its target.
+    this._tracerFrom = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TRACERS * 4), 4);
+    this._tracerTo = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TRACERS * 4), 4);
+    this._tracerColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TRACERS * 3), 3);
     this._tracerLife = new Float32Array(MAX_TRACERS);
     this._tracerMaxLife = new Float32Array(MAX_TRACERS);
-    this._tracerBaseColors = new Float32Array(MAX_TRACERS * 3);
     this._tracerCursor = 0;
-
-    const tGeo = new THREE.BufferGeometry();
-    tGeo.setAttribute('position', new THREE.BufferAttribute(this._tracerPositions, 3));
-    tGeo.setAttribute('color', new THREE.BufferAttribute(this._tracerColors, 3));
-    tGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 600);
-    const tMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
-    this._tracerLines = new THREE.LineSegments(tGeo, tMat);
+    const tGeo = new THREE.InstancedBufferGeometry();
+    tGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+    tGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    tGeo.setAttribute('from', this._tracerFrom.setUsage(THREE.DynamicDrawUsage));
+    tGeo.setAttribute('to', this._tracerTo.setUsage(THREE.DynamicDrawUsage));
+    tGeo.setAttribute('tint', this._tracerColor.setUsage(THREE.DynamicDrawUsage));
+    tGeo.instanceCount = MAX_TRACERS;
+    this._tracerLines = new THREE.Mesh(tGeo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `
+        attribute vec4 from, to;
+        attribute vec3 tint;
+        varying vec3 vTint;
+        varying vec2 vStreak;
+        void main() {
+          float age = from.w;
+          vec3 path = to.xyz - from.xyz;
+          float reach = length(path);
+          float head = min(1., .3 + age * 1.15);
+          float tail = max(0., head - min(1., 16. / max(reach, .01)) - .1);
+          vec4 a = viewMatrix * vec4(from.xyz + path * tail, 1.), b = viewMatrix * vec4(from.xyz + path * head, 1.);
+          // Clamp to the near plane before measuring the screen direction.
+          if (a.z > -.12) a = mix(b, a, clamp((-.12 - b.z) / (a.z - b.z), 0., 1.));
+          if (b.z > -.12) b = mix(a, b, clamp((-.12 - a.z) / (b.z - a.z), 0., 1.));
+          vec4 p = mix(a, b, position.x);
+          vec3 side = cross(b.xyz - a.xyz, p.xyz);
+          side /= max(length(side), .0001);
+          p.xyz += side * position.y * max(to.w, -p.z * .0011);
+          gl_Position = projectionMatrix * p;
+          vStreak = vec2(position.x, position.y);
+          vTint = tint * step(age, .999) * (1. - age * .55);
+        }`,
+      fragmentShader: `
+        varying vec3 vTint;
+        varying vec2 vStreak;
+        void main() {
+          float core = exp(-vStreak.y * vStreak.y * 5.);
+          gl_FragColor = vec4(vTint * core * (.12 + .88 * vStreak.x * vStreak.x) * 3.4, core);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
     this._tracerLines.frustumCulled = false;
+    this._tracerLines.visible = false;
     this.scene.add(this._tracerLines);
 
     // 2. Single InstancedMesh ring buffer for ALL particles/sparks/debris/smoke
@@ -90,17 +156,76 @@ export class EffectsManager {
     this._particleMesh.count = 0;
     this.scene.add(this._particleMesh);
 
-    // 3. Fixed pool of explosion flash spheres (shared geometry)
-    this._flashes = [];
-    const fGeo = new THREE.SphereGeometry(1.0, 10, 8);
-    for (let i = 0; i < MAX_FLASHES; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.85, depthWrite: false });
-      const mesh = new THREE.Mesh(fGeo, mat);
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this._flashes.push({ mesh, life: 0, maxLife: 0.3, targetScale: 4 });
-    }
-    this._flashCursor = 0;
+    // 3. Burning gas and muzzle flashes: noise-shaped billboards, one draw call.
+    this._glows = Array.from({ length: MAX_GLOWS }, () => ({ life: 0 }));
+    this._glowCursor = 0;
+    const gGeo = new THREE.InstancedBufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    gGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    this._glowAt = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GLOWS * 4), 4);
+    this._glowTint = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GLOWS * 3), 3);
+    this._glowState = new THREE.InstancedBufferAttribute(new Float32Array(MAX_GLOWS * 3), 3);
+    gGeo.setAttribute('at', this._glowAt.setUsage(THREE.DynamicDrawUsage));
+    gGeo.setAttribute('tint', this._glowTint.setUsage(THREE.DynamicDrawUsage));
+    gGeo.setAttribute('state', this._glowState.setUsage(THREE.DynamicDrawUsage));
+    gGeo.instanceCount = 0;
+    this._glowMesh = new THREE.Mesh(gGeo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      // Premultiplied: flashes add light while fire also covers what is behind it.
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: `
+        attribute vec4 at;
+        attribute vec3 tint, state;
+        varying vec2 vAt;
+        varying vec3 vTint, vState;
+        void main() {
+          vec4 p = viewMatrix * vec4(at.xyz, 1.);
+          float c = cos(state.y * 6.28), s = sin(state.y * 6.28);
+          p.xy += mat2(c, s, -s, c) * position.xy * at.w;
+          // Pull the card toward the eye so the ground does not slice it.
+          p.xyz *= 1. - min(.5, at.w * .45 / max(1., -p.z));
+          gl_Position = projectionMatrix * p;
+          vAt = position.xy;
+          vTint = tint;
+          vState = state;
+        }`,
+      fragmentShader: `
+        varying vec2 vAt;
+        varying vec3 vTint, vState;
+        ${PUFF_NOISE}
+        void main() {
+          float r = length(vAt), age = vState.x;
+          vec3 color;
+          float cover = 0.;
+          if (vState.z < .5) {
+            float angle = atan(vAt.y, vAt.x);
+            float spikes = pow(abs(cos(angle * 2.5)), 9.) * .75 + pow(abs(cos(angle * 1.5 + 1.)), 14.) * .5;
+            float star = smoothstep(1., 0., r / (.32 + spikes * .68));
+            color = vTint * (star * star * 2.4 + exp(-r * r * 26.) * 4.5) * (1. - age);
+          } else {
+            float n = puffNoise(vAt * 2.1 + vState.y * 40. + vec2(0., -age * 1.4)) * .65
+              + puffNoise(vAt * 5.2 - vState.y * 23.) * .35;
+            float body = smoothstep(.0, .42, n + .52 - r * .85 - age * .85);
+            float heat = clamp(n * 1.3 + .55 - r * .65 - age * .95, 0., 1.);
+            cover = body * (1. - age * age);
+            color = mix(vTint * vec3(.9, .55, .5), vec3(1., .66, .26) * 2.6, heat * heat) * cover;
+          }
+          gl_FragColor = vec4(color, cover) * smoothstep(1., .82, r);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this._glowMesh.frustumCulled = false;
+    this._glowMesh.renderOrder = 3;
+    this.scene.add(this._glowMesh);
+
+    // A constant light count keeps every lit shader compiled once.
+    this._lights = Array.from({ length: LIGHTS }, () => {
+      const light = new THREE.PointLight(0xffa04a, 0, 30, 1.6);
+      light.userData.life = 0;
+      this.scene.add(light);
+      return light;
+    });
 
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 48;
@@ -135,12 +260,14 @@ export class EffectsManager {
         attribute vec3 puffColor;
         varying vec2 vPuff;
         varying vec4 vColor;
+        varying float vSeed;
         void main() {
-          vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
+          vec4 mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.);
           float size = length(instanceMatrix[0].xyz);
           mvPosition.xy += position.xy * size;
           gl_Position = projectionMatrix * mvPosition;
           vPuff = uv * 2. - 1.;
+          vSeed = instanceMatrix[1].x;
           vColor = vec4(puffColor, puffAlpha);
           #include <fog_vertex>
         }`,
@@ -148,10 +275,15 @@ export class EffectsManager {
         #include <fog_pars_fragment>
         varying vec2 vPuff;
         varying vec4 vColor;
+        varying float vSeed;
+        ${PUFF_NOISE}
         void main() {
-          float silhouette = 1. - smoothstep(.17, 1., length(vPuff));
-          float wisps = .78 + .22 * sin(12. * vPuff.x + 8. * vPuff.y) * cos(9. * vPuff.y);
-          gl_FragColor = vec4(vColor.rgb, vColor.a * silhouette * wisps);
+          float r = length(vPuff);
+          float n = puffNoise(vPuff * 1.9 + vSeed * 31.) * .6 + puffNoise(vPuff * 4.3 - vSeed * 17.) * .4;
+          float silhouette = smoothstep(.0, .55, n * .9 + .55 - r * 1.05) * smoothstep(1., .7, r);
+          // Billows catch the sky above and darken underneath.
+          float light = .72 + .34 * vPuff.y * (1. - r * .4) + (n - .5) * .5;
+          gl_FragColor = vec4(vColor.rgb * light, vColor.a * silhouette);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
@@ -166,7 +298,7 @@ export class EffectsManager {
     this._quality = 'full';
     this._air = AIR.loam;
     this._weatherClock = 0;
-    this._weatherPhase = 0;
+    this._weatherPhase = 2.6; // Matches open between showers.
     this._weatherKind = 'rain';
     this._weatherIntensity = 0.8;
     this._dynamicWeather = true;
@@ -206,14 +338,12 @@ export class EffectsManager {
     this.treads.count = this.treadCursor = 0;
     this.trails = new WeakMap();
     this._tracerLife.fill(0);
-    this._tracerPositions.fill(0);
-    this._tracerLines.geometry.attributes.position.needsUpdate = true;
+    this._tracerLines.visible = false;
     this._particleMesh.count = 0;
     this._pLife.fill(0);
-    for (const flash of this._flashes) {
-      flash.life = 0;
-      flash.mesh.visible = false;
-    }
+    for (const glow of this._glows) glow.life = 0;
+    this._glowMesh.geometry.instanceCount = 0;
+    for (const light of this._lights) light.intensity = light.userData.life = 0;
     for (const puff of this._puffs) puff.life = 0;
     this._puffMesh.count = 0;
     this._contactShadows.count = 0;
@@ -242,9 +372,9 @@ export class EffectsManager {
     for (const puff of this._puffs) puff.life = 0;
     this._puffMesh.count = 0;
     if (this._precipMat) {
-      const col = this._weatherKind === 'sand' ? 0xd9a872 : this._weatherKind === 'snow' ? 0xf0f8ff : (atmo?.isNight ? 0x7ea2c9 : 0xcbe4f7);
+      const col = this._weatherKind === 'sand' ? 0xd9a872 : this._weatherKind === 'snow' ? 0xf0f8ff : (atmo?.isNight ? 0x7ea2c9 : 0xb6cddf);
       this._precipMat.color.setHex(col);
-      this._precipMat.opacity = this._weatherKind === 'sand' ? 0.34 : this._weatherKind === 'snow' ? 0.62 : 0.44;
+      this._precipMat.opacity = this._weatherKind === 'sand' ? 0.34 : this._weatherKind === 'snow' ? 0.62 : 0.2;
     }
     this._precipLines.visible = this._quality !== 'off' && this._weatherIntensity > 0.05 && this._weatherKind !== 'clear';
   }
@@ -262,6 +392,7 @@ export class EffectsManager {
     puff.opacity = opacity;
     puff.lift = lift;
     puff.drift = drift;
+    puff.seed = Math.random();
     puff.pushX = pushX;
     puff.pushZ = pushZ;
   }
@@ -275,6 +406,13 @@ export class EffectsManager {
 
     this._weatherPhase += dt * 0.14;
     const pulse = this._dynamicWeather ? (0.72 + 0.45 * Math.sin(this._weatherPhase)) : 1.0;
+    // Dynamic weather passes in showers, and the clouds close in with them.
+    const shower = this._dynamicWeather && this._weatherKind === 'rain' ? THREE.MathUtils.smoothstep(pulse, .98, 1.12) : 1;
+    const sky = this._dynamicWeather ? terrain.sky?.material.uniforms : null;
+    if (sky?.coverage) {
+      sky.coverage.userData ??= { base: sky.coverage.value };
+      sky.coverage.value = Math.min(.9, sky.coverage.userData.base + shower * .3);
+    }
     const intensity = Math.max(0.15, this._weatherIntensity * pulse);
     const near = camera.position;
     const sheltered = terrain.isSheltered(near);
@@ -283,7 +421,7 @@ export class EffectsManager {
     this._precipLines.visible = !sheltered;
     if (!sheltered) {
       const qualityCap = this._quality === 'reduced' ? 0.42 : 1.0;
-      const activeCount = Math.min(MAX_PRECIP, Math.round(MAX_PRECIP * Math.min(1, intensity * 0.72) * qualityCap));
+      const activeCount = Math.min(MAX_PRECIP, Math.round(MAX_PRECIP * Math.min(1, intensity * 0.72) * qualityCap * shower));
       const isRain = this._weatherKind === 'rain';
       const isSnow = this._weatherKind === 'snow';
       const isSand = this._weatherKind === 'sand';
@@ -439,7 +577,7 @@ export class EffectsManager {
         state.x = p.x;
         state.z = p.z;
         for (const side of [-1.82, 1.82]) {
-          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .75, .87, true);
+          this._scar(p.x - sin * 2.4 + cos * side, p.z - cos * 2.4 - sin * side, v.yaw, .78, 1.56, true);
         }
       }
       state.exhaust -= dt;
@@ -503,6 +641,7 @@ export class EffectsManager {
       this._dummy.rotation.set(0, 0, 0);
       this._dummy.scale.setScalar(puff.size * (.52 + age * 1.35));
       this._dummy.updateMatrix();
+      this._dummy.matrix.elements[4] = puff.seed;
       this._puffMesh.setMatrixAt(count, this._dummy.matrix);
       const color = this._tmpColor.setHex(puff.color);
       this._puffColor.setXYZ(count, color.r, color.g, color.b);
@@ -538,33 +677,34 @@ export class EffectsManager {
     this._contactShadows.instanceMatrix.needsUpdate = true;
   }
 
-  spawnTracer(from, to, color = 0xfff3a8, duration = 0.065) {
+  spawnTracer(from, to, color = 0xfff3a8, duration = 0.065, width = 0.022) {
     const i = this._tracerCursor;
-    this._tracerCursor = (this._tracerCursor + 1) % MAX_TRACERS;
-
-    const pIdx = i * 6;
-    this._tracerPositions[pIdx] = from.x;
-    this._tracerPositions[pIdx + 1] = from.y;
-    this._tracerPositions[pIdx + 2] = from.z;
-    this._tracerPositions[pIdx + 3] = to.x;
-    this._tracerPositions[pIdx + 4] = to.y;
-    this._tracerPositions[pIdx + 5] = to.z;
-
+    this._tracerCursor = (i + 1) % MAX_TRACERS;
+    this._tracerFrom.setXYZW(i, from.x, from.y, from.z, 0);
+    this._tracerTo.setXYZW(i, to.x, to.y, to.z, width);
     this._tmpColor.setHex(color);
-    const cBase = i * 3;
-    this._tracerBaseColors[cBase] = this._tmpColor.r;
-    this._tracerBaseColors[cBase + 1] = this._tmpColor.g;
-    this._tracerBaseColors[cBase + 2] = this._tmpColor.b;
+    this._tracerColor.setXYZ(i, this._tmpColor.r, this._tmpColor.g, this._tmpColor.b);
+    this._tracerLife[i] = this._tracerMaxLife[i] = duration;
+    this._tracerTo.needsUpdate = this._tracerColor.needsUpdate = true;
+  }
 
-    this._tracerColors[pIdx] = this._tmpColor.r;
-    this._tracerColors[pIdx + 1] = this._tmpColor.g;
-    this._tracerColors[pIdx + 2] = this._tmpColor.b;
-    this._tracerColors[pIdx + 3] = this._tmpColor.r;
-    this._tracerColors[pIdx + 4] = this._tmpColor.g;
-    this._tracerColors[pIdx + 5] = this._tmpColor.b;
+  _spawnGlow(pos, color, size, life, kind = FIRE, growth = 1, lift = 0) {
+    const glow = this._glows[this._glowCursor];
+    this._glowCursor = (this._glowCursor + 1) % MAX_GLOWS;
+    const { r, g, b } = this._tmpColor.setHex(color);
+    Object.assign(glow, { x: pos.x, y: pos.y, z: pos.z, r, g, b, size, life, duration: life, kind, growth, lift, seed: Math.random() });
+  }
 
-    this._tracerLife[i] = duration;
-    this._tracerMaxLife[i] = duration;
+  _spawnLight(pos, color, intensity, range, life) {
+    if (this.eye && this.eye.distanceToSquared(pos) > (range * 3 + 25) ** 2) return;
+    // Replace the dimmest light so a rifle cannot cancel an explosion.
+    const light = this._lights.reduce((a, b) => a.intensity <= b.intensity ? a : b);
+    if (light.intensity > intensity) return;
+    light.position.set(pos.x, pos.y + .35, pos.z);
+    light.color.setHex(color);
+    light.distance = range;
+    light.intensity = light.userData.peak = intensity;
+    light.userData.life = light.userData.duration = life;
   }
 
   _spawnParticle(x, y, z, vx, vy, vz, scale, life, gravity, hexColor) {
@@ -585,7 +725,9 @@ export class EffectsManager {
     this._pLife[i] = life;
     this._pMaxLife[i] = life;
 
-    this._tmpColor.setHex(hexColor).toArray(this._pColors, p3);
+    this._tmpColor.setHex(hexColor);
+    if (HOT.has(hexColor)) this._tmpColor.multiplyScalar(3.5);
+    this._tmpColor.toArray(this._pColors, p3);
   }
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
@@ -607,30 +749,21 @@ export class EffectsManager {
       }
     }
     const isFlak = color === 0x334155;
-    // Stage 1: blinding hot inner core flash
-    const core = this._flashes[this._flashCursor];
-    this._flashCursor = (this._flashCursor + 1) % MAX_FLASHES;
-    core.mesh.position.copy(pos);
-    core.mesh.scale.setScalar(0.9);
-    core.mesh.material.color.setHex(isFlak ? 0x64748b : 0xfff3b0);
-    core.mesh.material.opacity = 0.92;
-    core.mesh.visible = true;
-    core.life = core.maxLife = 0.16;
-    core.targetScale = radius * 0.48;
-
-    // Stage 2: expanding fiery orange fireball envelope
-    const fireball = this._flashes[this._flashCursor];
-    this._flashCursor = (this._flashCursor + 1) % MAX_FLASHES;
-    fireball.mesh.position.set(pos.x, pos.y + 0.4, pos.z);
-    fireball.mesh.scale.setScalar(1.0);
-    fireball.mesh.material.color.setHex(isFlak ? 0x334155 : color);
-    fireball.mesh.material.opacity = 0.78;
-    fireball.mesh.visible = true;
-    fireball.life = fireball.maxLife = 0.34;
-    fireball.targetScale = radius * 0.74;
+    if (isFlak) this._spawnGlow(pos, 0xffc27a, radius * .22, .1, FLASH, .4);
+    else {
+      this._spawnGlow(pos, 0xffe2a8, radius * .5, .1, FLASH, .5);
+      const flames = this._quality === 'full' ? 6 : 3;
+      for (let i = 0; i < flames; i++) {
+        const angle = i * 2.4 + Math.random(), offset = i ? radius * .2 : 0;
+        this._spawnGlow({
+          x: pos.x + Math.sin(angle) * offset, y: pos.y + radius * (.1 + i * .035), z: pos.z + Math.cos(angle) * offset,
+        }, color, radius * (.3 + Math.random() * .16), .34 + Math.random() * .3, FIRE, 1.15, radius * .32);
+      }
+      this._spawnLight(pos, 0xffa552, 40 + radius * 20, radius * 5.5, .42);
+    }
 
     // Towering multi-layer smoke & fireball plume
-    this._spawnPuff(pos, isFlak ? 0x334155 : 0xff6b1a, radius * 0.56, 0.55, 0.65, 1.35, 0.4);
+    if (isFlak) this._spawnPuff(pos, 0x334155, radius * 0.56, 0.9, 0.65, 1.35, 0.4);
     this._spawnPuff(pos, this._air.dust, radius * 0.82, 1.45, 0.48, 0.85, 0.85);
     this._spawnPuff(pos, 0x26292e, radius * 0.68, 2.2, 0.62, 1.95, 1.1);
     if (this._quality === 'full') {
@@ -652,8 +785,8 @@ export class EffectsManager {
         Math.cos(theta) * Math.sin(phi) * speed,
         Math.cos(phi) * speed + 4.8,
         Math.sin(theta) * Math.sin(phi) * speed,
-        0.75 + Math.random() * 1.65,
-        0.48 + Math.random() * 0.48,
+        (HOT.has(col) ? 0.2 : 0.4) + Math.random() * (HOT.has(col) ? 0.35 : 0.8),
+        0.5 + Math.random() * 0.75,
         24,
         col
       );
@@ -667,7 +800,7 @@ export class EffectsManager {
     const smokeLife = isShell ? 0.55 : 1.35;
     this._spawnPuff(pos, smokeColor, smokeSize, smokeLife, isShell ? 0.38 : 0.58, isShell ? 0.35 : 0.55, 0.7);
     if (!isShell && this._quality === 'full') {
-      this._spawnPuff(pos, 0xff922b, 0.52, 0.16, 0.72, 0.15, 0.2);
+      this._spawnGlow(pos, 0xff922b, .55, .12, FIRE, .3);
     }
     this._spawnParticle(
       pos.x + (Math.random() - 0.5) * 0.18,
@@ -689,17 +822,24 @@ export class EffectsManager {
         y: pos.y - (vel.y / len) * tailLen,
         z: pos.z - (vel.z / len) * tailLen,
       };
-      this.spawnTracer(tail, pos, isShell ? 0xffe694 : 0xff922b, 0.08);
+      this.spawnTracer(tail, pos, isShell ? 0xffe694 : 0xff922b, 0.08, 0.07);
     }
   }
 
   spawnMuzzleFlash(position, direction, heavy = false) {
     const { x, y, z } = position;
-    const scale = heavy ? 1.15 : 0.42;
-    this._spawnParticle(x, y, z, direction.x * 6, direction.y * 6, direction.z * 6, scale, heavy ? 0.095 : 0.055, 0, 0xffe082);
+    // A gun sight sits a few metres behind the muzzle. Keep its view readable.
+    const near = heavy && this.eye ? THREE.MathUtils.clamp((this.eye.distanceTo(position) - 3) / 6, .16, 1) : 1;
+    const scale = heavy ? 2.1 * near : 0.46;
+    const ahead = { x: x + direction.x * scale * .4, y: y + direction.y * scale * .4, z: z + direction.z * scale * .4 };
+    this._spawnGlow(ahead, 0xffc16a, scale * (.75 + Math.random() * .5), heavy ? .085 : .048, FLASH, .35);
+    this._spawnLight(ahead, 0xffb465, heavy ? 130 : 16, heavy ? 26 : 9, heavy ? .12 : .06);
+    if (!heavy && this._quality === 'full' && this.eye?.distanceToSquared(position) < 900) {
+      this._spawnPuff(ahead, 0xa9adb0, .3, .5, .16, .5, .5, direction.x * .8, direction.z * .8);
+    }
     if (heavy) {
-      this._spawnPuff(position, 0xff8c2b, 1.35, 0.24, 0.75, 0.6, 0.3);
-      this._spawnPuff(position, 0x52575e, 2.2, 1.15, 0.52, 1.1, 0.9);
+      this._spawnGlow(ahead, 0xff8c2b, 1.7 * near, .2, FIRE, .9);
+      this._spawnPuff(position, 0x52575e, 2.2 * near, 1.15, 0.52 * near, 1.1, 0.9);
       for (let k = 0; k < 6; k++) {
         this._spawnParticle(
           x, y, z,
@@ -722,8 +862,8 @@ export class EffectsManager {
         (Math.random() - 0.5) * 7.5,
         2 + Math.random() * 5,
         (Math.random() - 0.5) * 7.5,
-        0.42,
-        0.2 + Math.random() * 0.14,
+        0.16 + Math.random() * 0.12,
+        0.2 + Math.random() * 0.2,
         22,
         color
       );
@@ -818,39 +958,36 @@ export class EffectsManager {
 
   update(dt) {
     this._updatePuffs(dt);
-    // 1. Update pooled tracer lines
-    let tracersDirty = false;
+    let tracers = false;
     for (let i = 0; i < MAX_TRACERS; i++) {
-      if (this._tracerLife[i] > 0) {
-        this._tracerLife[i] -= dt;
-        tracersDirty = true;
-        const pIdx = i * 6;
-        if (this._tracerLife[i] <= 0) {
-          this._tracerPositions[pIdx] = 0;
-          this._tracerPositions[pIdx + 1] = -9999;
-          this._tracerPositions[pIdx + 2] = 0;
-          this._tracerPositions[pIdx + 3] = 0;
-          this._tracerPositions[pIdx + 4] = -9999;
-          this._tracerPositions[pIdx + 5] = 0;
-        } else {
-          const fade = this._tracerLife[i] / this._tracerMaxLife[i];
-          const cBase = i * 3;
-          const r = this._tracerBaseColors[cBase] * fade;
-          const g = this._tracerBaseColors[cBase + 1] * fade;
-          const b = this._tracerBaseColors[cBase + 2] * fade;
-          this._tracerColors[pIdx] = r;
-          this._tracerColors[pIdx + 1] = g;
-          this._tracerColors[pIdx + 2] = b;
-          this._tracerColors[pIdx + 3] = r;
-          this._tracerColors[pIdx + 4] = g;
-          this._tracerColors[pIdx + 5] = b;
-        }
-      }
+      if (this._tracerLife[i] <= 0) continue;
+      this._tracerLife[i] -= dt;
+      this._tracerFrom.setW(i, 1 - Math.max(0, this._tracerLife[i]) / this._tracerMaxLife[i]);
+      tracers = true;
     }
-    this._tracerLines.visible = tracersDirty;
-    if (tracersDirty) {
-      this._tracerLines.geometry.attributes.position.needsUpdate = true;
-      this._tracerLines.geometry.attributes.color.needsUpdate = true;
+    this._tracerLines.visible = tracers;
+    if (tracers) this._tracerFrom.needsUpdate = true;
+
+    let glows = 0;
+    for (const glow of this._glows) {
+      if (glow.life <= 0) continue;
+      // Show each flash for at least one rendered frame at any frame rate.
+      const age = 1 - glow.life / glow.duration;
+      glow.life -= dt;
+      const swell = glow.size * (1 + glow.growth * (1 - (1 - age) ** 3));
+      this._glowAt.setXYZW(glows, glow.x, glow.y + glow.lift * age, glow.z, swell);
+      this._glowTint.setXYZ(glows, glow.r, glow.g, glow.b);
+      this._glowState.setXYZ(glows++, age, glow.seed, glow.kind);
+    }
+    this._glowMesh.geometry.instanceCount = glows;
+    this._glowMesh.visible = glows > 0;
+    if (glows) this._glowAt.needsUpdate = this._glowTint.needsUpdate = this._glowState.needsUpdate = true;
+
+    for (const light of this._lights) {
+      const state = light.userData;
+      if (state.life <= 0) continue;
+      state.life -= dt;
+      light.intensity = state.life > 0 ? state.peak * (state.life / state.duration) ** 2 : 0;
     }
 
     // 2. Update pooled instanced particles
@@ -886,21 +1023,6 @@ export class EffectsManager {
       instanceMatrix.addUpdateRange(0, active * 16);
       instanceColor.addUpdateRange(0, active * 3);
       instanceMatrix.needsUpdate = instanceColor.needsUpdate = true;
-    }
-
-    // 3. Update pooled explosion flash spheres
-    for (let i = 0; i < MAX_FLASHES; i++) {
-      const f = this._flashes[i];
-      if (f.life > 0) {
-        f.life -= dt;
-        if (f.life <= 0) {
-          f.mesh.visible = false;
-        } else {
-          const p = 1 - f.life / f.maxLife;
-          f.mesh.scale.setScalar(0.6 + p * f.targetScale);
-          f.mesh.material.opacity = (1 - p) * 0.8;
-        }
-      }
     }
   }
 }

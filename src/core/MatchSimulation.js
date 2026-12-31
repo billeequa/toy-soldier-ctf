@@ -63,6 +63,9 @@ export class MatchSimulation {
       shadowQuality: 'medium', // 'off' | 'low' | 'medium' | 'high'
       drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
       effectQuality: 'full',
+      postProcessing: true,
+      antialias: 2,
+      dynamicResolution: true,
       foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
       fov: 70,
       shakeScale: 0.15,
@@ -279,10 +282,43 @@ export class MatchSimulation {
         if (clearance >= 3.5) break;
       }
     }
-    const yaw = soldier.team === 'blue' ? 0 : Math.PI;
+    const yaw = this._spawnYaw(soldier, spawn, placedInArmory);
     soldier.spawnAt(spawn, yaw);
     if (soldier === this.player) this.input.reset();
     if (soldier.isPlayer) this.cameraFor(soldier).resetView(yaw);
+  }
+
+  // The view sees over low rises that the gun, four metres lower, cannot shoot
+  // over. Start a tank driver on the nearest pitch with an open line of fire.
+  _clearGunPitch(tank, driver, preferred) {
+    const rig = this.cameraRig, gun = tank.getGunPivotWorldPos(), before = rig.pitch;
+    let best = preferred;
+    for (const offset of [0, .02, .04, .06, .08, .1, .12]) {
+      rig.pitch = preferred + offset;
+      rig.update(0, driver, this.terrain, false);
+      const direction = this.projectiles.aimInfantry(this.camera, driver, this, 400, false).clone().sub(gun);
+      const range = direction.length();
+      const { hitPoint } = this.projectiles.traceShot({ origin: gun, direction: direction.divideScalar(range),
+        maxRange: range, owner: driver, rewind: false, engine: this });
+      if (hitPoint.distanceTo(gun) > range * .93) {
+        best = rig.pitch;
+        break;
+      }
+    }
+    rig.pitch = before;
+    return best;
+  }
+
+  // Players start looking at a way out of the armory or toward the nearest
+  // objective they still need. Bots pick their own direction immediately.
+  _spawnYaw(soldier, spawn, inArmory) {
+    const forward = soldier.team === 'blue' ? 0 : Math.PI;
+    if (!soldier.isPlayer) return forward;
+    if (inArmory) return forward + Math.PI / 2;
+    const goals = (this.mode?.points ?? []).filter(p => p.owner !== soldier.team && Math.hypot(p.x - spawn.x, p.z - spawn.z) > 12);
+    if (!goals.length) return forward;
+    const goal = goals.reduce((a, b) => Math.hypot(a.x - spawn.x, a.z - spawn.z) <= Math.hypot(b.x - spawn.x, b.z - spawn.z) ? a : b);
+    return Math.atan2(goal.x - spawn.x, goal.z - spawn.z);
   }
 
   cameraFor(_soldier) { return this.cameraRig; }
@@ -400,7 +436,7 @@ export class MatchSimulation {
       }
       return;
     }
-    const yaw = this.player.team === 'blue' ? 0 : Math.PI;
+    const yaw = this._spawnYaw(this.player, spawn, Boolean(armory));
     this.player.spawnAt(spawn, yaw);
     this.input.reset();
     this.cameraRig.resetView(yaw);
@@ -740,7 +776,7 @@ export class MatchSimulation {
               this.hud.showBanner('RIDING ON REAR DECK · [F] SEAT · [E] EXIT', 2);
             } else if (v.type === 'tank') {
               this.cameraRig.resetView(v.turretYaw);
-              this.cameraRig.pitch = v.gunPitch;
+              this.cameraRig.pitch = this._clearGunPitch(v, p, v.gunPitch);
               this.hud.showBanner('M60 PATTON • [WASD] DRIVE · MOUSE TURRET · [LMB] CANNON · [RMB] MACHINE GUN', 3.4);
             } else if (v.type === 'helicopter') {
               v.targetYaw = v.yaw;
@@ -957,19 +993,21 @@ export class MatchSimulation {
         this.cameraRig.update(dt, p, this.terrain, false);
         return;
       }
+      if (this.input.wasPressed('KeyV')) this.cameraRig.isSniperScoped = !this.cameraRig.isSniperScoped;
       this.cameraRig.applyLook(dx, dy, -0.62, 0.55);
       // [CTRL] snaps/centers tank camera back to default forward orientation behind the hull
       const ctrlPressed = this.input.wasPressed('ControlLeft') || this.input.wasPressed('ControlRight');
       const ctrlHeld = this.input.isDown('ControlLeft') || this.input.isDown('ControlRight');
       if (ctrlPressed) {
         this.cameraRig.yaw = tank.yaw;
-        this.cameraRig.pitch = -0.09;
+        this._tankRestPitch = this._clearGunPitch(tank, p, -0.09);
+        this.cameraRig.pitch = this._tankRestPitch;
       } else if (ctrlHeld && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
         let diff = tank.yaw - this.cameraRig.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.cameraRig.yaw += diff * (1 - Math.exp(-14 * dt));
-        this.cameraRig.pitch += (-0.09 - this.cameraRig.pitch) * (1 - Math.exp(-14 * dt));
+        this.cameraRig.pitch += ((this._tankRestPitch ?? -0.09) - this.cameraRig.pitch) * (1 - Math.exp(-14 * dt));
       }
       const drive = (this.input.isDown('KeyW') ? 1 : 0) - (this.input.isDown('KeyS') ? 1 : 0);
       const steer = (this.input.isDown('KeyA') ? 1 : 0) - (this.input.isDown('KeyD') ? 1 : 0);
@@ -977,10 +1015,8 @@ export class MatchSimulation {
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
       const sight = this.camera.getWorldDirection(new THREE.Vector3());
-      const aimPoint = this.projectiles.aimInfantry(this.camera, p, this, 260, false);
-      // Zero the third-person sight at a fixed distance. The terrain hit
-      // near the horizon is too unstable to serve as the cannon's reference.
-      tank.aimAtPoint(this.camera.position.clone().addScaledVector(sight, 120));
+      const aimPoint = this.projectiles.aimInfantry(this.camera, p, this, 400, false);
+      tank.aimWithSight(this.camera, sight, aimPoint, dt);
       tank.aimMachineGun(aimPoint, sight);
       if (this.input.isPointerLocked) {
         const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);

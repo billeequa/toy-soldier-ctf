@@ -32,6 +32,10 @@ export class BotAI {
     this.flankWidth = 10 + (soldier.id % 4) * 5.5;
     this.creativityTimer = 8 + Math.random() * 10;
     this.preferredStandOff = this.tactic === 'marksman' ? 30 : this.tactic === 'antitank' ? 24 : this.tactic === 'flanker' ? 17 : 14;
+    this.strafeSign = soldier.id % 2 ? 1 : -1;
+    this.strafeTimer = 0;
+    this.trackTime = 0;
+    this.trackedEnemy = null;
     this.vehicleSkipTimer = 0;
     this.idleTimer = 0;
     this.lastProgressPos = new THREE.Vector3();
@@ -81,6 +85,12 @@ export class BotAI {
       if (!enemy.alive || !this._canSeeEnemy(enemy, engine.terrain)) this.targetEnemy = null;
       else this._rememberEnemy(enemy);
     }
+
+    // The first shots at a new target go wide, then the bot settles its aim.
+    if (this.targetEnemy !== this.trackedEnemy) {
+      this.trackedEnemy = this.targetEnemy;
+      this.trackTime = 0;
+    } else this.trackTime += dt;
 
     // While piloting an FPV Strike Drone, the bot's character stays stationary in place!
     if (s.activeDrone && s.activeDrone.alive) {
@@ -208,6 +218,11 @@ export class BotAI {
       if (this.cover && (!this.cover.obstacle?.alive || this.cover.enemy !== this.targetEnemy || enemyDist > 85 || enemyDist < 9)) {
         this.cover = null;
       }
+      const hurt = s.hp < s.maxHp * .4;
+      if (hurt && !this.cover && rethinking && enemyDist > 10 && enemyDist < 80) {
+        this.cover = this._findCover(engine);
+        if (this.cover) this.cover.life = 10;
+      }
       if (!this.cover && enemyDist > 16 && enemyDist < 68 && (this.tactic === 'marksman' || this.tactic === 'assault' || this.tactic === 'antitank') && rethinking && Math.random() < 0.45) {
         this.cover = this._findCover(engine);
       }
@@ -229,12 +244,13 @@ export class BotAI {
     const standOff = squadTarget ? 1.5 : engagingEnemy ? (enemyInWater ? 3.5 : fightingArmor ? 26 : this.preferredStandOff) : 2.2;
     const allowWaterPursuit = Boolean(engagingEnemy || searching || s.isSwimming || (squadTarget && engine.player?.isSwimming));
     const moveInput = this._computeMoveInput(dt, moveTarget, engine, standOff, allowWaterPursuit);
+    if (engagingEnemy && !fightingArmor && !enemyInWater) this._fightMovement(dt, moveInput, enemyDist, engine);
     s.update(dt, moveInput, engine.terrain, engine);
 
     if (hasEnemy && enemyDist < 130) {
       const aimPos = this.targetEnemy.position.clone();
       aimPos.y += this.targetEnemy.getCurrentHeight() * 0.55;
-      aimPos.addScaledVector(this.aimNoise, Math.min(1.4, enemyDist / 34));
+      aimPos.addScaledVector(this.aimNoise, Math.min(1.4, enemyDist / 34) * this._aimSettle());
       if (this.targetEnemy.vehicle?.type === 'tank') aimPos.copy(this.targetEnemy.vehicle.getCenter());
 
       this._lookAndFire(dt, aimPos, enemyDist, engine);
@@ -845,6 +861,41 @@ export class BotAI {
     this.objectivePos.copy(fallback);
   }
 
+  _aimSettle() { return THREE.MathUtils.lerp(1.55, .8, Math.min(1, this.trackTime / 1.8)); }
+
+  // Hold the firing distance without standing still: sidestep in uneven
+  // strides, give ground when rushed and let marksmen kneel for a long shot.
+  _fightMovement(dt, input, enemyDist, engine) {
+    const s = this.soldier;
+    if (Math.hypot(input.x, input.z) > .1 && enemyDist > this.preferredStandOff) return;
+    this.strafeTimer -= dt;
+    if (this.strafeTimer <= 0) {
+      this.strafeSign = Math.random() < .72 ? -this.strafeSign : this.strafeSign;
+      this.strafeRest = Math.random() < (this.tactic === 'marksman' ? .6 : .22);
+      this.strafeTimer = .55 + Math.random() * 1.15;
+    }
+    if (this.strafeRest) {
+      input.x = input.z = 0;
+      input.crouch = enemyDist > 12;
+      return;
+    }
+    const enemy = this.targetEnemy.position;
+    const dx = (enemy.x - s.position.x) / enemyDist, dz = (enemy.z - s.position.z) / enemyDist;
+    const retreat = enemyDist < this.preferredStandOff * .5 ? -.75 : 0;
+    const x = -dz * this.strafeSign + dx * retreat, z = dx * this.strafeSign + dz * retreat;
+    const length = Math.hypot(x, z) || 1;
+    const step = this._strafeStep ??= new THREE.Vector3();
+    step.set(s.position.x + x / length * 1.4, s.position.y, s.position.z + z / length * 1.4);
+    if (!engine.terrain.navigation.canWalk(s.position, step)) {
+      this.strafeSign *= -1;
+      input.x = input.z = 0;
+      return;
+    }
+    input.x = x / length * .8;
+    input.z = z / length * .8;
+    input.sprint = false;
+  }
+
   _computeMoveInput(dt, target, engine, standOff, allowWaterPursuit = false) {
     const s = this.soldier;
     const { navigation } = engine.terrain;
@@ -1013,7 +1064,7 @@ export class BotAI {
         this.cover = null;
         return false;
       }
-    } else if (cover.phase === 'hold' && cover.timer <= 0) {
+    } else if (cover.phase === 'hold' && cover.timer <= 0 && soldier.hp >= soldier.maxHp * .4) {
       cover.phase = 'peek';
       cover.timer = 1.3;
       this.pauseBurstTimer = 0;
@@ -1029,7 +1080,7 @@ export class BotAI {
     else travel.set(0, 0, 0);
     soldier.update(dt, { x: travel.x, z: travel.z, crouch: cover.phase === 'hold', jump: false, sprint: false },
       engine.terrain, engine);
-    const aim = this.targetEnemy.getEyeWorldPosition().addScaledVector(this.aimNoise, 0.65);
+    const aim = this.targetEnemy.getEyeWorldPosition().addScaledVector(this.aimNoise, 0.65 * this._aimSettle());
     aim.y -= 0.35;
     if (peeking && at(goal)) this._lookAndFire(dt, aim, enemyDist, engine);
     else this._facePoint(dt, aim);

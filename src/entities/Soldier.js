@@ -17,6 +17,9 @@ function dampAngle(current, target, lambda, dt) {
   return current + diff * (1 - Math.exp(-lambda * dt));
 }
 
+const RECOVERY_DELAY = 6;
+const RECOVERY_RATE = 11;
+
 export class Soldier {
   constructor({ id, name, team, isPlayer = false, modelId = 'soldier', scene }) {
     this.id = id;
@@ -142,24 +145,19 @@ export class Soldier {
 
   _attachOverheadBar() {
     const g = new THREE.Group();
-    g.position.set(0, 2.25, 0);
-    const bg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.15, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
-    );
-    const hpFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.08, 0.08),
-      new THREE.MeshBasicMaterial({ color: this.team === 'blue' ? 0x3b82f6 : 0xef4444, side: THREE.DoubleSide })
-    );
-    hpFill.position.set(0, -0.04, 0.01);
+    g.position.set(0, 2.16, 0);
+    const flat = (width, height, color) => new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false }));
+    const bg = flat(.86, .1, 0x10161d);
+    const hpFill = flat(.82, .06, this.team === 'blue' ? 0x4d9bff : 0xff5a4f);
+    hpFill.position.z = .01;
+    const shFill = flat(.82, .025, 0xbfe9ff);
+    shFill.position.set(0, .066, .01);
+    // A small arrow is enough to tell friend from foe at a glance.
+    this.teamPip = new THREE.Mesh(new THREE.CircleGeometry(.1, 3).rotateZ(-Math.PI / 2), hpFill.material);
 
-    const shFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.08, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
-    );
-    shFill.position.set(0, 0.05, 0.01);
-
-    g.add(bg, hpFill, shFill);
+    g.add(bg, hpFill, shFill, this.teamPip);
+    this.hpBarBack = bg;
     this.rig.visual.add(g);
     this.hpBarGroup = g;
     this.hpBarFill = hpFill;
@@ -172,6 +170,7 @@ export class Soldier {
       disposeModel(this.weaponMesh);
     }
     this.weaponMesh = buildWeaponMesh(this.manpadsRaised ? 'manpads' : weaponId);
+    this.weaponMesh.name = this.manpadsRaised ? 'manpads' : weaponId;
     this.rig.weaponMount.add(this.weaponMesh);
     this.weaponBipod = this.weaponMesh.getObjectByName('Bipod');
     this.machineGunDeploy = 0;
@@ -318,6 +317,7 @@ export class Soldier {
     this.visualYaw = yaw;
     this.pitch = 0;
     this.hp = this.maxHp;
+    this.recoveryDelay = 0;
     this.shield = this.isPlayer ? 50 : 25;
     this.alive = true;
     this.respawnTimer = 0;
@@ -397,6 +397,12 @@ export class Soldier {
       }
     }
 
+    // Infantry patch themselves up after a quiet spell. Shields still need supplies.
+    if (!engine.predictMovementOnly && this.hp < this.maxHp && engine.mode?.allowRecovery !== false) {
+      this.recoveryDelay -= dt;
+      if (this.recoveryDelay <= 0) this.hp = Math.min(this.maxHp, this.hp + RECOVERY_RATE * dt);
+    }
+
     const reloadProgress = this.getReloadProgress();
     const bedGunner = this.seatIndex === 1 && (this.vehicle?.type === 'jeep' || this.vehicle?.type === 'aa_truck');
     if (this.equippedGearId) {
@@ -442,7 +448,7 @@ export class Soldier {
       };
       this.modelDef.motionProfile.animate(this.rig, animState, dt);
       this.smoothMove = animState.smoothMove;
-      this._updateOverheadBar(engine.camera);
+      this._updateOverheadBar(engine.camera, engine.player);
       return;
     }
 
@@ -715,25 +721,32 @@ export class Soldier {
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.visualYaw;
 
-    this._updateOverheadBar(engine.camera);
+    this._updateOverheadBar(engine.camera, engine.player);
   }
 
-  _updateOverheadBar(camera) {
-    if (!this.hpBarGroup || !this.hpBarFill) return;
-    const ratio = Math.max(0.001, this.hp / this.maxHp);
+  _updateOverheadBar(camera, viewer = null) {
+    if (!this.hpBarGroup || !this.hpBarFill || !camera) return;
+    // Bars appear while a fight is on. Allies otherwise carry a small arrow.
+    const vitality = this.hp + this.shield, now = performance.now();
+    if (vitality < this._shownVitality - .5) this._barUntil = now + 2600;
+    this._shownVitality = vitality;
+    const distance = camera.position.distanceTo(this.position);
+    const ally = viewer ? viewer.team === this.team : this.team === 'blue';
+    const bar = this._barUntil > now && distance < (ally ? 30 : 90);
+    const pip = !bar && ally && distance < 75;
+    this.hpBarGroup.visible = bar || pip;
+    if (!this.hpBarGroup.visible) return;
+    this.hpBarBack.visible = this.hpBarFill.visible = bar;
+    this.teamPip.visible = pip;
+    const shield = Math.max(0, this.shield / this.maxShield);
+    this.shieldBarFill.visible = bar && shield > .01;
+    const ratio = Math.max(.001, this.hp / this.maxHp);
     this.hpBarFill.scale.x = ratio;
-    this.hpBarFill.position.x = -(1 - ratio) * 0.54;
-
-    if (this.shieldBarFill) {
-      const shRatio = Math.max(0, this.shield / this.maxShield);
-      this.shieldBarFill.visible = shRatio > 0.01;
-      this.shieldBarFill.scale.x = Math.max(0.001, shRatio);
-      this.shieldBarFill.position.x = -(1 - shRatio) * 0.54;
-    }
-
-    if (camera) {
-      this.hpBarGroup.lookAt(camera.position);
-    }
+    this.hpBarFill.position.x = -(1 - ratio) * .41;
+    this.shieldBarFill.scale.x = Math.max(.001, shield);
+    this.shieldBarFill.position.x = -(1 - shield) * .41;
+    this.hpBarGroup.scale.setScalar(THREE.MathUtils.clamp(distance / 20, .75, 2.4));
+    this.hpBarGroup.lookAt(camera.position);
   }
 
   canShoot() {
@@ -982,6 +995,7 @@ export class Soldier {
       this.hp -= remaining;
     }
     this.hitFlash = 0.18;
+    this.recoveryDelay = RECOVERY_DELAY;
 
     if (knockback && !this.vehicle) {
       this.velocity.add(knockback);
@@ -1046,7 +1060,7 @@ export class Soldier {
       const pts = 100;
       attacker.points += pts;
       if (attacker.isPlayer) {
-        engine.hud.showBanner(`ELIMINATED ${this.name} (+${pts} PTS)`, 1.7);
+        engine.hud.showBanner(`${this.name.toUpperCase()} ELIMINATED  +${pts}`, 1.5, 'kill');
       }
       engine.hud.addKillFeed(attacker.name, attacker.team, this.name, this.team, weaponName);
     } else {

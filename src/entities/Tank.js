@@ -39,6 +39,8 @@ export class TankVehicle extends BaseVehicle {
     this.targetTurretYaw = spawnYaw;
     this.gunPitch = -0.09;
     this.targetGunPitch = this.gunPitch;
+    this.sightRange = 120;
+    this.sightLimited = false;
     this.cannonAmmo = 32;
     this.machineGunAmmo = 200;
     this.machineGunYaw = this.machineGunPitch = 0;
@@ -272,34 +274,12 @@ export class TankVehicle extends BaseVehicle {
     return this.gunPivot.getWorldPosition(out);
   }
 
-  getBarrelAimPoint(terrain, maxRange = 240, vehicles = null) {
-    const origin = this.getGunPivotWorldPos(new THREE.Vector3());
-    const dir = this.getAimDirection(new THREE.Vector3());
-    const cover = terrain?.traceCover?.(origin, dir, maxRange);
-    let dist = cover ? cover.distance : maxRange;
-    if (terrain) {
-      const step = 3.5;
-      const p = new THREE.Vector3();
-      for (let d = 6; d < dist; d += step) {
-        p.copy(origin).addScaledVector(dir, d);
-        if (p.y <= terrain.getHeight(p.x, p.z)) {
-          dist = d;
-          break;
-        }
-      }
-    }
-    if (vehicles) {
-      const toVeh = new THREE.Vector3();
-      for (const v of vehicles) {
-        if (!v.alive || v === this) continue;
-        toVeh.subVectors(v.getCenter(), origin);
-        const proj = toVeh.dot(dir);
-        if (proj <= 2 || proj >= dist) continue;
-        const perpSq = toVeh.lengthSq() - proj * proj;
-        if (perpSq <= (v.hitRadius + 0.6) ** 2) dist = proj;
-      }
-    }
-    return origin.addScaledVector(dir, dist);
+  /** First thing the cannon would hit along its current barrel line. */
+  getImpactPoint(engine, maxRange = 400) {
+    return engine.projectiles.traceShot({
+      origin: this.getGunPivotWorldPos(), direction: this.getAimDirection(), maxRange,
+      owner: this.occupants[0], rewind: false, engine,
+    }).hitPoint;
   }
 
   isTurretAligned(toleranceRad = 0.045) {
@@ -313,6 +293,26 @@ export class TankVehicle extends BaseVehicle {
     const dir = this._machineGunMuzzle.subVectors(worldPoint, pivotPos);
     if (dir.lengthSq() < 1e-4) return false;
     return this.aimAtDirection(dir.normalize());
+  }
+
+  // Distance along the gun line to the range the sight is set to.
+  getSightReach(camera) {
+    const point = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(this.sightRange).add(camera.position);
+    return Math.max(4, point.distanceTo(this.getGunPivotWorldPos()));
+  }
+
+  // The sight rides well above the gun, so both only meet at one distance.
+  // Follow the range under the crosshair. Easing 1 / range eases the gun's
+  // actual angle, which keeps it steady as the sight crosses a skyline.
+  aimWithSight(camera, sight, point, dt) {
+    const range = point.distanceTo(camera.position);
+    const gun = this.getGunPivotWorldPos(this._cannonMuzzle);
+    // Ground beside the hull says nothing about where the gun should point.
+    if (range > gun.distanceTo(camera.position) + 6) {
+      const inverse = THREE.MathUtils.lerp(1 / this.sightRange, 1 / range, 1 - Math.exp(-12 * dt));
+      this.sightRange = 1 / inverse;
+    }
+    this.sightLimited = !this.aimAtPoint(new THREE.Vector3().copy(camera.position).addScaledVector(sight, this.sightRange));
   }
 
   aimAtDirection(direction) {
@@ -408,6 +408,7 @@ export class TankVehicle extends BaseVehicle {
     this.cannonCooldown = this.machineGunCooldown = this.recoil = 0;
     this.turretYaw = this.targetTurretYaw = this.spawnYaw;
     this.gunPitch = this.targetGunPitch = -0.09;
+    this.sightRange = 120;
     this._syncMesh();
   }
 

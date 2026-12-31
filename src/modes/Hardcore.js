@@ -1,6 +1,9 @@
 import { TeamDeathmatchMode } from './TeamDeathmatch.js';
 
 export class HardcoreMode extends TeamDeathmatchMode {
+  // Limited lives make every wound count.
+  allowRecovery = false;
+
   onStart() {
     this.lives = this.engine.matchOptions.hardcoreLives;
   }

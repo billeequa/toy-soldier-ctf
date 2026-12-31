@@ -238,6 +238,7 @@
                 <div><kbd>Shift</kbd> Heli A2A Missiles</div>
                 <div><kbd>RMB</kbd> Heli Rockets / Stores</div>
                 <div><kbd>R</kbd> Helicopter Flares</div>
+                <div><kbd>V</kbd> Tank Gun Sight</div>
                 <div><kbd>Ctrl</kbd> Recenter Tank Cam</div>
               </div>
             </div>
@@ -358,6 +359,16 @@
                 <button class="pill" data-effects="reduced">Reduced</button>
                 <button class="pill active" data-effects="full">Full</button>
               </div>
+            </div>
+
+            <div class="setting-group">
+              <label>POST PROCESSING <span class="hint">(Bloom, ambient occlusion, anti-aliasing)</span></label>
+              <button class="toggle-btn active" id="toggle-post">POST PROCESSING: ON</button>
+            </div>
+
+            <div class="setting-group">
+              <label>DYNAMIC RESOLUTION <span class="hint">(Lowers 3D resolution only when the GPU falls behind)</span></label>
+              <button class="toggle-btn active" id="toggle-dynamic">HOLD TARGET FPS: ON</button>
             </div>
 
             <div class="setting-group">
@@ -576,6 +587,9 @@
 
       <div id="conquest-status" class="hidden" aria-label="Conquest objectives"></div>
       <div id="banner-toast" class="hidden"></div>
+      <div id="kill-toast" class="hidden"></div>
+      <div id="objective-markers" aria-hidden="true"></div>
+      <div id="critical-vignette" aria-hidden="true"></div>
 
       <!-- Helicopter SAM Lock / Incoming Warning Alarm -->
       <div id="heli-warning" class="hidden">⚠ MISSILE LOCK WARNING! PRESS [R] FOR FLARES ⚠</div>
@@ -615,7 +629,7 @@
           <div class="scope-tick t2"></div>
           <div class="scope-tick t3"></div>
           <div class="scope-tick t4"></div>
-          <div class="scope-label">4.0x OPTIC &bull; HITSCAN</div>
+          <div class="scope-label">STABILIZED OPTIC</div>
         </div>
       </div>
 

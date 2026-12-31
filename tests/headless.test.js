@@ -1,3 +1,4 @@
+import { nextScale } from '../src/core/FrameGovernor.js';
 import { InputManager } from '../src/core/InputManager.js';
 import { InfantryBatches } from '../src/world/InfantryBatches.js';
 import { resolveVehicleContacts } from '../src/entities/VehicleContacts.js';
@@ -1826,6 +1827,106 @@ test('tank cannon aim stays steady when the crosshair crosses near terrain at th
   }
 });
 
+test('tank shells land under the crosshair at close, medium and long range', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  tank.addOccupant(sim.player);
+  sim.cameraRig.yaw = tank.yaw;
+  sim.cameraRig.pitch = -.02;
+  for (const scoped of [false, true]) for (const range of [28, 70, 210]) {
+    sim.cameraRig.isSniperScoped = scoped;
+    let point;
+    sim.projectiles.aimInfantry = camera => point = camera.getWorldDirection(new THREE.Vector3())
+      .multiplyScalar(range).add(camera.position);
+    for (let i = 0; i < 60; i++) {
+      sim._updateControlledPlayers(DT);
+      tank.update(DT, sim.terrain, sim);
+    }
+    const muzzle = tank.getGunPivotWorldPos();
+    const line = new THREE.Ray(muzzle, tank.getAimDirection());
+    assert.ok(line.distanceToPoint(point) < .35, `${range} m, scoped ${scoped}: ${line.distanceToPoint(point)}`);
+    // The HUD ring is drawn at this point on the gun line.
+    const ring = muzzle.clone().addScaledVector(tank.getAimDirection(), tank.getSightReach(sim.camera));
+    sim.camera.updateMatrixWorld();
+    ring.project(sim.camera);
+    assert.ok(Math.hypot(ring.x, ring.y) < .02, `${range} m ring, scoped ${scoped}: ${ring.x}, ${ring.y}`);
+  }
+});
+
+test('wounds recover after a quiet spell, shields do not, and hardcore wounds stay', t => {
+  for (const [modeId, recovers] of [['tdm', true], ['hardcore', false]]) {
+    const sim = newMatch(t, { modeId });
+    const p = sim.player;
+    p.shield = 0;
+    p.takeDamage(60, null, 'test', null, sim);
+    const wounded = p.hp;
+    const wait = seconds => {
+      for (let i = 0; i < Math.round(seconds / DT); i++) p.update(DT, {}, sim.terrain, sim);
+    };
+    wait(5);
+    assert.equal(p.hp, wounded);
+    wait(3);
+    assert.equal(p.hp > wounded, recovers);
+    wait(8);
+    assert.equal(p.hp, recovers ? p.maxHp : wounded);
+    assert.equal(p.shield, 0);
+  }
+});
+
+test('bots sidestep on open ground and settle their aim on a held target', t => {
+  const sim = newMatch(t);
+  const bot = sim.bots.find(entry => entry.soldier.team === 'red');
+  const s = bot.soldier;
+  const field = sim.terrain.airfields.blue;
+  s.spawnAt(s.position.clone().set(field.x, field.y, field.z));
+  sim.player.position.copy(s.position).add(new THREE.Vector3(0, 0, bot.preferredStandOff * .8));
+  bot.targetEnemy = sim.player;
+  sim.terrain.navigation.canWalk = () => true;
+  let sideways = 0;
+  for (let i = 0; i < 600; i++) {
+    const input = { x: 0, z: 0, crouch: false, sprint: false };
+    bot._fightMovement(DT, input, bot.preferredStandOff * .8, sim);
+    assert.ok(Math.hypot(input.x, input.z) <= .81);
+    sideways = Math.max(sideways, Math.abs(input.x));
+  }
+  assert.ok(sideways > .6);
+  bot.trackTime = 0;
+  const first = bot._aimSettle();
+  bot.trackTime = 3;
+  assert.ok(bot._aimSettle() < first * .6);
+});
+
+test('players spawn facing out of the armory or toward the nearest objective', t => {
+  const sim = newMatch(t, { modeId: 'conquest' });
+  const p = sim.player;
+  assert.equal(sim._spawnYaw(p, p.position, true), Math.PI / 2);
+  const goal = sim.mode.points.find(point => point.owner !== p.team);
+  const from = new THREE.Vector3(goal.x - 20, 0, goal.z);
+  assert.ok(Math.abs(sim._spawnYaw(p, from, false) - Math.PI / 2) < 1e-6);
+});
+
+test('boarding a tank starts with an open line of fire on every base pad', t => {
+  for (const { id } of listMaps()) {
+    const sim = newMatch(t, { mapId: id, modeId: 'conquest', teamSize: 20 });
+    for (const tank of sim.vehicles.filter(v => v.type === 'tank')) {
+      sim.player.team = tank.team;
+      sim.player.alive = true;
+      tank.occupants.forEach(o => o && tank.removeOccupant(o));
+      tank.addOccupant(sim.player);
+      sim.cameraRig.resetView(tank.turretYaw);
+      sim.cameraRig.pitch = sim._clearGunPitch(tank, sim.player, tank.gunPitch);
+      sim.cameraRig.update(0, sim.player, sim.terrain, false);
+      const gun = tank.getGunPivotWorldPos();
+      const aim = sim.projectiles.aimInfantry(sim.camera, sim.player, sim, 400, false).clone();
+      const range = aim.distanceTo(gun);
+      const { hitPoint } = sim.projectiles.traceShot({ origin: gun, direction: aim.sub(gun).normalize(),
+        maxRange: range, owner: sim.player, rewind: false, engine: sim });
+      assert.ok(hitPoint.distanceTo(gun) > range * .92, `${id} ${tank.team}: ${hitPoint.distanceTo(gun)} of ${range}`);
+      tank.removeOccupant(sim.player);
+    }
+  }
+});
+
 test('drone boost costs 20% of a two-minute battery and works once per launch', t => {
   const sim = newMatch(t);
   const drone = sim.drones.launchDrone(sim.player, 0, 0);
@@ -1874,4 +1975,31 @@ test('Glacier keeps a boat channel open and a shell breaks ice under a tank', t 
   const replica = newMatch(t, { mapId: 'glacier_outpost' });
   replica.terrain.seaIce.sync(ice.revision, ice.broken);
   assert.equal(replica.terrain.getHeight(tile.x, tile.z), terrain.getHeight(tile.x, tile.z));
+});
+
+test('dynamic resolution falls quickly, climbs one step and leaves a fast GPU alone', () => {
+  const budget = 1000 / 144;
+  assert.equal(nextScale(1, budget * .5, 144), 1);
+  assert.ok(nextScale(1, budget * 1.5, 144) <= .8);
+  assert.ok(nextScale(.7, budget * 4, 144) >= .6 - 1e-9);
+  assert.ok(Math.abs(nextScale(.7, budget * .3, 144) - .75) < 1e-9);
+  assert.equal(nextScale(.8, budget * .75, 144), .8);
+  // Simulate a GPU whose cost follows pixel count. The scale has to settle.
+  let scale = 1;
+  for (let i = 0; i < 30; i++) scale = nextScale(scale, 2 + 7 * scale * scale, 144);
+  const settled = scale;
+  for (let i = 0; i < 6; i++) assert.equal(scale = nextScale(scale, 2 + 7 * scale * scale, 144), settled);
+  assert.ok(2 + 7 * settled * settled < budget);
+});
+
+test('a wreck is a single mesh and releases its geometry when cleared', t => {
+  const sim = newMatch(t);
+  const vehicle = sim.vehicles.find(v => v.type === 'tank');
+  const wreck = sim.terrain.spawnVehicleHulk(vehicle, sim);
+  let meshes = 0, disposed = false;
+  wreck.mesh.traverse(node => { if (node.isMesh) meshes++; });
+  assert.equal(meshes, 1);
+  wreck.mesh.children[0].geometry.addEventListener('dispose', () => { disposed = true; });
+  sim.terrain.clearHulksNear(wreck, 1);
+  assert.ok(disposed && !sim.terrain.hulks.includes(wreck));
 });

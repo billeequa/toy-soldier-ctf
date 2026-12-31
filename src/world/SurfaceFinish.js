@@ -30,107 +30,140 @@ export function finishRandom(seed) {
   };
 }
 
+// Seamless value noise: lattice coordinates wrap at the tile edge.
+const LATTICE = new Float32Array(4096);
+{
+  const random = finishRandom(77123);
+  for (let i = 0; i < LATTICE.length; i++) LATTICE[i] = random();
+}
+const lattice = (x, y, period, seed) => {
+  x = (x % period + period) % period;
+  y = (y % period + period) % period;
+  return LATTICE[(x * 73 + y * 179 + seed * 311 + (x * y) * 7) & 4095];
+};
+function tileNoise(u, v, period, seed) {
+  const x = u * period, y = v * period;
+  const i = Math.floor(x), j = Math.floor(y);
+  let fx = x - i, fy = y - j;
+  fx *= fx * (3 - 2 * fx);
+  fy *= fy * (3 - 2 * fy);
+  const a = lattice(i, j, period, seed), b = lattice(i + 1, j, period, seed);
+  const c = lattice(i, j + 1, period, seed), d = lattice(i + 1, j + 1, period, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+function fractal(u, v, period, octaves, seed) {
+  let sum = 0, amplitude = .5, total = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += tileNoise(u, v, period << i, seed + i * 13) * amplitude;
+    total += amplitude;
+    amplitude *= .55;
+  }
+  return sum / total - .5;
+}
+const ease = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const joint = (value, width) => ease(0, width, Math.min(value, 1 - value));
+
+// Each surface returns relief around zero plus a flat tone. Color and bump
+// maps share the relief, so painted joints and lit joints always agree.
+const RELIEF = {
+  loam(u, v) {
+    const clods = fractal(u, v, 14, 4, 3);
+    const grit = tileNoise(u, v, 150, 9) - .5;
+    return [clods * .62 + grit * .12, fractal(u, v, 4, 2, 21) * .16];
+  },
+  coral(u, v) { return RELIEF.loam(u, v); },
+  sand(u, v) {
+    const drift = fractal(u, v, 3, 2, 5);
+    const ripple = Math.sin((v * 26 + drift * 2.6 + Math.sin(u * Math.PI * 4) * .35) * Math.PI * 2);
+    return [ripple * .065 + (tileNoise(u, v, 190, 7) - .5) * .13, drift * .15];
+  },
+  snow(u, v) {
+    const crust = fractal(u, v, 7, 3, 8);
+    return [crust * .26 + (tileNoise(u, v, 170, 2) - .5) * .05, crust * .05];
+  },
+  stone(u, v) {
+    const warp = fractal(u, v, 4, 3, 17);
+    const crack = Math.abs(fractal(u + warp * .16, v, 6, 3, 31));
+    const strata = Math.sin((v * 9 + warp * 3.2) * Math.PI * 2);
+    return [fractal(u, v, 12, 4, 23) * .5 + strata * .07 - (1 - ease(0, .045, crack)) * .15, warp * .16];
+  },
+  leaf(u, v) {
+    // Overlapping leaf clusters rather than drawn strokes.
+    const clusters = fractal(u, v, 18, 3, 41);
+    return [clusters * .95 + (tileNoise(u, v, 96, 5) - .5) * .28, fractal(u, v, 5, 2, 12) * .22];
+  },
+  boards(u, v) {
+    const row = Math.floor(v * 8), across = v * 8 - row;
+    const offset = lattice(row, 3, 8, 1), butt = (u + offset) % 1 * 2;
+    const grain = fractal(u * 1, v, 3, 1, row * 5) * .1 + tileNoise(u, v * 9 % 1, 11, row) * .05
+      + (tileNoise(u * .14 + row * .3, v, 128, 6) - .5) * .19;
+    const gap = Math.min(joint(across, .055), joint(butt - Math.floor(butt), .008));
+    return [grain - (1 - gap) * .5, (lattice(row, Math.floor(butt), 8, 2) - .5) * .17];
+  },
+  corrugated(u, v) {
+    const rib = Math.sin(u * Math.PI * 2 * 14);
+    const sheet = joint(u * 4 % 1, .012) * joint(v * 2 % 1, .012);
+    return [rib * .16 - (1 - sheet) * .2, fractal(u, v, 5, 3, 14) * .15 + fractal(u, v * .25, 16, 1, 6) * .07];
+  },
+  masonry(u, v) {
+    const row = Math.floor(v * 16), x = u * 8 + (row % 2) * .5, column = Math.floor(x) % 8;
+    const mortar = Math.min(joint(v * 16 - row, .11), joint(x - Math.floor(x), .055));
+    return [fractal(u, v, 32, 2, 4) * .2 * mortar - (1 - mortar) * .23,
+      (lattice(column, row, 16, 9) - .5) * .17 + fractal(u, v, 3, 2, 19) * .12];
+  },
+  apron(u, v) {
+    const slab = Math.min(joint(u * 2 % 1, .012), joint(v * 2 % 1, .012));
+    const tone = lattice(Math.floor(u * 2), Math.floor(v * 2), 4, 3) - .5;
+    return [(tileNoise(u, v, 180, 8) - .5) * .08 - (1 - slab) * .34,
+      tone * .07 + fractal(u, v, 4, 4, 27) * .22];
+  },
+  concrete(u, v) {
+    const crack = Math.abs(fractal(u, v, 3, 4, 57));
+    return [(tileNoise(u, v, 120, 8) - .5) * .09 - (1 - ease(0, .008, crack)) * .2, fractal(u, v, 4, 4, 33) * .26];
+  },
+  bark(u, v) {
+    const ridge = Math.abs(fractal(u, v * .5, 9, 2, 61) + fractal(u, v, 6, 2, 3) * .4);
+    return [ease(0, .2, ridge) * .5 - .3 + (tileNoise(u, v, 60, 2) - .5) * .12, fractal(u, v, 3, 2, 7) * .15];
+  },
+};
+
+function reliefCanvas(kind, size, shade, color) {
+  const relief = RELIEF[kind] ?? RELIEF.loam;
+  return finishCanvas(size, size, ctx => {
+    const image = ctx.createImageData(size, size);
+    for (let y = 0, i = 0; y < size; y++) {
+      for (let x = 0; x < size; x++, i += 4) {
+        shade(relief(x / size, y / size), image.data, i);
+        image.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }, color);
+}
+
+// A tinted tile for materials whose base color lives in the texture.
+export function reliefTexture(kind, [r, g, b], contrast = 1, size = 256) {
+  return reliefCanvas(kind, size, ([height, tone], data, i) => {
+    const value = 1 + (height * .8 + tone) * contrast;
+    data[i] = r * value;
+    data[i + 1] = g * value;
+    data[i + 2] = b * value;
+  }, true);
+}
+
 // Neutral tiles let the map and material colors carry the palette.
 export function surfaceFinish(kind) {
   if (surfaces.has(kind)) return surfaces.get(kind);
-  const texture = finishCanvas(512, 512, (ctx, size) => {
-    const random = finishRandom(9087 + kind.charCodeAt(0));
-    ctx.fillStyle = '#e8e6e1';
-    ctx.fillRect(0, 0, size, size);
-    const gradient = (x, y, radius, color) => {
-      for (const dx of [-size, 0, size]) {
-        for (const dy of [-size, 0, size]) {
-          const cx = x + dx, cy = y + dy;
-          if (cx + radius < 0 || cx - radius > size || cy + radius < 0 || cy - radius > size) continue;
-          const spot = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-          spot.addColorStop(0, color);
-          spot.addColorStop(1, '#00000000');
-          ctx.fillStyle = spot;
-          ctx.fillRect(cx - radius, cy - radius, 2 * radius, 2 * radius);
-        }
-      }
-    };
-    for (let i = 0; i < 180; i++) {
-      gradient(random() * size, random() * size, 8 + random() * 58, i % 3 ? '#3a2c1d30' : '#ffffff72');
-    }
-    for (let i = 0; i < 9500; i++) {
-      ctx.fillStyle = i % 3 ? '#3b322a32' : '#ffffff9e';
-      ctx.fillRect(random() * size, random() * size, 1 + random() * 4, 1 + random() * 4);
-    }
-
-    if (kind === 'sand' || kind === 'stone') {
-      for (let y = 0; y < size; y += 16) {
-        ctx.beginPath();
-        ctx.strokeStyle = y % 3 ? '#62473355' : '#fff4de88';
-        ctx.lineWidth = kind === 'stone' ? 3.2 : 1.8;
-        for (let x = 0; x <= size; x += 6) {
-          ctx.lineTo(x, y + Math.sin(x / size * Math.PI * 4 + y / 34) * 5 + Math.sin(x / size * Math.PI * 8) * 2.2);
-        }
-        ctx.stroke();
-      }
-      if (kind === 'stone') {
-        // Deep stratified rock fracture lines
-        ctx.strokeStyle = '#2d292566';
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 36; i++) {
-          let x = random() * size, y = random() * size;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          for (let k = 0; k < 5; k++) {
-            x += (random() - 0.5) * 48;
-            y += (random() - 0.5) * 32;
-            ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-        }
-      }
-    }
-
-    if (kind === 'loam' || kind === 'coral' || kind === 'leaf') {
-      for (let i = 0; i < 1100; i++) {
-        const x = random() * size, y = random() * size;
-        ctx.strokeStyle = i % 3 ? '#46432872' : '#f7f8c89e';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(x - 4, y - 3, x + random() * 10 - 5, y - 6 - 12 * random());
-        ctx.stroke();
-      }
-      // Small earth clods & pebbles for ground micro-contrast
-      for (let i = 0; i < 380; i++) {
-        ctx.fillStyle = i % 2 ? '#3f342744' : '#d5ccb855';
-        ctx.beginPath();
-        ctx.arc(random() * size, random() * size, 1.5 + random() * 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    if (kind === 'boards' || kind === 'corrugated' || kind === 'masonry' || kind === 'apron') {
-      const step = kind === 'corrugated' ? 24 : kind === 'apron' ? 128 : 48;
-      for (let i = 0; i < size; i += step) {
-        ctx.fillStyle = '#4e443b85';
-        if (kind === 'corrugated') {
-          ctx.fillRect(i, 0, 5, size);
-          ctx.fillStyle = '#ffffffaa';
-          ctx.fillRect(i + 5, 0, 3, size);
-        } else {
-          ctx.fillRect(0, i, size, kind === 'apron' ? 4 : 3);
-          ctx.fillStyle = '#ffffff80';
-          ctx.fillRect(0, i + 3, size, 1.5);
-          if (kind === 'masonry' || kind === 'apron') {
-            ctx.fillStyle = '#5a4d4278';
-            for (let joint = i % 96 ? 48 : 0; joint < size; joint += 96) ctx.fillRect(joint, i, 3, step);
-          }
-        }
-      }
-      for (let i = 0; i < 180; i++) {
-        const x = random() * size, y = random() * size;
-        ctx.fillStyle = i % 3 ? '#42382c58' : '#fffcf2b0';
-        const grain = kind === 'boards';
-        ctx.fillRect(x, y, grain ? 12 + random() * 68 : 2 + random() * 4, grain ? 1.5 : 4 + random() * 32);
-      }
-    }
-  });
+  const texture = reliefCanvas(kind, 512, ([height, tone], data, i) => {
+    const value = 230 * (1 + height * .62 + tone * .8);
+    // Hollows hold slightly warmer dirt; raised edges catch cooler sky light.
+    data[i] = value * (1 - height * .035);
+    data[i + 1] = value;
+    data[i + 2] = value * (1 + height * .06) - 4;
+  }, true);
   texture.anisotropy = 8;
   surfaces.set(kind, texture);
   return texture;
@@ -138,40 +171,8 @@ export function surfaceFinish(kind) {
 
 export function surfaceBump(kind) {
   if (surfaceBumps.has(kind)) return surfaceBumps.get(kind);
-  const bump = finishCanvas(256, 256, (ctx, size) => {
-    const random = finishRandom(4133 + kind.charCodeAt(0));
-    ctx.fillStyle = '#808080';
-    ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 2400; i++) {
-      const v = 72 + Math.floor(random() * 112);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(random() * size, random() * size, 2 + random() * 5, 2 + random() * 5);
-    }
-    if (kind === 'sand' || kind === 'snow') {
-      for (let y = 0; y < size; y += 10) {
-        ctx.strokeStyle = y % 20 === 0 ? '#bcbcbc' : '#585858';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        for (let x = 0; x <= size; x += 6) {
-          ctx.lineTo(x, y + Math.sin(x / size * Math.PI * 4 + y * 0.1) * 3);
-        }
-        ctx.stroke();
-      }
-    } else if (kind === 'stone') {
-      ctx.strokeStyle = '#303030';
-      ctx.lineWidth = 2.5;
-      for (let i = 0; i < 28; i++) {
-        let x = random() * size, y = random() * size;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (let k = 0; k < 4; k++) {
-          x += (random() - 0.5) * 34;
-          y += (random() - 0.5) * 28;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-    }
+  const bump = reliefCanvas(kind, 256, ([height], data, i) => {
+    data[i] = data[i + 1] = data[i + 2] = 128 + height * 190;
   }, false);
   bump.anisotropy = 4;
   surfaceBumps.set(kind, bump);

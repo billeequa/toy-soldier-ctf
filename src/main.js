@@ -35,10 +35,10 @@ const DEFAULT_SETTINGS = {
 };
 
 const GRAPHICS_PRESETS = {
-  performance: { targetFps: 144, renderScale: 1, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced' },
-  balanced: { renderScale: 1, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
-  high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full' },
-  ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full' },
+  performance: { targetFps: 144, renderScale: 1, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced', postProcessing: false, antialias: 0, dynamicResolution: true },
+  balanced: { renderScale: 1, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 2, dynamicResolution: true },
+  high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, dynamicResolution: true },
+  ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, dynamicResolution: false },
 };
 
 const canvas = document.getElementById('game-canvas');
@@ -213,6 +213,8 @@ const valAds = document.getElementById('val-ads-sens');
 const valVol = document.getElementById('val-volume');
 const valMusic = document.getElementById('val-music');
 
+const togglePost = document.getElementById('toggle-post');
+const toggleDynamic = document.getElementById('toggle-dynamic');
 const toggleFps = document.getElementById('toggle-fps');
 const toggleInvertY = document.getElementById('toggle-invert-y');
 const toggleInvertHeli = document.getElementById('toggle-invert-heli');
@@ -394,7 +396,8 @@ function detectMatchingPreset(s) {
       Math.abs(s.renderScale - cfg.renderScale) < 0.01 &&
       s.shadowQuality === cfg.shadowQuality &&
       s.drawDistance === cfg.drawDistance &&
-      s.foliageDensity === cfg.foliageDensity && s.effectQuality === cfg.effectQuality
+      s.foliageDensity === cfg.foliageDensity && s.effectQuality === cfg.effectQuality &&
+      s.postProcessing === cfg.postProcessing
     ) {
       return name;
     }
@@ -421,6 +424,12 @@ function renderSettingsUI() {
 
   sliderShake.value = String(Math.round(s.shakeScale * 100));
   valShake.textContent = `${Math.round(s.shakeScale * 100)}%`;
+
+  togglePost.classList.toggle('active', s.postProcessing);
+  togglePost.textContent = `POST PROCESSING: ${s.postProcessing ? 'ON' : 'OFF'}`;
+
+  toggleDynamic.classList.toggle('active', s.dynamicResolution);
+  toggleDynamic.textContent = `HOLD TARGET FPS: ${s.dynamicResolution ? 'ON' : 'OFF'}`;
 
   toggleFps.classList.toggle('active', s.showFps);
   toggleFps.textContent = `SHOW FPS COUNTER: ${s.showFps ? 'ON' : 'OFF'}`;
@@ -527,6 +536,8 @@ sliderVol.addEventListener('input', () => commitSettings({ volume: Number(slider
 sliderMusic.addEventListener('input', () => commitSettings({ musicVolume: Number(sliderMusic.value) / 100 }));
 
 // Wire toggles
+togglePost.addEventListener('click', () => commitSettings({ postProcessing: !currentSettings.postProcessing }));
+toggleDynamic.addEventListener('click', () => commitSettings({ dynamicResolution: !currentSettings.dynamicResolution }));
 toggleFps.addEventListener('click', () => commitSettings({ showFps: !currentSettings.showFps }));
 toggleInvertY.addEventListener('click', () => commitSettings({ invertY: !currentSettings.invertY }));
 toggleInvertHeli.addEventListener('click', () => commitSettings({ invertHeliY: !currentSettings.invertHeliY }));

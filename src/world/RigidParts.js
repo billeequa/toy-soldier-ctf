@@ -9,9 +9,11 @@ export function batchRigidParts(group, moving = new Set(), paint = new Set()) {
     if (!child.isMesh || child.isInstancedMesh || child.children.length ||
         moving.has(child) || !child.visible) continue;
     const mat = child.material;
-    if (!mat.isMeshStandardMaterial || mat.transparent || mat.vertexColors ||
+    // Overlay bars opt out of tone mapping and are rescaled at runtime.
+    const unlit = mat.isMeshBasicMaterial && mat.toneMapped;
+    if (!(mat.isMeshStandardMaterial || unlit) || mat.transparent || mat.vertexColors ||
         mat.side !== THREE.FrontSide || !child.geometry.attributes.normal) continue;
-    const key = mat.map || paint.has(mat) || mat.emissive.getHex() ? mat :
+    const key = unlit || mat.map || paint.has(mat) || mat.emissive.getHex() ? mat :
       mat.metalness > 0.45 ? 'metal' : 'matte';
     if (!batches.has(key)) batches.set(key, []);
     batches.get(key).push(child);
@@ -26,6 +28,23 @@ export function batchRigidParts(group, moving = new Set(), paint = new Set()) {
     group.remove(...parts);
     group.add(baked);
   }
+}
+
+// Bake a whole hierarchy that never moves again into one mesh.
+export function flatten(root, material) {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert();
+  const parts = [];
+  root.traverse(node => {
+    if (!node.isMesh || !node.geometry.attributes.normal) return;
+    const part = new THREE.Mesh(node.geometry, node.material);
+    part.castShadow = node.castShadow;
+    part.receiveShadow = node.receiveShadow;
+    inverse.clone().multiply(node.matrixWorld).decompose(part.position, part.quaternion, part.scale);
+    parts.push(part);
+  });
+  root.clear();
+  if (parts.length) root.add(combine(parts, material));
 }
 
 export function combine(parts, material) {
@@ -61,5 +80,6 @@ export function combine(parts, material) {
   mesh.castShadow = parts.some(p => p.castShadow);
   mesh.receiveShadow = parts.some(p => p.receiveShadow);
   mesh.matrixAutoUpdate = false;
+  mesh.userData.baked = true;
   return mesh;
 }

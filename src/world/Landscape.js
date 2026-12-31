@@ -1,0 +1,325 @@
+import * as THREE from '#three';
+
+// GPU landscape layers for the browser: sky, water, ground detail and grass.
+// Gameplay continues to use the terrain height grid; nothing here is simulated.
+
+const NOISE = `
+  float hash12(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * .1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3. - 2. * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1., 0.)), f.x),
+      mix(hash12(i + vec2(0., 1.)), hash12(i + 1.), f.x), f.y);
+  }`;
+
+export function skyMaterial(atmo) {
+  const warm = atmo.timeOfDay === 'dawn' || atmo.timeOfDay === 'dusk';
+  const storm = atmo.weatherIntensity;
+  const lit = atmo.isNight ? 0x33425e : warm ? 0xffc9a2 : storm >= 1 ? 0x98a5b1 : 0xffffff;
+  const shade = atmo.isNight ? 0x121a29 : warm ? 0x77536a : storm >= 1 ? 0x54616e : 0x93a9bf;
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      time: { value: 0 },
+      zenith: { value: new THREE.Color(atmo.skyTop) },
+      horizon: { value: new THREE.Color(atmo.skyHorizon) },
+      fogTint: { value: new THREE.Color(atmo.fogColor) },
+      sunDirection: { value: new THREE.Vector3(...atmo.sunPosition).normalize() },
+      sunColor: { value: new THREE.Color(atmo.sunColor) },
+      cloudLit: { value: new THREE.Color(lit) },
+      cloudShade: { value: new THREE.Color(shade) },
+      coverage: { value: THREE.MathUtils.clamp(.33 + (atmo.cloudDensity - .6) * .3 + Math.max(0, storm - .82) * .34, .28, .86) },
+      sunStrength: { value: storm >= 1.15 ? 0 : 1 - storm * .3 },
+      night: { value: atmo.isNight ? 1 : 0 },
+    },
+    vertexShader: `
+      varying vec3 vDirection;
+      void main() {
+        vDirection = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        gl_Position.z = gl_Position.w;
+      }`,
+    fragmentShader: `
+      varying vec3 vDirection;
+      uniform vec3 zenith, horizon, fogTint, sunDirection, sunColor, cloudLit, cloudShade;
+      uniform float time, coverage, sunStrength, night;
+      ${NOISE}
+      float clouds(vec2 p) {
+        float sum = 0., amplitude = .5;
+        for (int i = 0; i < 5; i++) {
+          sum += valueNoise(p) * amplitude;
+          p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.3;
+          amplitude *= .5;
+        }
+        return sum;
+      }
+      void main() {
+        vec3 d = normalize(vDirection);
+        float up = max(d.y, 0.);
+        vec3 color = mix(horizon, zenith, 1. - pow(1. - min(1., up * 1.25), 2.6));
+        color = mix(fogTint, color, smoothstep(-.01, .16, d.y));
+        float toward = max(0., dot(d, sunDirection));
+        color += sunColor * sunStrength * (.22 * pow(toward, 9.) + .5 * pow(toward, 90.)) * mix(1., .28, night);
+
+        if (night > .5 && d.y > .02) {
+          vec3 cell = d * 170.;
+          vec2 grid = vec2(cell.x + floor(cell.y) * 37., cell.z);
+          float star = step(.9965, hash12(floor(grid)));
+          color += star * vec3(.8, .88, 1.) * smoothstep(.5, .1, length(fract(grid) - .5)) * smoothstep(.02, .3, d.y);
+        }
+        color += sunColor * sunStrength * mix(9., 2.2, night) * smoothstep(.99955, .99975, toward);
+
+        if (d.y > .015) {
+          vec2 p = d.xz / (d.y + .16) * 1.55 + time * vec2(.0065, .0028);
+          float n = clouds(p);
+          float edge = 1. - coverage;
+          float body = smoothstep(edge * .62 + .1, edge * .62 + .34, n);
+          float sunward = clouds(p + sunDirection.xz * .16);
+          float light = clamp(.62 + (n - sunward) * 3.4, 0., 1.);
+          vec3 cloud = mix(cloudShade, cloudLit * 1.12, light);
+          cloud += sunColor * sunStrength * pow(toward, 14.) * (1. - body) * 1.1;
+          color = mix(color, cloud, body * smoothstep(.015, .17, d.y) * .94);
+        }
+        gl_FragColor = vec4(color, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/** Heights and ground color/grass cover, sampled by the water and the grass. */
+export function landscapeMaps(heights, colors, cover, stride) {
+  const height = new Uint16Array(stride * stride);
+  const tint = new Uint8Array(stride * stride * 4);
+  for (let i = 0; i < height.length; i++) {
+    height[i] = THREE.DataUtils.toHalfFloat(heights[i]);
+    for (let c = 0; c < 3; c++) tint[i * 4 + c] = Math.round(Math.sqrt(THREE.MathUtils.clamp(colors[i * 3 + c], 0, 1)) * 255);
+    tint[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(cover[i], 0, 1) * 255);
+  }
+  const heightMap = new THREE.DataTexture(height, stride, stride, THREE.RedFormat, THREE.HalfFloatType);
+  const tintMap = new THREE.DataTexture(tint, stride, stride);
+  for (const map of [heightMap, tintMap]) {
+    map.minFilter = map.magFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+  }
+  return { heightMap, tintMap, stride };
+}
+
+const GROUND_UV = `
+  // Texel centres line up with the terrain vertices.
+  vec2 groundUv(vec2 xz) { return ((xz / (2. * halfSize) + .5) * (gridStride - 1.) + .5) / gridStride; }`;
+
+export function waterMaterial(terrain, maps) {
+  const { mapDef, atmosphere: atmo } = terrain;
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: true,
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      time: { value: 0 },
+      halfSize: { value: terrain.halfSize },
+      gridStride: { value: maps.stride },
+      heightMap: { value: maps.heightMap },
+      waterLevel: { value: mapDef.waterLevel },
+      deep: { value: new THREE.Color(mapDef.waterColor) },
+      shallow: { value: new THREE.Color(mapDef.waterShallow ?? mapDef.waterColor) },
+      zenith: { value: new THREE.Color(atmo.skyTop) },
+      horizon: { value: new THREE.Color(atmo.skyHorizon) },
+      sunDirection: { value: new THREE.Vector3(...atmo.sunPosition).normalize() },
+      sunColor: { value: new THREE.Color(atmo.sunColor) },
+      daylight: { value: atmo.isNight ? .16 : THREE.MathUtils.clamp(atmo.sunIntensity / 1.75, .45, 1) },
+      sunStrength: { value: Math.max(.12, 1 - atmo.weatherIntensity * .5) },
+    },
+    vertexShader: `
+      #include <fog_pars_vertex>
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.);
+        vWorld = world.xyz;
+        vec4 mvPosition = viewMatrix * world;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      varying vec3 vWorld;
+      uniform sampler2D heightMap;
+      uniform vec3 deep, shallow, zenith, horizon, sunDirection, sunColor;
+      uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength;
+      ${NOISE}
+      ${GROUND_UV}
+      float swell(vec2 p) {
+        return valueNoise(p * .34 + time * vec2(.21, .13)) * 1.1 + valueNoise(p * .83 - time * vec2(.17, .31)) * .55
+          + valueNoise(p * 2.3 + time * vec2(-.45, .38)) * .19;
+      }
+      void main() {
+        vec2 p = vWorld.xz;
+        float depth = waterLevel - texture2D(heightMap, groundUv(p)).r;
+        vec3 eye = cameraPosition - vWorld;
+        float range = length(eye);
+        eye /= range;
+        float e = .12 + range * .004;
+        float h = swell(p);
+        vec2 slope = vec2(swell(p + vec2(e, 0.)) - h, swell(p + vec2(0., e)) - h) / e;
+        vec3 n = normalize(vec3(-slope.x, 1. / (.17 / (1. + range * .012)), -slope.y));
+
+        float fade = smoothstep(0., 2.6, depth);
+        vec3 body = mix(shallow, deep * .72, fade) * daylight * .82;
+        body += shallow * daylight * .13 * smoothstep(.9, 1.6, h);
+        float fresnel = .03 + .97 * pow(1. - max(0., dot(n, eye)), 5.);
+        vec3 bounce = reflect(-eye, n);
+        vec3 sky = mix(horizon, zenith, pow(clamp(bounce.y, 0., 1.), .55));
+        vec3 color = mix(body, sky, clamp(fresnel, 0., .82));
+        float glint = max(0., dot(bounce, sunDirection));
+        color += sunColor * sunStrength * (pow(glint, 420.) * 7. + pow(glint, 36.) * .22);
+
+        // Broken foam follows the real shoreline, with a slow wash up the bank.
+        float wash = depth + .11 * sin(time * 1.15 + valueNoise(p * .25) * 9.);
+        float lace = valueNoise(p * 2.7 + time * .22) * .6 + valueNoise(p * 6.1 - time * .3) * .4;
+        float foam = smoothstep(.24, .02, wash) * smoothstep(.34, .62, lace + smoothstep(.2, .02, wash) * .35);
+        color = mix(color, vec3(.93, .97, 1.) * daylight, foam * .62);
+        float alpha = mix(.38, .95, smoothstep(.05, 1.9, depth));
+        gl_FragColor = vec4(color, clamp(max(max(alpha, fresnel), foam), 0., 1.) * smoothstep(-.03, .06, depth));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+/** Mix two scales of the ground tile and fade its grain with distance. */
+export function detailGround(material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vGround;\n${NOISE}`)
+      .replace('#include <map_fragment>', `
+        float range = length(vViewPosition);
+        vec3 fine = texture2D(map, vMapUv).rgb;
+        vec3 broad = texture2D(map, vMapUv.yx * .137 + .37).rgb;
+        vec3 close = texture2D(map, mat2(.8, .6, -.6, .8) * vMapUv * 5.3).rgb;
+        vec3 grain = mix(fine, vec3(.80), smoothstep(20., 120., range) * .7) * mix(vec3(1.), broad / .80, .55);
+        grain *= mix(vec3(1.), pow(close / .80, vec3(1.25)), 1. - smoothstep(5., 34., range));
+        float patches = valueNoise(vGround.xz * .085) * .6 + valueNoise(vGround.xz * .31) * .4;
+        diffuseColor.rgb *= grain * (.90 + patches * .28);
+      `);
+  };
+  return material;
+}
+
+const GRASS_REACH = 36;
+const GRASS_COUNT = 26000;
+
+function grassClump() {
+  // Seven bent blades, each three triangles. The y coordinate is blade height.
+  const position = [], index = [];
+  for (let blade = 0; blade < 7; blade++) {
+    const angle = blade * 2.399, lean = .10 + (blade % 3) * .05, height = .72 + (blade * 37 % 10) / 28;
+    const c = Math.cos(angle), s = Math.sin(angle), ox = c * .11 * (blade % 4), oz = s * .11 * (blade % 4);
+    const base = position.length / 3;
+    for (const [side, y, bend] of [[-1, 0, 0], [1, 0, 0], [-.72, .52, .34], [.72, .52, .34], [0, 1, 1]]) {
+      const w = side * .027, out = bend * lean * 1.7;
+      position.push(ox - s * w + c * out, y * height, oz + c * w + s * out);
+    }
+    index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
+  }
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(position.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+/** Grass tiles around the camera entirely in the vertex shader. */
+export class GrassField {
+  constructor(terrain, maps) {
+    this.maps = maps;
+    this.halfSize = terrain.halfSize;
+    const geometry = grassClump();
+    const seeds = new Float32Array(GRASS_COUNT * 4);
+    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+    geometry.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4));
+    geometry.instanceCount = GRASS_COUNT;
+    const dry = terrain.mapDef.groundStyle === 'sand' || terrain.mapDef.groundStyle === 'snow';
+    this.uniforms = {
+      time: { value: 0 },
+      eye: { value: new THREE.Vector3() },
+      halfSize: { value: terrain.halfSize },
+      gridStride: { value: maps.stride },
+      heightMap: { value: maps.heightMap },
+      tintMap: { value: maps.tintMap },
+      tip: { value: new THREE.Color(terrain.mapDef.colors.leafAlt ?? terrain.mapDef.colors.leaf) },
+      tall: { value: dry ? .3 : .4 },
+    };
+    const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec4 seed;
+          uniform sampler2D heightMap, tintMap;
+          uniform vec3 eye, tip;
+          uniform float time, halfSize, gridStride, tall;
+          varying vec3 vGrass;
+          ${GROUND_UV}`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
+        .replace('#include <begin_vertex>', `
+          const float SPAN = ${(GRASS_REACH * 2).toFixed(1)};
+          vec2 root = mod(seed.xy * SPAN - eye.xz, SPAN) - SPAN * .5 + eye.xz;
+          vec2 at = groundUv(root);
+          vec4 tint = texture2D(tintMap, at);
+          float distance = length(root - eye.xz);
+          float size = smoothstep(.12 + seed.w * .3, .4 + seed.w * .3, tint.a) * smoothstep(${GRASS_REACH.toFixed(1)}, ${(GRASS_REACH * .6).toFixed(1)}, distance);
+          size *= step(max(abs(root.x), abs(root.y)), halfSize - 2.);
+          float turn = seed.z * 6.2832;
+          vec3 blade = position;
+          blade.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * blade.xz * (.8 + seed.w * .9);
+          blade.y *= tall * (.6 + seed.w * .75);
+          float gust = sin(time * 1.7 + root.x * .21 + root.y * .13) * .6 + sin(time * 3.9 + root.x * .9 + seed.z * 5.) * .3;
+          blade.xz += vec2(.075, .045) * gust * position.y * position.y;
+          vec3 transformed = blade * size + vec3(root.x, texture2D(heightMap, at).r - .02, root.y);
+          vec3 soil = tint.rgb * tint.rgb;
+          vGrass = mix(soil * .62, mix(soil * 1.12, tip, .38) * (.86 + seed.w * .34), position.y);
+        `);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = vGrass;')
+        // Blades share the ground normal; a back face must not flip to black.
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    };
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.receiveShadow = true;
+  }
+
+  setDensity(fraction) {
+    this.mesh.geometry.instanceCount = Math.round(GRASS_COUNT * fraction);
+    this.mesh.visible = fraction > 0;
+  }
+
+  update(dt, camera) {
+    this.uniforms.time.value += dt;
+    if (camera) this.uniforms.eye.value.copy(camera.position);
+  }
+
+  /** Blasts strip the grass from the ground they move. */
+  clear(x, z, radius) {
+    const { tintMap, stride } = this.maps;
+    const step = 2 * this.halfSize / (stride - 1);
+    const index = v => (v + this.halfSize) / step;
+    for (let j = Math.max(0, Math.floor(index(z - radius))); j <= Math.min(stride - 1, Math.ceil(index(z + radius))); j++) {
+      for (let i = Math.max(0, Math.floor(index(x - radius))); i <= Math.min(stride - 1, Math.ceil(index(x + radius))); i++) {
+        tintMap.image.data[(j * stride + i) * 4 + 3] = 0;
+      }
+    }
+    tintMap.needsUpdate = true;
+  }
+}

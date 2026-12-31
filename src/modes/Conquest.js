@@ -30,12 +30,22 @@ export class ConquestMode extends BaseMode {
       const marker = new THREE.Group();
       marker.position.copy(position);
 
-      const material = new THREE.MeshBasicMaterial({ color: OBJECTIVE_COLORS.neutral });
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.23, 5, 8), material);
-      mast.position.y = 2.5;
-      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.65), material);
-      cap.position.y = 5.3;
-      marker.add(mast, cap);
+      const material = new THREE.MeshLambertMaterial({ color: OBJECTIVE_COLORS.neutral });
+      // A plain flagpole. Team color lives on the cloth and the boundary.
+      const poleMaterial = new THREE.MeshStandardMaterial({ color: 0xb9c0c4, roughness: .5, metalness: .4 });
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 7, 8), poleMaterial);
+      mast.position.y = 3.5;
+      mast.castShadow = true;
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), poleMaterial);
+      finial.position.y = 7.05;
+      const clothGeometry = new THREE.PlaneGeometry(2.5, 1.5, 10, 1).translate(1.3, 6.15, 0);
+      const cloth = clothGeometry.attributes.position;
+      for (let i = 0; i < cloth.count; i++) cloth.setZ(i, Math.sin(cloth.getX(i) * 2.6) * .09 * cloth.getX(i));
+      clothGeometry.computeVertexNormals();
+      material.side = THREE.DoubleSide;
+      const flag = new THREE.Mesh(clothGeometry, material);
+      flag.castShadow = true;
+      marker.add(mast, finial, flag);
 
       // Follow the terrain so the boundary stays visible even on slopes.
       const boundary = [];
@@ -52,25 +62,25 @@ export class ConquestMode extends BaseMode {
       marker.add(ring);
 
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 64;
+      canvas.width = 128;
+      canvas.height = 64;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#26302d';
-      ctx.fillRect(4, 4, 56, 56);
-      ctx.font = 'bold 42px system-ui';
+      // White takes the team color. The letter stays dark on every owner.
       ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.font = 'bold 42px system-ui';
+      ctx.fillStyle = '#1b242c';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(site.id, 32, 34);
+      ctx.fillText(site.id, 64, 35);
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, fog: false }));
-      label.position.y = 7.0;
-      label.scale.set(2.0, 2.0, 1);
-      marker.add(label);
+      texture.anisotropy = 4;
+      material.map = texture;
       scene.add(marker);
 
       return {
-        ...state, marker, material, ring, texture, label,
+        ...state, marker, material, ring, texture,
       };
     });
   }
@@ -120,7 +130,6 @@ export class ConquestMode extends BaseMode {
       const color = OBJECTIVE_COLORS[point.contested || point.underAttack ? 'contested' : point.owner || 'neutral'];
       point.material?.color.set(color);
       point.ring?.material.color.set(color);
-      point.label?.material.color.set(color);
     }
 
     this.bleedTimer += dt;

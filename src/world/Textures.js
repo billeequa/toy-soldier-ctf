@@ -1,4 +1,4 @@
-import { finishCanvas, finishRandom } from './SurfaceFinish.js';
+import { finishCanvas, finishRandom, reliefTexture } from './SurfaceFinish.js';
 
 // Original albedo and bump tiles shared by vehicles, uniforms and props.
 const _cache = {};
@@ -54,9 +54,9 @@ export function getMilitaryMetalTextures() {
       wash.addColorStop(1, '#826a4f99');
       ctx.fillStyle = wash;
       ctx.fillRect(0, s * 0.56, s, s * 0.44);
-      for (let i = 0; i < 370; i++) {
+      for (let i = 0; i < 90; i++) {
         const x = random() * s, y = random() * s;
-        ctx.fillStyle = i % 3 ? '#4c493f40' : '#fffbef99';
+        ctx.fillStyle = i % 3 ? '#4c493f40' : '#fffbef55';
         ctx.fillRect(x, y, 1 + random() * 5, 1 + random() * 2);
       }
     });
@@ -115,33 +115,7 @@ export function getWoodCrateTexture() {
 }
 
 export function getConcreteTexture() {
-  if (!_cache.concrete) {
-    _cache.concrete = makeCanvas(256, (ctx, s) => {
-      ctx.fillStyle = '#a6aaa8';
-      ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 400; i++) {
-        const v = 120 + Math.floor(Math.random() * 65);
-        ctx.fillStyle = `rgba(${v},${v},${v - 3},0.28)`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 4 + Math.random() * 14, 4 + Math.random() * 14);
-      }
-      // Weather stains and cracks
-      ctx.strokeStyle = 'rgba(42,46,44,0.45)';
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 14; i++) {
-        let x = Math.random() * s;
-        let y = Math.random() * s;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (let k = 0; k < 4; k++) {
-          x += (Math.random() - 0.5) * 32;
-          y += (Math.random() - 0.5) * 32;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-    });
-  }
-  return _cache.concrete;
+  return _cache.concrete ??= reliefTexture('concrete', [176, 177, 172]);
 }
 
 export function getSandbagTexture() {
@@ -172,32 +146,11 @@ export function getSandbagTexture() {
 }
 
 export function getRockTexture() {
-  if (!_cache.rock) {
-    _cache.rock = makeCanvas(256, (ctx, s) => {
-      ctx.fillStyle = '#7e8386';
-      ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 650; i++) {
-        const v = 70 + Math.floor(Math.random() * 105);
-        ctx.fillStyle = `rgba(${v},${v},${v - 2},0.35)`;
-        ctx.fillRect(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 2 + Math.random() * 10);
-      }
-    });
-  }
-  return _cache.rock;
+  return _cache.rock ??= reliefTexture('stone', [140, 142, 142]);
 }
 
 export function getBarkTexture() {
-  if (!_cache.bark) {
-    _cache.bark = makeCanvas(128, (ctx, s) => {
-      ctx.fillStyle = '#5a3d24';
-      ctx.fillRect(0, 0, s, s);
-      for (let i = 0; i < 240; i++) {
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(28,16,6,0.4)' : 'rgba(110,78,48,0.28)';
-        ctx.fillRect(Math.random() * s, Math.random() * s, 2 + Math.random() * 4, 16 + Math.random() * 34);
-      }
-    });
-  }
-  return _cache.bark;
+  return _cache.bark ??= reliefTexture('bark', [112, 82, 56], 1.25, 128);
 }
 
 export function getCamoUniformTexture() {
@@ -207,7 +160,7 @@ export function getCamoUniformTexture() {
       // High-contrast tactical multicam / ripstop weave so CoD/Fortnite soldiers pop cleanly!
       ctx.fillStyle = '#cfcfc6';
       ctx.fillRect(0, 0, s, s);
-      const shades = ['rgba(62,68,60,0.46)', 'rgba(118,122,112,0.38)', 'rgba(42,46,40,0.36)', 'rgba(235,232,222,0.30)'];
+      const shades = ['rgba(72,78,70,0.34)', 'rgba(118,122,112,0.30)', 'rgba(52,56,50,0.26)', 'rgba(235,232,222,0.24)'];
       for (let i = 0; i < 160; i++) {
         ctx.fillStyle = shades[i % shades.length];
         ctx.beginPath();

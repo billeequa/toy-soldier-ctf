@@ -1,3 +1,4 @@
+import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
 
 export const MINIGUN_AMMO = 1000;
@@ -547,6 +548,7 @@ export class HelicopterStores {
         add(new THREE.BoxGeometry(0.035, 0.42, 0.34), accent, x, 0, -0.58);
       }
     }
+    batchRigidParts(mount);
     this.helicopter.mesh.add(mount);
     return mount;
   }

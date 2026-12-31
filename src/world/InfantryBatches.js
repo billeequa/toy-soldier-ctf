@@ -27,26 +27,32 @@ export class InfantryBatches {
       this.bind(s, rig.visual, 'near');
       if (s.hpBarGroup) this.bind(s, s.hpBarGroup, 'bars');
     }
+    if (s.weaponMesh && !this.bindings.has(s.weaponMesh)) this.bind(s, s.weaponMesh, 'weapon/' + s.weaponMesh.name + '/');
     if (rig.distant && !this.bindings.has(rig.distant.model)) this.bind(s, rig.distant.model, 'far');
   }
 
   bind(s, branch, label) {
     const rig = s.rig;
+    const weapon = label.startsWith('weapon');
     const parts = [];
     const visit = node => {
       if (node === rig.weaponMount || node === rig.flagMount || node === rig.parachuteGroup ||
           node === rig.reloadMag || (node === s.hpBarGroup && label !== 'bars')) return;
       if (node.isMesh && !node.material.transparent) {
-        const key = s.team + label + parts.length;
+        const key = (weapon ? '' : s.team) + label + parts.length;
         let batch = this.groups.get(key);
         if (!batch) {
-          const mesh = new THREE.InstancedMesh(node.geometry, node.material, CAPACITY);
+          const mesh = weapon
+            // Each soldier disposes its own weapon, so the batch keeps a copy.
+            ? new THREE.InstancedMesh(node.geometry.clone(), node.material.clone(), CAPACITY * 2)
+            : new THREE.InstancedMesh(node.geometry, node.material, CAPACITY);
+          mesh.userData.owned = weapon;
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           mesh.castShadow = node.castShadow;
           mesh.receiveShadow = node.receiveShadow;
           mesh.frustumCulled = false;
           mesh.count = 0;
-          batch = { mesh, material: node.material, bars: label === 'bars' };
+          batch = { mesh, material: mesh.material, bars: label === 'bars' };
           this.groups.set(key, batch);
           this.scene.add(mesh);
         }
@@ -57,7 +63,7 @@ export class InfantryBatches {
       for (const child of node.children) visit(child);
     };
     visit(branch);
-    if (label !== 'bars') branch.updateMatrixWorld = updateVisibleBranch;
+    if (label !== 'bars' && !weapon) branch.updateMatrixWorld = updateVisibleBranch;
     this.bindings.set(branch, parts);
     return parts;
   }
@@ -66,7 +72,7 @@ export class InfantryBatches {
     const parts = this.bindings.get(branch);
     if (!parts) return;
     for (const { node, mesh } of parts) {
-      if (node.visible && mesh.count < CAPACITY) mesh.setMatrixAt(mesh.count++, node.matrixWorld);
+      if (node.visible && mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, node.matrixWorld);
     }
   }
 
@@ -81,7 +87,10 @@ export class InfantryBatches {
       this.bounds.center.y += 1;
       const seen = this.frustum.intersectsSphere(this.bounds);
       const castsNearby = shadows === true || (shadows && this.bounds.center.distanceToSquared(shadows) < 245 ** 2);
-      if (seen || castsNearby) this.append(rig.visual.visible ? rig.visual : rig.distant?.model);
+      if (seen || castsNearby) {
+        this.append(rig.visual.visible ? rig.visual : rig.distant?.model);
+        if (rig.visual.visible && s.weaponMesh?.visible) this.append(s.weaponMesh);
+      }
       if (seen && s.hpBarGroup?.visible) this.append(s.hpBarGroup);
     }
     for (const { mesh, material, bars } of this.groups.values()) {
@@ -96,6 +105,7 @@ export class InfantryBatches {
     for (const { mesh } of this.groups.values()) {
       mesh.removeFromParent();
       mesh.dispose();
+      if (mesh.userData.owned) { mesh.geometry.dispose(); mesh.material.dispose(); }
     }
     this.groups.clear();
     this.bindings = new WeakMap();

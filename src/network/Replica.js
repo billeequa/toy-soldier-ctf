@@ -11,7 +11,7 @@ import { SIM_HZ } from './Protocol.js';
 import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
-const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
+const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch sightRange sightLimited machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
 const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
@@ -72,7 +72,7 @@ export class Replica {
       s.isPlayer = local; s.isHuman = data.human;
       if (changed || s.modelDef.id !== data.model) {
         // Rebuild the overhead bar only when the local slot changes.
-        s.hpBarGroup = null; s.hpBarFill = null; s.shieldBarFill = null;
+        s.hpBarGroup = null; s.hpBarFill = null; s.shieldBarFill = null; s.teamPip = null; s.hpBarBack = null;
         s.setModel(data.model);
       }
       const previousGeneration = s.spawnGeneration;
@@ -392,7 +392,7 @@ export class Replica {
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
       }
-      s._updateOverheadBar(e.camera);
+      s._updateOverheadBar(e.camera, e.player);
     }
     for (const v of e.vehicles) {
       if (v.type === 'tank' && v.alive) {

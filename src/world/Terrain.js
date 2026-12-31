@@ -1,3 +1,4 @@
+import { flatten } from './RigidParts.js';
 import { buildVents, SeaIce } from './GlacierOutpost.js';
 import { buildSaltMine, MINE_CEILING } from './SaltMine.js';
 import { CraterField } from './CraterField.js';
@@ -11,7 +12,8 @@ import { Airfield } from './Airfield.js';
 import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
 import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish } from './SurfaceFinish.js';
-import { groundTuft, palmFrond, pineBranches } from './FoliageGeometry.js';
+import { detailGround, GrassField, landscapeMaps, skyMaterial, waterMaterial } from './Landscape.js';
+import { foliageMaterial, groundTuft, leafCrown, palmFrond, pineBranches } from './FoliageGeometry.js';
 import {
   getWoodCrateTexture,
   getConcreteTexture,
@@ -23,7 +25,6 @@ import {
 
 const TERRAIN_SEGMENTS = 360;
 const SKY_CACHE = new Map();
-let SHARED_WATER_TEX = null;
 
 // Rotate and warp the sample axes so small gullies follow the broad ridges.
 // Apply relief before grading roads, buildings and runways.
@@ -111,8 +112,8 @@ export class Terrain {
     this._waterMesh = null;
     if (!headless) {
       if (!this.mapDef.underground) this._buildSkyDome();
-      const groundPositions = this._buildTerrainMesh();
-      this._buildWaterPlane(groundPositions);
+      this._buildTerrainMesh();
+      this._buildWaterPlane();
     }
     if (this.mapDef.breakableIce) this.seaIce = new SeaIce(this);
     this._buildBases();
@@ -181,10 +182,8 @@ export class Terrain {
 
   update(dt) {
     this.landmarkMotion?.(dt);
-    if (this._waterMesh && this._waterMesh.material.map) {
-      this._waterMesh.material.map.offset.x = (this._waterMesh.material.map.offset.x + dt * 0.035) % 1;
-      this._waterMesh.material.map.offset.y = (this._waterMesh.material.map.offset.y + dt * 0.02) % 1;
-    }
+    if (this._waterMesh) this._waterMesh.material.uniforms.time.value += dt;
+    if (this.sky) this.sky.material.uniforms.time.value += dt;
   }
 
   _vertexHeight(ix, iz) {
@@ -751,6 +750,8 @@ export class Terrain {
       }
     };
     cloneParts(vehicle.mesh, hulkGroup);
+    // A wreck is one material that never animates. Draw it as one mesh.
+    flatten(hulkGroup, this._hulkMat);
 
     const baseRoll = (vehicle.type === 'helicopter' ? 0.24 : 0.07) * (((Math.round(x + z) & 1) === 0) ? 1 : -1);
     const basePitch = vehicle.type === 'helicopter' ? -0.14 : 0.05;
@@ -790,6 +791,7 @@ export class Terrain {
     if (!ob) return;
     ob.alive = false;
     ob.mesh?.removeFromParent();
+    ob.mesh?.children[0]?.geometry.dispose();
     const idx = this.hulks.indexOf(ob);
     if (idx !== -1) this.hulks.splice(idx, 1);
     this.navigation?.clearCache();
@@ -943,14 +945,8 @@ export class Terrain {
       SKY_CACHE.set(skyKey, skyTex);
     }
     this._skyTexture = skyTex;
-    const material = new THREE.MeshBasicMaterial({
-      map: this._skyTexture, side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false,
-    });
-    // Keep the sky behind the landscape even when the performance preset lowers the clip distance.
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\n gl_Position.z = gl_Position.w;');
-    };
+    // The painted panorama lights reflections; the visible sky is shaded per pixel.
+    const material = skyMaterial(atmo);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 36, 24), material);
     this.sky = sky;
     sky.renderOrder = 100;
@@ -995,6 +991,13 @@ export class Terrain {
     const cWetMud = new THREE.Color(pal.wet ?? pal.slope);
     const cPath = new THREE.Color(pal.path);
     const cWear = new THREE.Color(pal.slope);
+    // The palettes were tuned for flat lighting. Ease the reds and greens
+    // toward their own brightness so lit ground stays earthy, not neon.
+    for (const [color, chroma, gain] of [[cLow, .8, 1.06], [cMid, .8, 1.06], [cHigh, .8, 1.06], [cSlope, .62, 1.12],
+      [cWear, .62, 1.12], [cPath, .62, 1.05], [cWetMud, .62, 1]]) {
+      const grey = color.r * .2126 + color.g * .7152 + color.b * .0722;
+      color.lerp(new THREE.Color(grey, grey, grey), 1 - chroma).multiplyScalar(gain);
+    }
     const tmp = new THREE.Color();
     const norm = new THREE.Vector3();
     const bz = this.mapDef.baseZ || 146;
@@ -1003,6 +1006,8 @@ export class Terrain {
     const step = size / TERRAIN_SEGMENTS;
     const twoStep = step * 2;
     const heights = this._heights;
+    const cover = new Float32Array(pos.count);
+    const lush = this.mapDef.underground ? 0 : { loam: 1, coral: .92, snow: .3, sand: .36 }[this.mapDef.groundStyle] ?? .6;
 
     // Pass 1: Pre-compute every terrain grid vertex height once!
     for (let iz = 0; iz <= TERRAIN_SEGMENTS; iz++) {
@@ -1039,8 +1044,8 @@ export class Terrain {
       const patch = noise2D((x + z * 0.35) / 6, (z - x * 0.35) / 7) * 2 - 1;
       // Break up the regular repeat of the ground tile.
       geo.attributes.uv.setXY(i, x / size + mottle * 0.004, z / size + y * 0.0007);
-      tmp.multiplyScalar(1 + mottle * 0.23 + patch * 0.14);
-      if (patch < -0.26) tmp.lerp(cWear, (-0.26 - patch) * 0.36);
+      tmp.multiplyScalar(1 + mottle * 0.10 + patch * 0.05);
+      if (patch < -0.3) tmp.lerp(cWear, (-0.3 - patch) * 0.3);
 
       // Wet dark shoreline mud right along river & lagoon edges!
       if (waterY !== null && y < waterY + 1.05) {
@@ -1057,9 +1062,7 @@ export class Terrain {
       const nz = hD - hU;
       const normY = twoStep / Math.hypot(nx, twoStep, nz);
       const steepness = 1 - normY;
-      if (steepness > 0.045) {
-        tmp.lerp(cSlope, Math.min(0.84, (steepness - 0.045) * 5.2));
-      }
+      tmp.lerp(cSlope, THREE.MathUtils.smoothstep(steepness + patch * .025, .07, .26) * .88);
 
       const wear = this._travelWear(x, z);
       tmp.lerp(cPath, wear * (0.93 + patch * 0.05));
@@ -1067,6 +1070,12 @@ export class Terrain {
 
       const baseDistance = Math.min(Math.hypot(x, z + bz), Math.hypot(x, z - bz));
       if (baseDistance < 19) tmp.lerp(cPath, (1 - baseDistance / 19) * 0.35);
+
+      if (lush && steepness < .3 && (waterY === null || y > waterY + .55) &&
+          baseDistance > 17 && !this._structureAt(x, z, 1.5) && !this._inAirfield(x, z) && !this._inTrench(x, z)) {
+        cover[i] = lush * (1 - THREE.MathUtils.smoothstep(steepness, .09, .24)) *
+          (1 - THREE.MathUtils.smoothstep(wear, .12, .5)) * THREE.MathUtils.clamp(.82 + mottle * .45 + patch * .3, 0, 1);
+      }
 
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
@@ -1079,11 +1088,16 @@ export class Terrain {
     const style = this.mapDef.groundStyle ?? 'loam';
     const groundMap = surfaceFinish(style);
     groundMap.repeat.set(44, 44);
-    groundMap.anisotropy = 2;
-    const mat = new THREE.MeshLambertMaterial({
+    groundMap.anisotropy = 8;
+    const mat = detailGround(new THREE.MeshLambertMaterial({
       vertexColors: true,
       map: groundMap,
-    });
+    }));
+    this.landscape = landscapeMaps(heights, colors, cover, stride);
+    if (lush) {
+      this.grass = new GrassField(this, this.landscape);
+      this.group.add(this.grass.mesh);
+    }
 
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
@@ -1093,53 +1107,13 @@ export class Terrain {
     return pos;
   }
 
-  _buildWaterPlane(groundPositions) {
+  _buildWaterPlane() {
     if (this.mapDef.waterLevel === null || this.mapDef.waterLevel === undefined) return;
-    const wTex = finishCanvas(128, 128, (ctx, size) => {
-      ctx.fillStyle = '#e7f2f2';
-      ctx.fillRect(0, 0, size, size);
-      const random = finishRandom(2309);
-      for (let row = 0; row < 24; row++) {
-        const y = row * size / 24;
-        const phase = random() * Math.PI * 2;
-        ctx.beginPath();
-        ctx.strokeStyle = row % 3 ? '#ffffffb0' : '#96b1be83';
-        ctx.lineWidth = 0.45 + random() * 0.9;
-        for (let x = 0; x <= size; x += 2) {
-          const wave = Math.sin(x / size * Math.PI * 4 + phase) * 1.7;
-          ctx.lineTo(x, y + wave);
-        }
-        ctx.stroke();
-      }
-    });
-    wTex.repeat.set(16, 35);
-    wTex.anisotropy = 4;
-
-    // Reuse every third ground vertex for shallows without resampling the terrain.
     const size = this.halfSize * 2;
-    const stride = 3;
-    const segments = TERRAIN_SEGMENTS / stride;
-    const geometry = new THREE.PlaneGeometry(size, size, segments, segments);
-    const positions = geometry.attributes.position;
-    const colors = new Float32Array(positions.count * 3);
-    const deep = new THREE.Color(this.mapDef.waterColor);
-    const shallow = new THREE.Color(this.mapDef.waterShallow ?? this.mapDef.waterColor);
-    const swatch = new THREE.Color();
-    for (let i = 0; i < positions.count; i++) {
-      const row = Math.floor(i / (segments + 1));
-      const column = i % (segments + 1);
-      const groundIndex = stride * (row * (TERRAIN_SEGMENTS + 1) + column);
-      const depth = this.mapDef.waterLevel - groundPositions.getY(groundIndex);
-      swatch.lerpColors(shallow, deep, THREE.MathUtils.smoothstep(depth, 0.02, 1.9));
-      swatch.toArray(colors, i * 3);
-    }
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const water = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      vertexColors: true, map: wTex, transparent: true, opacity: 0.91, roughness: 0.36, metalness: 0.04,
-    }));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(size, size), waterMaterial(this, this.landscape));
     water.rotation.x = -Math.PI / 2;
     water.position.y = this.mapDef.waterLevel;
-    water.receiveShadow = true;
+    water.renderOrder = 1;
     this.group.add(water);
     this._waterMesh = water;
   }
@@ -1222,6 +1196,7 @@ export class Terrain {
       jPad.position.set(jp.x, jp.y - 0.22, jp.z);
       jPad.receiveShadow = true;
       this.group.add(jPad);
+      for (const dz of [-3, 0, 3]) this.grass?.clear(jp.x, jp.z + dz, 4.2);
     }
 
     // Dual M60 Tank concrete spawn pads (Pad 0 & Pad 1)
@@ -1231,10 +1206,11 @@ export class Terrain {
       tankPad.position.set(tankSpot.x, tankSpot.y - 0.13, tankSpot.z);
       tankPad.receiveShadow = true;
       this.group.add(tankPad);
+      for (const dz of [-2, 2]) this.grass?.clear(tankSpot.x, tankSpot.z + dz, 3.6);
     }
 
     // Tall team beacon tower
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.62, 18, 10), teamMat);
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 18, 10), teamMat);
     spire.position.set(center.x + 6, center.y + 10.6, center.z - facingDir * 14);
     this.group.add(spire);
     const beacon = new THREE.Mesh(
@@ -1317,11 +1293,11 @@ export class Terrain {
     const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
     const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc55732, map: getMilitaryMetalTextures().map, roughness: 0.66, metalness: 0.20 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0xbca080, map: getBarkTexture(), roughness: 0.94 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
-    const leafAltMat = new THREE.MeshStandardMaterial({ color: pal.leafAlt || pal.leaf, map: surfaceFinish('leaf'), roughness: 0.86 });
+    const leafMat = foliageMaterial(pal.leaf);
+    const leafAltMat = foliageMaterial(pal.leafAlt || pal.leaf);
     const autumnLeaves = this.mapDef.autumn
       ? [0xbd4332, 0xda792d, 0xd7a13b, 0xaa592a, 0x879242].map(color =>
-        new THREE.MeshStandardMaterial({ color, map: surfaceFinish('leaf'), roughness: 0.86 }))
+        foliageMaterial(color))
       : null;
     const snowMat = new THREE.MeshStandardMaterial({ color: 0xe4f2ff, roughness: 0.88 });
     const pineVariants = [pineBranches(1), pineBranches(5), pineBranches(10)];
@@ -1657,16 +1633,7 @@ export class Terrain {
         const foliageMat = autumnLeaves?.[Math.floor(noise2D(x * 0.082 + 13, z * 0.082) * 4.99)]
           ?? (i % 2 === 0 ? leafMat : leafAltMat);
         const crown = treeShape('crown', () => {
-          const shape = new THREE.DodecahedronGeometry(1, 1);
-          const vertices = shape.attributes.position;
-          const point = new THREE.Vector3();
-          for (let j = 0; j < vertices.count; j++) {
-            point.fromBufferAttribute(vertices, j);
-            point.multiplyScalar(0.82 + noise2D(point.x * 3 + point.y, point.z * 3) * 0.38);
-            vertices.setXYZ(j, point.x, point.y, point.z);
-          }
-          shape.computeVertexNormals();
-          return shape;
+          return leafCrown();
         });
         const c1 = new THREE.Mesh(crown, foliageMat);
         c1.position.set(0, 4.3 * scale, 0);
@@ -1915,6 +1882,7 @@ export class Terrain {
       }
     }
     const mult = level === 'off' ? 0 : level === 'low' ? 0.25 : level === 'medium' ? 0.6 : 1.0;
+    this.grass?.setDensity(mult);
     if (this._bushMesh) {
       this._bushMesh.count = Math.round(this._maxBushes * mult);
       this._bushMesh.visible = this._bushMesh.count > 0;
@@ -1927,7 +1895,7 @@ export class Terrain {
 
   dispose() {
     // Detach hulks before traversing so shared vehicle geometries are never prematurely disposed
-    for (const h of this.hulks) h.mesh?.removeFromParent();
+    for (const h of [...this.hulks]) this._removeHulk(h);
     this.hulks.length = 0;
     this._hulkMat?.dispose();
     this._hulkMat = null;
@@ -1944,7 +1912,8 @@ export class Terrain {
       if (material.userData.ownedMap) material.map.dispose();
       material.dispose();
     }
-    this._waterMesh?.material.map.dispose();
+    this.landscape?.heightMap.dispose();
+    this.landscape?.tintMap.dispose();
   }
 }
 

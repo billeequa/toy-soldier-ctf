@@ -90,6 +90,7 @@ export class CraterField {
     };
     if (this.entries[slot]) update(this.entries[slot], false);
     this.entries[slot] = entry;
+    this.terrain.grass?.clear(entry[0] / 100, entry[1] / 100, entry[2] / 100);
     update(entry, true);
     const stamp = ++this.dirtyStamp;
     for (const key of dirty) {

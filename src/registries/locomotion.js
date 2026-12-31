@@ -172,10 +172,10 @@ export function animateRealisticSoldier(rig, state, dt) {
   const cant = Math.sin(reload * Math.PI);
   const carry = (1 - ready) * (0.36 + 0.36 * sprint + 0.09 * air);
   const gun = rig.weaponMount;
-  gun.position.set(-0.128 + 0.045 * cant + swing * 0.035, 0.432 + ready * 0.098 - carry * 0.125
+  gun.position.set(-0.128 - 0.062 * (1 - ready) + 0.045 * cant + swing * 0.035, 0.432 + ready * 0.098 - carry * 0.125
     - bounce * 0.44 + 0.035 * swing, 0.255 + 0.046 * swing);
-  gun.rotation.set(-lean - state.pitch * 0.74 + carry * 0.67 - cant * 0.25 + 0.07 * swing,
-    -twist + carry * 0.87 + swing * 0.12, -0.09 - cant * 0.75 + swing * 0.1, 'YXZ');
+  gun.rotation.set(-lean - state.pitch * 0.74 + carry * 0.34 - cant * 0.25 + 0.07 * swing,
+    -twist - carry * 0.62 + swing * 0.12, -0.09 - cant * 0.75 + swing * 0.1, 'YXZ');
   rig.reloadMag.visible = reload > 0.15 && reload < 0.85;
   reachGrip(rig, -1, rig.rightArm, rig.rightElbow, reload);
   reachGrip(rig, 1, rig.leftArm, rig.leftElbow, reload);

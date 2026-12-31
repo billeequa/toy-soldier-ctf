@@ -15,6 +15,10 @@ export class HUD {
     this.elBlueFlag = document.getElementById('blue-flag-status');
     this.elRedFlag = document.getElementById('red-flag-status');
     this.elBanner = document.getElementById('banner-toast');
+    this.elKillToast = document.getElementById('kill-toast');
+    this.elMarkers = document.getElementById('objective-markers');
+    this._markerPoint = new THREE.Vector3();
+    this.killToastTimer = 0;
     this.elCrosshair = document.getElementById('crosshair');
     this.elMuzzleWarning = document.getElementById('muzzle-warning');
     this.elHitmarker = document.getElementById('hitmarker');
@@ -142,9 +146,18 @@ export class HUD {
   }
 
   showBanner(text, duration = 2.2, kind = '') {
-    this.elBanner.textContent = text;
-    this.elBanner.classList.toggle('drone-warning', kind === 'drone');
-    this.elBanner.classList.remove('hidden');
+    const banner = kind === 'kill' ? this.elKillToast : this.elBanner;
+    banner.textContent = text;
+    banner.classList.remove('hidden');
+    if (kind === 'kill') {
+      // Restart the entrance on back-to-back eliminations.
+      banner.style.animation = 'none';
+      void banner.offsetWidth;
+      banner.style.animation = '';
+      this.killToastTimer = duration;
+      return;
+    }
+    banner.classList.toggle('drone-warning', kind === 'drone');
     this.bannerTimer = duration;
   }
 
@@ -230,8 +243,7 @@ export class HUD {
 
   addKillFeed(killer, killerTeam, victim, victimTeam, weapon) {
     this.killFeedItems.unshift({
-      text: `${killer} [${weapon}] ${victim}`,
-      team: killerTeam,
+      killer, victim, weapon, team: killerTeam, victimTeam,
       life: 5.5,
     });
     if (this.killFeedItems.length > 5) this.killFeedItems.pop();
@@ -243,7 +255,12 @@ export class HUD {
     for (const item of this.killFeedItems) {
       const div = document.createElement('div');
       div.className = `kf-item ${item.team}`;
-      div.textContent = item.text;
+      for (const [text, name] of [[item.killer, item.team], [item.weapon, 'weapon'], [item.victim, item.victimTeam]]) {
+        const part = document.createElement('span');
+        part.className = `kf-${name}`;
+        part.textContent = text;
+        div.append(part);
+      }
       this.elKillFeed.appendChild(div);
     }
   }
@@ -252,6 +269,11 @@ export class HUD {
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.elBanner.classList.add('hidden');
+    }
+
+    if (this.killToastTimer > 0) {
+      this.killToastTimer -= dt;
+      if (this.killToastTimer <= 0) this.elKillToast.classList.add('hidden');
     }
 
     if (this.hitmarkerTimer > 0) {
@@ -288,6 +310,7 @@ export class HUD {
       this.elRedFlag.textContent = st.redSub;
       this.elConquest.classList.toggle('hidden', !st.objectives);
       if (st.objectives) this._renderObjectives(st.objectives);
+      this._updateObjectiveMarkers(engine, st.objectives);
     }
 
     // Points, Shield, Health
@@ -295,7 +318,7 @@ export class HUD {
     if (this.elShopChip && typeof engine.canUseShop === 'function') {
       const canShop = engine.canUseShop(player);
       this.elShopChip.classList.toggle('locked-out', !canShop);
-      this.elShopChip.textContent = canShop ? '[B] STORE' : '[B] STORE ONLY';
+      this.elShopChip.textContent = canShop ? '[B] STORE' : 'STORE AT ARMORY';
     }
 
     const shPct = Math.max(0, Math.min(100, (player.shield / player.maxShield) * 100));
@@ -311,9 +334,11 @@ export class HUD {
           ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
           : 'linear-gradient(90deg, #dc2626, #f87171)';
     this.elHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+    this.elHud.classList.toggle('critical', player.alive && !engine.deployment && hpPct < 35);
 
     // Timed Sprint Stamina & Cooldown Bar
     const spPct = Math.round(player.sprintStamina * 100);
+    this.elSprintFill.parentElement.classList.toggle('idle', spPct >= 99 && player.sprintCooldown <= 0 && !player.isSprinting);
     this.elSprintFill.style.width = `${spPct}%`;
     if (player.sprintCooldown > 0) {
       this.elSprintFill.style.background = '#ef4444';
@@ -578,7 +603,9 @@ export class HUD {
     this.elAmmoRounds.classList.toggle('hidden', Boolean(gear));
     this.elEquipmentUse.classList.toggle('hidden', !gear);
     this.elEquipmentUse.lastChild.textContent = gear?.id === 'manpads' ? (player.manpadsLock >= 1 ? ' Fire' : ' Auto-lock') : ' Use';
-    this.elAmmoCur.textContent = String(player.ammo[weapon.id] ?? 0);
+    const rounds = player.ammo[weapon.id] ?? 0;
+    this.elAmmoCur.textContent = String(rounds);
+    this.elAmmoRounds.classList.toggle('low', rounds <= weapon.magSize * .25);
     this.elAmmoMax.textContent = String(weapon.reserveAmmo !== undefined ? player.reserveAmmo[weapon.id] : weapon.magSize);
     const selected = gear?.id ?? weapon.id;
     const owned = WEAPON_LIST.filter(def => player.unlockedWeapons.has(def.id));
@@ -589,12 +616,8 @@ export class HUD {
     if (key === this._lastSlotsKey) return;
     this._lastSlotsKey = key;
     const countIds = { frag: 'grenade-count', sticky: 'sticky-grenade-count', fpv: 'fpv-count' };
-    this.elSlots.replaceChildren(...[...WEAPON_LIST, ...EQUIPMENT].map(item => {
+    this.elSlots.replaceChildren(...[...owned, ...equipment].map(item => {
       const chip = document.createElement('div');
-      if (item.count ? !player[item.count] : !player.unlockedWeapons.has(item.id)) {
-        chip.className = 'w-slot empty';
-        return chip;
-      }
       chip.className = `w-slot${item.id === selected ? ' active' : ''}${item.count ? ' gear' : ''}`;
       chip.dataset.item = item.id;
       chip.textContent = item.count ? item.name + ' · ' : `${item.scrollOnly ? '' : item.slot + ' '}${item.shortName}`;
@@ -613,25 +636,37 @@ export class HUD {
     const el = this.elTankBarrelReticle;
     if (!el || !tank?.alive) return;
     engine.camera.updateMatrixWorld();
-    const aimPt = tank.getGunPivotWorldPos().addScaledVector(tank.getAimDirection(), 120);
-    this._barrelProj.copy(aimPt).project(engine.camera);
-    if (this._barrelProj.z < -1 || this._barrelProj.z > 1) {
-      el.classList.add('hidden');
-      return;
-    }
-    const w = window.innerWidth || 1280;
-    const h = window.innerHeight || 720;
-    const sx = (this._barrelProj.x * 0.5 + 0.5) * w;
-    const sy = (-this._barrelProj.y * 0.5 + 0.5) * h;
-    el.classList.remove('hidden');
-    el.classList.toggle('aligned', tank.isTurretAligned(0.055));
-    el.style.left = `${Math.max(24, Math.min(w - 24, sx)).toFixed(1)}px`;
-    el.style.top = `${Math.max(24, Math.min(h - 24, sy)).toFixed(1)}px`;
+    // The ring marks the gun line at the range under the crosshair, so it sits
+    // on the crosshair once the turret settles. The gun is lower than the view
+    // and can meet a bank or wall first. The dot then drops to the real impact.
+    const w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    const gun = tank.getGunPivotWorldPos(), direction = tank.getAimDirection();
+    const screen = range => {
+      const at = this._barrelProj.copy(gun).addScaledVector(direction, range).project(engine.camera);
+      return { x: (at.x * .5 + .5) * w, y: (-at.y * .5 + .5) * h, visible: at.z >= -1 && at.z <= 1 };
+    };
+    const reach = tank.getSightReach(engine.camera);
+    const ring = screen(reach);
+    el.classList.toggle('hidden', !ring.visible);
+    if (!ring.visible) return;
+    const x = THREE.MathUtils.clamp(ring.x, 24, w - 24), y = THREE.MathUtils.clamp(ring.y, 24, h - 24);
+    const impactRange = Math.max(4, tank.getImpactPoint(engine).distanceTo(gun));
+    const impact = screen(impactRange);
+    const offset = Math.hypot(impact.x - ring.x, impact.y - ring.y);
+    const blocked = impact.visible && impactRange < reach * .92 && offset > h * .018;
+    el.classList.toggle('blocked', blocked);
+    el.classList.toggle('aligned', !blocked && Math.hypot(ring.x - w / 2, ring.y - h / 2) < h * .014);
+    el.classList.toggle('limited', tank.sightLimited);
+    el.style.left = `${x.toFixed(1)}px`;
+    el.style.top = `${y.toFixed(1)}px`;
+    const dot = el.firstElementChild;
+    dot.style.marginLeft = blocked ? `${(impact.x - x).toFixed(1)}px` : '';
+    dot.style.marginTop = blocked ? `${(impact.y - y).toFixed(1)}px` : '';
   }
 
   _updateGroundPanel(v, tank, _engine) {
     this.elGroundControls.textContent = tank
-      ? '[CTRL] Center Cam · [SPACE] Brake · [E] Exit'
+      ? '[V] Gun Sight · [CTRL] Center Cam · [SPACE] Brake · [E] Exit'
       : '[RMB] Zoom · [F] Seat · [E] Exit';
     const belt = v.machineGunAmmo ? String(v.machineGunAmmo) : 'Reload ' + v.machineGunCooldown.toFixed(1) + 's';
     this.elHeliMinigunAmmo.textContent = tank
@@ -839,6 +874,50 @@ export class HUD {
       if (box.firstChild.textContent !== label) box.firstChild.textContent = label;
     }
     for (let i = visible; i < this.elFlirThreats.children.length; i++) this.elFlirThreats.children[i].hidden = true;
+  }
+
+  // Show objectives in the world. The nearest one still to be taken stays on
+  // screen as an edge marker, so there is always somewhere to go.
+  _updateObjectiveMarkers(engine, objectives) {
+    const { player, camera } = engine;
+    const flags = engine.mode.flags;
+    const goals = objectives?.map(p => ({ id: p.id, x: p.x, z: p.z, owner: p.owner, hot: p.contested || p.underAttack })) ??
+      (flags ? Object.entries(flags).map(([team, flag]) => ({
+        id: '\u2691', x: flag.position.x, z: flag.position.z, owner: team, hot: Boolean(flag.carrier) })) : []);
+    const show = player.alive && !player.activeDrone && !engine.deployment && !engine.battlefieldMapOpen;
+    while (this.elMarkers.children.length < goals.length) {
+      const marker = document.createElement('div');
+      marker.append(document.createElement('b'), document.createElement('small'));
+      this.elMarkers.append(marker);
+    }
+    const range = p => Math.hypot(p.x - player.position.x, p.z - player.position.z);
+    const next = goals.filter(p => p.owner !== player.team && Number.isFinite(p.x)).sort((a, b) => range(a) - range(b))[0];
+    const w = window.innerWidth, h = window.innerHeight;
+    for (const [i, el] of [...this.elMarkers.children].entries()) {
+      const goal = goals[i];
+      if (!show || !goal || !Number.isFinite(goal.x)) { el.hidden = true; continue; }
+      const point = this._markerPoint.set(goal.x, engine.terrain.getHeight(goal.x, goal.z) + 7, goal.z).applyMatrix4(camera.matrixWorldInverse);
+      const behind = point.z > -1;
+      point.applyMatrix4(camera.projectionMatrix);
+      let x = point.x * (behind ? -1 : 1), y = point.y * (behind ? -1 : 1);
+      const outside = behind || Math.abs(x) > .92 || Math.abs(y) > .72;
+      const distance = Math.round(range(goal));
+      // Up close the sign standing on the point takes over.
+      el.hidden = (outside && goal !== next) || distance < (outside ? 9 : 34);
+      if (el.hidden) continue;
+      if (outside) {
+        // Something directly behind belongs at the nearest side, not overhead.
+        if (behind) x = (x < 0 ? -1 : 1) * Math.max(1, Math.abs(x));
+        x = THREE.MathUtils.clamp(x, -.92, .92);
+        y = behind ? 0 : THREE.MathUtils.clamp(y, -.4, .66);
+      }
+      el.dataset.team = goal.owner === player.team ? 'ally' : goal.owner ? 'enemy' : 'neutral';
+      el.dataset.hot = goal.hot;
+      el.classList.toggle('next', goal === next);
+      el.firstChild.textContent = goal.id;
+      el.lastChild.textContent = `${distance}m`;
+      el.style.transform = `translate(${((x * .5 + .5) * w).toFixed(1)}px, ${((.5 - y * .5) * h).toFixed(1)}px) translate(-50%, -50%)`;
+    }
   }
 
   _renderObjectives(points) {

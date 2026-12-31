@@ -37,6 +37,7 @@ export class CameraRig {
     this._right = new THREE.Vector3();
     this._boom = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
+    this._shakeTime = 0;
     this._smoothPos = new THREE.Vector3(0, 10, -150);
     this._smoothPivotY = 5;
     this._initialized = false;
@@ -97,7 +98,8 @@ export class CameraRig {
   }
 
   update(dt, player, terrain, isAiming) {
-    this.shake = Math.max(0, this.shake - dt * 4.5);
+    this._shakeTime += dt;
+    this.shake *= Math.exp(-7 * dt);
     this.recoilPitch = damp(this.recoilPitch, 0, 8, dt);
     this.recoilYaw = damp(this.recoilYaw, 0, 9, dt);
     const targetAds = isAiming ? 1 : 0;
@@ -170,14 +172,25 @@ export class CameraRig {
 
     if (player.vehicle?.type === 'tank') {
       const tank = player.vehicle;
-      this.isSniperScoped = false;
-      this.camera.fov = damp(this.camera.fov, Math.min(108, this.baseFov + 5), 12, dt);
+      // [V] switches the driver between the chase view and a stabilized roof sight.
+      const sighted = this.isSniperScoped && player.seatIndex === 0;
+      this.isSniperScoped = sighted;
+      this.camera.fov = damp(this.camera.fov, sighted ? 22 : Math.min(108, this.baseFov + 5), sighted ? 18 : 12, dt);
       this.camera.updateProjectionMatrix();
 
       // Keep tank camera strictly level to world horizon — never tilt or jerk with terrain slope!
       const forward = this.getForwardVector(this._forward);
       if (!this._initialized) this._smoothPivotY = tank.position.y + 3.45;
       else this._smoothPivotY = damp(this._smoothPivotY, tank.position.y + 3.45, 6.5, dt);
+      if (sighted) {
+        this.camera.position.copy(tank.turret.localToWorld(this._desiredPos.set(.35, 2.05, .5)));
+        this._smoothPos.copy(this.camera.position);
+        this._initialized = true;
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(this._lookTarget.copy(this.camera.position).addScaledVector(forward, 80));
+        this._applyShakeOffset(0.04);
+        return;
+      }
       const pivot = new THREE.Vector3(tank.position.x, this._smoothPivotY, tank.position.z);
       const flat = this._right.copy(forward).setY(0).normalize();
       this._desiredPos.copy(pivot).addScaledVector(flat, -7.9).addScaledVector(this._up, 2.9);
@@ -397,11 +410,14 @@ export class CameraRig {
     this.camera.position.copy(this._smoothPos);
   }
 
+  // Layered sines read as a jolt that settles, unlike per-frame random jitter.
   _applyShakeOffset(scale = 0.2) {
-    if (this.shake > 0.001) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * scale;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * scale;
-    }
+    if (this.shake <= 0.001) return;
+    const t = this._shakeTime;
+    this.camera.position.x += (Math.sin(t * 47) + Math.sin(t * 83 + 1.3) * .6) * this.shake * scale * .3;
+    this.camera.position.y += (Math.sin(t * 53 + 2.1) + Math.sin(t * 91) * .6) * this.shake * scale * .3;
+    // Roll leaves the point under the crosshair unchanged.
+    this.camera.rotateZ(Math.sin(t * 39 + .7) * this.shake * scale * .16);
   }
 
   getInfantryAimPoint(terrain, range = 440) {
