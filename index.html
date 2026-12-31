@@ -235,7 +235,7 @@
                 <div><kbd>Space / Ctrl</kbd> Heli Altitude</div>
                 <div><kbd>V</kbd> Heli FLIR Camera</div>
                 <div><kbd>H</kbd> Heli Hover / Orbit</div>
-                <div><kbd>Shift</kbd> Heli A2A Missiles</div>
+                <div><kbd>X</kbd> Heli A2A Missiles</div>
                 <div><kbd>RMB</kbd> Heli Rockets / Stores</div>
                 <div><kbd>R</kbd> Helicopter Flares</div>
                 <div><kbd>Ctrl</kbd> Recenter Tank Cam</div>
@@ -498,7 +498,7 @@
       <section class="menu-card hangar-card" role="dialog" aria-modal="true" aria-labelledby="hangar-title">
         <header>
           <h2 id="hangar-title">Hangar loadout</h2>
-          <p>Minigun &amp; 2&times; wingtip A2A missiles [SHIFT] included. Fit up to two additional stores and rearm at the airbase.</p>
+          <p>Minigun &amp; 3&times; wingtip A2A missiles [X] included. Fit up to two additional stores and rearm at the airbase.</p>
         </header>
         <div id="hangar-options"></div>
         <p id="hangar-count" role="status"></p>
@@ -720,7 +720,7 @@
             </div>
             <div class="heli-weapon-card air-only aam-card" id="heli-aam-card">
               <div class="heli-weapon">
-                <span><kbd>SHIFT</kbd> A2A <span id="heli-aam-lock" class="aam-lock-tag hidden">LOCK</span></span>
+                <span><kbd>X</kbd> A2A <span id="heli-aam-lock" class="aam-lock-tag hidden">LOCK</span></span>
                 <strong id="heli-aam-ammo">2/2</strong>
               </div>
               <div class="veh-cd-track"><div class="veh-cd-fill aam-fill" id="heli-aam-bar"></div></div>
@@ -734,7 +734,9 @@
             <span><kbd>R</kbd> Flares <b id="heli-flares">READY</b></span>
             <span><kbd>V</kbd> <span id="heli-view-toggle">FLIR</span></span>
             <span><kbd>H</kbd> <span id="heli-mode-pref">Hover</span></span>
+            <span><kbd>Shift</kbd> <b id="heli-boost">Boost</b></span>
             <span><kbd>SPACE/CTRL</kbd> Alt</span>
+            <label class="heli-battery">Battery <meter id="heli-battery" min="0" max="120" value="120"></meter> <b id="heli-battery-pct">100%</b></label>
             <span><kbd>E</kbd> Bail</span>
           </div>
         </section>

@@ -33,7 +33,7 @@ export class HelicopterStores {
     );
     this.marker.visible = false;
     scene.add(this.marker);
-    // Dedicated built-in wingtip Air-to-Air Missiles (3x AIM-9X launched with [SHIFT]!)
+    // Dedicated built-in wingtip Air-to-Air Missiles (3x AIM-9X launched with [X]!)
     this.aamMax = isDrone ? 0 : 3;
     this.clearAirLock();
     this.aamAmmo = this.aamMax;
@@ -264,7 +264,7 @@ export class HelicopterStores {
   }
 
   /**
-   * Fires a built-in wingtip Air-to-Air Missile ([SHIFT] shortcut), falling back to pylon AAMs if fitted.
+   * Fires a built-in wingtip Air-to-Air Missile ([X] shortcut), falling back to pylon AAMs if fitted.
    */
   fireAAM(engine, aim) {
     const heli = this.helicopter;

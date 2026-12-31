@@ -811,6 +811,7 @@ export class MatchSimulation {
     // Branch 1: AH-1 Cobra Helicopter
     if (p.vehicle && p.vehicle.type === 'helicopter') {
       const heli = p.vehicle;
+      if (this.input.wasPressed('ShiftLeft') || this.input.wasPressed('ShiftRight')) heli.startFlightBoost();
       if (this.input.wasPressed('Digit1')) heli.stores.select(0);
       if (this.input.wasPressed('Digit2')) heli.stores.select(1);
       if (wheel !== 0 && heli.stores.loadout.length > 1) {
@@ -862,7 +863,7 @@ export class MatchSimulation {
         if (this.input.isMouseDown(0) && this.input.isPointerLocked) {
           heli.fireMinigun(dt, this);
         }
-        if ((this.input.wasPressed('ShiftLeft') || this.input.wasPressed('ShiftRight')) && this.input.isPointerLocked) {
+        if (this.input.wasPressed('KeyX') && this.input.isPointerLocked) {
           heli.stores.fireAAM(this, this.cameraRig.getCrosshairAimPoint(this.terrain, 440));
         }
         const firingStore = ['rockets', 'strafe_rockets'].includes(heli.stores.selected)

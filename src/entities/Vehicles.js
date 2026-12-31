@@ -964,6 +964,10 @@ export class HelicopterVehicle extends BaseVehicle {
     this.inputStrafe = 0;
     this.inputLift = 0;
 
+    this.batterySeconds = 120;
+    this.flightBoostRemaining = 0;
+    this.flightBoostUsed = false;
+
     this._cockpitLocal = new THREE.Vector3(0, 1.94, 1.88);
     this._seatLocal = new THREE.Vector3(0, 0.43, 1.79);
 
@@ -1531,6 +1535,18 @@ export class HelicopterVehicle extends BaseVehicle {
       this.velocity.lengthSq() < 2.25 && this.position.distanceToSquared(soldier.position) < 7 ** 2;
   }
 
+  startFlightBoost() {
+    if (!this.alive || !this.occupants[0] || this.altitudeAGL < 2 ||
+        this.flightBoostUsed || this.batterySeconds < 24) return false;
+    this.batterySeconds -= 24;
+    this.flightBoostRemaining = 10;
+    this.flightBoostUsed = true;
+    this.flightState = 'free';
+    this.orbitMarker.visible = false;
+    this.stores.clearMarker();
+    return true;
+  }
+
   _rearm(dt, terrain, ground) {
     const pilot = this.occupants[0];
     const team = pilot?.team;
@@ -1538,7 +1554,7 @@ export class HelicopterVehicle extends BaseVehicle {
     const stores = this.stores;
     if (!pilot || this.position.y > ground + .12 || this.velocity.lengthSq() > 2.25 ||
         !(terrain.airfields[team]?.isServiceArea(this.position) || this.position.distanceToSquared(base) <= 25 ** 2) ||
-        (this.minigunAmmo >= MINIGUN_AMMO && stores.aamAmmo >= stores.aamMax &&
+        (this.batterySeconds >= 120 && this.minigunAmmo >= MINIGUN_AMMO && stores.aamAmmo >= stores.aamMax &&
           stores.loadout.every(id => stores.ammo[id] >= HELI_STORES[id].ammo))) {
       this.rearmTime = 0;
       return;
@@ -1548,6 +1564,7 @@ export class HelicopterVehicle extends BaseVehicle {
       const slot = stores.activeSlot;
       this.applyLoadout(stores.loadout);
       stores.activeSlot = slot;
+      this.batterySeconds = 120;
       this.rearmTime = 0;
     }
   }
@@ -1582,6 +1599,9 @@ export class HelicopterVehicle extends BaseVehicle {
     this.diveCrash = false;
     this.crashAttacker = null;
     this.minigunAccum = this.minigunSoundCooldown = 0;
+    this.batterySeconds = 120;
+    this.flightBoostRemaining = 0;
+    this.flightBoostUsed = false;
     this.inputForward = this.inputStrafe = this.inputLift = 0;
     this.flareCooldown = this.flaresActiveTimer = this.warningBeepTimer = 0;
     this.isBeingLocked = this.incomingMissile = false;
@@ -1631,7 +1651,15 @@ export class HelicopterVehicle extends BaseVehicle {
     const groundY = waterY !== null ? Math.max(rawGroundY, waterY - 0.14 + bob) : rawGroundY;
     this.altitudeAGL = Math.max(0, this.position.y - groundY);
 
-    if (piloted) {
+    if (piloted && this.altitudeAGL > .5) this.batterySeconds = Math.max(0, this.batterySeconds - dt);
+    this.flightBoostRemaining = Math.max(0, this.flightBoostRemaining - dt);
+    if (piloted && this.batterySeconds <= 0) {
+      // Battery depletion forces a controlled descent and prevents takeoff.
+      this.flightState = 'free';
+      this.velocity.x = damp(this.velocity.x, 0, 2.1, dt);
+      this.velocity.z = damp(this.velocity.z, 0, 2.1, dt);
+      this.velocity.y = damp(this.velocity.y, -6, 3, dt);
+    } else if (piloted) {
       if (this.flightState === 'orbit') {
         this.orbitRadius = Math.max(24, Math.min(64, this.orbitRadius - this.inputForward * 14 * dt));
         this.orbitAltitude = Math.max(16, Math.min(62, this.orbitAltitude + this.inputLift * 14 * dt));
@@ -1692,7 +1720,7 @@ export class HelicopterVehicle extends BaseVehicle {
         const rightX = -Math.cos(this.yaw);
         const rightZ = Math.sin(this.yaw);
 
-        const maxHoriz = 26;
+        const maxHoriz = this.flightBoostRemaining > 0 ? 52 : 26;
         const desiredVx = (fwdX * this.inputForward + rightX * this.inputStrafe) * maxHoriz;
         const desiredVz = (fwdZ * this.inputForward + rightZ * this.inputStrafe) * maxHoriz;
 
@@ -1759,6 +1787,10 @@ export class HelicopterVehicle extends BaseVehicle {
       }
       engine.sound.playWorldExplosion(this.position, .72, 180);
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
+    }
+    if (this.position.y <= newGround + .15 && this.velocity.lengthSq() < 2.25) {
+      this.flightBoostUsed = false;
+      this.flightBoostRemaining = 0;
     }
     this._rearm(dt, terrain, newGround);
     const maxAlt = newGround + 180;
