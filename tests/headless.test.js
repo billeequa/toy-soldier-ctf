@@ -2843,3 +2843,88 @@ test('soldiers never slide backwards or render 90-deg horizontal, bots react to 
   bot._pickEnemy(sim);
   assert.equal(bot.targetEnemy, p, 'Shot bot immediately acquires shooter behind it when LOS exists');
 });
+
+test('bots limit snipers and bazookas, avoid mass tank-cover clumping, and push forward from cover to cover', t => {
+  const sim = newMatch(t, { teamSize: 16, modeId: 'conquest', mapId: 'rolling_hills' });
+  const redBots = sim.bots.filter(b => b.soldier.team === 'red');
+  const blueTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'blue');
+  const redTank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+  assert.ok(blueTank && redTank, '16v16 match spawns tanks for both teams');
+
+  // Put a blue driver in the blue tank so red bots see an active armor threat
+  blueTank.addOccupant(sim.player, true);
+  // Let all red bots run multiple shop cycles with plenty of points
+  for (const bot of redBots) {
+    bot.soldier.points = 2000;
+    bot.vehicleSkipTimer = bot.droneLaunchCooldown = 99;
+    for (let k = 0; k < 4; k++) {
+      bot.shopTimer = 0;
+      bot.update(DT, sim);
+    }
+  }
+  const redSnipers = redBots.filter(b => b.soldier.unlockedWeapons.has('sniper')).length;
+  const redBazookas = redBots.filter(b => b.soldier.unlockedWeapons.has('bazooka')).length;
+  assert.ok(redSnipers <= 2, `16v16 team should keep snipers rare (<=2), got ${redSnipers}`);
+  assert.ok(redBazookas <= 2, `16v16 team should cap bazookas (<=2), got ${redBazookas}`);
+
+  // A bot owning a bazooka switches back to an anti-infantry weapon when shooting at foot soldiers
+  const atBot = redBots.find(b => !b.sharpshooter);
+  atBot.soldier.points = 2000;
+  atBot.soldier.buyWeapon('bazooka');
+  assert.equal(atBot.soldier.activeWeaponId, 'bazooka');
+  blueTank.removeOccupant(sim.player, sim);
+  sim.player.spawnAt(new THREE.Vector3(0, sim.terrain.getHeight(0, 0), 0));
+  atBot.soldier.spawnAt(new THREE.Vector3(0, sim.terrain.getHeight(0, 20), 20));
+  atBot.targetEnemy = sim.player;
+  atBot._lookAndFire(DT, sim.player.getEyeWorldPosition(), 20, sim);
+  assert.notEqual(atBot.soldier.activeWeaponId, 'bazooka', 'Bot switches off bazooka when fighting infantry');
+
+  // Mass tank-cover clumping is gone: at most 1 nearby support bot escorts a moving friendly tank
+  const redDriver = redBots[0].soldier;
+  redTank.addOccupant(redDriver, true);
+  redTank.speed = 6.0;
+  for (let i = 1; i < redBots.length; i++) {
+    const b = redBots[i];
+    b.targetEnemy = null;
+    b.soldier.spawnAt(new THREE.Vector3(
+      redTank.position.x + (i % 4) * 2 - 3,
+      sim.terrain.getStandingHeight(redTank.position.x + (i % 4) * 2 - 3, redTank.position.z - 6),
+      redTank.position.z - 6
+    ));
+    b.thinkTimer = 0;
+    b.vehicleSkipTimer = b.droneLaunchCooldown = 99;
+    b.update(DT, sim);
+  }
+  const escortCount = redBots.filter(b => b.escortTank === redTank).length;
+  assert.ok(escortCount <= 1, `At most 1 bot should escort a friendly tank, got ${escortCount}`);
+
+  // Frontline non-sniper bot engaging an enemy at 45m does NOT freeze in holdingForShot — it pushes forward!
+  const pusher = redBots.find(b => !b.sharpshooter && !b.patrol && b.tactic === 'assault' && !b.soldier.vehicle);
+  const bx = sim.terrain.airfields.blue.x, bz = sim.terrain.airfields.blue.z;
+  sim.player.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz), bz));
+  pusher.soldier.spawnAt(new THREE.Vector3(bx, sim.terrain.getHeight(bx, bz + 45), bz + 45));
+  pusher.life = pusher.soldier.spawnGeneration;
+  pusher.soldier.selectWeapon('rifle');
+  pusher.cover = null;
+  pusher.nextCoverTime = 999;
+  pusher.targetEnemy = sim.player;
+  pusher.thinkTimer = 10;
+  pusher.update(DT, sim);
+  assert.equal(pusher.holdingForShot, false, 'Assault bot at 45m pushes instead of freezing in holdingForShot');
+
+  // After a brief cover cycle ends, bot sets cover cooldown and remembers lastCoverObstacle to bound forward
+  pusher.cover = {
+    hold: pusher.soldier.position.clone(),
+    peek: pusher.soldier.position.clone(),
+    obstacle: { alive: true, kind: 'wall' },
+    enemy: sim.player,
+    phase: 'hold',
+    timer: 0.5,
+    life: 0.01,
+    preferForward: true,
+  };
+  const ended = pusher._updateCover(DT, sim, 30);
+  assert.equal(ended, false, 'Expired cover returns false so bot resumes pushing');
+  assert.ok(pusher.nextCoverTime > sim.elapsed + 1.5, 'Bot gets a push window before taking next cover');
+  assert.ok(pusher.lastCoverObstacle !== null, 'Bot remembers last cover obstacle so it bounds to new cover');
+});

@@ -31,30 +31,49 @@ function walkPoint(terrain, x, z) {
 
 export function marchPoint(bot, peers, engine) {
   const { terrain } = engine, s = bot.soldier, slot = teamSlot(s, engine) % 4;
+  // Let flankers, raiders, and bots with an active flank lane fan out off the main tank road!
+  if (bot.flankSign || bot.tactic === 'flanker' || bot.tactic === 'raider') return null;
   const leader = peers.filter(b => b.soldier.id < s.id).sort((a, b) => a.soldier.id - b.soldier.id)[0];
   const goal = leader?.objectivePos ?? bot.objectivePos;
   const sign = Math.sign(goal.z - s.position.z);
   const roadZ = s.position.z + sign * 17;
   const lane = terrain.groundLaneX(roadZ);
-  if (Math.abs(goal.z - s.position.z) > 32 && lane !== null) {
-    return walkPoint(terrain, lane + (slot - 1.5) * 1.7, roadZ) ?? goal;
+  if (Math.abs(goal.z - s.position.z) > 36 && lane !== null) {
+    // Keep marching infantry offset to the flanks of the road rather than bunching right behind tanks.
+    const sideOffset = (slot % 2 ? 1 : -1) * (5.5 + (slot >> 1) * 2.5);
+    return walkPoint(terrain, lane + sideOffset, roadZ);
   }
-  return goal;
+  return null;
 }
 
 export function escortPoint(bot, engine) {
   const s = bot.soldier, slot = teamSlot(s, engine) % 4;
-  let closest = 31 ** 2, escort = null;
+  bot.escortTank = null;
+  // Only occasional rear-support infantry lightly screen an actively advancing tank;
+  // frontline pushers, flankers, raiders, and anyone engaged with an enemy push independently!
+  if (slot !== 3 || bot.sharpshooter || bot.targetEnemy?.alive ||
+      bot.tactic === 'flanker' || bot.tactic === 'raider' || bot.tactic === 'assault') {
+    return null;
+  }
+  let closest = 18 ** 2, escort = null, chosenTank = null;
   for (const tank of engine.vehicles) {
     if (tank.type !== 'tank' || !tank.alive || tank.occupants[0]?.team !== s.team) continue;
+    // Only escort tanks actively rolling forward — never camp behind a parked or reversing tank!
+    if (tank.speed < 2.2) continue;
     const d = s.position.distanceToSquared(tank.position);
-    if (d >= closest || (Math.abs(tank.speed) < .8 && !bot.targetEnemy)) continue;
-    const back = 8 + (slot >> 1) * 3, side = (slot % 2 ? 1 : -1) * 3.4;
+    if (d >= closest) continue;
+    // Cap at 1 escort bot per friendly tank so infantry don't clump behind armor.
+    const alreadyCovered = engine.bots.some((other) =>
+      other !== bot && other.soldier.alive && other.soldier.team === s.team &&
+      other.escortTank === tank && other.soldier.id < s.id);
+    if (alreadyCovered) continue;
+    const back = 7.5, side = (s.id % 2 ? 1 : -1) * 4.5;
     const sin = Math.sin(tank.yaw), cos = Math.cos(tank.yaw);
     const point = walkPoint(engine.terrain, tank.position.x - sin * back + cos * side,
       tank.position.z - cos * back - sin * side);
-    if (point) { closest = d; escort = point; }
+    if (point) { closest = d; escort = point; chosenTank = tank; }
   }
+  bot.escortTank = chosenTank;
   return escort;
 }
 
