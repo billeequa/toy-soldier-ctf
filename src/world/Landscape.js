@@ -43,7 +43,7 @@ export function skyMaterial(atmo, aurora = 0) {
       sunColor: { value: new THREE.Color(atmo.sunColor) },
       cloudLit: { value: new THREE.Color(lit) },
       cloudShade: { value: new THREE.Color(shade) },
-      coverage: { value: THREE.MathUtils.clamp(.33 - aurora * .3 + (atmo.cloudDensity - .6) * .3 + Math.max(0, storm - .82) * .34, .16, .86) },
+      coverage: { value: atmo.weather === 'overcast' ? .98 : THREE.MathUtils.clamp(.33 - aurora * .3 + (atmo.cloudDensity - .6) * .3 + Math.max(0, storm - .82) * .34, .16, .86) },
       sunStrength: { value: storm >= 1.15 ? 0 : 1 - storm * .3 },
       night: { value: atmo.isNight ? 1 : 0 },
       aurora: { value: atmo.isNight ? Math.min(1, aurora * 2) : aurora },

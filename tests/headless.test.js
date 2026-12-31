@@ -66,6 +66,109 @@ test('three-life defaults, shared reserves and death pickups conserve rounds', t
   assert.ok(p.reloadTimer <= 0);
 });
 
+test('infantry share a confirmed hit, advance, and cover a squadmate’s reload', t => {
+  const sim = newMatch(t, { teamSize: 4, vehicles: { tank: false, jeep: false } });
+  const [point, wing, marksman] = sim.bots.filter(b => b.soldier.team === 'red');
+  const foe = sim.player, field = sim.terrain.airfields.blue;
+  const place = (s, dx, dz) => {
+    const x = field.x + dx, z = field.z + dz;
+    s.spawnAt(new THREE.Vector3(x, sim.terrain.getHeight(x, z), z));
+  };
+  place(foe, 0, 12);
+  for (const [i, bot] of [point, wing, marksman].entries()) {
+    place(bot.soldier, i * 2 - 2, -12);
+  }
+  for (const bot of [point, wing, marksman]) {
+    bot.soldier.fireCooldown = 5;
+    bot.thinkTimer = 0;
+    bot.vehicleSkipTimer = bot.droneLaunchCooldown = bot.shopTimer = 99;
+    bot.update(DT, sim);
+  }
+  assert.equal(marksman.soldier.activeWeaponId, 'sniper');
+  wing.targetEnemy = foe;
+  foe.takeDamage(5, wing.soldier, 'Assault Rifle', null, sim);
+  point.update(DT, sim);
+  assert.ok(point.pushing && !point.holdingForShot);
+  marksman.pauseBurstTimer = 0;
+  marksman.targetEnemy = foe;
+  marksman.update(DT, sim);
+  assert.ok(!marksman.pushing && marksman.holdingForShot);
+  const gun = wing.soldier;
+  gun.ammo.rifle = 2;
+  gun.startReload();
+  const support = marksman.soldier;
+  support.ammo.sniper = 1;
+  marksman.thinkTimer = 0;
+  marksman.update(DT, sim);
+  assert.ok(gun.reloadTimer > 0 && support.reloadTimer <= 0);
+  sim.elapsed += 4;
+  point.update(DT, sim);
+  assert.equal(Boolean(point.pushing), false);
+});
+
+function makeTestEffects(t, scene) {
+  const old = globalThis.document;
+  t.after(() => { if (old) globalThis.document = old; else delete globalThis.document; });
+  globalThis.document = { createElement: () => ({ getContext: () => ({
+    createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
+  }) }) };
+  return new EffectsManager(scene);
+}
+
+test('Mekong draws heavy rain outside a sheltered spawn on reduced effects', t => {
+  const sim = newMatch(t), terrain = sim.terrain;
+  const effects = makeTestEffects(t, sim.scene);
+  const room = terrain.getArmoryRoom('blue'), camera = new THREE.PerspectiveCamera();
+  camera.position.set(room.x, room.y + 1.4, room.z);
+  assert.ok(terrain.isSheltered(camera.position));
+  effects.setQuality('reduced');
+  effects.setAtmosphere(terrain);
+  effects.updateWeather(DT, terrain, camera);
+  assert.equal(terrain.atmosphere.weather, 'overcast');
+  assert.equal(effects._dynamicWeather, false);
+  assert.equal(effects._precipLines.visible, true);
+  let drawn = 0;
+  for (let i = 0; i < effects._precipPos.length; i += 6) {
+    const [x, y, z] = effects._precipPos.subarray(i, i + 3);
+    if (y < -9000) continue;
+    drawn++;
+    assert.ok(!terrain.isSheltered({ x, y, z }));
+  }
+  assert.ok(drawn > 100);
+});
+
+test('a real near miss prompts cover without identifying a hidden shooter', t => {
+  const sim = newMatch(t), bot = sim.bots[0], soldier = bot.soldier, terrain = sim.terrain;
+  const field = terrain.airfields.blue;
+  const x = field.x, z = field.z;
+  soldier.spawnAt(new THREE.Vector3(x, terrain.getHeight(x, z), z));
+  const eye = soldier.getEyeWorldPosition();
+  const origin = eye.clone().add(new THREE.Vector3(1.9, 0, -5));
+  const before = soldier.hp + soldier.shield;
+  const shoot = maxRange => sim.projectiles.fireHitscan({ origin, direction: new THREE.Vector3(0, 0, 1),
+    maxRange, owner: sim.player, damage: 5, infantryShot: true, engine: sim });
+  shoot(.5);
+  assert.equal(bot.incoming, null);
+  shoot(10);
+  assert.equal(soldier.hp + soldier.shield, before);
+  assert.ok(bot.incoming && !bot.targetEnemy);
+  assert.ok(Math.abs(bot.incoming.point.distanceTo(soldier.position) - 18) < .2);
+  const wall = terrain.getArmoryRoom('blue');
+  sim.player.spawnAt(new THREE.Vector3(wall.x, wall.y + .12, wall.z));
+  assert.equal(bot._canSeeEnemy(sim.player, terrain), false);
+  bot.thinkTimer = 0;
+  bot.update(DT, sim);
+  assert.equal(bot.targetEnemy, null);
+  assert.ok(bot.duckUntil > sim.elapsed);
+  assert.equal(soldier.shotSerial, 0);
+  const beforeHit = bot.incoming.until;
+  soldier.takeDamage(5, sim.player, 'Rifle', new THREE.Vector3(0, 0, 1), sim);
+  assert.ok(bot.incoming.until > beforeHit && !bot.targetEnemy);
+  sim.player.spawnAt(origin.clone().setY(terrain.getHeight(origin.x, origin.z)));
+  bot._pickEnemy(sim);
+  assert.equal(bot.targetEnemy, sim.player);
+});
+
 test('movement integrates consistently across frame rates and buffers a landing jump', t => {
   const sim = newMatch(t);
   const s = sim.player;
@@ -783,12 +886,7 @@ test('sprint rig reaches both ankle targets and extends each thigh behind the hi
 
 test('ground effects recycle buffers and simplify distant hits', t => {
   const scene = new THREE.Scene();
-  const old = globalThis.document;
-  t.after(() => { if (old) globalThis.document = old; else delete globalThis.document; });
-  globalThis.document = { createElement: () => ({ getContext: () => ({
-    createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
-  }) }) };
-  const fx = new EffectsManager(scene);
+  const fx = makeTestEffects(t, scene);
   const terrain = { getHeight: x => x * .1, getSurfaceAt: () => 'dirt', mapDef: {} };
   fx.setAtmosphere(terrain);
   fx.eye = new THREE.Vector3();

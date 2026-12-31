@@ -428,7 +428,7 @@ export class EffectsManager {
     if (this._precipMat) {
       const col = this._weatherKind === 'sand' ? 0xd9a872 : this._weatherKind === 'snow' ? 0xf0f8ff : (atmo?.isNight ? 0x7ea2c9 : 0xb6cddf);
       this._precipMat.color.setHex(col);
-      this._precipMat.opacity = this._weatherKind === 'sand' ? 0.34 : this._weatherKind === 'snow' ? 0.62 : 0.2;
+      this._precipMat.opacity = this._weatherKind === 'sand' ? 0.34 : this._weatherKind === 'snow' ? 0.62 : atmo?.weather === 'overcast' ? .48 : .2;
     }
     this._precipLines.visible = this._quality !== 'off' && this._weatherIntensity > 0.05 && this._weatherKind !== 'clear';
   }
@@ -472,8 +472,9 @@ export class EffectsManager {
     const sheltered = terrain.isSheltered(near);
 
     // 1. Pooled 3D Diagonal Rain / Blizzard / Sandstorm Streaks around the camera!
-    this._precipLines.visible = !sheltered;
-    if (!sheltered) {
+    // A soldier under a roof can still see the storm through a doorway.
+    this._precipLines.visible = !terrain.mapDef.underground;
+    if (this._precipLines.visible) {
       const qualityCap = this._quality === 'reduced' ? 0.42 : 1.0;
       const activeCount = Math.min(MAX_PRECIP, Math.round(MAX_PRECIP * Math.min(1, intensity * 0.72) * qualityCap * shower));
       const isRain = this._weatherKind === 'rain';
@@ -513,6 +514,10 @@ export class EffectsManager {
         const wy = near.y + oy - 8;
         const wz = near.z + oz;
 
+        if (sheltered && terrain.isSheltered(this._weatherPosition.set(wx, wy, wz))) {
+          posArr[p6 + 1] = posArr[p6 + 4] = -9999;
+          continue;
+        }
         posArr[p6] = wx;
         posArr[p6 + 1] = wy;
         posArr[p6 + 2] = wz;

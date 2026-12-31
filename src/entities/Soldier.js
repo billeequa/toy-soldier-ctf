@@ -1006,6 +1006,17 @@ export class Soldier {
       if (knockback.y > 2) this.onGround = false;
     }
 
+    if (incoming > 0 && attacker && !attacker.isPlayer && attacker.team !== this.team && !attacker.vehicle) {
+      const bot = engine.bots?.find(b => b.soldier === attacker);
+      if (bot?.targetEnemy === this && bot._canSeeEnemy(this, engine.terrain)) bot.contact = { enemy: this, point: this.position.clone(), generation: this.spawnGeneration,
+        until: engine.elapsed + 3.5, hitUntil: engine.elapsed + 3.5 };
+    }
+    if (!this.isPlayer && incoming > 0 && attacker?.team && attacker.team !== this.team && !this.vehicle) {
+      const bot = engine.bots?.find(b => b.soldier === this);
+      // Use local impact motion. A directionless hit gives the victim a startle, not the attacker's position.
+      const angle = knockback ? 0 : Math.random() * Math.PI * 2;
+      bot?.noticeIncoming(knockback?.x ?? Math.sin(angle), knockback?.z ?? Math.cos(angle), engine.elapsed, true);
+    }
     const willDie = this.hp <= 0;
     if (engine?.sound && incoming >= 6) {
       if (this.isPlayer) {

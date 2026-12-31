@@ -226,6 +226,7 @@ let selectedMapId = 'rolling_hills';
 let selectedModeId = 'hardcore';
 let selectedTimeOfDay = 'auto';
 let selectedWeather = 'auto';
+let weatherByMap = {};
 let currentSettings = { ...DEFAULT_SETTINGS };
 
 installCrashLog(canvas);
@@ -576,6 +577,12 @@ loadSettings();
 function updateMapDesc() {
   const m = getMap(selectedMapId);
   mapDesc.textContent = m ? m.description : '';
+  const defaultWeather = weatherPills?.querySelector('[data-weather="auto"]');
+  if (defaultWeather) {
+    const choice = m?.underground || m?.clearWeather ? 'clear' : m?.defaultWeather ?? 'dynamic';
+    const label = weatherPills.querySelector(`[data-weather="${choice}"]`)?.textContent;
+    defaultWeather.textContent = label ? `Map Default · ${label}` : 'Map Default';
+  }
   // Underground there is no sky, so time and weather have nothing to change.
   const sealed = Boolean(m?.underground);
   for (const row of [timeOfDayPills, weatherPills]) {
@@ -623,6 +630,8 @@ for (const map of listMaps()) {
     mapPills.querySelectorAll('.pill').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     selectedMapId = map.id;
+    selectedWeather = weatherByMap[map.id] ?? 'auto';
+    setActivePill(weatherPills, 'weather', selectedWeather);
     updateMapDesc();
     if (!engine.running) requestPreviewMap(selectedMapId);
   });
@@ -658,7 +667,7 @@ function readMatchOptions() {
 function saveMatchOptions(options = readMatchOptions()) {
   renderMatchOptions(options);
   try {
-    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify({ ...options, defaultsVersion: 2 }));
+    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify({ ...options, weatherByMap, defaultsVersion: 3 }));
   } catch (_) {}
   return options;
 }
@@ -669,7 +678,9 @@ try {
     if (saved.weather === 'dynamic') delete saved.weather;
     if (saved.hardcoreLives === 2) delete saved.hardcoreLives;
   }
-  renderMatchOptions(normalizeMatchOptions(saved));
+  weatherByMap = Object.fromEntries(listMaps().map(map => [map.id,
+    normalizeMatchOptions({ weather: saved?.weatherByMap?.[map.id] }).weather]));
+  renderMatchOptions(normalizeMatchOptions({ ...saved, weather: weatherByMap[selectedMapId] }));
 } catch (_) {
   renderMatchOptions(normalizeMatchOptions());
 }
@@ -696,6 +707,7 @@ if (weatherPills) {
   weatherPills.querySelectorAll('.pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       selectedWeather = btn.dataset.weather;
+      weatherByMap[selectedMapId] = selectedWeather;
       saveMatchOptions();
       if (!engine.running) requestPreviewMap(selectedMapId);
     });
@@ -704,7 +716,11 @@ if (weatherPills) {
 for (const input of [teamSizeInput, difficultyInput, ticketInput, hardcoreLivesInput, ...vehicleInputs]) {
   input.addEventListener('change', () => saveMatchOptions());
 }
-document.getElementById('match-reset').addEventListener('click', () => saveMatchOptions(normalizeMatchOptions()));
+document.getElementById('match-reset').addEventListener('click', () => {
+  weatherByMap[selectedMapId] = 'auto';
+  saveMatchOptions(normalizeMatchOptions());
+  requestPreviewMap(selectedMapId);
+});
 
 for (const mode of listGameModes()) {
   const btn = document.createElement('button');

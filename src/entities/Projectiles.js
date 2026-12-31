@@ -175,10 +175,25 @@ export class ProjectileManager {
         this.bullets.splice(i, 1);
         continue;
       }
+      this._alertNearMisses(shot, hit);
       engine.effects.spawnTracer(b.pos, hit.hitPoint, b.color, 0.035);
       b.pos.copy(hit.hitPoint);
       b.traveled += length;
       b.velocity.y -= b.gravity * dt;
+    }
+  }
+
+  _alertNearMisses({ origin, owner, engine }, { dir, bestDist }) {
+    if (!owner || bestDist <= 0) return;
+    for (const bot of engine.bots ?? []) {
+      const s = bot.soldier;
+      if (!s.alive || s.vehicle || s.team === owner.team) continue;
+      const dx = s.position.x - origin.x, dy = s.position.y + s.getCurrentHeight() * .6 - origin.y;
+      const dz = s.position.z - origin.z;
+      const along = THREE.MathUtils.clamp(dx * dir.x + dy * dir.y + dz * dir.z, 0, bestDist);
+      if ((dx - along * dir.x) ** 2 + (dy - along * dir.y) ** 2 + (dz - along * dir.z) ** 2 < 3.5 ** 2) {
+        bot.noticeIncoming(dir.x, dir.z, engine.elapsed);
+      }
     }
   }
 
@@ -191,6 +206,7 @@ export class ProjectileManager {
     const { terrain, effects, drones } = engine;
     const { dir, bestDist, hitSoldier, hitHeadshot, hitVehicle, hitDrone,
       hitObstacle, hitGround, hitPoint } = hit;
+    this._alertNearMisses({ origin, owner, engine }, hit);
     const finalDamage = damageAtRange(damage, traveled + bestDist, falloffStart, falloffEnd, minDamageMult, falloffExponent);
 
     if (bestDist > 0.05) effects.spawnTracer(origin, hitPoint, color, infantryShot ? 0.045 : 0.08);

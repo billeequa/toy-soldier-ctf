@@ -28,34 +28,16 @@ export class TeamDeathmatchMode extends BaseMode {
   }
 
   getBotObjective(soldier, engine) {
-    // Spread TDM bots across distinct enemy targets & battlefield landmarks instead of swamping one soldier!
-    const enemies = engine.soldiers.filter((o) => o.alive && o.team !== soldier.team);
-    if (!enemies.length) return new THREE.Vector3(0, 0, 0);
-
-    // Every 4th bot creatively contests high-value landmarks/structures to control flanks
-    if (soldier.id % 4 === 0 && engine.terrain?.structureSites?.length) {
-      const sites = engine.terrain.structureSites.filter((st) => st.plan !== 'armory');
-      if (sites.length) {
-        const site = sites[Math.floor((soldier.id + Math.floor((engine.elapsed || 0) / 22)) % sites.length)];
-        const dSite = Math.hypot(soldier.position.x - site.x, soldier.position.z - site.z);
-        if (dSite > 14) return new THREE.Vector3(site.x, site.y, site.z);
-      }
-    }
-
-    // Score enemies with strong per-bot diversity + armor threat priority
-    let best = null;
-    let bestScore = Infinity;
-    for (const other of enemies) {
-      const d = soldier.position.distanceTo(other.position);
-      const armorBonus = other.vehicle?.type === 'tank' ? -45 : 0;
-      const spreadBias = ((soldier.id * 17 + other.id * 31) % 37) * 1.4;
-      const score = d + armorBonus + spreadBias;
-      if (score < bestScore) {
-        bestScore = score;
-        best = other;
-      }
-    }
-    return best ? best.position : new THREE.Vector3(0, 0, 0);
+    const { terrain } = engine;
+    const enemyBase = soldier.team === 'blue' ? terrain.redBase : terrain.blueBase;
+    const sites = terrain.conquestPoints;
+    if (!sites?.length) return enemyBase;
+    // Patrol public map objectives; only perception can supply an enemy contact.
+    const sign = soldier.team === 'blue' ? 1 : -1;
+    const forward = sites.filter(site => (site.z - soldier.position.z) * sign > 12);
+    if (!forward.length) return enemyBase;
+    const site = forward.reduce((a, b) => (a.z - b.z) * sign < 0 ? a : b);
+    return new THREE.Vector3(site.x, terrain.getStandingHeight(site.x, site.z), site.z);
   }
 
   getHUDStatus() {
