@@ -1,5 +1,6 @@
 import { dressSpawns } from './SpawnTrench.js';
 import { placeArtillery } from './ArtillerySite.js';
+import { dressAral } from './SandsOfAral.js';
 import * as THREE from '#three';
 import { Dresser } from './MapDressing.js';
 import { dressGlacier } from './GlacierOutpost.js';
@@ -283,7 +284,7 @@ function maple(d) {
 }
 
 const PLANS = { rolling_hills: mekong, alpine_peaks: alpine, desert_dunes: redrock, lagoon_islands: lagoon, pacific_island: pacific,
-  maple_hollow: maple, salt_mine: dressSaltMine, glacier_outpost: dressGlacier, flanders_field: dressFlanders };
+  maple_hollow: maple, salt_mine: dressSaltMine, glacier_outpost: dressGlacier, flanders_field: dressFlanders, sands_of_aral: dressAral };
 
 export function dressMap(terrain) {
   const plan = PLANS[terrain.mapDef.id];

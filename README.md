@@ -46,6 +46,7 @@ Run `python tests/quick_host_browser.py` with the offline launcher running, npm 
   - **Redrock Oasis** links Wash Crossing, Mesa Yard and Oasis Market. The canyon shelf overlooks the lower road and offers cover across its approaches.
   - **Pacific Island** links the beachhead and the north battery across a volcanic ridge.
   - **Maple Hollow** follows a Vermont village and a wooded flank.
+  - **Sands of Aral** is a dry salt basin with long sightlines for tanks, broken piers, and three stranded cargo ships with breached holds and climbable weather decks.
   - **Flanders Field** is a First World War front: churned mud, flooded shell holes, trench lines, duckboards, wrecked tanks and a ruined Cloth Hall.
   - **Deep Salt Mine** and **Glacier Outpost** are described below.
   - **Coral Lagoon** connects Reed Landing, Radio Island and Palm Landing by a low road and a western island route, with a boat channel along the opposite shore.

@@ -3,7 +3,8 @@
 // v5 adds sprint toggle state and independently destructible wall panels.
 // v7 adds artillery stations and spotter drones.
 // v8 adds flooding vehicles, auto-aim and the Flanders map.
-export const PROTOCOL_VERSION = 8;
+// v9 adds Sands of Aral and its shared ship collision geometry.
+export const PROTOCOL_VERSION = 9;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

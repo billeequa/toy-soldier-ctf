@@ -1662,7 +1662,7 @@ export class Terrain {
 
     // 2. Dense battlefield scatter of durable concrete barriers, sandbag walls, boulders, hedgehogs, crates & trees!
     const density = this.mapDef.scale ?? 1;
-    const propCount = Math.round((autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235) * density ** 2);
+    const propCount = Math.round((this.mapDef.scatterCount ?? (autumnLeaves ? 530 : this.mapDef.propStyle === 'desert' ? 175 : 235)) * density ** 2);
     const ww1 = this.mapDef.propStyle === 'flanders';
     this._buildFightCover(sandbagMat, crateTrimMat, ww1 ? sandbagMat : concreteMat);
     // Extra trees gather in groves, leaving clear fields of fire between them.

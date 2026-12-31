@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { buildFreighter } from './SandsOfAral.js';
 import { buildGallery, buildSkyline } from './Landmarks.js';
 import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
@@ -123,6 +124,7 @@ export const BATTLEFIELDS = {
 };
 
 const PLANS = {
+  freighter: { w: 16.5, d: 72 },
   ice_cave: { w: 18, d: 33, north: 0, south: 0, west: -4, east: 4, layout: 'offset' },
   gallery: { w: 17, d: 20 },
   warehouse: { w: 16, d: 14, north: -4, south: 4, west: 2, east: -2, layout: 'cross' },
@@ -367,6 +369,8 @@ export function addFieldStructures(terrain) {
       for (let x = -hx + 2; x < hx; x += 3) detail(x, 3.5, 0, .32, .3, site.d + .5);
       site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
+    } else if (site.plan === 'freighter') {
+      buildFreighter(site, box, exterior, roof, detail);
     } else if (site.plan === 'ice_cave') {
       wallLine('z', -hx, -hz, hz, [[-4, 4, 0, 2.9]], exterior);
       wallLine('z', hx, -hz, hz, [[4, 4, 0, 2.9]], exterior);
