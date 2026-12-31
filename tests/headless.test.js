@@ -894,7 +894,7 @@ test('auto-lock waits for a click and preserves a heavy drone lock for two shots
   p.manpadsAmmo = 2;
   p.equippedGearId = 'manpads';
   const other = sim.soldiers.find(s => s.team !== p.team);
-  const d = sim.drones.launchDrone(other, 0, 0, false, true);
+  const d = sim.drones.launchDrone(other, 0, 0, false, 'hex_fpv');
   const eye = p.getEyeWorldPosition();
   d.position.copy(eye).add(new THREE.Vector3(0, 45, 18));
   const aim = d.position.clone().sub(eye).normalize();
@@ -2079,4 +2079,60 @@ test('steep banks slow a climb while walking speed on the flat is unchanged', t 
   assert.ok(bank < flat * .25 && bank > flat * .1, `bank ${bank / flat}`);
   // Never quicker over the ground than on the flat, however steep.
   assert.ok(bank * Math.hypot(1, 1.8) < flat * .5);
+});
+
+test('artillery lobs shells onto the spotted point and respects its range', () => {
+  const sim = new MatchSimulation();
+  try {
+    sim.startMatch({ mapId: 'rolling_hills', modeId: 'team_deathmatch', teamSize: 1 });
+    sim.bots.length = 0;
+    const p = sim.player, station = sim.artillery.forTeam('blue');
+    assert.ok(station, 'each open-sky map has a gun behind the base');
+    p.position.copy(station.position).add(new THREE.Vector3(3, 0, -3));
+    const drone = sim.artillery.operate(p);
+    assert.equal(drone.kind, 'spotter');
+    assert.equal(sim.artillery.operate(p), null, 'one gunner at a time');
+    const over = (x, z) => {
+      drone.position.set(x, sim.terrain.getHeight(x, z) + 80, z);
+      drone.overhead = true;
+      drone.gimbal = -Math.PI / 2;
+    };
+    over(station.position.x, station.position.z + 200);
+    assert.equal(sim.artillery.fire(drone), false, 'nothing lands inside 300 m');
+    assert.equal(sim.artillery.solution(drone).state, 'near');
+    over(-20, station.position.z + 420);
+    const { point, flight } = sim.artillery.solution(drone);
+    assert.equal(sim.artillery.fire(drone), true);
+    assert.equal(sim.artillery.fire(drone), false, 'the gun has to reload');
+    const shell = sim.projectiles.explosives.at(-1), last = new THREE.Vector3();
+    let time = 0, apex = 0;
+    while (sim.projectiles.explosives.includes(shell) && time < 30) {
+      over(-20, station.position.z + 420);
+      last.copy(shell.pos);
+      apex = Math.max(apex, last.y);
+      sim.step(1 / 30);
+      time += 1 / 30;
+    }
+    assert.ok(Math.abs(time - flight) < .6, `flight ${time} against ${flight}`);
+    assert.ok(Math.hypot(last.x - point.x, last.z - point.z) < 7, 'lands on the marked ground');
+    assert.ok(apex > 120, 'the shell is lobbed high over the terrain');
+    // Losing the drone costs the gunner the link, without a warhead going off.
+    const hp = p.hp;
+    drone.position.copy(p.position).y += 3;
+    sim.drones.damageDrone(drone, 100, sim.soldiers.find(s => s.team === 'red'), 'Rifle', sim);
+    sim.step(1 / 30);
+    assert.equal(p.activeDrone, null);
+    assert.equal(p.hp, hp);
+    assert.equal(station.operator, null);
+    assert.ok(station.droneCooldown > 10);
+  } finally { sim.dispose(); }
+});
+
+test('the salt mine has no artillery', () => {
+  const sim = new MatchSimulation();
+  try {
+    sim.startMatch({ mapId: 'salt_mine', modeId: 'team_deathmatch', teamSize: 2 });
+    assert.equal(sim.artillery.stations.length, 0);
+    assert.equal(sim.artillery.near(sim.player), null);
+  } finally { sim.dispose(); }
 });

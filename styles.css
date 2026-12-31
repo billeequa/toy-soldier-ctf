@@ -961,7 +961,9 @@ kbd {
 .tank-hud .heli-weapons { grid-column: 2; grid-row: 2; }
 .tank-hud .ground-controls { grid-column: 1 / -1; grid-row: 3; }
 
-.flir-active .heli-frame { display: none; }
+.flir-active .heli-frame,
+/* These instruments are on the panel in the cockpit. */
+.in-cockpit :is(.heli-frame, .heli-panel) { display: none; }
 .tank-only { display: none; }
 .tank-hud .tank-only { display: inline-flex; }
 
@@ -1785,6 +1787,30 @@ kbd {
 .fpv-bottom span { font-size: .8em; margin-left: .6em; }
 .fpv-bottom kbd { font: inherit; padding: .1em .35em; border: 1px solid; border-radius: 4px; }
 
+#spotter-hud, .spotter .strike-controls, .spotter .fpv-reticle, :not(.spotter) > .fpv-frame .spotter-controls { display: none; }
+.spotter #spotter-hud { display: block; position: absolute; inset: 0; }
+/* The gunner needs the picture, so the key list stays small and out of the way. */
+.fpv-bottom.spotter-controls { left: 18px; bottom: 16px; transform: none; text-align: left; font-size: 13px; line-height: 1.75; background: rgba(8, 17, 26, .66); }
+.spotter .fpv-stats { right: 178px; }
+.spotter .fpv-top { top: 40px; }
+#spotter-hud { --aim: #ffd365; }
+#spotter-hud.ready { --aim: #7cf29a; }
+#spotter-hud.near, #spotter-hud.far, #spotter-hud.none { --aim: #ff7a68; }
+.spotter-ring {
+  position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px;
+  border: 2px solid var(--aim); border-radius: 50%; opacity: .9;
+  background: linear-gradient(var(--aim) 0 0) 50% 0 / 2px 26px no-repeat, linear-gradient(var(--aim) 0 0) 50% 100% / 2px 26px no-repeat,
+    linear-gradient(var(--aim) 0 0) 0 50% / 26px 2px no-repeat, linear-gradient(var(--aim) 0 0) 100% 50% / 26px 2px no-repeat;
+}
+#spotter-solution {
+  position: absolute; left: 50%; top: calc(50% + 62px); transform: translateX(-50%); text-align: center;
+  padding: 5px 12px; border-radius: 6px; background: rgba(8, 17, 26, .78); white-space: nowrap; font-size: 15px; font-weight: 700;
+}
+#spotter-solution b { display: block; color: var(--aim); font-size: 17px; }
+.spotter-splash {
+  position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px; border: 2px dashed #ff9b54; border-radius: 50%;
+  color: #ffd9b8; font-size: 14px; font-weight: 800; line-height: 30px; text-align: center;
+}
 .fpv-pill {
   background: rgba(56, 189, 248, 0.18);
   border-color: rgba(56, 189, 248, 0.45);
@@ -3168,3 +3194,6 @@ tr.is-player {
 }
 #objective-markers div > * { zoom: var(--hud-scale, 1); }
 #crosshair { zoom: var(--hud-scale, 1); }
+
+.pill-row.unavailable { opacity: .4; }
+.pill-row.unavailable .pill { cursor: not-allowed; }

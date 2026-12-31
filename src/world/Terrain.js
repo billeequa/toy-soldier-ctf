@@ -1,6 +1,6 @@
 import { flatten } from './RigidParts.js';
 import { buildVents, SeaIce } from './GlacierOutpost.js';
-import { buildSaltMine, MINE_CEILING, mineLamps, mineLight, saltFinish } from './SaltMine.js';
+import { buildSaltMine, MINE_CEILING, saltFinish } from './SaltMine.js';
 import { buildBackdrop } from './Backdrop.js';
 import { dressMap } from './Dressings.js';
 import { CraterField } from './CraterField.js';
@@ -1028,7 +1028,6 @@ export class Terrain {
     const cover = new Float32Array(pos.count);
     const lush = this.mapDef.underground ? 0 : { loam: 1, coral: .92, snow: .08, sand: .36 }[this.mapDef.groundStyle] ?? .6;
 
-    const lamps = this.mapDef.underground ? mineLamps(this.mapDef) : null;
 
     // Pass 1: Pre-compute every terrain grid vertex height once!
     for (let iz = 0; iz <= TERRAIN_SEGMENTS; iz++) {
@@ -1098,14 +1097,7 @@ export class Terrain {
           (1 - THREE.MathUtils.smoothstep(wear, .12, .5)) * THREE.MathUtils.clamp(.82 + mottle * .45 + patch * .3, 0, 1);
       }
 
-      // Lamplight pools on the mine floor; the ground between them stays dim.
-      if (lamps) {
-        const light = mineLight(lamps, x, z);
-        tmp.multiplyScalar(1.25 + light * .6);
-        tmp.r *= .95 + light * .10;
-        tmp.b *= 1.07 - light * .16;
-      }
-
+      if (this.mapDef.underground) tmp.multiplyScalar(1.7);
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
       colors[i * 3 + 2] = tmp.b;

@@ -114,7 +114,8 @@ export class CameraRig {
     if (player.activeDrone?.alive && !player.activeDrone.throwTime) {
       const dr = player.activeDrone;
       this.isSniperScoped = false;
-      this.camera.fov = damp(this.camera.fov, Math.min(105, this.baseFov + 10), 12, dt);
+      const zoom = dr.kind === 'spotter' ? this.adsAmount : 0;
+      this.camera.fov = damp(this.camera.fov, THREE.MathUtils.lerp(Math.min(105, this.baseFov + (dr.overhead ? 0 : 10)), 26, zoom), 12, dt);
       this.camera.updateProjectionMatrix();
       if (dr.kind === 'delta_kamikaze') {
         this.camera.position.set(0, 0.57, -1.12).applyQuaternion(dr.mesh.quaternion).add(dr.mesh.position);
@@ -122,6 +123,9 @@ export class CameraRig {
         this.camera.rotateY(Math.PI);
         this.camera.rotateX(-0.085);
         this._clipCamera(terrain, dr.mesh.position, .13);
+      } else if (dr.overhead) {
+        this.camera.position.copy(dr.mesh.position).y -= .3;
+        this.camera.rotation.set(dr.gimbal, dr.yaw + Math.PI, 0, 'YXZ');
       } else {
         this.camera.position.copy(dr.mesh.position);
         this.camera.rotation.set(dr.pitch, dr.yaw + Math.PI, -dr.roll * 0.60, 'YXZ');

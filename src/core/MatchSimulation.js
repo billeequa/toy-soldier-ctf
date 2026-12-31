@@ -10,6 +10,7 @@ import { BotAI } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
 import { DroneManager } from '../entities/Drones.js';
+import { ArtilleryBatteries } from '../entities/Artillery.js';
 import { VehicleFleet } from '../entities/VehicleFleet.js';
 import { WEAPON_LIST } from '../registries/weapons.js';
 import { getGameMode } from '../registries/gameModes.js';
@@ -103,6 +104,7 @@ export class MatchSimulation {
     this.bots = [];
     this.vehicles = [];
     this.fleet = new VehicleFleet(this);
+    this.artillery = new ArtilleryBatteries(this);
     this.player = null;
     this.mode = null;
 
@@ -188,6 +190,7 @@ export class MatchSimulation {
     const availableVehicles = { ...this.matchOptions.vehicles };
     for (const type of this.terrain.mapDef.disabledVehicles ?? []) availableVehicles[type] = false;
     this.fleet.start(teamSize, availableVehicles);
+    this.artillery.start();
     this.squad = new Squad(this);
 
     const modeDef = getGameMode(modeId);
@@ -229,6 +232,7 @@ export class MatchSimulation {
     this.effects.clear();
     this.loot.clear();
     this.drones.clear();
+    this.artillery.clear();
     this.fleet.dispose();
     this.soldiers = [];
     this.bots = [];
@@ -729,6 +733,18 @@ export class MatchSimulation {
 
       // Settle into cover as the camera transfers to the aircraft.
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !dr.throwTime }, this.terrain, this);
+      if (dr.kind === 'spotter') {
+        if (this.input.wasPressed('KeyV')) {
+          dr.overhead = !dr.overhead;
+          dr.gimbal = -Math.PI / 2;
+          dr.lookX = dr.lookY = 0;
+          // Coming back to the nose camera, look at the ground ahead.
+          if (!dr.overhead) dr.pitch = -.3;
+        }
+        if (this.input.wasMousePressed(0) && this.input.isPointerLocked) this.artillery.fire(dr);
+        if (this.input.wasPressed('KeyE') || this.input.wasPressed('KeyQ')) this.artillery.recall(dr);
+        return;
+      }
       if (
         (this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
         this.input.wasPressed('KeyE') ||
@@ -756,6 +772,13 @@ export class MatchSimulation {
         this.cameraRig.pitch = -0.12;
         this.sound.playVehicleToggle(false);
       } else {
+        const battery = this.artillery.near(p);
+        if (battery) {
+          const reason = this.artillery.blocked(battery);
+          if (reason) this.hud.showBanner(reason, 1.5);
+          else this.artillery.operate(p);
+          return;
+        }
         const shack = this.findNearestPilotShack(p);
         const v = this.findNearestEnterableVehicle(p);
         if (shack) {
@@ -1117,7 +1140,7 @@ export class MatchSimulation {
     else if (id === 'fpv' || id === 'hex') {
       const hex = id === 'hex';
       const stock = hex ? 'hexDrones' : 'fpvDrones';
-      if (!p[stock] || !this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false, hex)) return;
+      if (!p[stock] || !this.drones.launchDrone(p, this.cameraRig.yaw, this.cameraRig.pitch, false, hex ? 'hex_fpv' : 'quad_fpv')) return;
       const dr = p.activeDrone;
       dr.throwTime = .42;
       dr.underRoof = this.terrain.mapDef.underground || this.terrain.isSheltered(p.position);
@@ -1202,6 +1225,7 @@ export class MatchSimulation {
 
       this.projectiles.update(dt, this);
       this.drones.update(dt, this);
+      this.artillery.update(dt);
       this._updateControlledCameras(dt);
       if (!this.matchEnded) this.fleet.update(dt);
       this.terrain?.updateHulks?.(dt, this);

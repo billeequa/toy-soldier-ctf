@@ -172,6 +172,7 @@ export class Replica {
       stores.airLock = lock ? vehicleMap.get(lock.vehicle) ?? this.droneMap.get(lock.drone) ?? null : null;
       stores._syncWingtipAAMs();
     }
+    e.artillery.apply(world.artillery, soldierMap);
     Object.assign(e.drones.deltaCooldown, world.deltaCooldown);
     this.syncTransient(world, vehicleMap);
     e.tick = world.tick; e.elapsed = world.elapsed;
@@ -254,11 +255,11 @@ export class Replica {
         if (data.kind === 'delta_kamikaze') {
           e.drones.deltaCooldown[operator.team] = 0;
           dr = e.drones.launchDeltaKamikaze(operator, e.terrain.airfields[operator.team]);
-        } else dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false, data.kind === 'hex_fpv');
+        } else dr = e.drones.launchDrone(operator, data.yaw, data.pitch, false, data.kind);
         if (!dr) continue;
         this.droneMap.set(data.id, dr);
       }
-      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive'.split(' '));
+      copyFields(dr, data, 'yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive overhead gimbal'.split(' '));
       dr.position.fromArray(data.position); dr.velocity.fromArray(data.velocity);
       dr.mesh.visible = dr.throwTime > 0 || operator !== e.player || dr.kind === 'delta_kamikaze';
       dr.targetRotation = quat(data.rotation);
@@ -323,7 +324,7 @@ export class Replica {
     }
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
-      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playWorldShellWhistle','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
       hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber','showDamageDirection'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;
@@ -411,6 +412,11 @@ export class Replica {
       if (v.tailRotor) v.tailRotor.rotation.x += (v.rotorSpeed ?? 1.5) * dt * 1.8;
       for (const wheel of v.wheels ?? []) wheel.rotation.x += (v.speed ?? 0) * dt * 1.45;
       for (const pivot of v.frontWheelPivots ?? []) pivot.rotation.y = v.smoothSteer * 0.42;
+    }
+    for (const station of e.artillery.stations) {
+      for (const shot of station.shots) shot.eta -= dt;
+      station.cooldown = Math.max(0, station.cooldown - dt);
+      e.artillery.animate(station, dt);
     }
     for (const dr of this.droneMap.values()) {
       dr.mesh.position.lerp(dr.position, interpolate);

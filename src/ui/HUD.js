@@ -1,3 +1,5 @@
+import { ArtilleryBatteries } from '../entities/Artillery.js';
+import { CockpitPanel } from './CockpitPanel.js';
 import { bindTabs } from './Tabs.js';
 import * as THREE from '#three';
 import { drawMinimap } from './BattlefieldMap.js';
@@ -23,6 +25,8 @@ export class HUD {
     this.elMuzzleWarning = document.getElementById('muzzle-warning');
     this.elHitmarker = document.getElementById('hitmarker');
     this.elSniperScope = document.getElementById('sniper-scope');
+    this._splashPoint = new THREE.Vector3();
+    this.cockpit = new CockpitPanel();
     this.elHeliScope = document.getElementById('heli-scope');
     this.elHeliScopeMode = document.getElementById('heli-scope-mode');
     this.elHeliHud = document.getElementById('heli-hud');
@@ -387,7 +391,13 @@ export class HUD {
       const spd = Math.round(dr.velocity.length());
       const topEl = this.elFpvHud.querySelector('.fpv-top');
       this.elFpvHud.classList.toggle('fixed-wing', dr.kind === 'delta_kamikaze');
-      if (dr.kind === 'delta_kamikaze') {
+      const spotting = dr.kind === 'spotter';
+      this.elFpvHud.classList.toggle('spotter', spotting);
+      if (spotting) {
+        if (topEl) topEl.textContent = dr.overhead ? '● SPOTTER DRONE — OVERHEAD CAMERA' : '● SPOTTER DRONE — NOSE CAMERA';
+        this.elFpvStats.textContent = `BAT ${battery}% • ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • HP ${Math.ceil(dr.hp)}`;
+        this._updateSpotter(engine, dr);
+      } else if (dr.kind === 'delta_kamikaze') {
         if (topEl) topEl.textContent = '● DELTA-WING PUSHER-PROP KAMIKAZE DRONE — LIVE LINK';
         this.elFpvStats.textContent = `ALT ${Math.round(dr.altitudeAGL)}m • SPD ${spd} m/s • FUEL ${battery}% • DIST ${dist}m • HP ${Math.ceil(dr.hp)}`;
       } else {
@@ -403,7 +413,9 @@ export class HUD {
     const heli = inHeli ? player.vehicle : null;
     const heliScoped = Boolean(heli && heli.isScopedGunnerActive());
 
+    this.cockpit.attach(inHeli && !heliScoped ? heli : null);
     this.elHeliHud.classList.toggle('hidden', !inHeli && !groundPanel);
+    this.elHeliHud.classList.toggle('in-cockpit', inHeli && !heliScoped);
     this.elHeliHud.classList.toggle('ground', groundPanel);
     this.elHeliHud.classList.toggle('tank-hud', inTank);
     this.elHeliHud.classList.toggle('technical', gunning);
@@ -527,9 +539,13 @@ export class HUD {
     } else {
       this.elVehicleBanner.classList.add('hidden');
       const shack = engine.findNearestPilotShack?.(player);
+      const battery = engine.artillery?.near(player);
       const service = engine.findServiceableHelicopter(player);
       const nearby = engine.findNearestEnterableVehicle(player);
-      if (shack) {
+      if (battery) {
+        this.elInteract.classList.remove('hidden');
+        this.elInteract.textContent = engine.artillery.blocked(battery) || '[E] Launch spotter drone and aim artillery';
+      } else if (shack) {
         this.elInteract.classList.remove('hidden');
         const remaining = engine.drones.deltaCooldown[player.team];
         this.elInteract.textContent = remaining > 0 ? 'DRONE READY IN ' + Math.ceil(remaining) + 's' : '[E] LAUNCH FIXED WING';
@@ -705,6 +721,31 @@ export class HUD {
     }
   }
 
+  _updateSpotter(engine, drone) {
+    const station = engine.artillery.forTeam(drone.team);
+    if (!station) return;
+    this._spotterEls ??= Object.fromEntries(['hud', 'state', 'range', 'splashes', 'view', 'boost'].map(id => [id, document.getElementById('spotter-' + id)]));
+    const el = this._spotterEls, solution = engine.artillery.solution(drone, station);
+    el.hud.className = solution.state;
+    el.state.textContent = ArtilleryBatteries.describe(solution, station);
+    el.range.textContent = solution.point ? `RANGE ${Math.round(solution.range)} m · FLIGHT ${solution.flight.toFixed(1)} s` : 'AIM AT THE GROUND';
+    el.view.textContent = drone.overhead ? 'Nose camera' : 'Overhead view';
+    el.boost.textContent = this.elFpvBoost.textContent;
+    engine.camera.updateMatrixWorld();
+    while (el.splashes.children.length < station.shots.length) {
+      const mark = document.createElement('span');
+      mark.className = 'spotter-splash';
+      el.splashes.append(mark);
+    }
+    for (const [i, mark] of [...el.splashes.children].entries()) {
+      const shot = station.shots[i], p = shot && this._splashPoint.set(shot.x, shot.y, shot.z).project(engine.camera);
+      mark.hidden = !p || p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1;
+      if (mark.hidden) continue;
+      mark.style.transform = `translate(${(p.x + 1) * innerWidth / 2}px, ${(1 - p.y) * innerHeight / 2}px)`;
+      mark.textContent = Math.ceil(shot.eta);
+    }
+  }
+
   _updateHelicopterPanel(engine, player, heli, scoped, flareTxt) {
     const stores = heli.stores;
     const selected = stores.selected;
@@ -799,6 +840,19 @@ export class HUD {
 
     this.elHeliMarkerStatus.classList.toggle('hidden', !status);
     this.elHeliMarkerStatus.textContent = status;
+    if (scoped) return;
+    this.cockpit.update({
+      roll: Math.round(heli.visualRoll * 100) / 100, pitch: Math.round(heli.visualPitch * 100) / 100,
+      heading: this.elHeliHdg.textContent, speed: Math.round(heli.velocity.length()), altitude: Math.round(heli.altitudeAGL),
+      gun: heli.minigunAmmo, store: (names[selected] ?? store?.name ?? '').toUpperCase(), storeAmmo: store ? String(ammo) : '',
+      storeReady: !store || ammo <= 0 ? 0 : stores.cooldown > 0 ? Math.round((1 - stores.cooldown / store.cooldown) * 20) / 20 : 1,
+      aam: this.elHeliAamAmmo.textContent, airLock: airTarget && stores.aamCooldown <= 0 ? 1 : 0,
+      aamReady: aamTotal <= 0 ? 0 : stores.aamCooldown > 0 ? Math.round((1 - stores.aamCooldown / HELI_STORES.aam.cooldown) * 20) / 20 : 1,
+      slotKey: key, status, hull: Math.max(0, Math.ceil(heli.hp)), hullMax: heli.maxHp, armor: Math.ceil(heli.armor), armorMax: heli.maxArmor,
+      flares: flareTxt, mode: heli.gunnerModePref === 'orbit' ? 'ORBIT' : 'HOVER',
+      phase: heli.flightState === 'select_orbit' ? 'PICK ORBIT POINT' : 'FLIGHT',
+      slots: stores.loadout.map(id => ({ name: (names[id] ?? HELI_STORES[id].name).toUpperCase(), ammo: stores.ammo[id] ?? 0, active: id === selected })),
+    });
   }
 
   _updateFlirThreatBoxes(engine, heli, scoped) {

@@ -6,7 +6,7 @@ import { finishRandom, worldFinish } from './SurfaceFinish.js';
 // server and in the browser; meshes are only built where they can be seen.
 const UP = new THREE.Vector3(0, 1, 0);
 
-class Kit {
+export class Kit {
   constructor() { this.paint = []; this.metal = []; this.glow = []; this.unit = new THREE.BoxGeometry(); this.layer = this.paint; }
   mesh(color, geometry, x = 0, y = 0, z = 0) {
     const mesh = new THREE.Mesh(geometry, { color: new THREE.Color(color) });

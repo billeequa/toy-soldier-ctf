@@ -576,6 +576,14 @@ loadSettings();
 function updateMapDesc() {
   const m = getMap(selectedMapId);
   mapDesc.textContent = m ? m.description : '';
+  // Underground there is no sky, so time and weather have nothing to change.
+  const sealed = Boolean(m?.underground);
+  for (const row of [timeOfDayPills, weatherPills]) {
+    if (!row) continue;
+    row.querySelectorAll('.pill').forEach(pill => { pill.disabled = sealed; });
+    row.classList.toggle('unavailable', sealed);
+    row.title = sealed ? 'The mine is underground and always lit by its floodlights' : '';
+  }
 }
 
 const mapTransition = document.getElementById('map-transition');

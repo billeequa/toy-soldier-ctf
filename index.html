@@ -235,6 +235,8 @@
                 <div><kbd>Space / Ctrl</kbd> Heli Altitude</div>
                 <div><kbd>V</kbd> Heli FLIR Camera</div>
                 <div><kbd>H</kbd> Heli Hover / Orbit</div>
+                <div><kbd>E</kbd> Artillery (behind base)</div>
+                <div><kbd>V</kbd> Spotter Overhead View</div>
                 <div><kbd>Shift</kbd> Heli A2A Missiles</div>
                 <div><kbd>RMB</kbd> Heli Rockets / Stores</div>
                 <div><kbd>R</kbd> Helicopter Flares</div>
@@ -601,7 +603,18 @@
           <div class="fpv-top">● FPV STRIKE DRONE — 1ST PERSON LINK ACTIVE</div>
           <div class="fpv-stats" id="fpv-stats">BAT 26.0s • SPD 0 • DIST 0m</div>
           <div class="fpv-reticle">+</div>
-          <div class="fpv-bottom">
+          <div id="spotter-hud" aria-live="off">
+            <div class="spotter-ring"></div>
+            <div id="spotter-solution"><b id="spotter-state"></b><span id="spotter-range"></span></div>
+            <div id="spotter-splashes"></div>
+          </div>
+          <div class="fpv-bottom spotter-controls">
+            <strong><kbd>LEFT CLICK</kbd> CALL IN A SHELL</strong>
+            <span><kbd>RIGHT CLICK</kbd> Zoom</span>
+            <div><kbd>V</kbd> <b id="spotter-view">Overhead view</b> &nbsp; <kbd>E</kbd> Recall drone &nbsp; <kbd>SHIFT</kbd> <b id="spotter-boost">Boost ready</b></div>
+            <div><kbd>WASD</kbd> Fly &nbsp; <kbd>SPACE</kbd> Rise &nbsp; <kbd>CTRL</kbd> Descend</div>
+          </div>
+          <div class="fpv-bottom strike-controls">
             <strong><kbd>LEFT CLICK</kbd> DETONATE</strong>
             <span>Also <kbd>E</kbd> / <kbd>Q</kbd> or impact</span>
             <div class="rotor-controls"><kbd>WASD</kbd> Fly &nbsp; <kbd>SPACE</kbd> Rise &nbsp; <kbd>CTRL</kbd> Dive</div>

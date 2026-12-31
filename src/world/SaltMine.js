@@ -1,6 +1,7 @@
 import * as THREE from '#three';
 import { surfaceFinish, worldFinish } from './SurfaceFinish.js';
 import { waterMaterial } from './Landscape.js';
+import { mineLamps } from './MineLights.js';
 
 // Two stepped quarries and a few salt heaps, in the authored map frame.
 const QUARRIES = [
@@ -39,17 +40,19 @@ export const saltMine = {
   groundFinish: 'salt',
   strata: .2,
   propStyle: 'mine',
-  look: { mist: [.006, 1.5, 5], mistColor: 0x7d7480, saturation: 1.12, cool: [.90, .98, 1.12], warm: [1.08, 1.01, .90] },
+  look: { mist: [.006, 1.5, 5], mistColor: 0x50565e, saturation: 1.08, cool: [.94, .99, 1.08], warm: [1.04, 1.01, .96] },
   skyTop: '#0d1118',
   skyHorizon: '#252c36',
-  fogColor: 0x4a444e,
-  fogNear: 38,
-  fogFar: 165,
-  light: { position: [24, 80, 32], fill: .86, rim: .3 },
-  hemiSky: 0xd6dcea,
-  hemiGround: 0xb5a9b0,
-  sunColor: 0xffc49a,
-  sunIntensity: .5,
+  fogColor: 0x23262b,
+  fogNear: 45,
+  fogFar: 230,
+  // Dim fill only: MineLights supplies the light. The faint overhead sun gives
+  // the lamps something to cast shadows with.
+  light: { position: [14, 120, 18], fill: .72, rim: .08 },
+  hemiSky: 0xb9c6dc,
+  hemiGround: 0x9a959c,
+  sunColor: 0xe9efff,
+  sunIntensity: .12,
   colors: {
     wet: '#8fbdb6', low: '#bcb3b4', mid: '#d6cccb', high: '#f7f0f0',
     slope: '#cdb0b0', path: '#978d8c', rock: 0xf3e9ea, crate: 0x685349,
@@ -89,25 +92,8 @@ export const saltMine = {
 
 export const MINE_CEILING = 20;
 
-/** Lamp positions shared by the fixtures and the light baked into the floor. */
-export function mineLamps({ scale }) {
-  const lamps = [];
-  for (const x of [0, -45, 45]) for (let row = -7; row <= 7; row++) lamps.push([x * scale, row * 20 * scale, 1]);
-  for (const x of [-118, 110]) for (const z of [-56, -28, 0, 28, 56]) lamps.push([x * scale, z * scale, 1.25]);
-  return lamps;
-}
-export function mineLight(lamps, x, z) {
-  let light = 0;
-  for (const [lx, lz, power] of lamps) {
-    const d = (x - lx) ** 2 + (z - lz) ** 2;
-    if (d < 2200) light += power * Math.exp(-d / 210);
-  }
-  return Math.min(1.5, light);
-}
-
 // Banded rock salt. Layers follow world height, so pillars, walls and boulders line up.
-export function saltFinish(color, glow = .17) {
-  // The lamp spacing below is mineLamps() at this map's 1.875 scale.
+export function saltFinish(color, glow = .03) {
   const material = worldFinish(color, 'salt', 7, .34, glow);
   const base = material.onBeforeCompile;
   material.customProgramCacheKey = () => 'salt';
@@ -121,16 +107,11 @@ export function saltFinish(color, glow = .17) {
       diffuseColor.rgb *= mix(vec3(.88, .84, .87), vec3(1.05, 1.04, 1.04), smoothstep(-.6, .5, layer));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.92, .64, .67), smoothstep(.80, .97, sin(wave * 1.55 + 2.)) * .7);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.50, .45, .48), smoothstep(.90, .99, sin(wave * 3.1)) * .5);
-      // The lamp grid: warm pools near each fixture, cold shadow between them.
-      vec2 lampAt = vFinishPosition.xz;
-      float lampX = min(abs(lampAt.x), abs(abs(lampAt.x) - 84.375));
-      float lampZ = abs(fract(lampAt.y / 37.5 + .5) - .5) * 37.5;
-      float lampLight = exp(-(lampX * lampX + lampZ * lampZ) / 300.);
-      diffuseColor.rgb *= mix(vec3(.60, .60, .70), vec3(1.24, 1.08, .90), lampLight);`)
+      `)
       // Quartz lets light through its edges.
       .replace('totalEmissiveRadiance *= finishGrain.rgb;', `
         totalEmissiveRadiance *= finishGrain.rgb;
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .86, .88) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.5) * .30;`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .86, .88) * pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.5) * .05;`);
   };
   return material;
 }
@@ -153,7 +134,7 @@ export function buildSaltMine(terrain) {
   const headless = terrain.headless, { scale } = terrain.mapDef;
   const cube = headless ? null : new THREE.BoxGeometry(1, 1, 1), rough = headless ? null : chiselled([7, 12, 7]);
   const salt = headless ? null : saltFinish(0xf6eff0), steel = headless ? null : worldFinish(0x6a4b3c, 'corrugated', 2, .8, .1);
-  const lamp = headless ? null : new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc27c).multiplyScalar(3.2) });
+  const lamp = headless ? null : new THREE.MeshBasicMaterial({ color: new THREE.Color(0xf3f6ff).multiplyScalar(3.4) });
   const batches = new Map(), dummy = new THREE.Object3D();
   function block(x, y, z, width, height, depth, material, { solid = false, geometry = cube } = {}) {
     if (solid) terrain.obstacles.push({
@@ -202,7 +183,7 @@ export function buildSaltMine(terrain) {
   roof.computeVertexNormals();
   terrain.group.add(new THREE.Mesh(roof, salt));
 
-  const cones = [], lamps = mineLamps(terrain.mapDef);
+  const cones = [], lamps = mineLamps();
   for (const [x, z] of lamps) {
     block(x, MINE_CEILING - 1.1, z, 7.6, .35, 1.05, steel);
     for (const dx of [-3.2, 3.2]) block(x + dx, MINE_CEILING - .4, z, .12, 1.4, .12, steel);
@@ -233,7 +214,7 @@ export function buildSaltMine(terrain) {
       varying float vDrop, vEdge, vRange;
       void main() {
         float glow = pow(1. - vDrop, 1.7) * vEdge * .13 * smoothstep(3., 12., vRange) * smoothstep(190., 60., vRange);
-        gl_FragColor = vec4(vec3(1., .68, .40) * glow, 1.);
+        gl_FragColor = vec4(vec3(.86, .93, 1.) * glow, 1.);
       }`,
   }), cones.length);
   cones.forEach((matrix, i) => shafts.setMatrixAt(i, matrix));
@@ -247,7 +228,7 @@ export function buildSaltMine(terrain) {
     const brine = waterMaterial({ halfSize: terrain.halfSize, atmosphere: terrain.atmosphere,
       mapDef: { waterLevel: level, waterColor: 0x0f7f86, waterShallow: 0x5fe0cc, waterClarity: 1.2 } }, terrain.landscape);
     brine.uniforms.zenith.value.setHex(0x2c3d48);
-    brine.uniforms.horizon.value.setHex(0xd99a78);
+    brine.uniforms.horizon.value.setHex(0xaab9c4);
     brine.uniforms.daylight.value = 1.15;
     brine.uniforms.sunDirection.value.set(.2, .9, .3).normalize();
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(q.rx * 2 * scale, q.rz * 2 * scale).rotateX(-Math.PI / 2), brine);

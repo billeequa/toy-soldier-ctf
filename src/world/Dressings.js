@@ -1,3 +1,4 @@
+import { placeArtillery } from './ArtillerySite.js';
 import * as THREE from '#three';
 import { Dresser } from './MapDressing.js';
 import { dressGlacier } from './GlacierOutpost.js';
@@ -284,5 +285,8 @@ const PLANS = { rolling_hills: mekong, alpine_peaks: alpine, desert_dunes: redro
 
 export function dressMap(terrain) {
   const plan = PLANS[terrain.mapDef.id];
-  if (plan) plan(new Dresser(terrain, 4051 + terrain.mapDef.id.length * 197));
+  const dresser = new Dresser(terrain, 4051 + terrain.mapDef.id.length * 197);
+  // Gun pits claim their ground before anything decorative does.
+  placeArtillery(dresser);
+  plan?.(dresser);
 }

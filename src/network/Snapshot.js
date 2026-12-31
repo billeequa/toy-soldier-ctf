@@ -28,9 +28,9 @@ export function buildWorld(sim) {
           ? { vehicle: v.stores.airLock.id } : { drone: sim.replicaId(v.stores.airLock) } : null,
         marker: v.stores.marker.visible ? vec(v.stores.marker.position) : null, markerCandidate: v.stores.markerCandidate } : null,
     })),
-    deltaCooldown: { ...sim.drones.deltaCooldown },
+    deltaCooldown: { ...sim.drones.deltaCooldown }, artillery: sim.artillery.state(),
     drones: sim.drones.drones.filter(d => d.alive).map(d => ({
-      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive team'),
+      id: sim.replicaId(d), operator: d.operator.id, ...take(d, 'kind yaw pitch roll hp maxHp battery maxBattery boostRemaining boostUsed throwTime underRoof altitudeAGL alive team overhead gimbal'),
       position: vec(d.position), velocity: vec(d.velocity), rotation: vec(d.mesh.quaternion),
     })),
     explosives: sim.projectiles.explosives.map(e => ({

@@ -34,6 +34,8 @@ export class DroneManager {
     this._bodyGeo = new THREE.BoxGeometry(0.28, 0.14, 0.36);
     this._warheadGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.38, 8).rotateX(Math.PI / 2);
     this._rotorGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.02, 10);
+    this._cameraGeo = new THREE.SphereGeometry(.13, 14, 10);
+    this._lensMat = new THREE.MeshStandardMaterial({ color: 0x0d1318, roughness: .12, metalness: .5 });
     this._ledGeo = new THREE.SphereGeometry(0.07, 6, 6);
 
     this._frameMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.5, metalness: 0.45 });
@@ -52,7 +54,8 @@ export class DroneManager {
     return true;
   }
 
-  launchDrone(operator, yaw, pitch, isBotControlled = false, hex = false) {
+  launchDrone(operator, yaw, pitch, isBotControlled = false, kind = 'quad_fpv') {
+    const hex = kind === 'hex_fpv', spotter = kind === 'spotter';
     if (!operator || !operator.alive || operator.activeDrone) return null;
 
     const startPos = operator.getEyeWorldPosition(new THREE.Vector3());
@@ -75,6 +78,13 @@ export class DroneManager {
       warhead.scale.set(1.65, 1.65, 1.4);
       warhead.position.y = -0.20;
     }
+    if (spotter) {
+      // Reconnaissance airframe: a stabilised camera ball instead of a warhead.
+      warhead.geometry = this._cameraGeo;
+      warhead.material = this._lensMat;
+      warhead.position.set(0, -.15, .1);
+      body.scale.set(1.15, .85, 1.3);
+    }
     for (let i = 0; i < count; i++) {
       const angle = (i + 0.5) * 2 * Math.PI / count;
       if (i < count / 2) {
@@ -95,7 +105,10 @@ export class DroneManager {
     this.scene.add(group);
 
     const drone = {
-      kind: hex ? 'hex_fpv' : 'quad_fpv',
+      kind,
+      overhead: false,
+      gimbal: -Math.PI / 2,
+      altitudeAGL: 2,
       operator,
       team: operator.team,
       isBotControlled,
@@ -108,8 +121,8 @@ export class DroneManager {
       hp: 35,
       maxHp: 35,
       hitRadius: 0.95,
-      battery: 120,
-      maxBattery: 120,
+      battery: spotter ? 180 : 120,
+      maxBattery: spotter ? 180 : 120,
       boostRemaining: 0,
       boostUsed: false,
       alive: true,
@@ -287,26 +300,46 @@ export class DroneManager {
     }
   }
 
+  _releaseOperator(drone, engine) {
+    const op = drone.operator;
+    if (op?.activeDrone !== drone) return;
+    op.activeDrone = null;
+    if (op.isPlayer) {
+      const rig = engine.cameraFor(op);
+      rig.yaw = op.yaw;
+      rig.pitch = -0.1;
+    }
+  }
+
   detonateDrone(drone, engine) {
     if (!drone || !drone.alive) return;
     const label = drone.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone';
     this._destroyDrone(drone, engine, true, drone.operator, label);
   }
 
+  /** Bring an unarmed drone home without a blast. */
+  recallDrone(drone, engine) {
+    if (!drone.alive) return;
+    drone.alive = false;
+    this._releaseOperator(drone, engine);
+    this.removeModel(drone);
+  }
+
   _destroyDrone(drone, engine, warheadDetonated, killer, weaponName) {
     if (!drone.alive) return;
     drone.alive = false;
-
-    if (drone.operator && drone.operator.activeDrone === drone) {
-      const op = drone.operator;
-      op.activeDrone = null;
-      if (op.isPlayer) {
-        const rig = engine.cameraFor(op);
-        rig.yaw = op.yaw;
-        rig.pitch = -0.1;
+    if (drone.kind === 'spotter') {
+      warheadDetonated = false;
+      if (drone.operator?.isPlayer && !drone.isBotControlled) {
+        const text = killer && killer.team !== drone.team ? 'SPOTTER DRONE SHOT DOWN' : 'SPOTTER DRONE LOST';
+        if (engine.contextFor) {
+          const ctx = engine.contextFor(drone.operator);
+          if (ctx) engine.withPlayer(ctx, () => engine.hud.showBanner(text, 2));
+        } else engine.hud.showBanner(text, 2);
       }
     }
 
+    this._releaseOperator(drone, engine);
     this.removeModel(drone);
 
     if (warheadDetonated) {
@@ -359,7 +392,7 @@ export class DroneManager {
       engine.sound.playWorldExplosion(drone.position, 0.32, 165);
       if (killer && killer.team !== drone.team) {
         const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
-        const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : 'FPV Drone';
+        const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';
         killer.points += pts;
         if (killer.isPlayer) {
           engine.hud.showBanner(`SHOT DOWN ENEMY ${targetLabel.toUpperCase()}! (+${pts} PTS)`, 2.2);
@@ -406,7 +439,9 @@ export class DroneManager {
       }
 
       if (d.isBotControlled) {
-        this._steerBotDrone(d, dt, engine);
+        if (d.kind === 'spotter') this._steerSpotter(d, dt, engine);
+        else this._steerBotDrone(d, dt, engine);
+        if (!d.alive) { this.drones.splice(i, 1); continue; }
       }
 
       const fixedWing = d.kind === 'delta_kamikaze';
@@ -420,7 +455,11 @@ export class DroneManager {
         d.lookX = (d.lookX || 0) - dx;
         d.lookY = (d.lookY || 0) - dy;
         d.yaw += dx;
-        d.pitch = THREE.MathUtils.clamp(d.pitch + dy, -1.25, 1.15);
+        // Overhead, the mouse tips the camera while the airframe stays level.
+        if (d.overhead) {
+          d.gimbal = THREE.MathUtils.clamp(d.gimbal + dy, -Math.PI / 2, -.55);
+          d.pitch = damp(d.pitch, 0, 6, dt);
+        } else d.pitch = THREE.MathUtils.clamp(d.pitch + dy, -1.25, 1.15);
         const rate = fixedWing ? 5 : d.kind === 'hex_fpv' ? 8 : 11;
         d.inputForward = d.forwardBlend = damp(d.forwardBlend || 0, d.inputForward, rate, dt);
         d.inputStrafe = d.strafeBlend = damp(d.strafeBlend || 0, d.inputStrafe, rate, dt);
@@ -451,7 +490,7 @@ export class DroneManager {
       } else {
         const heavy = d.kind === 'hex_fpv';
         const response = heavy ? 3.6 : 5.2;
-        const cruiseSpeed = (heavy ? 21 : d.isBotControlled ? 24 : 30) * speedMultiplier;
+        const cruiseSpeed = (heavy ? 21 : d.overhead ? 19 : d.isBotControlled ? 24 : 30) * speedMultiplier;
         const desiredVx = (fwd.x * d.inputForward + right.x * d.inputStrafe) * cruiseSpeed;
         const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
         const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * (heavy ? 11 : 16) * speedMultiplier;
@@ -575,6 +614,47 @@ export class DroneManager {
         break;
       }
     }
+  }
+
+  // Climb over the fight, then hold the camera on the thickest group of enemies
+  // that has no friendlies inside the blast.
+  _steerSpotter(d, dt, engine) {
+    const battery = engine.artillery, station = battery.forTeam(d.team);
+    if (!station || d.shellsLeft <= 0 && station.shots.length === 0) {
+      battery.recall(d);
+      return;
+    }
+    d.overhead = true;
+    d.targetScanTimer = (d.targetScanTimer ?? 0) - dt;
+    if (d.targetScanTimer <= 0) {
+      d.targetScanTimer = .6;
+      const people = engine.soldiers.filter(s => s.alive && !s.parachuting);
+      let best = null, value = 0;
+      for (const enemy of people) {
+        if (enemy.team === d.team || station.position.distanceTo(enemy.position) < 310) continue;
+        let score = 1;
+        for (const other of people) {
+          if (other === enemy) continue;
+          const gap = other.position.distanceTo(enemy.position);
+          if (other.team === d.team ? gap < 30 : gap < 13) score += other.team === d.team ? -9 : 1;
+        }
+        score -= Math.hypot(enemy.position.x - d.position.x, enemy.position.z - d.position.z) * .004;
+        if (score > value) { value = score; best = enemy; }
+      }
+      d.botTarget = best;
+    }
+    const lift = 62 - d.altitudeAGL;
+    d.inputLift = THREE.MathUtils.clamp(lift / 12, -1, 1);
+    const aim = d.botTarget?.alive ? d.botTarget.position : null;
+    const goal = aim ?? engine.mode?.points?.[1] ?? { x: 0, z: 0 };
+    const dx = goal.x - d.position.x, dz = goal.z - d.position.z, flat = Math.hypot(dx, dz);
+    const turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - d.yaw), Math.cos(Math.atan2(dx, dz) - d.yaw));
+    if (flat > 3) d.yaw += turn * Math.min(1, dt * 2.4);
+    d.pitch = 0;
+    d.inputForward = flat > 26 ? .85 : 0;
+    if (!aim) { d.gimbal = -1.2; return; }
+    d.gimbal = -Math.atan2(d.position.y - aim.y - 1, Math.max(.1, flat));
+    if (flat < 70 && Math.abs(turn) < .12 && station.cooldown <= 0 && engine.terrain.hasLineOfSight(d.position, d.botTarget.getEyeWorldPosition()) && battery.fire(d)) d.shellsLeft--;
   }
 
   _steerBotDrone(d, dt, engine) {

@@ -47,7 +47,7 @@ export class MultiplayerSimulation extends MatchSimulation {
     for (const method of ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect']) {
       this.effects[method] = (...args) => emit('effects', method, args);
     }
-    for (const method of ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt']) {
+    for (const method of ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldDrone','playWorldPainGrunt','playWorldShellWhistle']) {
       this.sound[method] = (...args) => emit('sound', method, args);
     }
     for (const method of ['playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank']) {

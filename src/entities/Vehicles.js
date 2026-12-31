@@ -1094,14 +1094,14 @@ export class HelicopterVehicle extends BaseVehicle {
     const canopy = [[0.96, 1.43, 2.11, 0.53], [1.53, 1.36, 2.125, 0.505], [2.22, 1.29, 2.09, 0.48], [3.13, 1.17, 1.22, 0.34]];
     shell(glassMat, canopy, true);
     for (const [i, [z, base, top, w]] of canopy.entries()) {
-      tube(armorMat, 0.034, [-w * 0.73, top, z], [w * 0.73, top, z]);
+      tube(armorMat, 0.022, [-w * 0.73, top, z], [w * 0.73, top, z]);
       for (const side of [-1, 1]) {
         const sill = [side * w, base, z], roof = [side * w * 0.73, top, z];
-        tube(armorMat, 0.033, sill, roof);
+        tube(armorMat, 0.021, sill, roof);
         if (i) {
           const [pz, pb, pt, pw] = canopy[i - 1];
-          tube(darkMat, 0.037, [side * pw, pb, pz], sill);
-          tube(armorMat, 0.029, [side * pw * 0.73, pt, pz], roof);
+          tube(darkMat, 0.026, [side * pw, pb, pz], sill);
+          tube(armorMat, 0.02, [side * pw * 0.73, pt, pz], roof);
         }
       }
     }
@@ -1143,44 +1143,29 @@ export class HelicopterVehicle extends BaseVehicle {
       tube(darkMat, 0.015, [side * 0.285, 1.04, 3.27], [side * 0.285, 1.04, 3.99]);
     }
 
-    // Recessed analog instruments below the pilot's sightline.
+    // Instrument panel across the front of the cockpit, tilted up at the pilot.
+    // The screen is live while the player flies; see CockpitPanel.
     const dash = new THREE.Group();
-    dash.position.set(0, 1.86, 1.34);
-    dash.rotation.x = 0.28;
-    dash.scale.setScalar(0.67);
-    box(darkMat, 0, 1.52, 1.37, 0.89, 0.54, 0.24);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.29, 0.13), armorMat);
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(1.43, 0.055, 0.22), darkMat);
-    visor.position.set(0, 0.153, -0.027);
-    dash.add(panel, visor);
-    const dialFace = new THREE.CircleGeometry(0.082, 24).rotateY(Math.PI);
-    const bezel = new THREE.TorusGeometry(0.086, 0.008, 6, 24);
-    const dialInk = new THREE.MeshBasicMaterial({ color: 0xaad4cb });
-    for (const [i, x] of [-0.54, -0.33, -0.12, 0.10, 0.33, 0.54].entries()) {
-      const face = new THREE.Mesh(dialFace, darkMat);
-      const rim = new THREE.Mesh(bezel, steelMat);
-      face.position.set(x, 0.023, -0.071);
-      rim.position.copy(face.position);
-      dash.add(face, rim);
-      for (let t = 0; t <= 8; t++) {
-        const angle = (t - 4) * 0.52;
-        const mark = new THREE.Mesh(new THREE.BoxGeometry(0.005, t % 2 ? 0.009 : 0.017, 0.003), dialInk);
-        mark.position.set(x + Math.sin(angle) * 0.066, 0.023 + Math.cos(angle) * 0.066, -0.073);
-        mark.rotation.z = -angle;
-        dash.add(mark);
-      }
-      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.069, 0.003), tipStripeMat);
-      const angle = i * 0.51 - 1.4;
-      needle.position.set(x + Math.sin(angle) * 0.02, 0.023 + Math.cos(angle) * 0.02, -0.075);
-      needle.rotation.z = -angle;
-      dash.add(needle);
+    dash.position.set(0, 1.6, 2.49);
+    dash.scale.setScalar(.9);
+    dash.rotation.set(.42, Math.PI, 0, 'YXZ');
+    dash.rotation.x = -.42;
+    box(armorMat, 0, 0, -.035, .8, .325, .05, dash);
+    box(darkMat, 0, .168, .02, .83, .022, .15, dash);
+    box(darkMat, 0, -.17, 0, .82, .03, .07, dash);
+    for (const s of [-1, 1]) {
+      box(darkMat, s * .405, 0, 0, .025, .33, .06, dash);
+      for (const y of [-.14, .14]) part(new THREE.CylinderGeometry(.008, .008, .01, 8).rotateX(Math.PI / 2), steelMat, s * .386, y, -.005, dash);
     }
-    for (let i = 0; i < 7; i++) {
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.013, 0.008), i === 0 ? beaconMat : mfdMat);
-      lamp.position.set(i * 0.044 - 0.132, -0.104, -0.072);
-      dash.add(lamp);
-    }
+    // Pull switches and warning lamps on the coaming lip under the screens.
+    for (let i = 0; i < 12; i++) box(steelMat, -.33 + i * .06, -.166, .04, .009, .012, .02, dash);
+    for (const [i, x] of [-.02, 0, .02].entries()) box(i ? tipStripeMat : beaconMat, x, .168, .1, .012, .009, .006, dash);
     batchRigidParts(dash);
+    const off = new THREE.MeshBasicMaterial({ color: 0x0b1f16 });
+    this.cockpitScreen = new THREE.Mesh(new THREE.PlaneGeometry(.77, .289), off);
+    this.cockpitScreen.position.set(0, .006, -.004);
+    this.cockpitScreen.userData.off = off;
+    dash.add(this.cockpitScreen);
     this.mesh.add(dash);
 
     // Chin turret and six rotating barrels.

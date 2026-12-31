@@ -35,6 +35,13 @@ export class ProjectileManager {
     this._flakMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
     this._frag = grenadeModel();
     this._sticky = grenadeModel(true);
+    // A heavy shell falls dark: no tracer, just the iron and a hot base.
+    this._howitzer = new THREE.Group();
+    const iron = new THREE.MeshStandardMaterial({ color: 0x5d6344, metalness: .5, roughness: .45 });
+    this._howitzer.add(
+      new THREE.Mesh(new THREE.CylinderGeometry(.62, .66, 2.6, 14).rotateX(Math.PI / 2), iron),
+      new THREE.Mesh(new THREE.ConeGeometry(.62, 1.9, 14).rotateX(Math.PI / 2).translate(0, 0, 2.25), iron),
+      new THREE.Mesh(new THREE.CircleGeometry(.5, 14).rotateY(Math.PI).translate(0, 0, -1.31), new THREE.MeshBasicMaterial({ color: 0xff9a4a })));
     // Shared shell geometry, authored nose-first along local +Z.
     this._shell = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CylinderGeometry(.84, .84, 3.4, 10).rotateX(Math.PI / 2),
@@ -289,8 +296,8 @@ export class ProjectileManager {
       mesh = this._buildMissileMesh();
       mesh.position.copy(origin);
       mesh.lookAt(markerTarget || origin.clone().add(velocity));
-    } else if (shape === 'shell') {
-      mesh = this._shell.clone();
+    } else if (shape === 'shell' || shape === 'howitzer') {
+      mesh = (shape === 'shell' ? this._shell : this._howitzer).clone();
       mesh.scale.setScalar(radius);
       mesh.position.copy(origin);
       mesh.lookAt(origin.clone().add(velocity));
@@ -456,8 +463,13 @@ export class ProjectileManager {
           e.smokeTimer = 0.016;
           engine.effects.spawnMissileTrail(e.pos, e.vel, false);
         }
-      } else if (e.shape === 'shell') {
+      } else if (e.shape === 'shell' || e.shape === 'howitzer') {
         e.mesh.lookAt(travel.copy(e.pos).add(e.vel));
+        // Everyone under it gets a second and a half of warning.
+        if (e.shape === 'howitzer' && !e.whistled && e.vel.y < 0 && e.pos.y - terrain.getHeight(e.pos.x, e.pos.z) < -e.vel.y * 1.5) {
+          e.whistled = true;
+          engine.sound.playWorldShellWhistle(travel.copy(e.pos).addScaledVector(e.vel, 1.3), .5);
+        }
       } else if (e.shape === 'flak') {
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
@@ -505,7 +517,7 @@ export class ProjectileManager {
       }
 
       if (!shouldExplode && e.explodeOnImpact) {
-        if (e.homingTarget && e.homingTarget.alive && (e.homingTarget.kind === 'delta_kamikaze' || e.homingTarget.kind === 'quad_fpv' || e.homingTarget.kind === 'hex_fpv')) {
+        if (e.homingTarget && e.homingTarget.alive && (e.homingTarget.kind === 'delta_kamikaze' || e.homingTarget.kind === 'quad_fpv' || e.homingTarget.kind === 'hex_fpv' || e.homingTarget.kind === 'spotter')) {
           if (e.pos.distanceTo(e.homingTarget.position) < e.homingTarget.hitRadius + 1.8) {
             shouldExplode = true;
           }
@@ -732,8 +744,8 @@ export class ProjectileManager {
       }
     }
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
-    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' ? 'shell' : '');
-    engine.sound.playWorldExplosion(e.pos, 0.85, 220);
+    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' || e.shape === 'howitzer' ? 'shell' : '');
+    engine.sound.playWorldExplosion(e.pos, 0.85, e.shape === 'howitzer' ? 420 : 220);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
@@ -742,7 +754,7 @@ export class ProjectileManager {
       }
     }
 
-    engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner, e.shape === 'shell');
+    engine.terrain.damageObstaclesInRadius(e.pos, e.blastRadius, e.damage, engine, e.owner, e.shape === 'shell' || e.shape === 'howitzer');
 
     // Tank shells and rockets inflict real friendly fire on allies & friendly vehicles!
     const friendlyFire = Boolean(

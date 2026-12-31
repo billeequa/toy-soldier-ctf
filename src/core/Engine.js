@@ -11,6 +11,7 @@ import { HUD } from '../ui/HUD.js';
 import { BattlefieldMap } from '../ui/BattlefieldMap.js';
 import { TacticalDeployment } from '../ui/TacticalDeployment.js';
 import { HangarLoadout } from '../ui/HangarLoadout.js';
+import { mineLampLight } from '../world/MineLights.js';
 import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { PostPipeline } from '../world/PostPipeline.js';
 import { MatchSimulation } from './MatchSimulation.js';
@@ -386,6 +387,8 @@ export class GameEngine extends MatchSimulation {
     this._sunOffset.fromArray(atmo.sunPosition).normalize().multiplyScalar(215);
     this.sunLight.target.position.set(0, 0, 0);
     this.sunLight.position.copy(this._sunOffset);
+    if (def.underground) this.scene.add(this.mineLamps ??= mineLampLight());
+    else this.mineLamps?.removeFromParent();
     this.fillLight.position.copy(this.sunLight.position).multiplyScalar(-0.85);
     this.fillLight.position.y = 94;
     this.fillLight.color.setHex(atmo.hemiSky);

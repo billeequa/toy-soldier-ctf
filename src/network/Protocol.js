@@ -1,7 +1,8 @@
 // Shared browser/server protocol. Change the version for incompatible wire formats.
 // v3 synchronizes the shoulder launcher, lock state and missile inventory.
 // v5 adds sprint toggle state and independently destructible wall panels.
-export const PROTOCOL_VERSION = 6;
+// v7 adds artillery stations and spotter drones.
+export const PROTOCOL_VERSION = 7;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

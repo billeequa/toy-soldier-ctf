@@ -149,6 +149,28 @@ export function drawMinimap(canvas, engine) {
     ctx.strokeRect(x - r, y - r, r * 2, r * 2);
   }
 
+  // Friendly gun, the reach it cannot fire inside, and shells on the way.
+  const battery = engine.artillery?.forTeam(player.team);
+  if (battery) {
+    const x = plot(battery.position.x), y = plot(battery.position.z);
+    ctx.fillStyle = '#182631';
+    ctx.strokeStyle = TEAM_COLORS[player.team];
+    ctx.beginPath();
+    ctx.moveTo(x, y - 4.4); ctx.lineTo(x + 4.2, y + 3.4); ctx.lineTo(x - 4.2, y + 3.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (player.activeDrone?.kind === 'spotter') {
+      ctx.strokeStyle = '#ff9b7a';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(x, y, 300 * size / (2 * extent), 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const shot of battery.shots) circle(shot, 2.6, '#ffb469');
+  }
+
   for (const vehicle of engine.vehicles) {
     if (!vehicle.alive) continue;
     const r = 1.6;

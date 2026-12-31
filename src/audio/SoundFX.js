@@ -386,6 +386,17 @@ export class SoundFX {
     this._spatial(point, range, (falloff, pan, distance) => this.playExplosion(volume * falloff, pan, distance));
   }
 
+  /** Falling heavy shell: a whistle that slides down as it arrives. */
+  playWorldShellWhistle(point, volume) {
+    this._spatial(point, 150, (falloff, pan) => {
+      const ctx = this.activeContext;
+      if (!ctx) return;
+      const start = ctx.currentTime, gain = volume * Math.min(1, falloff * 1.6);
+      this._punch(ctx, { start, dur: 1.45, f0: 1500, f1: 430, gain: gain * .2, pan });
+      this._burst(ctx, this.whiteBuf, { start, dur: 1.45, gain: gain * .3, filterType: 'bandpass', f0: 2300, f1: 620, q: 6, pan });
+    });
+  }
+
   playWorldImpact(surface, point, volume, range = 52) {
     this._spatial(point, range, (falloff, pan) => this.playSurfaceImpact(surface, volume * falloff, pan));
   }
