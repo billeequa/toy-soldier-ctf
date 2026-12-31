@@ -176,7 +176,7 @@ export class ProjectileManager {
   }
 
   _resolveShot({
-    origin, damage, vehicleDamage, antiArmor = false, falloffStart = 75,
+    origin, damage, vehicleDamage, tankDamage, antiArmor = false, falloffStart = 75,
     falloffEnd = 200, minDamageMult = 0.6, falloffExponent = 1,
     headshotMultiplier = 1, owner, weaponName, color = 0xfff3a8,
     lightImpact = false, infantryShot = false, engine,
@@ -213,7 +213,8 @@ export class ProjectileManager {
     } else if (hitVehicle) {
       const tankTeam = hitVehicle.occupants[0]?.team ?? hitVehicle.team;
       if (!(hitVehicle.type === 'tank' && owner?.team === tankTeam)) {
-        const damageToVehicle = vehicleDamage === undefined ? finalDamage : vehicleDamage * finalDamage / Math.max(1, damage);
+        const baseDamage = hitVehicle.type === 'tank' ? tankDamage ?? vehicleDamage : vehicleDamage;
+        const damageToVehicle = baseDamage === undefined ? finalDamage : baseDamage * finalDamage / Math.max(1, damage);
         hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor);
       }
       effects.spawnImpact(hitPoint, 0xf97316, impactCount);

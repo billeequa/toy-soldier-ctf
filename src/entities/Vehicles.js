@@ -1496,7 +1496,8 @@ export class HelicopterVehicle extends BaseVehicle {
       origin: muzzle,
       direction: dir,
       maxRange: 375,
-      damage: 19, // 16.67 rps * 19 = ~317 DPS crisp & smooth!
+      damage: 19,
+      tankDamage: 78,
       falloffStart: 125,
       falloffEnd: 325,
       minDamageMult: 0.6,

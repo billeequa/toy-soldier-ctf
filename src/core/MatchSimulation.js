@@ -971,19 +971,19 @@ export class MatchSimulation {
       tank.setDriveInput(drive, steer, this.input.isDown('Space'));
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);
       this.cameraRig.update(dt, p, this.terrain, false);
-      // Point the tank turret directly at the 3D world crosshair target (slews at 45 deg/s inside Tank.update)
-      const aimPoint = this.projectiles.aimAtVehicle(
-        this.camera.position,
-        this.cameraRig.getInfantryAimPoint(this.terrain, 240),
-        this.vehicles,
-        tank
-      );
-      tank.aimAtPoint(aimPoint);
+      const sight = this.camera.getWorldDirection(new THREE.Vector3());
+      const aimPoint = this.projectiles.aimInfantry(this.camera, p, this, 260, false);
+      const toAim = tank.getGunPivotWorldPos().negate().add(aimPoint);
+      // An obstruction behind the gun must never turn the turret around
+      // as the view passes from open sky to the horizon.
+      if (toAim.dot(sight) < 6) tank.aimAtDirection(sight);
+      else tank.aimAtDirection(toAim.normalize());
+      tank.aimMachineGun(aimPoint, sight);
       if (this.input.isPointerLocked) {
         const cannon = tank.cannonCooldown <= 0 && this.input.isMouseDown(0);
         const machineGun = tank.machineGunCooldown <= 0 && this.input.isMouseDown(2);
         if (cannon) tank.fireCannon(this, aimPoint);
-        if (machineGun) tank.fireMachineGun(this, aimPoint);
+        if (machineGun) tank.fireMachineGun(this, aimPoint, sight);
       }
       return;
     }

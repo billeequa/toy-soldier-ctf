@@ -467,13 +467,15 @@ export class Soldier {
     const targetCrouch = this.isCrouching ? 1 : 0;
     this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-12 * dt));
 
-    const wishX = moveInput.x || 0;
-    const wishZ = moveInput.z || 0;
+    const deployingGun = this.activeWeaponId === 'heavy_mg' && !this.equippedGearId &&
+      this.onGround && !this.isSwimming && moveInput.aiming && !moveInput.jump;
+    const wishX = deployingGun ? 0 : moveInput.x || 0;
+    const wishZ = deployingGun ? 0 : moveInput.z || 0;
     const wishLen = Math.hypot(wishX, wishZ);
     const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
-    // Timed Tactical Sprint (4.0s burst + 2.8s cooldown when exhausted!)
+    // Timed sprint with a 2.8-second cooldown when exhausted.
     if (moveInput.toggleSprint) this.sprintToggled = !this.sprintToggled;
     if (this.sprintCooldown > 0) {
       this.sprintCooldown = Math.max(0, this.sprintCooldown - dt);
@@ -491,7 +493,7 @@ export class Soldier {
 
     if (wantsSprint) {
       this.isSprinting = true;
-      this.sprintStamina = Math.max(0, this.sprintStamina - dt / 4.0); // 4 seconds of sprint
+      this.sprintStamina = Math.max(0, this.sprintStamina - dt / 6.5);
       this.sprintRegenDelay = 0.9;
       if (this.sprintStamina <= 0.001) {
         this.sprintStamina = 0;
@@ -536,8 +538,7 @@ export class Soldier {
         slopeSpeed = THREE.MathUtils.clamp(1 - grade * .58, .58, 1.26);
       }
     }
-    const bracing = this.activeWeaponId === 'heavy_mg' && this.isCrouching && this.onGround &&
-      !sliding && !this.isSwimming && !moveInput.jump && wishLen < .05 && speed < .65 && moveInput.aiming;
+    const bracing = deployingGun && !sliding && !this.isSwimming && speed < .65;
     this.machineGunDeploy = bracing ? Math.min(.4, (this.machineGunDeploy || 0) + dt) : 0;
     if (this.weaponBipod) this.weaponBipod.rotation.x = this.machineGunDeploy >= .4 ? 0 : -Math.PI / 2;
 

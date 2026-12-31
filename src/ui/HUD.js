@@ -569,7 +569,7 @@ export class HUD {
       player.isCrouching ? ' · CROUCH' : '';
     const label = gear ? gear.name : player.reloadTimer > 0 ? `${weapon.name} · Reloading` : weapon.name;
     const bipod = !gear && weapon.id === 'heavy_mg' && player.reloadTimer <= 0
-      ? player.machineGunDeploy >= .4 ? ' · DEPLOYED' : ' · CROUCH + AIM TO DEPLOY' : tag;
+      ? player.machineGunDeploy >= .4 ? ' · DEPLOYED' : ' · HOLD RMB TO DEPLOY' : tag;
     this.elWeaponName.textContent = label.toUpperCase() + bipod;
     this.elAmmoRounds.classList.toggle('hidden', Boolean(gear));
     this.elEquipmentUse.classList.toggle('hidden', !gear);
@@ -634,7 +634,7 @@ export class HUD {
       ? (v.cannonCooldown > 0 ? `${v.cannonAmmo} · ${v.cannonCooldown.toFixed(1)}s` : `${v.cannonAmmo} READY`)
       : belt;
     this.elHeliStore.parentElement.hidden = false;
-    this.elHeliStore.textContent = 'COAX MG';
+    this.elHeliStore.textContent = 'CUPOLA MG';
     this.elHeliStoreAmmo.textContent = belt;
 
     if (this.elPrimaryBar) {

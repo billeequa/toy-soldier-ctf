@@ -331,7 +331,7 @@ export class BotAI {
         let diff = Math.atan2(dx, dz) - aa.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        aa.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.4)), false);
+        this._driveWithRecovery(aa, dt, .75, THREE.MathUtils.clamp(diff * 1.4, -1, 1));
       }
     } else {
       // SAM operator: tracks enemy helicopters with direct LOS and fires once locked!
@@ -435,7 +435,7 @@ export class BotAI {
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
 
-      boat.setDriveInput(0.75, Math.max(-1, Math.min(1, diff * 1.6)));
+      this._driveWithRecovery(boat, dt, .75, THREE.MathUtils.clamp(diff * 1.6, -1, 1));
 
       // Helmsman fires the Bow Twin .50-Cal Gun at air threats AND shore targets!
       const aimPos = this._pickGunboatTarget(boat, engine, 155);
@@ -481,7 +481,8 @@ export class BotAI {
       let angleDiff = Math.atan2(toObj.x, toObj.z) - jeep.yaw;
       while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
       while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-      jeep.setDriveInput(dist < 14 ? 0.35 : Math.abs(angleDiff) > 1.4 ? -0.4 : 0.82, Math.max(-1, Math.min(1, angleDiff * 1.4)), false);
+      this._driveWithRecovery(jeep, dt, dist < 14 ? .35 : Math.abs(angleDiff) > 1.4 ? -.4 : .82,
+        THREE.MathUtils.clamp(angleDiff * 1.4, -1, 1));
     } else {
       const hasEnemy = this.targetEnemy && this.targetEnemy.alive;
       if (hasEnemy && s.position.distanceTo(this.targetEnemy.position) < 85) {
@@ -531,21 +532,7 @@ export class BotAI {
     let steer = 0;
     let throttle = 0;
 
-    // Automatic unstick recovery if a tank ever gets wedged against a wreck, wall, or allied vehicle!
-    this._tankReverseTimer = Math.max(0, (this._tankReverseTimer || 0) - dt);
     const hold = tankRange < 82;
-    if (hold) {
-      this._tankStuckTimer = this._tankReverseTimer = 0;
-    } else if (distance > 14 && Math.abs(tank.speed) < 0.8 && this._tankReverseTimer <= 0) {
-      this._tankStuckTimer = (this._tankStuckTimer || 0) + dt;
-      if (this._tankStuckTimer > 1.0) {
-        this._tankReverseTimer = 1.15;
-        this._tankStuckTimer = 0;
-        this._tankAvoidSign = -(this._tankAvoidSign || side);
-      }
-    } else if (Math.abs(tank.speed) >= 1.5) {
-      this._tankStuckTimer = 0;
-    }
 
     const vehicleBlocked = (px, pz) => engine.vehicles.some((v) => {
       if (v === tank || !v.alive || Math.abs(v.position.y - tank.position.y) > 4) return false;
@@ -567,11 +554,8 @@ export class BotAI {
         if (Math.cos(angle) > .65 && y > water - .5 && !vehicleBlocked(x, z) &&
           !engine.terrain.findHitObstacle(new THREE.Vector3(x, y + 1, z), 2)) throttle = sign * .8;
       }
-    } else if (this._tankReverseTimer > 0) {
-      throttle = -0.85;
-      steer = this._tankAvoidSign || side;
     } else if (distance > 12) {
-      const sgn = this._tankAvoidSign || side;
+      const sgn = this._driveRecovery?.turn ?? side;
       let foundRoute = false;
       for (const offset of [0, 0.45 * sgn, -0.45 * sgn, 0.9 * sgn, -0.9 * sgn, 1.35 * sgn, -1.35 * sgn, 1.85 * sgn, -1.85 * sgn]) {
         const look = targetHeading + offset;
@@ -597,7 +581,12 @@ export class BotAI {
     const avoid = engine.terrain.craters.blocksTank(tank.position, tank.position.x + Math.sin(tank.yaw) * probe,
       tank.position.z + Math.cos(tank.yaw) * probe);
     if (avoid && !steer) steer = side;
-    tank.setDriveInput(avoid ? 0 : throttle, steer, avoid || (hold ? !throttle : distance <= 12));
+    if ((hold && !throttle) || distance <= 12) {
+      this._driveRecovery = null;
+      tank.setDriveInput(0, steer, true);
+    } else {
+      this._driveWithRecovery(tank, dt, throttle, steer, avoid);
+    }
 
     const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
       ? enemyTank.occupants[0]
@@ -626,6 +615,35 @@ export class BotAI {
     if (engine.terrain.traceCover(origin, shot.divideScalar(length), length, { nearStep: 0.5, step: 2 })) return;
     if (shootShell) tank.fireCannon(engine, point);
     if (shootMG) tank.fireMachineGun(engine, point.addScaledVector(this.aimNoise, 0.36));
+  }
+
+  _driveWithRecovery(vehicle, dt, throttle, steer, blocked = false) {
+    const p = vehicle.position;
+    if (this._driveRecovery?.vehicle !== vehicle) {
+      this._driveRecovery = { vehicle, x: p.x, z: p.z, window: 0, time: 0,
+        turn: this.soldier.id % 2 ? -1 : 1, throttle: 0 };
+    }
+    const state = this._driveRecovery;
+    if (state.time > 0) {
+      state.time = Math.max(0, state.time - dt);
+      vehicle.setDriveInput(state.throttle, state.turn, false);
+      return;
+    }
+    state.window += dt;
+    if (state.window >= 1.2) {
+      const moved = Math.hypot(p.x - state.x, p.z - state.z);
+      state.x = p.x;
+      state.z = p.z;
+      state.window = 0;
+      if (Math.abs(throttle) > .12 && moved < .85) {
+        state.turn *= -1;
+        state.throttle = throttle > 0 ? -1 : 1;
+        state.time = 1.45;
+        vehicle.setDriveInput(state.throttle, state.turn, false);
+        return;
+      }
+    }
+    vehicle.setDriveInput(blocked ? 0 : throttle, steer, blocked);
   }
 
   _groundDriveVector(vehicle, goal, terrain) {

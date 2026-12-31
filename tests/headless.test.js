@@ -1702,9 +1702,9 @@ test('heavy machine gun supports purchase and requires a settled bipod', t => {
   p.points = 300;
   assert.ok(p.buyWeapon('heavy_mg'));
   assert.ok(!p.canShoot());
-  for (let i = 0; i < 20; i++) p.update(DT, { crouch: true, aiming: true }, sim.terrain, sim);
+  for (let i = 0; i < 20; i++) p.update(DT, { aiming: true }, sim.terrain, sim);
   assert.ok(p.canShoot() && p.weaponBipod.rotation.x === 0);
-  p.update(DT, { z: 1, crouch: true, aiming: true }, sim.terrain, sim);
+  p.update(DT, { z: 1 }, sim.terrain, sim);
   assert.ok(!p.canShoot());
 });
 
@@ -1755,4 +1755,20 @@ test('walking speed changes with travel direction on a natural slope', t => {
     speeds.push(Math.abs(p.velocity.z));
   }
   assert.ok(speeds[0] < 7.45 && speeds[1] > 7.45);
+});
+
+test('tank cupola gun can hit a drone off-axis while the cannon is still traversing', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === sim.player.team);
+  const enemy = sim.soldiers.find(s => s.team !== sim.player.team);
+  tank.addOccupant(sim.player);
+  tank.position.set(0, 40, 0);
+  tank.mesh.position.copy(tank.position);
+  const drone = sim.drones.launchDrone(enemy, 0, 0);
+  drone.position.set(45, 68, 10);
+  const cannon = tank.getAimDirection();
+  const before = drone.hp;
+  assert.ok(tank.fireMachineGun(sim, drone.position));
+  assert.ok(drone.hp < before);
+  assert.ok(tank.getAimDirection().distanceTo(cannon) < 1e-6);
 });

@@ -202,7 +202,7 @@ export const WEAPONS = {
   heavy_mg: {
     id: 'heavy_mg', slot: 8, scrollOnly: true,
     name: 'Heavy Machine Gun', shortName: 'Heavy MG',
-    description: 'Belt-fed support weapon. Stop, crouch and hold aim to deploy the bipod. Scroll to equip.',
+    description: 'Belt-fed support weapon. Hold right click to stop and deploy the bipod. Scroll to equip.',
     cost: 260, kind: 'hitscan', damage: 31, headshotMultiplier: 1.35,
     bloomPerShot: .1, falloffStart: 95, falloffEnd: 200, minDamageMult: .62,
     fireRate: 10, magSize: 75, reserveAmmo: 225, reloadTime: 3.8,

@@ -41,6 +41,7 @@ export class TankVehicle extends BaseVehicle {
     this.targetGunPitch = this.gunPitch;
     this.cannonAmmo = 32;
     this.machineGunAmmo = 200;
+    this.machineGunYaw = this.machineGunPitch = 0;
     this.cannonCooldown = 0;
     this.machineGunCooldown = 0;
     this.recoil = 0;
@@ -54,6 +55,8 @@ export class TankVehicle extends BaseVehicle {
     this._pitchQuat = new THREE.Quaternion();
     this._cannonMuzzle = new THREE.Vector3();
     this._machineGunMuzzle = new THREE.Vector3();
+    this._cupolaDirection = new THREE.Vector3();
+    this._cupolaInverse = new THREE.Quaternion();
     this._buildMesh();
     this._finishModel();
     this._updateTracks(0, 0);
@@ -182,8 +185,12 @@ export class TankVehicle extends BaseVehicle {
       mesh(turret, new THREE.CylinderGeometry(r, r, h, 16), mat, -0.53, y, -0.46);
     }
     mesh(turret, new THREE.SphereGeometry(0.45, 16, 10), paint, -0.53, 1.44, -0.46).scale.y = 0.46;
-    box(turret, fittings, 0.28, 0.24, 0.48, -0.53, 1.43, -0.035);
-    tube(turret, steel, 0.04, 1, -0.53, 1.44, 0.69);
+    this.cupolaGun = new THREE.Group();
+    this.cupolaGun.position.set(-0.53, 1.44, -0.46);
+    this.cupolaGun.rotation.order = 'YXZ';
+    turret.add(this.cupolaGun);
+    box(this.cupolaGun, fittings, .28, .24, .48, 0, 0, .425);
+    tube(this.cupolaGun, steel, .04, 1, 0, 0, 1.15);
     this.gunPivot = new THREE.Group();
     this.gunPivot.position.set(0, 0.53, 1.24);
     turret.add(this.gunPivot);
@@ -258,12 +265,10 @@ export class TankVehicle extends BaseVehicle {
   }
 
   getAimDirection(out = new THREE.Vector3()) {
-    this.mesh.updateMatrixWorld(true);
     return this.gunPivot.getWorldDirection(out);
   }
 
   getGunPivotWorldPos(out = new THREE.Vector3()) {
-    this.mesh.updateMatrixWorld(true);
     return this.gunPivot.getWorldPosition(out);
   }
 
@@ -399,6 +404,7 @@ export class TankVehicle extends BaseVehicle {
     this._smoothedNormal.set(0, 1, 0);
     this.cannonAmmo = 32;
     this.machineGunAmmo = 200;
+    this.machineGunYaw = this.machineGunPitch = 0;
     this.cannonCooldown = this.machineGunCooldown = this.recoil = 0;
     this.turretYaw = this.targetTurretYaw = this.spawnYaw;
     this.gunPitch = this.targetGunPitch = -0.09;
@@ -433,22 +439,29 @@ export class TankVehicle extends BaseVehicle {
     return true;
   }
 
-  fireMachineGun(engine, aimPoint) {
+  aimMachineGun(point, fallback = null) {
+    const pivot = this.cupolaGun.getWorldPosition(this._machineGunMuzzle);
+    const direction = this._cupolaDirection.subVectors(point, pivot);
+    if (fallback && direction.dot(fallback) < 2) direction.copy(fallback);
+    this.turret.getWorldQuaternion(this._cupolaInverse).invert();
+    direction.applyQuaternion(this._cupolaInverse);
+    this.machineGunYaw = Math.atan2(direction.x, direction.z);
+    this.machineGunPitch = THREE.MathUtils.clamp(
+      Math.atan2(direction.y, Math.hypot(direction.x, direction.z)), -.55, 1.22);
+    this.cupolaGun.rotation.set(-this.machineGunPitch, this.machineGunYaw, 0, 'YXZ');
+  }
+
+  fireMachineGun(engine, aimPoint, fallback = null) {
     const driver = this.occupants[0];
     if (!this.alive || !driver || this.machineGunCooldown > 0) return false;
     this.machineGunCooldown = --this.machineGunAmmo ? 0.117 : 4;
-    const barrelDir = this.getAimDirection(new THREE.Vector3());
-    const origin = this.gunPivot.localToWorld(this._machineGunMuzzle.set(-0.45, 0.04, 0.86));
-    let direction = barrelDir.clone();
-    if (aimPoint && this.isTurretAligned(0.055)) {
-      const toAim = aimPoint.clone().sub(origin).normalize();
-      if (toAim.dot(barrelDir) > 0.996) direction = toAim;
-    }
-    direction.x += (Math.random() - 0.5) * 0.014;
-    direction.y += (Math.random() - 0.5) * 0.011;
-    this._limitShot(direction);
+    if (aimPoint) this.aimMachineGun(aimPoint, fallback);
+    const origin = this.cupolaGun.localToWorld(this._machineGunMuzzle.set(0, 0, 1.65));
+    const direction = this.cupolaGun.getWorldDirection(new THREE.Vector3());
+    direction.x += (Math.random() - 0.5) * .003;
+    direction.y += (Math.random() - 0.5) * .003;
     engine.projectiles.fireHitscan({
-      origin, direction, maxRange: 195, owner: driver, engine, weaponName: 'Tank Machine Gun',
+      origin, direction, maxRange: 260, owner: driver, engine, weaponName: 'Tank Machine Gun',
       damage: 16, falloffStart: 75, falloffEnd: 175, minDamageMult: 0.6, lightImpact: true, infantryShot: true,
     });
     engine.effects.spawnMuzzleFlash(origin, direction);
@@ -462,6 +475,7 @@ export class TankVehicle extends BaseVehicle {
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
     this.turret.rotation.y = yaw;
     this.gunPivot.rotation.x = -this.gunPitch;
+    this.cupolaGun.rotation.set(-this.machineGunPitch, this.machineGunYaw, 0, 'YXZ');
     this.barrel.position.z = -this.recoil;
   }
 
