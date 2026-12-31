@@ -49,6 +49,7 @@ export class TankVehicle extends BaseVehicle {
     this.cannonCooldown = 0;
     this.machineGunCooldown = 0;
     this.recoil = 0;
+    this._reloadStage = 0;
     this.treadSoundTimer = 0;
     this._dummy = new THREE.Object3D();
     this._normal = new THREE.Vector3();
@@ -441,6 +442,7 @@ export class TankVehicle extends BaseVehicle {
     this.machineGunAmmo = 200;
     this.machineGunYaw = this.machineGunPitch = 0;
     this.cannonCooldown = this.machineGunCooldown = this.recoil = 0;
+    this._reloadStage = 0;
     this.turretYaw = this.targetTurretYaw = this.spawnYaw;
     this.gunPitch = this.targetGunPitch = -0.09;
     this.sightRange = 120;
@@ -452,6 +454,7 @@ export class TankVehicle extends BaseVehicle {
     if (!this.alive || !driver || this.cannonCooldown > 0) return false;
     this.cannonCooldown = --this.cannonAmmo ? 2.7 : 8;
     this.recoil = 0.46;
+    this._reloadStage = 1;
     const barrelDir = this.getAimDirection(new THREE.Vector3());
     const origin = this.barrel.localToWorld(this._cannonMuzzle.set(0, 0, 4.36));
     let direction = barrelDir.clone();
@@ -745,7 +748,27 @@ export class TankVehicle extends BaseVehicle {
     const maxPitchStep = GUN_PITCH_SLEW_RATE * dt;
     this.gunPitch += THREE.MathUtils.clamp(pitchDiff, -maxPitchStep, maxPitchStep);
     this.recoil = damp(this.recoil, 0, 11, dt);
+    const prevCannonCd = this.cannonCooldown;
     this.cannonCooldown = Math.max(0, this.cannonCooldown - dt);
+    if (this._reloadStage > 0 && engine?.sound) {
+      const playerInside = this.occupants.some(o => o && o.isPlayer);
+      const triggerClank = (stage) => {
+        if (playerInside) engine.sound.playHeavyReloadClank?.(stage, 0.62);
+        else engine.sound.playWorldHeavyReload?.(stage, this.position, 0.62, 85);
+      };
+      if (this._reloadStage === 1 && this.cannonCooldown <= 2.05 && prevCannonCd > 2.05) {
+        this._reloadStage = 2;
+        triggerClank('open');
+      } else if (this._reloadStage === 2 && this.cannonCooldown <= 1.15 && prevCannonCd > 1.15) {
+        this._reloadStage = 3;
+        triggerClank('ram');
+      } else if (this._reloadStage === 3 && this.cannonCooldown <= 0.35 && prevCannonCd > 0.35) {
+        this._reloadStage = 0;
+        triggerClank('lock');
+      } else if (this.cannonCooldown <= 0) {
+        this._reloadStage = 0;
+      }
+    }
     this.machineGunCooldown = Math.max(0, this.machineGunCooldown - dt);
     if (!this.cannonCooldown && !this.cannonAmmo) this.cannonAmmo = 32;
     if (!this.machineGunCooldown && !this.machineGunAmmo) this.machineGunAmmo = 200;

@@ -210,11 +210,121 @@ export class Airfield {
     // Open UAV Pilot Shack tucked into the back-right corner of the hangar:
     // Front & side observation bay stay WIDE OPEN to the hangar so pilots operating drones remain vulnerable!
     this._buildPilotShack(group, terrain, box, blue, trim, insignia, paint);
+    // Extra spare fixed-wing & FPV drones sitting on the floor at the back-left of the hangar!
+    this._buildBackHangarDrones(group, blue, trim, insignia);
 
     this._buildAccess(terrain, asphalt, paint);
     batchRigidParts(group, destructible);
     this._batchPanels(group, terrain, destructible);
     this._buildDronePrepBay(group, blue, trim, insignia, paint);
+  }
+
+  _buildBackHangarDrones(group, blue, trim, insignia) {
+    const hullMat = new THREE.MeshStandardMaterial({ color: blue ? 0x4b5d6c : 0x62443a, roughness: 0.50, metalness: 0.32 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: blue ? 0x2563eb : 0xdc2626, roughness: 0.42, metalness: 0.25 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.56, metalness: 0.45 });
+    const matRubber = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.90 });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x565c42, roughness: 0.82 });
+
+    const placeFloorDelta = (lx, lz, yawOffset) => {
+      const holder = new THREE.Group();
+      holder.position.set(lx, 0.16, this.facing * lz);
+      holder.rotation.y = (this.facing > 0 ? 0 : Math.PI) + yawOffset;
+
+      for (const sx of [-0.55, 0.55]) {
+        const skid = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 1.85), darkMat);
+        skid.position.set(sx, 0.08, -0.1);
+        holder.add(skid);
+      }
+      for (const sz of [-0.75, 0.55]) {
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.08, 0.10), trim);
+        cross.position.set(0, 0.16, sz);
+        holder.add(cross);
+      }
+
+      const drone = new THREE.Group();
+      drone.position.set(0, 0.34, 0);
+      drone.rotation.x = -0.05;
+      const wingShape = new THREE.Shape();
+      wingShape.moveTo(0, 1.55);
+      wingShape.lineTo(1.75, -1.15);
+      wingShape.lineTo(1.32, -1.35);
+      wingShape.lineTo(-1.32, -1.35);
+      wingShape.lineTo(-1.75, -1.15);
+      wingShape.closePath();
+      const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.12, bevelEnabled: false });
+      wingGeo.rotateX(Math.PI / 2);
+      const wing = new THREE.Mesh(wingGeo, hullMat);
+      wing.position.set(0, 0.06, 0);
+      wing.castShadow = true;
+      const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.23, 2.65, 8).rotateX(Math.PI / 2), hullMat);
+      spine.position.set(0, 0.08, 0.08);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.60, 8).rotateX(Math.PI / 2), darkMat);
+      nose.position.set(0, 0.08, 1.70);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.15, 0.22), accentMat);
+      stripe.position.set(0, 0.04, -0.58);
+      const prop = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.03), darkMat);
+      prop.position.set(0, 0.08, -1.58);
+      prop.rotation.z = 0.45;
+      drone.add(wing, spine, nose, stripe, prop);
+      for (const sx of [-1.62, 1.62]) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.58, 0.62), hullMat);
+        fin.position.set(sx, 0.12, -1.02);
+        drone.add(fin);
+      }
+      holder.add(drone);
+      group.add(holder);
+    };
+
+    const placeFloorRotorDrone = (lx, lz, yawOffset, hex = false) => {
+      const d = new THREE.Group();
+      d.position.set(lx, 0.24, this.facing * lz);
+      d.rotation.y = yawOffset;
+      const count = hex ? 6 : 4;
+      const span = hex ? 0.56 : 0.42;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(hex ? 0.34 : 0.24, 0.10, hex ? 0.46 : 0.36), darkMat);
+      body.position.y = 0.08;
+      body.castShadow = true;
+      const battery = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.24), accentMat);
+      battery.position.set(0, 0.16, -0.02);
+      d.add(body, battery);
+      for (let i = 0; i < count; i++) {
+        const a = (i + 0.5) * 2 * Math.PI / count;
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(span, 0.03, 0.05), darkMat);
+        arm.position.set(Math.cos(a) * span * 0.5, 0.07, Math.sin(a) * span * 0.5);
+        arm.rotation.y = -a;
+        const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.06, 8), trim);
+        motor.position.set(Math.cos(a) * span, 0.10, Math.sin(a) * span);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.015, 0.03), darkMat);
+        blade.position.set(Math.cos(a) * span, 0.14, Math.sin(a) * span);
+        blade.rotation.y = a + 0.4;
+        d.add(arm, motor, blade);
+      }
+      group.add(d);
+    };
+
+    // 2 spare fixed-wing kamikaze drones parked along the back-left floor of the hangar
+    placeFloorDelta(-6.2, -24.5, 0.22);
+    placeFloorDelta(-2.1, -24.8, -0.14);
+
+    // Rubber staging mat + 3 spare FPV rotor drones (2 quads + 1 heavy hex) & battery cases on the floor
+    const matMesh = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.03, 2.1), matRubber);
+    matMesh.position.set(-6.5, 0.175, this.facing * -21.2);
+    group.add(matMesh);
+    placeFloorRotorDrone(-7.4, -21.6, 0.35, false);
+    placeFloorRotorDrone(-6.2, -21.4, -0.5, true);
+    placeFloorRotorDrone(-5.3, -20.8, 0.9, false);
+
+    // Spare drone battery/munitions storage crates beside the back hangar wall
+    for (const [cx, cz, ry] of [[-7.9, -22.5, 0.1], [-4.1, -26.0, -0.08], [-0.4, -26.0, 0.15]]) {
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.48, 0.62), crateMat);
+      crate.position.set(cx, 0.40, this.facing * cz);
+      crate.rotation.y = ry;
+      crate.castShadow = true;
+      group.add(crate);
+    }
+
+    this.spareDroneCount = 5;
   }
 
   // Wall panels break one at a time but share a unit box and a few materials.

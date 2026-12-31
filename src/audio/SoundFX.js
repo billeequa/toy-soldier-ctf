@@ -415,6 +415,39 @@ export class SoundFX {
     this._spatial(point, 115, (falloff, pan) => this.playTankTread(volume * falloff, pan));
   }
 
+  playWorldHeavyReload(stage = 'ram', point, volume = 0.72, range = 95) {
+    this._spatial(point, range, (falloff, pan) => this.playHeavyReloadClank(stage, volume * falloff, pan));
+  }
+
+  /**
+   * Heavy metallic breech-block & shell-loading clanks for tank cannons and 155mm howitzers.
+   * Stages: 'open' (breech opens + spent brass shell clang), 'ram' (fresh shell seated), 'lock' (breech slams shut).
+   */
+  playHeavyReloadClank(stage = 'ram', volume = 0.65, pan = null) {
+    const ctx = this.activeContext;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const v = Math.min(0.95, volume);
+    if (stage === 'open') {
+      // Heavy breech slides open + spent brass casing drops with ringing clang
+      const ok = this._playSample('clank2', { gain: v * 0.75, rate: 0.92, rateJitter: 0.08, dur: 0.28, reverb: 0.28, pan });
+      this._playSample('clank3', { gain: v * 0.52, rate: 1.32, rateJitter: 0.10, dur: 0.30, delay: 0.09, reverb: 0.30, pan });
+      if (!ok) this._burst(ctx, this.whiteBuf, { start: now, dur: 0.08, gain: v * 0.45, filterType: 'bandpass', f0: 1950, f1: 720, q: 2.5, pan });
+    } else if (stage === 'lock') {
+      // Heavy steel breech block slams locked!
+      const ok = this._playSample('clank1', { gain: v * 0.85, rate: 0.68, rateJitter: 0.06, dur: 0.26, reverb: 0.24, pan });
+      this._playSample('tread_metal', { gain: v * 0.48, rate: 1.08, rateJitter: 0.08, dur: 0.18, delay: 0.03, reverb: 0.22, pan });
+      this._punch(ctx, { start: now, dur: 0.08, f0: 135, f1: 42, gain: v * 0.42, pan });
+      if (!ok) this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.5, filterType: 'bandpass', f0: 1550, f1: 480, q: 2.2, pan });
+    } else {
+      // 'ram': heavy shell shoved & seated firmly into steel breech!
+      const ok = this._playSample('tread_clank', { gain: v * 0.78, rate: 0.78, rateJitter: 0.08, dur: 0.24, reverb: 0.24, pan });
+      this._playSample('clank1', { gain: v * 0.55, rate: 0.86, rateJitter: 0.08, dur: 0.24, delay: 0.04, reverb: 0.26, pan });
+      this._punch(ctx, { start: now, dur: 0.09, f0: 118, f1: 38, gain: v * 0.38, pan });
+      if (!ok) this._burst(ctx, this.pinkBuf, { start: now, dur: 0.09, gain: v * 0.48, filterType: 'bandpass', f0: 1200, f1: 380, q: 2.0, pan });
+    }
+  }
+
   playWorldPainGrunt(point, isDeath = false, volume = isDeath ? 0.82 : 0.56) {
     this._spatial(point, 42, (falloff, pan) => this.playPainGrunt(isDeath, volume * falloff, pan));
   }

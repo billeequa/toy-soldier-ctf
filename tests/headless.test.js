@@ -2281,11 +2281,45 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   const { vec: steered } = bot._applyVehicleRepulsion(jeep, raw, simNav);
   assert.ok(steered.x > 0, `Expected tank repulsion to steer jeep outward away from tank (+X), got x=${steered.x.toFixed(2)}`);
 
-  // 6. Enemy (red) team actively uses artillery with a spotter drone
+  // 6. Enemy (red) AND friendly (blue) artillery have a 3-man non-player crew, shell the largest enemy concentration autonomously, clank on reload, and hangars stage spare drones at the back!
+  const soldierCountBefore = simNav.soldiers.length;
   const redArty = simNav.artillery.forTeam('red');
-  assert.ok(redArty, 'Red team has an artillery station');
-  redArty.botTimer = 0.05;
+  const blueArty = simNav.artillery.forTeam('blue');
+  assert.ok(redArty && blueArty, 'Both teams have artillery stations');
+  assert.equal(redArty.crewCount, 3, 'Artillery has a 3-man scenic crew');
+  assert.equal(simNav.soldiers.length, soldierCountBefore, 'Artillery crew does not inflate player/soldier count');
+  const gunBuilt = simNav.terrain.artillerySites.red.buildGun();
+  assert.equal(gunBuilt.crew.length, 3, 'Howitzer visual model includes 3 articulated crewmen');
+  gunBuilt.dispose();
+
+  // Place a dense cluster of 4 blue soldiers far from red artillery -> red crew autonomously targets & shells that cluster!
+  const blueSquad = simNav.soldiers.filter(s => s.team === 'blue').slice(0, 4);
+  for (let i = 0; i < blueSquad.length; i++) {
+    const x = -15 + i * 2.5, z = -120;
+    blueSquad[i].spawnAt(new THREE.Vector3(x, simNav.terrain.getHeight(x, z), z));
+  }
+  const artyClanks = [];
+  simNav.sound.playWorldHeavyReload = (stage) => artyClanks.push(stage);
+  redArty.autoTimer = 0.05;
+  redArty.cooldown = 0;
   simNav.artillery.update(0.1);
-  assert.ok(redArty.operator && redArty.operator.team === 'red' && redArty.operator.activeDrone?.kind === 'spotter',
-    'Red team crews artillery and launches a spotter drone');
+  assert.ok(redArty.shots.length >= 1, 'Red artillery autonomously shells the largest Blue enemy cluster');
+  assert.ok(Math.hypot(redArty.shots[0].x - (-11.25), redArty.shots[0].z - (-120)) < 25, 'Shell aimed at the enemy cluster centroid');
+  for (let i = 0; i < 180; i++) simNav.artillery.update(1 / 30);
+  assert.deepEqual(artyClanks, ['open', 'ram', 'lock'], 'Artillery plays 3-stage metallic breech clanks while reloading');
+
+  // Tank cannon reload also plays the 3-stage metallic breech clanks!
+  const tankClanks = [];
+  simNav.sound.playHeavyReloadClank = (stage) => tankClanks.push(stage);
+  simNav.bots = [];
+  tank.addOccupant(simNav.player);
+  tank.cannonCooldown = 0;
+  tank.fireCannon(simNav);
+  for (let i = 0; i < 90; i++) tank.update(1 / 30, simNav.terrain, simNav);
+  assert.deepEqual(tankClanks, ['open', 'ram', 'lock'], 'Tank cannon plays 3-stage metallic breech clanks while reloading');
+  tank.removeOccupant(simNav.player, simNav);
+
+  // Back of hangar has spare drones staged on the floor!
+  assert.ok(simNav.terrain.airfields.blue.spareDroneCount >= 5, 'Blue hangar has spare drones sitting on the floor at the back');
+  assert.ok(simNav.terrain.airfields.red.spareDroneCount >= 5, 'Red hangar has spare drones sitting on the floor at the back');
 });
