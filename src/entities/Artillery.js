@@ -255,8 +255,8 @@ export class ArtilleryBatteries {
       // 3-stage metallic breech/shell-loading clanks while the 3-man crew reloads the howitzer!
       if (s.reloadStage > 0) {
         const playClank = (stage) => {
-          this.sim.sound.playWorldHeavyReload?.(stage, s.position, 0.82, 115);
-          if (s.operator?.isPlayer) this.sim.sound.playHeavyReloadClank?.(stage, 0.22);
+          if (s.operator?.isPlayer) this.sim.sound.playHeavyReloadClank?.(stage, 0.55);
+          else this.sim.sound.playWorldHeavyReload?.(stage, s.position, 0.82, 115);
         };
         if (s.reloadStage === 1 && s.cooldown <= 5.3 && prevCooldown > 5.3) {
           s.reloadStage = 2;

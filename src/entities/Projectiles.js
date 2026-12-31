@@ -742,7 +742,7 @@ export class ProjectileManager {
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
     const fxKind = e.shape === 'howitzer' ? 'howitzer' : e.shape === 'shell' ? 'shell' : '';
     engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, fxKind);
-    const blastHearRange = e.shape === 'howitzer' ? 540 : e.shape === 'missile' ? 340 : 220;
+    const blastHearRange = e.shape === 'howitzer' ? 900 : e.shape === 'missile' ? 360 : 220;
     const blastVol = e.shape === 'howitzer' ? 1.2 : 0.85;
     engine.sound.playWorldExplosion(e.pos, blastVol, blastHearRange);
 

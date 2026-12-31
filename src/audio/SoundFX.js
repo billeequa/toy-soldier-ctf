@@ -186,6 +186,7 @@ export class SoundFX {
     rateJitter = 0.06,
     pan = null,
     lowpass = null,
+    steepLowpass = false,
     highpass = null,
     distort = false,
     reverb = 0.22,
@@ -215,6 +216,13 @@ export class SoundFX {
       lp.frequency.value = lowpass;
       chain.connect(lp);
       chain = lp;
+      if (steepLowpass) {
+        const lp2 = ctx.createBiquadFilter();
+        lp2.type = 'lowpass';
+        lp2.frequency.value = lowpass;
+        chain.connect(lp2);
+        chain = lp2;
+      }
     }
 
     const g = ctx.createGain();
@@ -1491,18 +1499,31 @@ export class SoundFX {
     this._lastExplosionTime = now;
 
     // Distant artillery/drone/rocket impacts (>95m) OR any ground impact heard from inside a muted
-    // helicopter cockpit: heavily lowpassed bass thump with zero harsh distortion or bright shrapnel!
+    // helicopter cockpit: real recorded distant explosion_far.ogg through a steep 24 dB/oct lowpass
+    // for an authentic dull bass thump (ZERO synthetic sine-sweep pitch drops or harsh distortion!).
     const muffledImpact = distance > 95 || (this.inCockpit && distance > 18);
     if (muffledImpact) {
       const thumpGain = this.inCockpit
-        ? Math.min(0.38, volume * 0.62)
-        : Math.min(0.34, volume * 0.58);
-      if (thumpGain <= 0.004) return;
+        ? Math.min(0.75, volume * 1.05)
+        : Math.min(0.72, volume * 1.02);
+      if (thumpGain <= 0.008) return;
       const lp = this.inCockpit
-        ? Math.max(95, 245 / (1 + distance * 0.008))
-        : Math.max(92, 260 - Math.max(0, distance - 95) * 0.45);
-      this._punch(ctx, { start: now, dur: 0.34, f0: 66, f1: 22, gain: thumpGain * 0.95, type: 'sine', distort: false, pan });
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.52, gain: thumpGain * 0.72, filterType: 'lowpass', f0: lp, f1: 42, distort: false, reverb: 0.42, pan });
+        ? Math.max(135, 250 / (1 + distance * 0.004))
+        : Math.max(125, 265 - Math.max(0, distance - 95) * 0.28);
+      const ok = this._playSample('explosion_far', {
+        gain: thumpGain,
+        rate: 0.90,
+        rateJitter: 0.07,
+        lowpass: lp,
+        steepLowpass: true,
+        distort: false,
+        reverb: 0.45,
+        dur: 2.3,
+        pan,
+      });
+      if (!ok) {
+        this._burst(ctx, this.brownBuf, { start: now, dur: 0.55, gain: thumpGain * 0.65, filterType: 'lowpass', f0: lp, f1: 55, distort: false, reverb: 0.42, pan });
+      }
       return;
     }
 
@@ -1514,10 +1535,11 @@ export class SoundFX {
     // Never overdrive distant explosions through driveBus (that re-generates harsh crisp highs after lowpass!)
     const distort = !farMid;
     const ok = this._playSample(key, {
-      gain: v * (farMid ? 0.80 : huge ? 1.38 : 1.22),
-      rate: farMid ? 0.84 : huge ? 0.82 : 0.95,
+      gain: v * (farMid ? 0.92 : huge ? 1.38 : 1.22),
+      rate: farMid ? 0.88 : huge ? 0.82 : 0.95,
       rateJitter: 0.09,
       lowpass: lp,
+      steepLowpass: farMid,
       distort,
       reverb: farMid ? 0.56 : huge ? 0.92 : 0.75,
       pan,
@@ -1535,8 +1557,10 @@ export class SoundFX {
         pan,
       });
     }
-    // Deep chest-shaking sub-bass shockwave underneath the real explosion sample
-    this._punch(ctx, { start: now, dur: farMid ? 0.45 : huge ? 0.88 : 0.65, f0: farMid ? 84 : huge ? 114 : 105, f1: huge ? 17 : 19, gain: v * (farMid ? 0.55 : huge ? 1.15 : 0.95), distort, pan });
+    // Deep sub-bass concussion only on close-up blasts (keep mid/far blasts 100% real recorded thump!)
+    if (!farMid) {
+      this._punch(ctx, { start: now, dur: huge ? 0.72 : 0.52, f0: huge ? 102 : 95, f1: 20, gain: v * (huge ? 0.88 : 0.72), distort, pan });
+    }
     if (!ok) {
       if (!farMid) this._burst(ctx, this.whiteBuf, { start: now, dur: huge ? 0.22 : 0.16, gain: v * 1.1, filterType: 'bandpass', f0: 1850, f1: 240, distort: true, reverb: 0.7, pan });
       this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: huge ? 1.25 : 0.95, gain: v * (farMid ? 0.65 : 1.2), filterType: 'lowpass', f0: lp || 640, f1: 54, distort, reverb: 0.7, pan });

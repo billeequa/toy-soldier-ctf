@@ -161,10 +161,12 @@ export class CraterField {
         const [cx, cz, r] = this.entries[id];
         const f = Math.sqrt((x * 100 - cx) ** 2 + (z * 100 - cz) ** 2) / r;
         if (f >= 1) continue;
-        cut = Math.max(cut, Math.min(1.85, r * .0047) * (1 - smooth(f, .23, .78)));
-        rim = Math.max(rim, Math.min(.38, r * .00095) * (1 - smooth(Math.abs(f - .8), 0, .2)));
+        cut += Math.min(1.85, r * .0047) * (1 - smooth(f, .23, .78));
+        rim = Math.min(1.15, rim + Math.min(.38, r * .00095) * (1 - smooth(Math.abs(f - .8), 0, .2)) * .75);
         dirt = Math.max(dirt, 1 - smooth(f, .73, 1));
       }
+      // First crater digs full depth; repeated strikes on the same spot stack deeper with a smooth cap!
+      if (cut > 1.85) cut = 1.85 + 8.5 * (1 - Math.exp(-(cut - 1.85) / 8.5));
       const h = this.heights[start + k] = y + rim * (1 - smooth(cut, 0, .1)) - cut;
       if (!attr) continue;
       attr.position.setXYZ(start + k, x, h, z);

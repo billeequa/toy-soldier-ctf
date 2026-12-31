@@ -779,7 +779,13 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
   assert.equal(sim.projectiles._armorProjectileContact(shell, start, sim), 'impact');
   assert.ok(shell.pos.z < 24);
   const positions = field.geo.attributes.position.array;
-  for (let i = 0; i < 120; i++) {
+  const singleDepth = ground.getHeight(45, 20);
+  field.dig(new THREE.Vector3(45, singleDepth, 20), 10.5);
+  const afterOne = ground.getHeight(45, 20);
+  field.dig(new THREE.Vector3(45, afterOne, 20), 10.5);
+  const afterTwo = ground.getHeight(45, 20);
+  assert.ok(afterTwo < afterOne - 1.1, 'stacked craters must dig deeper than a single crater');
+  for (let i = 0; i < 118; i++) {
     const x = 45 + (i % 8) * .1;
     field.dig(new THREE.Vector3(x, ground.getHeight(x, 20), 20), 10.5);
   }
