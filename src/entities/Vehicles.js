@@ -4,7 +4,7 @@ import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
 import { bevelBox } from '../world/Shapes.js';
-import { builder, heavyGun } from './VehicleParts.js';
+import { airfoilBlade, bentTube, builder, heavyGun, spindle } from './VehicleParts.js';
 import { HelicopterStores, HELI_STORES, MINIGUN_AMMO } from './HelicopterStores.js';
 
 const barGeometry = new THREE.PlaneGeometry();
@@ -1103,13 +1103,27 @@ export class HelicopterVehicle extends BaseVehicle {
     // Sections run aft to forward. Taper the belly and the enclosed boom
     // independently of the two stepped canopy roofs.
     const shell = (mat, sections, glass = false) => {
+      if (!glass) {
+        // Ease between the authored frames so the skin curves instead of creasing.
+        const curve = [0, 1, 2, 3].map(k => i => sections[Math.max(0, Math.min(sections.length - 1, i))][k]);
+        sections = sections.flatMap((s, i) => i === sections.length - 1 ? [s] : [0, 1 / 3, 2 / 3].map(t => curve.map((at, k) => {
+          const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+          if (!k) return b + (c - b) * t;
+          const value = b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+          return Math.max(Math.min(b, c) - .02, Math.min(Math.max(b, c) + .02, value));
+        })));
+      }
       const points = [], uv = [], indices = [];
       for (const [i, [z, base, top, w]] of sections.entries()) {
         const h = top - base;
         const ring = glass
           ? [[-w, base], [w, base], [w * 0.73, top], [-w * 0.73, top]]
-          : [[-w * 0.61, base], [w * 0.61, base], [w, base + h * 0.23], [w, top - h * 0.17],
-            [w * 0.76, top], [-w * 0.76, top], [-w, top - h * 0.17], [-w, base + h * 0.23]];
+          : Array.from({ length: 18 }, (_, k) => {
+            // Slab-sided oval, pinched toward the keel.
+            const a = (k + .5) / 18 * Math.PI * 2 - Math.PI * .75, up = Math.sin(a), out = Math.cos(a);
+            const y = Math.sign(up) * Math.abs(up) ** .62;
+            return [w * Math.sign(out) * Math.abs(out) ** .55 * (y < 0 ? 1 + y * .28 : 1), base + h * (y + 1) / 2];
+          });
         const n = ring.length;
         for (const [j, [x, y]] of ring.entries()) {
           points.push(x, y, z);
@@ -1138,8 +1152,13 @@ export class HelicopterVehicle extends BaseVehicle {
     // Single engine fairing, exhaust and transmission hump.
     shell(bodyMat, [[-2.54, 1.64, 2.24, 0.38], [-1.44, 1.61, 2.54, 0.58],
       [-0.49, 1.88, 2.71, 0.46], [0.12, 1.7, 2.56, 0.4]]);
-    tube(steelMat, 0.288, [0, 1.96, -2.42], [0, 2.05, -2.92]);
-    tube(darkMat, 0.248, [0, 2.05, -2.92], [0, 2.054, -2.94]);
+    // Flared jet pipe with a dark throat and a heat-stained shroud.
+    const pipe = part(spindle([[.2, -.36], [.27, -.62], [.3, -.66], [.315, -.6], [.31, -.3], [.34, .1]], 24), steelMat, 0, 1.99, -2.36);
+    pipe.rotation.x = .15;
+    part(new THREE.CircleGeometry(.262, 24).rotateY(Math.PI), darkMat, 0, 2.076, -2.93).rotation.x = .15;
+    part(spindle([[.02, -.2], [.13, 0]], 14), armorMat, 0, 2.06, -2.86);
+    part(new THREE.TorusGeometry(.345, .022, 6, 24), darkMat, 0, 1.98, -2.32);
+    const fit = builder(body);
     const canopy = [[0.96, 1.43, 2.11, 0.53], [1.53, 1.36, 2.125, 0.505], [2.22, 1.29, 2.09, 0.48], [3.13, 1.17, 1.22, 0.34]];
     shell(glassMat, canopy, true);
     for (const [i, [z, base, top, w]] of canopy.entries()) {
@@ -1158,6 +1177,10 @@ export class HelicopterVehicle extends BaseVehicle {
     for (const [z, y] of [[1.48, 1.58]]) {
       box(darkMat, 0, y, z, 0.59, 0.64, 0.15).rotation.x = -0.12;
       box(armorMat, 0, y + 0.33, z, 0.36, 0.18, 0.17);
+      for (const side of [-1, 1]) {
+        fit.box(armorMat, .05, .5, .3, side * .33, y - .02, z + .1);
+        fit.rod(accentMat, .016, [side * .12, y + .28, z + .085], [side * .07, y - .26, z + .1], 5);
+      }
     }
     // Swept tail fin, horizontal stabilizer and stripe.
     const fin = new THREE.Shape();
@@ -1171,25 +1194,68 @@ export class HelicopterVehicle extends BaseVehicle {
     box(accentMat, 0, 2.78, -7.51, 0.14, 0.16, 0.55).rotation.x = -0.43;
     box(bodyMat, 0, 1.44, -5.22, 2.54, 0.083, 0.5);
     part(new THREE.SphereGeometry(0.074, 8, 6), beaconMat, 0, 3, -7.57);
+    // Drive shaft cover along the boom, its bearings, and the two gearboxes.
+    fit.rod(armorMat, .062, [0, 1.9, -2.5], [0, 1.69, -6.62], 10);
+    for (let i = 0; i < 5; i++) fit.box(darkMat, .17, .06, .09, 0, 1.885 - i * .048, -2.95 - i * .82);
+    fit.rod(armorMat, .058, [0, 1.69, -6.62], [0, 2.56, -7.2], 10);
+    fit.put(new THREE.SphereGeometry(.13, 12, 8), armorMat, 0, 1.68, -6.62);
+    fit.put(new THREE.SphereGeometry(.15, 14, 10), armorMat, 0, 2.56, -7.33).scale.set(.95, 1, 1.4);
+    fit.put(bentTube([[0, 1.36, -6.7], [0, 1.08, -7.05], [0, 1.0, -7.45], [0, 1.02, -7.6]], .026, 10, 7), darkMat);
+    // Stabilizer endplates, blade aerials and the strobe on the spine.
+    for (const side of [-1, 1]) fit.cut(bodyMat, .05, [[-5.55, 1.2], [-5.0, 1.3], [-4.94, 1.56], [-5.24, 1.78], [-5.58, 1.74]], side * 1.27);
+    for (const [z, y, h] of [[-3.6, 1.0, -.2], [-4.4, 1.05, -.16], [-1.9, 2.5, .2]]) fit.cut(darkMat, .025, [[z - .1, y], [z + .08, y], [z - .02, y + h], [z - .11, y + h]], 0, 0, 0, .004);
+    fit.put(new THREE.SphereGeometry(.05, 10, 6), beaconMat, 0, 2.77, -.98);
+    fit.drum(darkMat, .06, .05, 0, 2.735, -.98);
+    // Nose sight turret, pitot tubes, wire cutters above and below.
+    fit.put(new THREE.SphereGeometry(.17, 18, 12), armorMat, 0, .98, 3.6);
+    fit.box(darkMat, .3, .19, .1, 0, .98, 3.72);
+    for (const [x, r] of [[-.075, .058], [.07, .044]]) {
+      fit.tube(steelMat, r, .03, x, .98, 3.78, r, 16);
+      fit.tube(darkMat, r * .8, .034, x, .98, 3.783, r * .8, 16);
+    }
+    fit.cut(armorMat, .03, [[1.0, 2.11], [1.34, 2.12], [1.22, 2.42], [1.17, 2.42]], 0, 0, 0, .005);
+    fit.cut(armorMat, .03, [[1.9, .48], [2.24, .54], [2.14, .3], [2.08, .3]], 0, 0, 0, .005);
+    // Belly lamp and a louvred oil cooler under the engine.
+    fit.drum(steelMat, .11, .06, 0, .43, .9);
+    for (let i = 0; i < 5; i++) fit.box(darkMat, .5, .02, .06, 0, .7 + i * .045, -1.62 - i * .1, .5);
     for (const side of [-1, 1]) {
       const x = side * 0.94;
       // Paired tubular skids with kicked-up toes and spreader struts.
-      tube(darkMat, 0.073, [x, -0.055, -1.68], [x, -0.055, 1.87]);
-      tube(darkMat, 0.073, [x, -0.055, 1.87], [x, 0.105, 2.29]);
+      fit.put(bentTube([[x, .03, -1.7], [x, .03, -.6], [x, .03, .7], [x, .03, 1.75], [x, .08, 2.08], [x, .23, 2.34]], .068, 22, 10), darkMat);
+      for (const z of [-1.7, 2.34]) fit.put(new THREE.SphereGeometry(.068, 10, 6), darkMat, x, z < 0 ? .03 : .23, z);
       for (const z of [-1.03, 1.23]) {
-        tube(bodyMat, 0.067, [x, -0.05, z], [side * 0.41, 0.78, z - 0.19]);
-        tube(steelMat, 0.078, [x, -0.055, z - 0.08], [x, -0.055, z + 0.08]);
+        fit.put(bentTube([[x, .04, z], [side * .86, .28, z - .05], [side * .66, .6, z - .13], [side * .36, .76, z - .19]], .058, 10, 9), bodyMat);
+        tube(steelMat, 0.084, [x, .03, z - 0.11], [x, .03, z + 0.11]);
       }
-      box(bodyMat, side * 1.46, 1.25, 0.52, 2.07, 0.14, 0.94).rotation.z = -side * 0.055;
+      // Boarding step, handholds, access doors with hinges and latches.
+      fit.box(darkMat, .2, .03, .28, side * .6, .62, 1.75);
+      fit.put(bentTube([[side * .56, 1.62, .5], [side * .63, 1.66, .5], [side * .63, 1.66, .8], [side * .56, 1.62, .8]], .012, 10, 6), steelMat);
+      for (const [y, z, h, d] of [[1.02, .35, .46, .7], [1.0, -.62, .5, .74], [1.02, 1.36, .4, .62]]) {
+        fit.box(armorMat, .024, h, d, side * (z > 1 ? .522 : .578), y, z);
+        for (const k of [-.3, .3]) fit.box(steelMat, .034, .05, .03, side * (z > 1 ? .526 : .582), y + h * .5, z + d * k);
+        fit.box(steelMat, .034, .03, .08, side * (z > 1 ? .526 : .582), y - h * .38, z);
+      }
+      // Engine intake: deep oval mouth behind a mesh and a raised lip.
+      const lip = fit.put(new THREE.TorusGeometry(.2, .04, 8, 22), bodyMat, side * .5, 2.17, -.44, -.1, side * .5);
+      lip.scale.set(.75, 1.05, 1);
+      const mouth = fit.put(new THREE.CircleGeometry(.2, 22), darkMat, side * .5, 2.17, -.44, -.1, side * .5);
+      mouth.scale.set(.75, 1.05, 1);
+      for (let i = -2; i < 3; i++) fit.rod(steelMat, .007, [side * .5 + i * .05, 2.17 - .19, -.42 - side * i * .027], [side * .5 + i * .05, 2.17 + .19, -.42 - side * i * .027], 5);
+      // Flare dispenser on the boom.
+      fit.box(darkMat, .1, .2, .3, side * .31, 1.5, -3.5);
+      for (let i = 0; i < 6; i++) fit.box(steelMat, .012, .05, .06, side * .365, 1.455 + (i % 2) * .085, -3.6 + Math.floor(i / 2) * .1);
+      const wing = part(airfoilBlade(2.07, .98, .17), bodyMat, side * 1.46, 1.25, .52);
+      wing.rotation.z = -side * .055;
+      fit.box(darkMat, 1.3, .015, .03, side * 1.5, 1.33, .24, 0, 0, -side * .055);
       box(accentMat, side * 2.43, 1.2, 0.52, 0.16, 0.15, 0.96);
-      part(new THREE.SphereGeometry(0.074, 8, 6), side > 0 ? beaconMat : mfdMat, side * 2.51, 1.22, 0.68);
+      part(new THREE.SphereGeometry(0.074, 8, 6), side > 0 ? beaconMat : mfdMat, side * 2.45, 1.2, 1.02);
       box(armorMat, side * 1.84, 1.04, 0.55, 0.17, 0.33, 0.62);
       box(darkMat, side * 0.537, 2.15, -1.14, 0.09, 0.4, 0.68).rotation.z = side * 0.2;
       for (let i = 0; i < 6; i++) {
         box(steelMat, side * 0.59, 2.15, -1.44 + i * 0.11, 0.026, 0.37, 0.033).rotation.x = -0.25;
       }
       box(accentMat, side * 0.57, 1.52, -0.52, 0.045, 0.19, 0.68);
-      tube(darkMat, 0.015, [side * 0.285, 1.04, 3.27], [side * 0.285, 1.04, 3.99]);
+      tube(darkMat, 0.011, [side * 0.25, 1.1, 3.2], [side * 0.27, 1.1, 3.8]);
     }
 
     // Instrument panel across the front of the cockpit, tilted up at the pilot.
@@ -1219,13 +1285,18 @@ export class HelicopterVehicle extends BaseVehicle {
 
     // Chin turret and six rotating barrels.
     part(new THREE.SphereGeometry(0.32, 16, 10), armorMat, 0, 0.63, 2.9).scale.y = 0.85;
+    fit.drum(darkMat, .3, .08, 0, .84, 2.88, .33, 22);
+    for (const side of [-1, 1]) fit.box(armorMat, .07, .26, .36, side * .2, .58, 3.04);
+    fit.box(darkMat, .3, .2, .22, 0, .56, 2.98);
+    fit.put(bentTube([[.16, .64, 2.98], [.27, .6, 2.9], [.29, .74, 2.74], [.2, .86, 2.66]], .045, 12, 8), darkMat);
     this.minigunBarrel = new THREE.Group();
     this.minigunBarrel.position.set(0, 0.57, 3.06);
     for (let i = 0; i < 6; i++) {
       const x = Math.cos(i * Math.PI / 3) * 0.061, y = Math.sin(i * Math.PI / 3) * 0.061;
       tube(steelMat, 0.022, [x, y, 0], [x, y, 0.78], this.minigunBarrel);
     }
-    for (const z of [0.16, 0.65]) tube(darkMat, 0.092, [0, 0, z], [0, 0, z + 0.076], this.minigunBarrel);
+    tube(steelMat, .034, [0, 0, 0], [0, 0, .7], this.minigunBarrel);
+    for (const z of [0.02, 0.16, 0.65]) tube(darkMat, 0.092, [0, 0, z], [0, 0, z + 0.076], this.minigunBarrel);
     body.add(this.minigunBarrel);
     tube(steelMat, 0.095, [0, 2.55, -0.4], [0, 3.26, -0.4]);
     tube(armorMat, 0.24, [0, 2.71, -0.4], [0, 2.8, -0.4]);
@@ -1234,12 +1305,32 @@ export class HelicopterVehicle extends BaseVehicle {
     this.tailRotor = new THREE.Group();
     this.tailRotor.position.set(0.22, 2.56, -7.35);
     tube(steelMat, 0.088, [-0.14, 2.56, -7.35], [0.29, 2.56, -7.35]);
+    // Swashplate and fairing on the fixed mast; teetering hub, grips and links turn.
+    fit.drum(darkMat, .34, .12, 0, 2.72, -.4, .22, 22);
+    fit.drum(steelMat, .2, .05, 0, 2.95, -.4, .2, 20);
+    fit.drum(darkMat, .17, .05, 0, 3.0, -.4, .17, 20);
+    const main = builder(this.mainRotor), tail = builder(this.tailRotor);
+    main.drum(darkMat, .13, .2, 0, .03, 0, .11, 16);
+    main.drum(steelMat, .07, .1, 0, .17, 0, .05, 12);
+    main.box(steelMat, .5, .1, .24, 0, 0, 0);
+    tail.put(new THREE.CylinderGeometry(.075, .09, .12, 14).rotateZ(Math.PI / 2), steelMat);
     for (const side of [-1, 1]) {
-      box(steelMat, side * 0.39, 0, 0, 0.81, 0.11, 0.16, this.mainRotor);
-      box(darkMat, side * 3.34, 0, 0, 5.49, 0.06, 0.37, this.mainRotor);
-      box(tipStripeMat, side * 6.11, 0, 0, 0.22, 0.067, 0.38, this.mainRotor);
-      box(darkMat, 0, side * 0.56, 0, 0.05, 1.11, 0.16, this.tailRotor);
-      box(tipStripeMat, 0, side * 1.06, 0, 0.054, 0.095, 0.17, this.tailRotor);
+      // Leading edges face the way each rotor turns.
+      const face = side > 0 ? Math.PI : 0;
+      main.put(new THREE.CylinderGeometry(.075, .095, .5, 12).rotateZ(-side * Math.PI / 2), steelMat, side * .46);
+      main.box(darkMat, .3, .075, .26, side * .78, 0, 0);
+      for (const z of [-.08, .08]) main.drum(steelMat, .022, .12, side * .82, 0, z, .022, 8);
+      main.rod(steelMat, .016, [side * .16, -.22, -side * .2], [side * .5, -.02, -side * .2], 6);
+      main.box(steelMat, .06, .05, .2, side * .5, -.01, -side * .12);
+      main.put(airfoilBlade(5.2, .4, .065), darkMat, side * 3.5, 0, 0, 0, face);
+      main.box(steelMat, 5.2, .02, .02, side * 3.5, .004, -side * .195);
+      main.put(airfoilBlade(.22, .41, .07), tipStripeMat, side * 6.11, 0, 0, 0, face);
+      main.box(steelMat, .5, .012, .12, side * 4.6, .002, side * .23);
+      const blade = airfoilBlade(.92, .19, .036).rotateZ(Math.PI / 2), tip = airfoilBlade(.1, .195, .04).rotateZ(Math.PI / 2);
+      tail.put(blade, darkMat, 0, side * .6, 0, side > 0 ? 0 : Math.PI);
+      tail.put(tip, tipStripeMat, 0, side * 1.06, 0, side > 0 ? 0 : Math.PI);
+      tail.box(steelMat, .07, .2, .1, 0, side * .14, 0);
+      tail.rod(steelMat, .011, [.1, 0, side * .07], [.03, side * .2, side * .07], 5);
     }
     body.add(this.mainRotor, this.tailRotor);
   }

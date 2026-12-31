@@ -1,6 +1,7 @@
 import { batchRigidParts } from '../world/RigidParts.js';
 import * as THREE from '#three';
 import { bevelBox } from '../world/Shapes.js';
+import { ogive } from './VehicleParts.js';
 
 export const MINIGUN_AMMO = 1000;
 export const HELI_STORES = {
@@ -50,12 +51,15 @@ export class HelicopterStores {
     const body = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.28, roughness: 0.36 });
     const seeker = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 });
     const stripe = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.3 });
-    const cyl = (r, len) => new THREE.CylinderGeometry(r, r, len, 8).rotateX(Math.PI / 2);
+    const cyl = (r, len) => new THREE.CylinderGeometry(r, r, len, 14).rotateX(Math.PI / 2);
 
     for (const side of [-1, 1, -1]) {
       const m = new THREE.Group();
       m.name = side < 0 ? 'wingtip-aam-left' : 'wingtip-aam-right';
-      m.position.set(side * (this.wingtipAamMeshes.length === 2 ? 1.68 : 2.18), 0.92, 0.44);
+      // The third rides on top of the left wing, clear of the stores below it.
+      const over = this.wingtipAamMeshes.length === 2;
+      m.position.set(side * (over ? 1.6 : 2.65), over ? 1.45 : 1.13, 0.44);
+      if (over) m.rotation.z = Math.PI;
       const rail = new THREE.Mesh(bevelBox(0.14, 0.08, 1.4), rack);
       rail.position.set(-side * 0.1, 0.08, 0);
       const tube = new THREE.Mesh(cyl(0.075, 1.85), body);
@@ -487,7 +491,7 @@ export class HelicopterStores {
       mount.add(mesh);
     };
     const barrel = (front, back, length) =>
-      new THREE.CylinderGeometry(front, back, length, 10).rotateX(Math.PI / 2);
+      new THREE.CylinderGeometry(front, back, length, 16).rotateX(Math.PI / 2);
 
     if (!this.isDrone) {
       add(bevelBox(1.42, 0.16, 0.40), rack, -side * 0.40, 0.36, 0);
@@ -509,18 +513,27 @@ export class HelicopterStores {
     }
 
     if (id === 'rockets' || id === 'strafe_rockets') {
-      add(barrel(0.34, 0.28, 1.55), accent, 0, 0, 0);
-      for (const [x, y] of [[0, 0.12], [-0.14, -0.10], [0.14, -0.10]]) {
-        add(barrel(0.075, 0.075, 0.04), rack, x, y, 0.78);
+      // Seven-tube pod: frangible front rim, open tubes, straps and suspension lugs.
+      add(barrel(0.31, 0.31, 1.3), accent, 0, 0, 0.03);
+      add(barrel(0.31, 0.2, 0.26), accent, 0, 0, -0.75);
+      add(barrel(0.325, 0.325, 0.05), rack, 0, 0, 0.67);
+      for (const z of [-0.38, 0.3]) add(barrel(0.318, 0.318, 0.045), bandMat, 0, 0, z);
+      for (let i = 0; i < 7; i++) {
+        const a = i * Math.PI / 3, r = i < 6 ? 0.19 : 0;
+        add(barrel(0.08, 0.08, 0.05), accent, Math.cos(a) * r, Math.sin(a) * r, 0.69);
+        add(barrel(0.066, 0.066, 0.056), rack, Math.cos(a) * r, Math.sin(a) * r, 0.69);
       }
     } else if (id === 'napalm') {
-      add(barrel(0.32, 0.32, 1.56), accent, 0, 0, 0);
-      for (const z of [-0.59, 0.59]) add(barrel(0.335, 0.335, 0.16), rack, 0, 0, z);
+      add(barrel(0.3, 0.3, 1.2), accent, 0, 0, 0);
+      add(ogive(0.3, 0.55), accent, 0, 0, 0.6);
+      add(ogive(0.3, 0.6).rotateY(Math.PI), accent, 0, 0, -0.6);
+      for (const r of [0, Math.PI / 2]) add(new THREE.BoxGeometry(0.62, 0.02, 0.26).rotateZ(r + Math.PI / 4), rack, 0, 0, -0.98);
+      for (const z of [-0.5, 0.5]) add(barrel(0.312, 0.312, 0.07), rack, 0, 0, z);
     } else if (id === 'harm') {
       // Sleek white AGM-88 HARM anti-radiation missiles with yellow warhead bands & dark cruciform fins!
       for (const x of [-0.2, 0.2]) {
         add(barrel(0.11, 0.11, 2.05), accent, x, 0, 0.1);
-        add(barrel(0, 0.11, 0.48), accent, x, 0, 1.35);
+        add(ogive(0.11, 0.48), accent, x, 0, 1.12);
         add(barrel(0.115, 0.115, 0.14), bandMat, x, 0, 0.82);
         add(bevelBox(0.42, 0.03, 0.44), rack, x, 0, -0.1);
         add(bevelBox(0.03, 0.42, 0.44), rack, x, 0, -0.1);
@@ -544,7 +557,8 @@ export class HelicopterStores {
       const missile = id === 'missiles';
       for (const x of [-0.24, 0.24]) {
         add(barrel(missile ? 0.13 : 0.22, 0.16, missile ? 1.75 : 1.14), accent, x, 0, 0);
-        add(barrel(0, missile ? 0.13 : 0.22, 0.42), accent, x, 0, missile ? 1.07 : 0.78);
+        add(ogive(missile ? 0.13 : 0.22, 0.42), missile ? rack : accent, x, 0, missile ? 0.87 : 0.57);
+        add(barrel(missile ? 0.135 : 0.224, missile ? 0.135 : 0.224, 0.05), bandMat, x, 0, missile ? 0.7 : 0.5);
         add(bevelBox(0.38, 0.035, 0.34), accent, x, 0, -0.58);
         add(bevelBox(0.035, 0.42, 0.34), accent, x, 0, -0.58);
       }

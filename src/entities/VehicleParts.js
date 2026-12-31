@@ -81,3 +81,50 @@ export function loftHull(stations) {
     stripe: pair(topside(.86, .03), topside(.66, .03)),
   };
 }
+
+/** Rotor blade or fin section along x: a rounded nose toward +Z and a thin trailing edge. */
+export function airfoilBlade(length, chord, thickness) {
+  const n = chord / 2, t = thickness / 2;
+  return sideCut([[n, 0], [n * .82, t * .75], [n * .4, t], [-n, t * .12], [-n, -t * .12], [n * .4, -t * .7], [n * .82, -t * .6]], length, 0);
+}
+
+/** Body of revolution along Z from [radius, z] points listed tail to nose. */
+export function spindle(points, sides = 18) {
+  return new THREE.LatheGeometry(points.map(([r, z]) => new THREE.Vector2(r, z)), sides).rotateX(Math.PI / 2);
+}
+
+/** Pointed-arch nose cone from z = 0 to `length`. */
+export function ogive(radius, length, sides = 16) {
+  return spindle([0, .3, .55, .75, .9, 1].map(t => [radius * Math.sqrt(Math.max(0, 1 - t ** 1.7)), t * length]), sides);
+}
+
+/** Round bar bent smoothly through the given points. */
+export function bentTube(points, radius, segments = 18, sides = 9) {
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), segments, radius, sides);
+}
+
+/** Closed wing skin from spanwise stations [x, leading z, trailing z, thickness]. */
+export function wingSkin(stations) {
+  const section = [[0, 0], [.03, .5], [.12, .88], [.3, 1], [.6, .72], [1, .04], [1, -.04], [.6, -.4], [.3, -.6], [.12, -.55], [.03, -.35]];
+  const position = [], uv = [], index = [], n = section.length;
+  stations.forEach(([x, lead, trail, thick], i) => {
+    for (const [t, y] of section) {
+      position.push(x, y * thick / 2, lead + (trail - lead) * t);
+      uv.push(x, t);
+    }
+    if (i) for (let j = 0; j < n; j++) {
+      const a = i * n + j, b = i * n + (j + 1) % n;
+      index.push(a - n, b - n, a, b - n, b, a);
+    }
+  });
+  for (let j = 1; j < n - 1; j++) {
+    const last = (stations.length - 1) * n;
+    index.push(0, j + 1, j, last, last + j, last + j + 1);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}

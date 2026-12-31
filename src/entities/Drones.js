@@ -1,10 +1,10 @@
 import { blastDamageFactor } from './Blast.js';
 import * as THREE from '#three';
+import { airfoilBlade, spindle, wingSkin } from './VehicleParts.js';
 import { bevelBox, sideCut } from '../world/Shapes.js';
 import { Bench } from '../registries/weaponModels.js';
 import { combine } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
-import { getMilitaryMetalTextures } from '../world/Textures.js';
 
 function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
@@ -96,6 +96,73 @@ export class DroneManager {
     for (const part of b.matte) part.geometry.dispose();
     this._airframes.set(kind, geometry);
     return geometry;
+  }
+
+  // Loitering munition: blended delta wing, warhead nose and a boxer engine pushing at the back.
+  _deltaParts(team) {
+    const key = 'delta/' + team;
+    if (this._airframes.has(key)) return this._airframes.get(key);
+    const blue = team === 'blue', skin = blue ? 0x6b7d89 : 0x8a6a58, under = blue ? 0x4b5d6c : 0x62443a, accent = blue ? 0x2563eb : 0xdc2626;
+    const dark = 0x1f262c, seam = 0x2c353c, alloy = 0x98a2a8, wood = 0x8a6238, b = new Bench();
+    const put = (color, geometry, ...at) => b.put('matte', color, geometry, ...at), box = (color, ...at) => b.box('matte', color, ...at);
+    const lead = x => 1.6 - x * 1.545;
+    put(skin, wingSkin([-1.75, -1.72, -1.3, -.8, -.34, 0, .34, .8, 1.3, 1.72, 1.75].map(x => {
+      const a = Math.abs(x);
+      return [x, lead(a) - (a > 1.74 ? .06 : 0), a > 1.74 ? -1.2 : -1.24 + Math.max(0, a - 1.3) * .06, a > 1.74 ? .02 : .24 - a * .1];
+    })), 0, .02, 0);
+    put(skin, spindle([[0, -1.3], [.15, -1.28], [.185, -1.1], [.2, -.4], [.2, .5], [.185, 1.2], [.172, 1.36]], 22), 0, .08, 0);
+    put(dark, spindle([[.176, 1.34], [.176, 1.4], [.15, 1.62], [.105, 1.84], [.05, 1.97], [0, 2.01]], 22), 0, .08, 0);
+    put(0xd8b23f, spindle([[.18, 1.29], [.182, 1.3], [.18, 1.33]], 22), 0, .08, 0);
+    put(alloy, new THREE.CylinderGeometry(.009, .012, .2, 8).rotateX(Math.PI / 2), 0, .08, 2.08);
+    // Fuselage hatches, fuel cap, satnav domes and a carrying handle.
+    for (const [z, d] of [[.86, .5], [.1, .62], [-.62, .4]]) { box(seam, 0, .278, z, .2, .006, d); box(skin, 0, .281, z, .18, .008, d - .025); }
+    put(alloy, new THREE.CylinderGeometry(.04, .044, .02, 14), 0, .292, .3);
+    for (const x of [-.07, .07]) put(0xd9dfdf, new THREE.SphereGeometry(.04, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), x, .27, -.62);
+    for (const s of [-1, 1]) {
+      // Wing panel joints, servo bays and linkages, elevons with hinge gaps.
+      put(seam, bevelBox(.014, .012, 1.5), s * .62, .118, -.42);
+      put(accent, bevelBox(.2, .014, .62), s * 1.02, .098, -.62, 0, 0, -s * .05);
+      box(0xe7ecec, s * 1.02, .1, -.62, .06, .016, .46, 0, -s * .05);
+      for (const x of [.55, 1.18]) {
+        box(seam, s * x, .035, -1.235, .58, .03, .022);
+        put(under, wingSkin([[-.28, 0, -.17, .05], [.28, 0, -.17, .042]]), s * x, .03, -1.245, .06 * (x < 1 ? 1 : -1));
+        box(dark, s * x, .075, -1.13, .06, .035, .11);
+        b.rod('matte', alloy, .006, -1.3, -1.14, .088, { x: s * x, sides: 6 });
+      }
+      // Swept endplates above and below the tips.
+      put(skin, sideCut([[-.66, .02], [-1.28, .03], [-1.44, .5], [-1.16, .52]], .045, .012), s * 1.66);
+      put(under, sideCut([[-.74, .02], [-1.28, .02], [-1.36, -.24], [-1.14, -.24]], .04, .012), s * 1.66);
+      put(accent, sideCut([[-1.12, .4], [-1.4, .4], [-1.437, .5], [-1.17, .505]], .06, .008), s * 1.66);
+      box(seam, s * 1.66, .25, -1.27, .05, .32, .014, .3);
+      // Finned cylinders, plugs, carburettor and exhaust stubs.
+      put(alloy, new THREE.CylinderGeometry(.062, .062, .17, 14).rotateZ(Math.PI / 2), s * .2, .08, -1.45);
+      for (let i = 0; i < 5; i++) put(0x6e787e, new THREE.CylinderGeometry(.085, .085, .012, 14).rotateZ(Math.PI / 2), s * (.14 + i * .031), .08, -1.45);
+      put(dark, new THREE.CylinderGeometry(.018, .018, .07, 8).rotateZ(Math.PI / 2), s * .315, .08, -1.45);
+      put(0x6b4a36, new THREE.CylinderGeometry(.026, .026, .22, 10).rotateX(1.1), s * .19, -.05, -1.52);
+      // Launch rail feet.
+      box(dark, s * .16, -.13, .55, .03, .1, .16);
+      box(dark, s * .16, -.13, -.6, .03, .1, .16);
+    }
+    put(dark, spindle([[0, -1.6], [.07, -1.6], [.09, -1.54], [.13, -1.5], [.14, -1.34], [.16, -1.26]], 18), 0, .08, 0);
+    box(alloy, 0, .21, -1.42, .09, .08, .1);
+    // Swept tail carrying the stabilised camera pod.
+    put(skin, sideCut([[-.86, .24], [-1.3, .24], [-1.4, .5], [-1.2, .5]], .05, .014));
+    put(accent, sideCut([[-1.13, .4], [-1.36, .4], [-1.395, .49], [-1.19, .49]], .062, .008));
+    box(dark, 0, .53, -1.29, .13, .09, .2);
+    put(0x0a0d10, new THREE.CylinderGeometry(.032, .038, .05, 16).rotateX(Math.PI / 2), 0, .53, -1.18);
+    b.rod('matte', dark, .005, -1.36, -1.35, .7);
+    put(dark, new THREE.CylinderGeometry(.005, .007, .3, 6), 0, .7, -1.36, -.3);
+    const airframe = combine(b.matte, this._frameMat).geometry, spin = new Bench();
+    spin.put('matte', dark, spindle([[0, -.17], [.045, -.12], [.072, -.03], [.075, .04]], 16));
+    for (const s of [-1, 1]) {
+      // Pitched wooden blades with brass tips.
+      spin.put('matte', wood, airfoilBlade(.42, .1, .022).rotateX(-Math.PI / 2 + s * .5), s * .26);
+      spin.put('matte', 0xc9a24a, airfoilBlade(.05, .101, .026).rotateX(-Math.PI / 2 + s * .5), s * .475);
+    }
+    const parts = { airframe, propeller: combine(spin.matte, this._frameMat).geometry };
+    for (const mesh of [...b.matte, ...spin.matte]) mesh.geometry.dispose();
+    this._airframes.set(key, parts);
+    return parts;
   }
 
   startBoost(drone) {
@@ -191,78 +258,14 @@ export class DroneManager {
       airfield.z + airfield.facing * 8
     );
 
-    const metalTex = getMilitaryMetalTextures();
-    const hullMat = new THREE.MeshStandardMaterial({
-      color: team === 'blue' ? 0x4b5d6c : 0x62443a,
-      map: metalTex.map,
-      roughness: 0.42,
-      metalness: 0.42,
-      envMapIntensity: 1.35,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: team === 'blue' ? 0x2563eb : 0xdc2626,
-      roughness: 0.36,
-      metalness: 0.35,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1b222a, roughness: 0.48, metalness: 0.62 });
-
-    const group = new THREE.Group();
-
-    // True triangular swept delta-wing airfoil using ExtrudeGeometry!
-    const wingShape = new THREE.Shape();
-    wingShape.moveTo(0, 1.55);      // sharp nose apex (+Z after rotation)
-    wingShape.lineTo(1.75, -1.15);  // right wingtip
-    wingShape.lineTo(1.32, -1.35);  // trailing right edge
-    wingShape.lineTo(-1.32, -1.35); // trailing left edge
-    wingShape.lineTo(-1.75, -1.15); // left wingtip
-    wingShape.closePath();
-
-    const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-      depth: 0.12,
-      bevelEnabled: true,
-      bevelThickness: 0.03,
-      bevelSize: 0.04,
-      bevelSegments: 2,
-    });
-    wingGeo.rotateX(Math.PI / 2);
-    const deltaWing = new THREE.Mesh(wingGeo, hullMat);
-    deltaWing.position.set(0, 0.06, 0);
-    deltaWing.castShadow = true;
-    group.add(deltaWing);
-
-    // Central blended fuselage spine & nose warhead fairing
-    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 2.7, 10).rotateX(Math.PI / 2), hullMat);
-    spine.position.set(0, 0.08, 0.08);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 10).rotateX(Math.PI / 2), darkMat);
-    nose.position.set(0, 0.08, 1.72);
-    const stripe = new THREE.Mesh(bevelBox(1.7, 0.16, 0.24), accentMat);
-    stripe.position.set(0, 0.04, -0.58);
-    group.add(spine, nose, stripe);
-
-    // Wingtip vertical endplate stabilizers (iconic Shahed delta-wing silhouette!)
-    for (const sx of [-1.62, 1.62]) {
-      const fin = new THREE.Mesh(bevelBox(0.055, 0.62, 0.65), hullMat);
-      fin.position.set(sx, 0.12, -1.02);
-      const finTrim = new THREE.Mesh(bevelBox(0.065, 0.14, 0.56), accentMat);
-      finTrim.position.set(sx, 0.34, -1.04);
-      group.add(fin, finTrim);
-    }
-
-    // Rear 2-Stroke Engine Housing + Tail-Top FPV Camera Pod + Spinning Pusher Propeller!
-    const enginePod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.42, 10).rotateX(Math.PI / 2), darkMat);
-    enginePod.position.set(0, 0.08, -1.36);
-    const tailFin = new THREE.Mesh(bevelBox(0.06, 0.44, 0.42), hullMat);
-    tailFin.position.set(0, 0.34, -1.28);
-    const camPod = new THREE.Mesh(bevelBox(0.14, 0.12, 0.18), darkMat);
-    camPod.position.set(0, 0.56, -1.24);
-    group.add(enginePod, tailFin, camPod);
-
-    const propeller = new THREE.Group();
-    propeller.position.set(0, 0.08, -1.62);
-    const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 8).rotateX(-Math.PI / 2), darkMat);
-    const blade = new THREE.Mesh(bevelBox(0.95, 0.085, 0.03), darkMat);
-    propeller.add(spinner, blade);
-    group.add(propeller);
+    const group = new THREE.Group(), propeller = new THREE.Group(), parts = this._deltaParts(team);
+    // Each aircraft disposes its own copy when it is destroyed.
+    const skin = new THREE.Mesh(parts.airframe.clone(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .52, metalness: .22, envMapIntensity: 1.2 }));
+    const blades = new THREE.Mesh(parts.propeller.clone(), skin.material);
+    skin.castShadow = skin.receiveShadow = blades.castShadow = true;
+    propeller.position.set(0, .08, -1.68);
+    propeller.add(blades);
+    group.add(skin, propeller);
 
     group.position.copy(startPos);
     this.scene.add(group);
