@@ -9,22 +9,9 @@ const SAMPLE_FILES = {
   minigun: './assets/sfx/minigun_report.ogg',
   cannon_alt: './assets/sfx/cannon_alt.ogg',
   // Built by scripts/make-sfx.py
-  blast_small_1: './assets/sfx/blast_small_1.ogg',
-  blast_small_2: './assets/sfx/blast_small_2.ogg',
-  blast_small_3: './assets/sfx/blast_small_3.ogg',
-  blast_medium_1: './assets/sfx/blast_medium_1.ogg',
-  blast_medium_2: './assets/sfx/blast_medium_2.ogg',
-  blast_medium_3: './assets/sfx/blast_medium_3.ogg',
-  blast_large_1: './assets/sfx/blast_large_1.ogg',
-  blast_large_2: './assets/sfx/blast_large_2.ogg',
-  blast_large_3: './assets/sfx/blast_large_3.ogg',
-  blast_far_1: './assets/sfx/blast_far_1.ogg',
-  blast_far_2: './assets/sfx/blast_far_2.ogg',
-  blast_far_3: './assets/sfx/blast_far_3.ogg',
-  blast_water_1: './assets/sfx/blast_water_1.ogg',
-  blast_water_2: './assets/sfx/blast_water_2.ogg',
-  tank_gun_1: './assets/sfx/tank_gun_1.ogg',
-  tank_gun_2: './assets/sfx/tank_gun_2.ogg',
+  blast_close: './assets/sfx/blast_close.ogg',
+  blast_far: './assets/sfx/blast_far.ogg',
+  rifle_far: './assets/sfx/rifle_far.ogg',
   howitzer_gun_1: './assets/sfx/howitzer_gun_1.ogg',
   howitzer_gun_2: './assets/sfx/howitzer_gun_2.ogg',
   tank_reload: './assets/sfx/tank_reload.ogg',
@@ -53,11 +40,11 @@ const SAMPLE_FILES = {
   pump: './assets/sfx/pump.mp3',
 };
 
-// Blast radius in metres picks the recording and how far it carries.
+// Blast radius in metres sets how far the shared explosion carries.
 const BLASTS = [
-  { upTo: 7.5, name: 'small', gain: .8, near: 16, range: 330 },
-  { upTo: 14, name: 'medium', gain: .92, near: 24, range: 560 },
-  { upTo: Infinity, name: 'large', gain: 1.08, near: 42, range: 1200 },
+  { upTo: 7.5, name: 'small', gain: .74, near: 16, range: 330 },
+  { upTo: 14, name: 'medium', gain: 1.04, near: 24, range: 560 },
+  { upTo: Infinity, name: 'large', gain: 1.35, near: 42, range: 1200 },
 ];
 const SOUND_SPEED = 343;
 
@@ -430,7 +417,7 @@ export class SoundFX {
     });
   }
 
-  /** `size` is the blast radius. It decides the recording, loudness and reach. */
+  /** `size` is the blast radius. It sets loudness and reach. */
   playWorldExplosion(point, size) {
     const kind = BLASTS.find(b => size < b.upTo);
     const ctx = this.activeContext, ears = this.playerEars;
@@ -518,7 +505,7 @@ export class SoundFX {
     const v = Math.min(1.0, Math.max(0.25, intensity));
     const pan = (Math.random() - 0.5) * 1.1;
     // Deep, rolling thunder rumble pitched from real outdoor distant blast sample + sub-bass boom
-    const ok = this._playSample('blast_far_' + (1 + Math.floor(Math.random() * 3)), {
+    const ok = this._playSample('blast_far', {
       gain: v * 0.92,
       rate: 0.5 + Math.random() * 0.14,
       rateJitter: 0.05,
@@ -536,7 +523,7 @@ export class SoundFX {
     const ctx = this.activeContext;
     if (!ctx) return;
     if (weaponId === 'tank_cannon' || weaponId === 'howitzer') {
-      this._heavyGun(weaponId, volume, pan, distance);
+      this._heavyGun(volume, pan, distance);
       return;
     }
     const clock = pan === null ? '_lastShotTime' : '_lastRemoteShotTime';
@@ -567,13 +554,18 @@ export class SoundFX {
     const heavy = weaponId === 'anti_tank_rifle' || weaponId === 'heavy_mg';
     const sample = weaponId === 'anti_tank_rifle' ? 'sniper' : weaponId === 'heavy_mg' ? 'minigun'
       : ['smg', 'shotgun', 'sniper', 'minigun'].includes(weaponId) ? weaponId : 'rifle';
-    const played = this._playSample(sample, { gain: v * 1.16, rate: heavy ? .82 : 1,
-      rateJitter: .045, lowpass: lpRemote, reverb: isRemote ? .18 : .09, pan });
-    if (!played) {
+    const rifle = sample === 'rifle';
+    const far = rifle ? Math.max(0, Math.min(1, (distance - 30) / 30)) : 0;
+    const level = v * 1.16 / (rifle ? 1 + (distance / 70) ** 1.5 : 1);
+    const playedFar = far > 0 && this._playSample('rifle_far', { gain: level * far,
+      pan, rateJitter: 0, reverb: .05 });
+    const played = far < 1 && this._playSample(sample, { gain: level * (1 - far), rate: heavy ? .82 : 1,
+      rateJitter: rifle && far > 0 ? 0 : .045, lowpass: lpRemote, reverb: isRemote ? .18 : .09, pan });
+    if (!played && !playedFar) {
       this._burst(ctx, this.pinkBuf, { start: now, dur: .09, gain: v, filterType: 'lowpass', f0: 4900, f1: 580, pan });
       this._punch(ctx, { start: now, dur: .12, f0: 155, f1: 46, gain: v * .45, pan });
     }
-    if (!isRemote && sample === 'shotgun') this._playSample('pump', { gain: v * .34, delay: .25 });
+    if (!isRemote && sample === 'shotgun') this._playSample('pump', { gain: v * .23, delay: .32 });
   }
 
   playFootstep(surface, volume) {
@@ -612,13 +604,12 @@ export class SoundFX {
   }
 
   /** The gun is a sharp report up close and mostly echo from across the map. */
-  _heavyGun(weaponId, volume, pan, distance) {
-    const name = weaponId === 'howitzer' ? 'howitzer_gun' : 'tank_gun';
+  _heavyGun(volume, pan, distance) {
     const far = pan === null ? 0 : Math.min(1, distance / 240);
     const gain = Math.min(1.15, volume * 1.25);
-    this._playSample(this._pick(name, 2), { gain: gain * (1 - far * .55), rateJitter: .035, pan, reverb: .1,
+    this._playSample(this._pick('howitzer_gun', 2), { gain: gain * (1 - far * .55), rateJitter: .035, pan, reverb: .1,
       lowpass: pan === null ? null : Math.max(700, 14000 / (1 + distance * .05)) });
-    if (far > .12) this._playSample(this._pick('blast_far', 3), { gain: gain * far * 1.1, rate: name === 'tank_gun' ? 1.22 : .95, rateJitter: .05, pan, reverb: 0 });
+    if (far > .12) this._playSample('blast_far', { gain: gain * far * 1.1, rate: .95, rateJitter: .05, pan, reverb: 0 });
     if (pan === null) this._duck(.5, .5);
   }
 
@@ -640,7 +631,7 @@ export class SoundFX {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime, reach = distance / kind.range;
-    const level = kind.gain / (1 + (distance / kind.near) ** 1.15 * .42) * Math.min(1, (1 - reach) / .3);
+    const level = kind.gain / (1 + (distance / 100) ** 1.12) * Math.min(1, (1 - reach) / .3);
     // Barrages overlap. Keep the loud ones and let the crowd of quiet ones go.
     this._blasts = this._blasts.filter(b => b.until > now);
     if (this._blasts.length >= 7 && this._blasts.every(b => b.level >= level)) return;
@@ -649,19 +640,12 @@ export class SoundFX {
     this._blasts.push({ level, until: now + distance / SOUND_SPEED + (kind.name === 'large' ? 1.5 : .8) });
     this._lag = distance / SOUND_SPEED;
     try {
-      if (underwater) {
-        this._playSample(this._pick('blast_water', 2), { gain: level, rate: kind.name === 'large' ? .8 : 1, pan, reverb: .1,
-          lowpass: Math.max(700, 14000 / (1 + distance * .06)) });
-        return;
-      }
-      // Two takes cross over with distance, so there is no point at which the
-      // sound suddenly changes: detail falls away and the echo takes its place.
-      const far = Math.min(1, Math.max(0, (distance / kind.near - .9) / 5.5));
-      if (far < 1) this._playSample(this._pick('blast_' + kind.name, 3), { gain: level * Math.sqrt(1 - far), rateJitter: .045, pan: pan === null ? null : pan * .8,
-        reverb: .08, lowpass: distance > 12 ? Math.min(cabin, Math.max(650, 17000 / (1 + distance * .055))) : null });
-      if (far > 0) this._playSample(this._pick('blast_far', 3), { gain: level * Math.sqrt(far) * 1.35,
-        rate: kind.name === 'large' ? .82 : kind.name === 'medium' ? 1 : 1.2, rateJitter: .06, pan, reverb: 0,
-        lowpass: cabin < 1000 ? cabin : null });
+      const far = Math.min(1, Math.max(0, (distance - 42) / 16));
+      const cutoff = underwater ? 850 : cabin;
+      if (far < 1) this._playSample('blast_close', { gain: level * (1 - far), pan,
+        rateJitter: 0, reverb: .06, lowpass: Math.min(cutoff, 16000 / (1 + distance * .016)) });
+      if (far > 0) this._playSample('blast_far', { gain: level * far, pan,
+        rateJitter: 0, reverb: 0, lowpass: Math.min(cutoff, Math.max(170, 600 / (1 + distance * .002))) });
       if (distance < kind.near * 1.8) this._duck(kind.name === 'small' ? .6 : .3, .35);
     } finally { this._lag = 0; }
   }
@@ -698,7 +682,7 @@ export class SoundFX {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (kind === 'rock' || kind === 'wall') {
-      this._playSample('blast_far_' + (1 + Math.floor(Math.random() * 3)), { gain: volume * 0.75, rate: 1.35, lowpass: 1200, dur: 0.5, pan });
+      this._playSample('blast_far', { gain: volume * 0.75, rate: 1.35, lowpass: 1200, dur: 0.5, pan });
       this._punch(ctx, { start: now, dur: 0.22, f0: 95, f1: 28, gain: volume * 0.95, pan });
     } else {
       this._burst(ctx, this.pinkBuf, { start: now, dur: 0.22, gain: volume * 0.85, filterType: 'bandpass', f0: 1350, f1: 360, q: 1.1, distort: true, pan });

@@ -121,7 +121,7 @@ export class MultiplayerSimulation extends MatchSimulation {
   replaceSoldier(old, name, isPlayer) {
     if (old.vehicle) old.vehicle.removeOccupant(old, this);
     if (old.carryingFlag) this.mode.onSoldierKilled(old, null); // CTF flag drop only.
-    if (old.activeDrone) this.drones.damageDrone(old.activeDrone, 1000, null, 'Disconnect', this);
+    if (old.activeDrone) this.drones.loseLink(old.activeDrone, this);
     old.alive = false;
     old.dispose();
     const soldier = new Soldier({ id: old.id, name, team: old.team, isPlayer, modelId: 'soldier', scene: this.scene });

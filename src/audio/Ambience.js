@@ -80,7 +80,7 @@ export class Ambience {
 
     if (profile.guns && inMatch && !indoor && now > (this.nextGun ?? 0) && this.sound.activeContext) {
       this.nextGun = now + (Math.random() < .55 ? .25 + Math.random() * .7 : 4 + Math.random() * 9);
-      this.sound._playSample(this.sound._pick('blast_far', 3), { gain: .07 + Math.random() * .08, rate: .62 + Math.random() * .2, pan: (Math.random() - .5) * 1.6, reverb: 0 });
+      this.sound._playSample('blast_far', { gain: .07 + Math.random() * .08, rateJitter: 0, pan: (Math.random() - .5) * 1.6, reverb: 0 });
     }
 
     if (now < this.nextCall || indoor || !inMatch || !profile.calls.length || !this.sound.activeContext) return;

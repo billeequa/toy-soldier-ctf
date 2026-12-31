@@ -124,82 +124,38 @@ def write(name, x):
 
 # ---- explosions -------------------------------------------------------------
 
-def blast(size, sec):
-    """size 0 grenade .. 1 heavy howitzer. One recipe, so every blast is related."""
+def pressure(sec, low, high, attack, decay):
+    """Broadband air impulse with independent fast attack and turbulent decay."""
     t = t_of(sec)
-    lerp = lambda a, b: a + (b - a) * size
-    x = np.zeros(len(t))
-    # Shock front: a very short broadband crack.
-    crack = band(noise(.09), lo=lerp(900, 420)) * np.exp(-t_of(.09) * lerp(95, 55))
-    add(x, unit(crack), 0, lerp(.8, .7))
-    # Pressure wave: falls in pitch, driven so small speakers hear its harmonics.
-    f = lerp(62, 34) + lerp(95, 74) * np.exp(-t * lerp(17, 9))
-    boom = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * lerp(7.5, 2.7)) * np.clip(t / .003, 0, 1)
-    x += drive(boom, 2.6) * lerp(.72, .95)
-    # Fireball: noise that darkens as it expands, torn by slow turbulence.
-    tear = 1 + .55 * unit(band(noise(sec), hi=26))
-    body = sweep_lowpass(noise(sec), lerp(5200, 3600), lerp(260, 120), lerp(.55, 1.3))
-    body = body / np.sqrt(np.mean(body[:n_of(.2)] ** 2)) * np.exp(-t * lerp(6.2, 2.4)) * np.clip(t / .004, 0, 1) * tear
-    x += drive(body * .42, 1.7) * lerp(.62, .8)
-    # Recorded texture, slowed for the heavier charges.
-    for name, gain in (('grenade_blast.ogg', lerp(.5, .16)), ('explosion_close.mp3', lerp(.2, .5))):
-        x += fit(recording(name, rng.uniform(.94, 1.05) * lerp(1.06, .74)), len(t)) * gain * np.exp(-t * lerp(3, .9))
-    # Second roll as the ground answers.
-    roll = band(noise(sec), 26, lerp(150, 95)) * np.clip((t - .08) / .16, 0, 1) * np.exp(-np.maximum(0, t - .2) * lerp(5, 1.75))
-    x += unit(roll) * lerp(.16, .46)
-    # Earth and splinters coming down.
-    for _ in range(int(lerp(16, 90))):
-        at = .22 + rng.gamma(2.2, lerp(.12, .33))
-        d = rng.uniform(.012, .05)
-        lo = rng.uniform(180, 1500)
-        grain = band(noise(d), lo, lo * rng.uniform(2, 4)) * np.exp(-t_of(d) * 4 / d)
-        add(x, unit(grain), at, rng.uniform(.015, .07) * lerp(.8, 1.35))
-    return x
+    return unit(band(noise(sec), low, high) * (-np.expm1(-t / attack)) * np.exp(-t / decay))
 
 
 def explosions():
-    for name, size, sec, level, count in (('small', .06, 1.7, .30, 3), ('medium', .45, 2.6, .34, 3), ('large', 1., 4.2, .38, 3)):
-        for i in range(count):
-            seed(100 + i * 17 + int(size * 1000))
-            x = blast(size, sec)
-            x = wet(x, impulse(min(2.6, .8 + size * 2), 2600, 3 + int(size * 6)), .2 + size * .16)
-            finish(f'blast_{name}_{i + 1}', x, level, fade=.35)
-    for i in range(3):
-        # From a distance the crack is gone: a soft thump, then rolling echoes.
-        seed(900 + i)
-        sec = 4.4
-        x = band(blast(.8, sec), hi=520, order=2)
-        x *= np.clip(t_of(sec) / .02, 0, 1)
-        x = wet(x, impulse(3.6, 480, 12), 1.05)
-        finish(f'blast_far_{i + 1}', band(x, lo=30), .26, fade=.6)
-    for i in range(2):
-        seed(950 + i)
-        # Underwater burst: a dull knock and a column of spray.
-        sec = 2.6
-        t = t_of(sec)
-        x = band(blast(.5, sec), hi=420) * .9
-        spray = band(noise(sec), 700, 6500) * np.clip((t - .05) / .12, 0, 1) * np.exp(-np.maximum(0, t - .2) * 2.4)
-        fall = band(noise(sec), 1500, 9000) * np.exp(-((t - 1.15) / .42) ** 2)
-        x = unit(x) + unit(spray) * .3 + unit(fall) * .16
-        finish(f'blast_water_{i + 1}', wet(x, impulse(1.2, 2200, 2), .15), .3, fade=.4)
+    seed(2718)
+    # Build one dry event. The two microphones share the exact pressure waveform.
+    x = np.zeros(n_of(1.6))
+    add(x, pressure(.05, 620, 9500, .0004, .008), 0, .94)
+    add(x, pressure(.30, 110, 2500, .0015, .049), .002, 1.15)
+    add(x, pressure(.65, 42, 350, .006, .095), .004, 1.4)
+    add(x, pressure(.85, 32, 190, .023, .16), .031, .68)
+    for at, gain in ((.028, .28), (.061, .23), (.099, .12)):
+        add(x, pressure(.14, 180, 2700, .001, .031), at, gain)
+    # Distant mic loses the sharp front and gathers a few low, diffuse returns.
+    far = band(x, 36, 305, order=3)
+    far *= np.minimum(1, t_of(1.6) / .012)
+    ridge = band(far, 55, 210)
+    add(far, ridge, .072, .34)
+    add(far, ridge, .174, .18)
+    finish('blast_far', far[:n_of(.85)], .36, fade=.11)
+    for _ in range(24):
+        at = rng.uniform(.11, .86)
+        add(x, pressure(.047, 350, 4400, .001, .009), at, .06 * np.exp(-at * 3))
+    finish('blast_close', wet(x, impulse(1.05, 2100, 6), .23), .37, fade=.20)
 
 
 # ---- guns -------------------------------------------------------------------
 
 def guns():
-    for i in range(2):
-        seed(40 + i)
-        sec = 2.8
-        t = t_of(sec)
-        # 105 mm: hard high-velocity crack, then the bore emptying.
-        x = np.zeros(len(t))
-        add(x, unit(band(noise(.05), lo=1100) * np.exp(-t_of(.05) * 120)), 0, .95)
-        f = 48 + 150 * np.exp(-t * 26)
-        x += drive(np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t * 6.2), 3.2) * .95
-        gas = sweep_lowpass(noise(sec), 6500, 240, .42)
-        x += drive(gas / np.std(gas[:n_of(.1)]) * np.exp(-t * 7.5) * .5, 2) * .72
-        x += fit(recording('cannon.ogg' if i else 'cannon_alt.ogg', .9), len(t)) * .5
-        finish(f'tank_gun_{i + 1}', wet(x, impulse(2.2, 2400, 7), .34), .36, fade=.4)
     for i in range(2):
         seed(60 + i)
         sec = 3.6
@@ -258,17 +214,48 @@ def room(x, mix=.25, hi=2600):
     return wet(x, ir, mix)
 
 
+def infantry_reports():
+    seed(1248)
+    # Isolate a single discharge from the game's field recording of a rifle burst.
+    crack = recording('rifle.ogg')[:n_of(.086)].copy()
+    crack[-n_of(.016):] *= np.linspace(1, 0, n_of(.016))
+    rifle = np.zeros(n_of(.37))
+    add(rifle, crack, 0, .90)
+    add(rifle, band(crack, 1650, 8300), 0, .75)
+    add(rifle, pressure(.13, 190, 1800, .0008, .025), .003, .62)
+    add(rifle, band(crack, 340, 2200), .046, .16)
+    finish('rifle_report', rifle, .25, fade=.045)
+    far = band(rifle, 190, 1550, order=3)
+    add(far, band(rifle, 210, 890), .045, .34)
+    finish('rifle_far', far, .20, fade=.045)
+
+    # The shotgun source has a handling sound ahead of the actual discharge.
+    # Start on the main pressure front and keep its broad midrange body.
+    shotgun = np.zeros(n_of(.72))
+    body = recording('shotgun.wav')[n_of(.10):]
+    add(shotgun, body * np.exp(-np.arange(len(body)) / SR * 4.0), .002, .95)
+    add(shotgun, band(crack, 130, 5600), 0, 1.02)
+    add(shotgun, pressure(.22, 100, 1450, .001, .047), .004, .67)
+    finish('shotgun_report', wet(shotgun, impulse(.43, 1950, 3), .12), .30, fade=.08)
+
+    sniper = np.zeros(n_of(1.35))
+    add(sniper, crack, 0, 1.12)
+    add(sniper, pressure(.05, 1100, 9400, .0003, .010), .001, .71)
+    add(sniper, band(recording('sniper.wav'), 100, 4200), .005, .72)
+    reflection = band(sniper.copy(), 240, 2200)
+    add(sniper, reflection, .127, .28)
+    add(sniper, reflection, .274, .14)
+    finish('sniper_report', sniper, .30, fade=.16)
+
+
 def small_arms():
     # Preserve each recording's attack, shape its body, then add short outdoor returns.
     profiles = [
-        ('rifle', 'rifle_snap.ogg', .14, 115, .38),
         ('smg', 'smg.wav', .075, 155, .19),
-        ('shotgun', 'shotgun.wav', .21, 83, .48),
-        ('sniper', 'sniper.wav', .24, 92, .72),
         ('minigun', 'minigun_shot.wav', .09, 120, .24),
     ]
-    for i, (name, source, length, pitch, tail) in enumerate(profiles):
-        seed(610 + i)
+    for name, source, length, pitch, tail in profiles:
+        seed(611 if name == 'smg' else 614)
         t = t_of(length)
         report = fit(recording(source), len(t)) * np.exp(-t * 2 / length)
         add(report, thud(pitch, length), .004, .43)
@@ -380,20 +367,24 @@ def level_loop(name, x, level):
 
 
 def tracks():
-    seed(520)
-    sec = 4.8
+    seed(521)
+    sec = 5.4
     n = n_of(sec)
-    # Two belts move together with slightly different slack over the rollers.
-    x = loop_noise(n, 44, 230) * .75 + loop_noise(n, 240, 1080) * .22
-    for offset, weight in ((0, .85), (.027, .57)):
-        for i in range(72):
-            at = i * sec / 72 + offset + rng.uniform(-.005, .005)
-            load = weight * rng.uniform(.52, 1)
-            wrap_add(x, thud(rng.uniform(82, 118), .078), at, .54 * load)
-            wrap_add(x, slide(.045, 320, 1850), at + .008, .32 * load)
-            if i % 4 == 1:
-                wrap_add(x, struck(rng.uniform(210, 345), .09, .62), at, .54 * load)
-    level_loop('tank_tracks', wrap_band(x, 46, 3300), .145)
+    x = loop_noise(n, 65, 340) * .20
+    # Recorded steel against steel. Short damped tails leave space between links.
+    shoes = []
+    for name, rate in [('tread_clank.wav', .85), ('tread_metal.wav', .91), ('clank2.wav', .77)]:
+        t = t_of(.15)
+        shoe = band(recording(name, rate)[:len(t)], 190, 6100)
+        shoes.append(unit(shoe * np.exp(-t * 32)) * np.minimum(1, (t[-1] - t) / .012))
+    for i in range(56):
+        at = i * sec / 56 + rng.uniform(-.003, .003)
+        load = rng.uniform(.61, .94)
+        wrap_add(x, shoes[i % 3], at, load)
+        wrap_add(x, shoes[(i + 1) % 3], at + rng.uniform(.026, .046), load * .42)
+        if i % 4 == 1:
+            wrap_add(x, struck(370 + rng.uniform(-28, 28), .115, .84), at + .008, .57)
+    level_loop('tank_tracks', wrap_band(x, 68, 6400), .19)
 
 
 def loops():
@@ -489,7 +480,7 @@ def loops():
 
 
 if __name__ == '__main__':
-    explosions(); guns(); small_arms(); reloads(); hull_hit(); loops()
+    explosions(); guns(); infantry_reports(); small_arms(); reloads(); hull_hit(); loops()
     with ThreadPoolExecutor(8) as pool: list(pool.map(lambda j: j(), jobs))
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f'assets/sfx is {size / 1e6:.2f} MB')

@@ -1973,8 +1973,8 @@ export class HelicopterVehicle extends BaseVehicle {
         this.crashAttacker = null;
         return;
       }
-      engine.sound.playWorldExplosion(this.position, 9);
       this.takeDamage(Math.min(290, 85 + fallSpeed * 5), null, 'Crash landing', engine, true);
+      if (this.alive) engine.sound.playWorldExplosion(this.position, 9);
     }
     this._rearm(dt, terrain, newGround);
     const maxAlt = newGround + 180;

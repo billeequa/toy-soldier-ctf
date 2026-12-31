@@ -124,7 +124,7 @@ The corner minimap remains available while playing and can be disabled in **Cont
 
 To benchmark at native 2560×1440 with Chrome and Python Playwright installed, run `python scripts/benchmark.py --move --seconds 14`. Add `--team 20 --performance` for the largest match on the Performance preset. Use `python scripts/benchmark.py --battle` for an uncapped 20v20 team deathmatch with a ten-minute timeout. This run sprints for ten seconds, sweeps the camera, and reports the final score, completion flag, 99th percentile frame time and percentage of frames exceeding the 144 FPS budget. The test uncaps the renderer and reports the GPU, actual drawing buffer size, average FPS, and 95th percentile frame time.
 
-Engines, rotors, tracks, drone motors, explosions, heavy guns and reloads are built by `python scripts/make-sfx.py`, which needs numpy, scipy and ffmpeg. Explosions are chosen by blast size and distance and arrive at the speed of sound. While you fly a drone you hear the world from where your soldier stands.
+Engines, rotors, tracks, drone motors, explosions, heavy guns and reloads are built by `python scripts/make-sfx.py`, which needs numpy, scipy and ffmpeg. All explosions share a close report and a distant thump that crossfade around 50 m and arrive at the speed of sound. Blast size controls loudness and reach. The starter rifle crossfades from 30 to 60 m and fades faster with distance. While you fly a drone you hear the world from where your soldier stands.
 
 ## Multiplayer foundation (MP1)
 

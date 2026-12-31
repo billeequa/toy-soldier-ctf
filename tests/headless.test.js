@@ -959,6 +959,27 @@ test('auto-lock waits for a click and preserves a heavy drone lock for two shots
   assert.equal(amount, 15);
 });
 
+test('intercepting an armed drone detonates its warhead once and awards the shoot-down', t => {
+  const sim = newMatch(t);
+  const shooter = sim.player, pilot = sim.soldiers.find(s => s.team !== shooter.team);
+  const drone = sim.drones.launchDrone(pilot, 0, 0, false, 'hex_fpv');
+  const hit = [], sounds = [], craters = [];
+  sim.effects.spawnExplosion = (_, radius) => hit.push(radius);
+  sim.sound.playWorldExplosion = (_, radius) => sounds.push(radius);
+  sim.terrain.craters.dig = (_, radius) => craters.push(radius);
+  drone.position.copy(shooter.position).y += .8;
+  const points = shooter.points;
+  let damage = 0;
+  shooter.takeDamage = amount => { damage += amount; };
+  sim.drones.damageDrone(drone, drone.hp, shooter, 'Rifle', sim);
+  sim.drones.damageDrone(drone, 100, shooter, 'Rifle', sim);
+  assert.deepEqual(hit, [7]);
+  assert.deepEqual(sounds, hit);
+  assert.deepEqual(craters, hit);
+  assert.ok(damage > 0);
+  assert.equal(shooter.points, points + 75);
+});
+
 test('player takes over a bot tank and both rear seats are exposed', t => {
   const sim = newMatch(t, { teamSize: 4 });
   const p = sim.player;

@@ -334,7 +334,7 @@ export class DroneManager {
       });
     }
     if (drone.hp <= 0) {
-      this._destroyDrone(drone, engine, false, attacker, weaponName);
+      this._destroyDrone(drone, engine, 'intercept', attacker, weaponName);
     }
   }
 
@@ -352,7 +352,11 @@ export class DroneManager {
   detonateDrone(drone, engine) {
     if (!drone || !drone.alive) return;
     const label = drone.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone';
-    this._destroyDrone(drone, engine, true, drone.operator, label);
+    this._destroyDrone(drone, engine, 'detonate', drone.operator, label);
+  }
+
+  loseLink(drone, engine) {
+    this._destroyDrone(drone, engine, 'lost', null, 'Lost Link');
   }
 
   /** Bring an unarmed drone home without a blast. */
@@ -363,11 +367,10 @@ export class DroneManager {
     this.removeModel(drone);
   }
 
-  _destroyDrone(drone, engine, warheadDetonated, killer, weaponName) {
+  _destroyDrone(drone, engine, reason, killer, weaponName) {
     if (!drone.alive) return;
     drone.alive = false;
     if (drone.kind === 'spotter') {
-      warheadDetonated = false;
       if (drone.operator?.isPlayer && !drone.isBotControlled) {
         const text = killer && killer.team !== drone.team ? 'SPOTTER DRONE SHOT DOWN' : 'SPOTTER DRONE LOST';
         if (engine.contextFor) {
@@ -380,7 +383,7 @@ export class DroneManager {
     this._releaseOperator(drone, engine);
     this.removeModel(drone);
 
-    if (warheadDetonated) {
+    if (drone.kind !== 'spotter' && reason !== 'lost') {
       const isDelta = drone.kind === 'delta_kamikaze';
       const hex = drone.kind === 'hex_fpv';
       const blastRadius = isDelta ? 13.5 : hex ? 7 : 10.5;
@@ -389,7 +392,7 @@ export class DroneManager {
       const label = isDelta ? 'Delta Kamikaze Drone' : hex ? 'Shaped Charge FPV' : 'FPV Quad';
 
       engine.terrain.craters.dig(drone.position, blastRadius);
-      engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
+      engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29, 'drone_kill');
       engine.sound.playWorldExplosion(drone.position, blastRadius);
       if (engine.player) {
         const dist = drone.position.distanceTo(engine.player.position);
@@ -435,15 +438,15 @@ export class DroneManager {
         const dist = drone.position.distanceTo(engine.player.position);
         if (dist < burst * 3) engine.cameraRig.addShake(.7 * (1 - dist / (burst * 3)));
       }
-      if (killer && killer.team !== drone.team) {
-        const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
-        const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';
-        killer.points += pts;
-        if (killer.isPlayer) {
-          engine.hud.showBanner(`SHOT DOWN ENEMY ${targetLabel.toUpperCase()}! (+${pts} PTS)`, 2.2);
-        }
-        engine.hud.addKillFeed(killer.name, killer.team, `${drone.team.toUpperCase()} ${targetLabel}`, drone.team, weaponName || 'Intercept');
+    }
+    if (reason === 'intercept' && killer && killer.team !== drone.team) {
+      const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
+      const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';
+      killer.points += pts;
+      if (killer.isPlayer) {
+        engine.hud.showBanner(`SHOT DOWN ENEMY ${targetLabel.toUpperCase()}! (+${pts} PTS)`, 2.2);
       }
+      engine.hud.addKillFeed(killer.name, killer.team, `${drone.team.toUpperCase()} ${targetLabel}`, drone.team, weaponName || 'Intercept');
     }
   }
 
@@ -469,7 +472,7 @@ export class DroneManager {
 
       // If operator is killed while sitting in the open Pilot Shack (or field), link drops!
       if (d.operator && !d.operator.alive) {
-        this._destroyDrone(d, engine, false, null, 'Lost Link');
+        this.loseLink(d, engine);
         this.drones.splice(i, 1);
         continue;
       }
@@ -478,7 +481,7 @@ export class DroneManager {
       d.boostRemaining = Math.max(0, d.boostRemaining - dt);
       const speedMultiplier = d.boostRemaining > 0 ? 2 : 1;
       if (d.battery <= 0) {
-        this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone');
+        this._destroyDrone(d, engine, 'detonate', d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Drone');
         this.drones.splice(i, 1);
         continue;
       }
@@ -637,7 +640,7 @@ export class DroneManager {
       d.inputLift = 0;
 
       if (impacted) {
-        this._destroyDrone(d, engine, true, d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Strike Drone');
+        this._destroyDrone(d, engine, 'detonate', d.operator, d.kind === 'delta_kamikaze' ? 'Delta Kamikaze Drone' : 'FPV Strike Drone');
         this.drones.splice(i, 1);
       }
     }
@@ -653,8 +656,8 @@ export class DroneManager {
         if (offset.addScaledVector(travel, t).lengthSq() > (a.hitRadius + b.hitRadius) ** 2) continue;
         a.position.lerpVectors(a.frameStart, a.position, t);
         b.position.lerpVectors(b.frameStart, b.position, t);
-        this._destroyDrone(a, engine, true, a.operator, 'Drone collision');
-        this._destroyDrone(b, engine, true, b.operator, 'Drone collision');
+        this._destroyDrone(a, engine, 'detonate', a.operator, 'Drone collision');
+        this._destroyDrone(b, engine, 'detonate', b.operator, 'Drone collision');
         this.drones.splice(i, 1);
         this.drones.splice(j, 1);
         i--;
