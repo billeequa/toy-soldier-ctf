@@ -1,10 +1,11 @@
 import * as THREE from '#three';
 
-const LIMIT = 48, SUB = 4, ROW = SUB + 1, N = ROW * ROW;
+const INITIAL_CELLS = 4096, MAX_CELLS = 65535, SUB = 4, ROW = SUB + 1, N = ROW * ROW;
 const smooth = THREE.MathUtils.smoothstep;
 
 // Subdivide only cells crossed by a blast. Render and physics read the same
 // triangles. Positions are in metres, network entries in integer centimetres.
+// Craters are permanent for the match — they never heal or get overwritten.
 export class CraterField {
   constructor(terrain, segments) {
     this.terrain = terrain;
@@ -19,7 +20,7 @@ export class CraterField {
     this.revision = 0;
     this.dirtyStamp = 0;
     this.cellChanges = new Uint32Array(segments ** 2);
-    this.capacity = Math.min(segments ** 2, LIMIT * (Math.ceil(8.8 / this.step) + 1) ** 2);
+    this.capacity = Math.min(segments ** 2, MAX_CELLS, INITIAL_CELLS);
     this.heights = new Float32Array(this.capacity * N);
   }
 
@@ -55,7 +56,7 @@ export class CraterField {
     if (!(radius >= 1) || Math.max(Math.abs(pos.x), Math.abs(pos.z)) >= t.halfSize) return;
     const surface = t.getSurfaceAt(pos);
     if (surface === 'water' || surface === 'concrete' || surface === 'ice') return;
-    const slot = this.revision % LIMIT;
+    const slot = this.entries.length;
     this.replace(slot, [Math.round(pos.x * 100), Math.round(pos.z * 100), Math.round(radius * 100)]);
     this.revision++;
   }
@@ -72,10 +73,16 @@ export class CraterField {
   replace(slot, entry) {
     const dirty = new Set();
     const update = (data, add) => {
-      const x = data[0] / 100, z = data[1] / 100, r = data[2] / 100;
-      const index = v => THREE.MathUtils.clamp(Math.floor((v + this.terrain.halfSize) / this.step), 0, this.segments - 1);
+      const x = data[0] / 100, z = data[1] / 100, r = data[2] / 100, rSq = r * r;
+      const half = this.terrain.halfSize, step = this.step;
+      const index = v => THREE.MathUtils.clamp(Math.floor((v + half) / step), 0, this.segments - 1);
       for (let j = index(z - r); j <= index(z + r); j++) {
+        const minZ = j * step - half, maxZ = minZ + step;
+        const dz = z < minZ ? minZ - z : z > maxZ ? z - maxZ : 0;
         for (let i = index(x - r); i <= index(x + r); i++) {
+          const minX = i * step - half, maxX = minX + step;
+          const dx = x < minX ? minX - x : x > maxX ? x - maxX : 0;
+          if (dx * dx + dz * dz >= rSq) continue;
           const key = j * this.segments + i;
           let cell = this.cells.get(key);
           if (!cell) {
@@ -133,7 +140,10 @@ export class CraterField {
       return;
     }
     if (!slot) {
+      const maxCap = Math.min(this.segments ** 2, MAX_CELLS);
+      if (!this.free.length && this.used >= maxCap) return;
       slot = this.slots[key] = this.free.pop() ?? ++this.used;
+      if (slot > this.capacity) this._growCapacity(slot);
       if (this.geo) this.toggleBase(key, false);
     }
     const start = (slot - 1) * N;
@@ -195,16 +205,10 @@ export class CraterField {
     index.needsUpdate = true;
   }
 
-  createMesh() {
-    this.normal = new THREE.Vector3();
-    const geo = this.geo = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'color', 'uv']) {
-      const size = name === 'uv' ? 2 : 3;
-      geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(this.capacity * N * size), size).setUsage(THREE.DynamicDrawUsage));
-    }
-    const indices = new (this.capacity * N > 65535 ? Uint32Array : Uint16Array)(this.capacity * SUB * SUB * 6);
+  _buildIndices(capacity) {
+    const indices = new (capacity * N > 65535 ? Uint32Array : Uint16Array)(capacity * SUB * SUB * 6);
     let cursor = 0;
-    for (let n = 0; n < this.capacity * N; n += N) {
+    for (let n = 0; n < capacity * N; n += N) {
       for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) {
         const a = n + j * ROW + i, b = a + ROW;
         indices[cursor++] = a;
@@ -215,7 +219,37 @@ export class CraterField {
         indices[cursor++] = a + 1;
       }
     }
-    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    return indices;
+  }
+
+  _growCapacity(minCapacity) {
+    const maxCap = Math.min(this.segments ** 2, MAX_CELLS);
+    const nextCap = Math.min(maxCap, Math.max(minCapacity, this.capacity * 2));
+    if (nextCap <= this.capacity) return;
+    const nextHeights = new Float32Array(nextCap * N);
+    nextHeights.set(this.heights);
+    this.heights = nextHeights;
+    if (this.geo) {
+      for (const name of ['position', 'normal', 'color', 'uv']) {
+        const oldAttr = this.geo.attributes[name];
+        const size = oldAttr.itemSize;
+        const arr = new Float32Array(nextCap * N * size);
+        arr.set(oldAttr.array);
+        this.geo.setAttribute(name, new THREE.BufferAttribute(arr, size).setUsage(THREE.DynamicDrawUsage));
+      }
+      this.geo.setIndex(new THREE.BufferAttribute(this._buildIndices(nextCap), 1));
+    }
+    this.capacity = nextCap;
+  }
+
+  createMesh() {
+    this.normal = new THREE.Vector3();
+    const geo = this.geo = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'color', 'uv']) {
+      const size = name === 'uv' ? 2 : 3;
+      geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(this.capacity * N * size), size).setUsage(THREE.DynamicDrawUsage));
+    }
+    geo.setIndex(new THREE.BufferAttribute(this._buildIndices(this.capacity), 1));
     geo.setDrawRange(0, 0);
     const mesh = new THREE.Mesh(geo, this.terrain.groundMesh.material);
     mesh.frustumCulled = false;

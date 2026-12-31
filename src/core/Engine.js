@@ -704,6 +704,7 @@ export class GameEngine extends MatchSimulation {
     // While piloting a drone in FPV goggles / Pilot Shack, keep world audio anchored to the
     // operator's ears so your drone zooms away realistically and nearby footsteps/gunfire stay audible!
     const p = this.player;
+    this.sound.inCockpit = Boolean(this.running && p?.alive && p.vehicle?.type === 'helicopter' && !p.activeDrone);
     if (this.running && p?.alive && p.activeDrone?.alive) {
       p.getEyeWorldPosition(this._audioListener.position);
       this._audioListener.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');
@@ -758,6 +759,7 @@ export class GameEngine extends MatchSimulation {
     if (!this.running) {
       this.sound.silenceDrones();
       this.sound.silenceTanks();
+      this.sound.silenceHelicopters();
       this._previewAngle += dt * 0.1;
       if (this._previewSwoop > 0.001) {
         this._previewSwoop = Math.max(0, this._previewSwoop - dt * 2.4);
@@ -783,6 +785,7 @@ export class GameEngine extends MatchSimulation {
     const activeWorld = this.running && !this.paused && !this.matchEnded;
     this.sound.updateDrones(activeWorld ? this.drones.drones : [], this.player);
     this.sound.updateTanks(activeWorld ? this.vehicles : [], this.player);
+    this.sound.updateHelicopters(activeWorld ? this.vehicles : [], this.player);
 
     this._updateRenderScale();
     this._renderScene();
@@ -791,6 +794,7 @@ export class GameEngine extends MatchSimulation {
   dispose() {
     this.sound?.silenceDrones?.();
     this.sound?.silenceTanks?.();
+    this.sound?.silenceHelicopters?.();
     for (const terrain of this._previewCache.values()) terrain.dispose();
     this._previewCache.clear();
     for (const env of this._envCache.values()) env.dispose();

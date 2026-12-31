@@ -47,12 +47,15 @@ export class SoundFX {
     this.twoStrokeBuf = null;
     this.tankEngineBuf = null;
     this.tankTrackBuf = null;
+    this.tankClankBuf = null;
+    this.heliRotorBuf = null;
     this.samples = {};
     this._samplesLoading = false;
     this.volume = 0.75;
     this.output = null;
     this._resume = null;
     this.muted = false;
+    this.inCockpit = false;
     this.ambience = new Ambience(this);
     this.listener = null;
     this._lastExplosionTime = -Infinity;
@@ -65,6 +68,7 @@ export class SoundFX {
     this._lastDroneBuzzTime = 0;
     this._droneVoices = new Map();
     this._tankVoices = new Map();
+    this._heliVoices = new Map();
   }
 
   setVolume(v) {
@@ -312,12 +316,84 @@ export class SoundFX {
     this.twoStrokeBuf = this._buildTwoStrokeBuffer(ctx);
     this.tankEngineBuf = this._buildTankEngineBuffer(ctx);
     this.tankTrackBuf = this._buildTankTrackBuffer(ctx);
+    this.tankClankBuf = this._buildTankClankBuffer(ctx);
+    this.heliRotorBuf = this._buildHeliRotorBuffer(ctx);
   }
 
   /**
-   * Seamless 2.0s heavy 29L V12 diesel tank engine loop:
-   * Built from 144 discrete compression-ignition strokes (72 Hz cylinder cadence + 12 Hz crank throb)
-   * with warm muffled diesel knock & zero harsh synth oscillators.
+   * Seamless 2.0s AH-1 Cobra / Huey 2-blade main rotor "WHOP-WHOP-WHOP" loop:
+   * 22 discrete blade-vortex-interaction (BVI) pressure waves (11 Hz blade-pass @ ~330 RPM)
+   * with deep aerodynamic bass slap + tail-rotor air wash, zero synthetic synth buzz!
+   */
+  _buildHeliRotorBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const duration = 2.0;
+    const len = Math.floor(sr * duration);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const chops = 22; // 11 Hz = iconic 2-blade Cobra/Huey WHOP-WHOP cadence!
+    const period = len / chops;
+    const chopLen = Math.floor(sr * 0.088);
+
+    // Subtle continuous air-wash & tail-rotor chop bed (~55 Hz)
+    let lpTail = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr;
+      const white = Math.random() * 2 - 1;
+      lpTail = lpTail * 0.78 + white * 0.22;
+      const tailMod = 0.65 + 0.35 * Math.sin(2 * Math.PI * 55 * t);
+      out[i] = lpTail * 0.22 * tailMod;
+    }
+
+    for (let k = 0; k < chops; k++) {
+      const jitter = (Math.random() - 0.5) * sr * 0.0012;
+      const start = Math.floor(k * period + jitter);
+      // Slight alternating blade-1 / blade-2 asymmetry gives unmistakable real rotor character
+      const bladeBias = (k % 2 === 0) ? 1.08 : 0.94;
+      const amp = (0.88 + Math.random() * 0.20) * bladeBias;
+      let airLp = 0;
+
+      for (let j = 0; j < chopLen; j++) {
+        const t = j / sr;
+        const att = 1 - Math.exp(-t / 0.0045);
+        const envBass = att * Math.exp(-t / 0.028);
+        const envSlap = att * Math.exp(-t / 0.013);
+
+        const white = Math.random() * 2 - 1;
+        airLp = airLp * 0.82 + white * 0.18;
+
+        // Deep rotor blade pressure wave (42 Hz & 86 Hz) + aerodynamic BVI slap whoosh
+        const womp = Math.sin(2 * Math.PI * 42 * t) * 1.05 + Math.sin(2 * Math.PI * 86 * t + 0.6) * 0.42;
+        const slap = (airLp * 0.95 + Math.sin(2 * Math.PI * 165 * t) * 0.24) * envSlap;
+        const idx = ((start + j) % len + len) % len;
+        out[idx] += (womp * envBass + slap) * amp;
+      }
+    }
+
+    // Warm lowpass shaping + soft saturation + DC block + normalize
+    let lp = 0, mean = 0;
+    for (let i = 0; i < len; i++) {
+      lp = lp * 0.70 + out[i] * 0.30;
+      out[i] = Math.tanh(lp * 1.55);
+      mean += out[i];
+    }
+    mean /= len;
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      out[i] -= mean;
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.92 / peak;
+    for (let i = 0; i < len; i++) out[i] *= norm;
+    return buf;
+  }
+
+  /**
+   * Seamless 2.0s deep 29L V12 diesel tank engine loop:
+   * Built from 72 heavy low-end compression-ignition strokes (36 Hz deep diesel thunder + 18 Hz crank throb)
+   * with rich 32/64 Hz sub-bass chest rumble and zero high-pitched buzz.
    */
   _buildTankEngineBuffer(ctx) {
     const sr = ctx.sampleRate;
@@ -326,41 +402,41 @@ export class SoundFX {
     const buf = ctx.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
 
-    const strokes = 144; // 72 Hz firing cadence @ heavy idle (~720 RPM V12!)
+    const strokes = 72; // 36 Hz deep heavy V12 diesel exhaust thunder!
     const period = len / strokes;
-    const pulseLen = Math.floor(sr * 0.036);
+    const pulseLen = Math.floor(sr * 0.058);
 
     for (let k = 0; k < strokes; k++) {
-      // Subtle 6-cylinder bank / crankshaft accent every 6th stroke for unmistakable diesel chug
-      const crankAccent = (k % 6 === 0) ? 1.28 : (k % 3 === 0 ? 1.10 : 0.92);
-      const jitter = (Math.random() - 0.5) * sr * 0.0005;
+      // Heavy 18 Hz crankshaft bank throb every 2nd/6th stroke
+      const crankAccent = (k % 6 === 0) ? 1.32 : (k % 2 === 0 ? 1.12 : 0.88);
+      const jitter = (Math.random() - 0.5) * sr * 0.0007;
       const start = Math.floor(k * period + jitter);
-      const amp = (0.86 + Math.random() * 0.28) * crankAccent;
+      const amp = (0.88 + Math.random() * 0.24) * crankAccent;
       let lpNoise = 0;
 
       for (let j = 0; j < pulseLen; j++) {
         const t = j / sr;
-        const att = 1 - Math.exp(-t / 0.0018);
-        const envSub = att * Math.exp(-t / 0.015);
-        const envKnock = att * Math.exp(-t / 0.0055);
+        const att = 1 - Math.exp(-t / 0.0025);
+        const envSub = att * Math.exp(-t / 0.028);
+        const envKnock = att * Math.exp(-t / 0.009);
 
         const white = Math.random() * 2 - 1;
-        lpNoise = lpNoise * 0.76 + white * 0.24;
+        lpNoise = lpNoise * 0.86 + white * 0.14;
 
-        // Deep V12 exhaust thump (52 Hz & 104 Hz) + warm damped diesel combustion knock (190–340 Hz)
-        const sub = Math.sin(2 * Math.PI * 52 * t) * 0.95 + Math.sin(2 * Math.PI * 104 * t + 0.5) * 0.45;
-        const knock = (Math.sin(2 * Math.PI * 215 * t) * 0.36 + lpNoise * 0.65) * envKnock;
+        // Massive deep sub-bass V12 exhaust thump (32 Hz & 64 Hz) + warm low diesel compression growl (115 Hz)
+        const sub = Math.sin(2 * Math.PI * 32 * t) * 1.15 + Math.sin(2 * Math.PI * 64 * t + 0.4) * 0.62;
+        const growl = (Math.sin(2 * Math.PI * 115 * t) * 0.34 + lpNoise * 0.72) * envKnock;
         const idx = ((start + j) % len + len) % len;
-        out[idx] += (sub * envSub + knock) * amp;
+        out[idx] += (sub * envSub + growl) * amp;
       }
     }
 
-    // Two-pass warm lowpass smoothing to strip any digital harshness, then soft-clip & normalize
+    // Heavy warm two-pass lowpass smoothing so it stays deep, throaty & chest-shaking, then soft-clip & normalize
     let lp1 = 0, lp2 = 0, mean = 0;
     for (let i = 0; i < len; i++) {
-      lp1 = lp1 * 0.80 + out[i] * 0.20;
-      lp2 = lp2 * 0.72 + lp1 * 0.28;
-      out[i] = Math.tanh(lp2 * 1.85);
+      lp1 = lp1 * 0.88 + out[i] * 0.12;
+      lp2 = lp2 * 0.82 + lp1 * 0.18;
+      out[i] = Math.tanh(lp2 * 2.1);
       mean += out[i];
     }
     mean /= len;
@@ -370,14 +446,15 @@ export class SoundFX {
       const a = Math.abs(out[i]);
       if (a > peak) peak = a;
     }
-    const norm = 0.90 / peak;
+    const norm = 0.92 / peak;
     for (let i = 0; i < len; i++) out[i] *= norm;
     return buf;
   }
 
   /**
-   * Seamless 2.0s heavy 50-ton armored steel track rolling loop:
-   * 48 discrete steel track-shoe impacts + heavy earth-crushing roadwheel rumble (zero ringing bells!).
+   * Seamless 2.0s FRESH dual-track forged-steel rolling cadence (50-ton armored tank):
+   * Staggered left & right steel track shoes slapping hard ground + drive-sprocket tooth
+   * engagement + dry cast-iron track-pin chatter in 320–3200 Hz (zero muddy lowpass, zero ringing bells!).
    */
   _buildTankTrackBuffer(ctx) {
     const sr = ctx.sampleRate;
@@ -386,50 +463,64 @@ export class SoundFX {
     const buf = ctx.createBuffer(1, len, sr);
     const out = buf.getChannelData(0);
 
-    const shoes = 48; // 24 track shoes/sec at nominal cruise speed
-    const period = len / shoes;
-    const shoeLen = Math.floor(sr * 0.048);
-
-    // Continuous heavy ground-crushing rolling rumble bed
+    // Continuous low earth-crushing roadwheel rumble underneath the steel shoes
     let brown = 0;
     for (let i = 0; i < len; i++) {
-      brown = (brown + 0.035 * (Math.random() * 2 - 1)) / 1.035;
-      out[i] = brown * 1.15;
+      brown = (brown + 0.04 * (Math.random() * 2 - 1)) / 1.04;
+      out[i] = brown * 0.55;
     }
 
-    for (let k = 0; k < shoes; k++) {
-      const jitter = (Math.random() - 0.5) * sr * 0.003;
-      const start = Math.floor(k * period + jitter);
-      const amp = 0.75 + Math.random() * 0.45;
-      const pitchShift = 0.88 + Math.random() * 0.24;
-      let grit = 0;
+    // Two slightly out-of-phase heavy steel tracks (left 28 shoes + right 29 shoes over 2.0s)
+    // so the rolling cadence sounds organically dual-tracked instead of a robotic metronome!
+    const tracks = [
+      { count: 28, phase: 0.0, gain: 0.92, pitchBase: 1.0 },
+      { count: 29, phase: 0.37, gain: 0.84, pitchBase: 1.07 },
+    ];
+    const shoeLen = Math.floor(sr * 0.052);
 
-      for (let j = 0; j < shoeLen; j++) {
-        const t = j / sr;
-        const att = 1 - Math.exp(-t / 0.0012);
-        const envThud = att * Math.exp(-t / 0.014);
-        const envClunk = att * Math.exp(-t / 0.0065);
-        const envPin = att * Math.exp(-t / 0.0032);
+    for (const tr of tracks) {
+      const period = len / tr.count;
+      for (let k = 0; k < tr.count; k++) {
+        const jitter = (Math.random() - 0.5) * sr * 0.0045;
+        const start = Math.floor((k + tr.phase) * period + jitter);
+        const accent = (k % 4 === 0) ? 1.28 : 1.0; // roadwheel bogie accent
+        const amp = (0.72 + Math.random() * 0.42) * tr.gain * accent;
+        const p = tr.pitchBase * (0.90 + Math.random() * 0.22);
 
-        const white = Math.random() * 2 - 1;
-        grit = grit * 0.55 + white * 0.45;
+        let hpPrev = 0, lpNoise = 0;
+        for (let j = 0; j < shoeLen; j++) {
+          const t = j / sr;
+          const att = 1 - Math.exp(-t / 0.00055);
+          const envPlate = att * Math.exp(-t / 0.015);
+          const envSteel = att * Math.exp(-t / 0.0082);
+          const envPin = att * Math.exp(-t / 0.0036);
 
-        // Heavy track-plate weight thud + damped cast-iron roadwheel clunk + tight track-pin rattle
-        const thud = Math.sin(2 * Math.PI * 82 * pitchShift * t) * 0.85 * envThud;
-        const clunk = (Math.sin(2 * Math.PI * 290 * pitchShift * t) * 0.55 +
-          Math.sin(2 * Math.PI * 520 * pitchShift * t + 0.7) * 0.28) * envClunk;
-        const pin = grit * 0.52 * envPin;
+          const white = Math.random() * 2 - 1;
+          lpNoise = lpNoise * 0.35 + white * 0.65;
+          const crisp = lpNoise - hpPrev * 0.65;
+          hpPrev = lpNoise;
 
-        const idx = ((start + j) % len + len) % len;
-        out[idx] += (thud + clunk + pin) * amp;
+          // Heavy cast-steel pad slap (108 Hz) + inharmonic forged-steel clack modes (360, 745, 1290, 2140 Hz)
+          const padThud = Math.sin(2 * Math.PI * 108 * p * t) * 0.62 * envPlate;
+          const steelClack = (
+            Math.sin(2 * Math.PI * 360 * p * t) * 0.58 +
+            Math.sin(2 * Math.PI * 745 * p * t + 0.5) * 0.46 +
+            Math.sin(2 * Math.PI * 1290 * p * t + 1.1) * 0.34 +
+            Math.sin(2 * Math.PI * 2140 * p * t + 0.2) * 0.22
+          ) * envSteel;
+          // Sharp sprocket-tooth / track-pin metallic grit click
+          const pinSnap = crisp * 0.68 * envPin;
+
+          const idx = ((start + j) % len + len) % len;
+          out[idx] += (padThud + steelClack + pinSnap) * amp;
+        }
       }
     }
 
-    // Smooth crossfade & normalize
-    let lp = 0, mean = 0;
+    // Gentle steel bite saturation + DC block + peak normalize (preserve crisp 1–3.2 kHz clank!)
+    let mean = 0;
     for (let i = 0; i < len; i++) {
-      lp = lp * 0.62 + out[i] * 0.38;
-      out[i] = Math.tanh(lp * 1.45);
+      out[i] = Math.tanh(out[i] * 1.35);
       mean += out[i];
     }
     mean /= len;
@@ -439,7 +530,81 @@ export class SoundFX {
       const a = Math.abs(out[i]);
       if (a > peak) peak = a;
     }
-    const norm = 0.90 / peak;
+    const norm = 0.92 / peak;
+    for (let i = 0; i < len; i++) out[i] *= norm;
+    return buf;
+  }
+
+  /**
+   * Seamless 2.0s FRESH heavy steel track-link clank & tension-creak layer:
+   * Pronounced irregular heavy iron link slaps, slack-track bounces, and dry steel-on-steel
+   * guide-horn clanks that surge hard when accelerating, braking, or neutral-steering/pivoting!
+   */
+  _buildTankClankBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const duration = 2.0;
+    const len = Math.floor(sr * duration);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const events = 16; // bold, distinct heavy iron clanks (~8/s at cruise, slower at crawl)
+    const period = len / events;
+    const evLen = Math.floor(sr * 0.078);
+
+    for (let k = 0; k < events; k++) {
+      const jitter = (Math.random() - 0.5) * period * 0.42;
+      const start = Math.floor((k + 0.5) * period + jitter);
+      const amp = 0.72 + Math.random() * 0.45;
+      const p = 0.84 + Math.random() * 0.34;
+      // Occasional double-bounce clank (slack track link slapping return roller!)
+      const bounces = Math.random() < 0.45 ? [0, Math.floor(sr * (0.018 + Math.random() * 0.014))] : [0];
+
+      for (let b = 0; b < bounces.length; b++) {
+        const bAmp = b === 0 ? amp : amp * 0.56;
+        const bStart = start + bounces[b];
+        let prev = 0;
+        for (let j = 0; j < evLen; j++) {
+          const t = j / sr;
+          const att = 1 - Math.exp(-t / 0.0004);
+          const envBody = att * Math.exp(-t / 0.019);
+          const envRing = att * Math.exp(-t / 0.012);
+          const envImpact = att * Math.exp(-t / 0.0038);
+
+          const w = Math.random() * 2 - 1;
+          const hp = w - prev * 0.72;
+          prev = w;
+
+          // Heavy damped forged-iron clank (inharmonic bar modes, fast decay — zero church-bell sustain!)
+          const ironBody = (
+            Math.sin(2 * Math.PI * 265 * p * t) * 0.65 +
+            Math.sin(2 * Math.PI * 588 * p * t + 0.4) * 0.54
+          ) * envBody;
+          const ironClank = (
+            Math.sin(2 * Math.PI * 1045 * p * t + 0.9) * 0.48 +
+            Math.sin(2 * Math.PI * 1680 * p * t + 0.3) * 0.36 +
+            Math.sin(2 * Math.PI * 2520 * p * t + 1.4) * 0.24
+          ) * envRing;
+          const impact = hp * 0.72 * envImpact;
+
+          const idx = ((bStart + j) % len + len) % len;
+          out[idx] += (ironBody + ironClank + impact) * bAmp;
+        }
+      }
+    }
+
+    let mean = 0;
+    for (let i = 0; i < len; i++) {
+      out[i] = Math.tanh(out[i] * 1.45);
+      mean += out[i];
+    }
+    mean /= len;
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      out[i] -= mean;
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.94 / peak;
     for (let i = 0; i < len; i++) out[i] *= norm;
     return buf;
   }
@@ -601,16 +766,8 @@ export class SoundFX {
     this._spatial(point, range, (falloff, pan, distance) => this.playExplosion(volume * falloff, pan, distance));
   }
 
-  /** Falling heavy shell: a whistle that slides down as it arrives. */
-  playWorldShellWhistle(point, volume) {
-    this._spatial(point, 150, (falloff, pan) => {
-      const ctx = this.activeContext;
-      if (!ctx) return;
-      const start = ctx.currentTime, gain = volume * Math.min(1, falloff * 1.6);
-      this._punch(ctx, { start, dur: 1.45, f0: 1500, f1: 430, gain: gain * .2, pan });
-      this._burst(ctx, this.whiteBuf, { start, dur: 1.45, gain: gain * .3, filterType: 'bandpass', f0: 2300, f1: 620, q: 6, pan });
-    });
-  }
+  /** Supersonic artillery shells arrive silently until impact (kept as a no-op for wire compatibility). */
+  playWorldShellWhistle() {}
 
   playWorldImpact(surface, point, volume, range = 52) {
     this._spatial(point, range, (falloff, pan) => this.playSurfaceImpact(surface, volume * falloff, pan));
@@ -634,31 +791,71 @@ export class SoundFX {
   }
 
   /**
-   * Heavy metallic breech-block & shell-loading clanks for tank cannons and 155mm howitzers.
-   * Stages: 'open' (breech opens + spent brass shell clang), 'ram' (fresh shell seated), 'lock' (breech slams shut).
+   * Realistic 3-stage heavy steel gun-breech reload sequence (tank 105mm & 155mm howitzer):
+   * - 'open': heavy sliding-wedge breech drops open (dry mechanical KRR-CHAK) + spent brass case drops
+   * - 'ram': fresh heavy shell slides smoothly down the chamber (brass-on-steel slide) & seats with a solid THUNK
+   * - 'lock': spring-loaded steel breech block slams shut & latches home (authoritative KA-CHUNKK!)
+   * Uses tight mechanical gun-action samples & damped steel thuds (zero ringing anvil clanks!).
    */
   playHeavyReloadClank(stage = 'ram', volume = 0.65, pan = null) {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
     const v = Math.min(0.95, volume);
+
     if (stage === 'open') {
-      // Heavy breech slides open + spent brass casing drops with ringing clang
-      const ok = this._playSample('clank2', { gain: v * 0.75, rate: 0.92, rateJitter: 0.08, dur: 0.28, reverb: 0.28, pan });
-      this._playSample('clank3', { gain: v * 0.52, rate: 1.32, rateJitter: 0.10, dur: 0.30, delay: 0.09, reverb: 0.30, pan });
-      if (!ok) this._burst(ctx, this.whiteBuf, { start: now, dur: 0.08, gain: v * 0.45, filterType: 'bandpass', f0: 1950, f1: 720, q: 2.5, pan });
-    } else if (stage === 'lock') {
-      // Heavy steel breech block slams locked!
-      const ok = this._playSample('clank1', { gain: v * 0.85, rate: 0.68, rateJitter: 0.06, dur: 0.26, reverb: 0.24, pan });
-      this._playSample('tread_metal', { gain: v * 0.48, rate: 1.08, rateJitter: 0.08, dur: 0.18, delay: 0.03, reverb: 0.22, pan });
-      this._punch(ctx, { start: now, dur: 0.08, f0: 135, f1: 42, gain: v * 0.42, pan });
-      if (!ok) this._burst(ctx, this.whiteBuf, { start: now, dur: 0.06, gain: v * 0.5, filterType: 'bandpass', f0: 1550, f1: 480, q: 2.2, pan });
+      // 1. Heavy steel breech block slides open: dry mechanical bolt/breech action + damped stop thud
+      const ok = this._playSample('reload', {
+        gain: v * 0.78, rate: 0.60, rateJitter: 0.05, highpass: 140, lowpass: 2100,
+        dur: 0.24, reverb: 0.14, pan,
+      });
+      this._burst(ctx, this.pinkBuf, {
+        start: now, dur: 0.11, gain: v * 0.36, filterType: 'bandpass', f0: 980, f1: 420, q: 2.4, reverb: 0.10, pan,
+      });
+      this._punch(ctx, { start: now + 0.03, dur: 0.065, f0: 155, f1: 54, gain: v * 0.42, pan });
+      // 2. Spent brass shell casing tumbles onto turret floor (tight damped brass bounce, not a ringing bell)
+      this._playSample('tread_clank', {
+        gain: v * 0.24, rate: 1.46, rateJitter: 0.08, highpass: 680, lowpass: 2300,
+        dur: 0.095, delay: 0.15, reverb: 0.12, pan,
+      });
+      if (!ok) {
+        this._burst(ctx, this.whiteBuf, { start: now, dur: 0.09, gain: v * 0.42, filterType: 'bandpass', f0: 1450, f1: 580, q: 2.6, pan });
+      }
+    } else if (stage === 'ram') {
+      // 1. Heavy brass-on-steel friction slide as loader shoves the shell down the chamber
+      this._burst(ctx, this.pinkBuf, {
+        start: now, dur: 0.21, gain: v * 0.44, filterType: 'bandpass', f0: 460, f1: 960, q: 2.6, reverb: 0.08, pan,
+      });
+      // 2. Solid, heavy steel seating THUNK-CLACK when shell rim hits the breech ring!
+      const ok = this._playSample('pump', {
+        gain: v * 0.82, rate: 0.64, rateJitter: 0.05, highpass: 110, lowpass: 1850,
+        dur: 0.19, delay: 0.15, reverb: 0.14, pan,
+      });
+      this._punch(ctx, { start: now + 0.16, dur: 0.085, f0: 138, f1: 40, gain: v * 0.56, pan });
+      if (!ok) {
+        this._burst(ctx, this.pinkBuf, { start: now + 0.15, dur: 0.08, gain: v * 0.5, filterType: 'bandpass', f0: 820, f1: 280, q: 2.0, pan });
+      }
     } else {
-      // 'ram': heavy shell shoved & seated firmly into steel breech!
-      const ok = this._playSample('tread_clank', { gain: v * 0.78, rate: 0.78, rateJitter: 0.08, dur: 0.24, reverb: 0.24, pan });
-      this._playSample('clank1', { gain: v * 0.55, rate: 0.86, rateJitter: 0.08, dur: 0.24, delay: 0.04, reverb: 0.26, pan });
-      this._punch(ctx, { start: now, dur: 0.09, f0: 118, f1: 38, gain: v * 0.38, pan });
-      if (!ok) this._burst(ctx, this.pinkBuf, { start: now, dur: 0.09, gain: v * 0.48, filterType: 'bandpass', f0: 1200, f1: 380, q: 2.0, pan });
+      // 'lock': Heavy vertical steel breech block slams UP & locks shut (KA-CHUNKK! — ready to fire!)
+      this._burst(ctx, this.pinkBuf, {
+        start: now, dur: 0.075, gain: v * 0.34, filterType: 'bandpass', f0: 420, f1: 1180, q: 2.4, pan,
+      });
+      const ok1 = this._playSample('reload', {
+        gain: v * 0.92, rate: 0.50, rateJitter: 0.04, highpass: 95, lowpass: 2100,
+        dur: 0.21, delay: 0.025, reverb: 0.16, pan,
+      });
+      const ok2 = this._playSample('pump', {
+        gain: v * 0.72, rate: 0.56, rateJitter: 0.04, highpass: 100, lowpass: 1500,
+        dur: 0.16, delay: 0.06, reverb: 0.14, pan,
+      });
+      this._punch(ctx, { start: now + 0.04, dur: 0.095, f0: 185, f1: 42, gain: v * 0.64, pan });
+      // Crisp mechanical firing-pin / locking-lever latch click right after the slam
+      this._burst(ctx, this.whiteBuf, {
+        start: now + 0.11, dur: 0.032, gain: v * 0.28, filterType: 'bandpass', f0: 2150, f1: 1100, q: 3.2, pan,
+      });
+      if (!ok1 && !ok2) {
+        this._burst(ctx, this.whiteBuf, { start: now + 0.03, dur: 0.08, gain: v * 0.55, filterType: 'bandpass', f0: 1350, f1: 420, q: 2.2, pan });
+      }
     }
   }
 
@@ -717,23 +914,13 @@ export class SoundFX {
     const ctx = this.activeContext;
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this._lastTreadTime < 0.22) return;
+    if (now - this._lastTreadTime < 0.14) return;
     this._lastTreadTime = now;
 
-    // Subtle, tightly damped cast-iron track-pin clack layered over the continuous V12 diesel & track rumble
-    // (No sawtooth beeps, no 3kHz screech, and no ringing 0.9s anvil bells!)
-    const v = Math.min(0.28, volume * 0.26);
-    this._playSample('tread_clank', {
-      gain: v,
-      rate: 0.72 + Math.random() * 0.14,
-      rateJitter: 0.08,
-      highpass: 160,
-      lowpass: 1150,
-      distort: false,
-      reverb: 0.10,
-      dur: 0.085,
-      pan,
-    });
+    // Fresh short forged-steel track link impact (for one-off impacts; continuous rolling treads run in updateTanks)
+    const v = Math.min(0.65, volume * 0.7);
+    this._burst(ctx, this.pinkBuf, { start: now, dur: 0.048, gain: v * 0.55, filterType: 'bandpass', f0: 1450, f1: 680, q: 2.2, pan });
+    this._punch(ctx, { start: now, dur: 0.042, f0: 145, f1: 48, gain: v * 0.32, pan });
   }
 
   _createTankVoice(ctx) {
@@ -742,7 +929,7 @@ export class SoundFX {
 
     const distLp = ctx.createBiquadFilter();
     distLp.type = 'lowpass';
-    distLp.frequency.value = 2800;
+    distLp.frequency.value = 3800;
 
     let panner = null;
     if (ctx.createStereoPanner) {
@@ -753,41 +940,61 @@ export class SoundFX {
       distLp.connect(outGain).connect(this.masterGain);
     }
 
-    // 1. Real cycle-by-cycle V12 Diesel Engine Buffer (ZERO oscillators, ZERO LFO artifacts!)
+    // 1. Ultra-deep 29L V12 Diesel Engine Buffer (chest-shaking 32–240 Hz bass!)
     let engineSrc = null, engFilter = null, engGain = null;
     if (this.tankEngineBuf) {
       engineSrc = ctx.createBufferSource();
       engineSrc.buffer = this.tankEngineBuf;
       engineSrc.loop = true;
-      engineSrc.playbackRate.value = 0.82;
+      engineSrc.playbackRate.value = 0.68;
       engFilter = ctx.createBiquadFilter();
       engFilter.type = 'lowpass';
-      engFilter.frequency.value = 320;
-      engFilter.Q.value = 0.9;
+      engFilter.frequency.value = 180;
+      engFilter.Q.value = 1.0;
       engGain = ctx.createGain();
-      engGain.gain.value = 0.55;
+      engGain.gain.value = 0.68;
       engineSrc.connect(engFilter).connect(engGain).connect(distLp);
       engineSrc.start(0, Math.random() * 1.5);
     }
 
-    // 2. Heavy 50-Ton Steel Track Rolling Buffer (strictly SILENT at 0 speed, playbackRate tracks actual speed!)
-    let trackSrc = null, trackFilter = null, trackGain = null;
+    // 2. Fresh Dual-Track Steel Shoe & Sprocket Rolling Layer (320–3200 Hz, SILENT at 0 speed!)
+    let trackSrc = null, trackHp = null, trackFilter = null, trackGain = null;
     if (this.tankTrackBuf) {
       trackSrc = ctx.createBufferSource();
       trackSrc.buffer = this.tankTrackBuf;
       trackSrc.loop = true;
       trackSrc.playbackRate.value = 0.5;
+      trackHp = ctx.createBiquadFilter();
+      trackHp.type = 'highpass';
+      trackHp.frequency.value = 180;
       trackFilter = ctx.createBiquadFilter();
       trackFilter.type = 'lowpass';
-      trackFilter.frequency.value = 950;
-      trackFilter.Q.value = 0.8;
+      trackFilter.frequency.value = 2600;
+      trackFilter.Q.value = 0.9;
       trackGain = ctx.createGain();
       trackGain.gain.value = 0.0001;
-      trackSrc.connect(trackFilter).connect(trackGain).connect(distLp);
+      trackSrc.connect(trackHp).connect(trackFilter).connect(trackGain).connect(distLp);
       trackSrc.start(0, Math.random() * 1.5);
     }
 
-    // 3. Subtle hydraulic turret traverse hiss (filtered pink noise only, zero synthetic tone!)
+    // 3. Fresh Heavy Cast-Iron Track Clank & Pivot-Bite Layer (surges strongly on movement & turns!)
+    let clankSrc = null, clankFilter = null, clankGain = null;
+    if (this.tankClankBuf) {
+      clankSrc = ctx.createBufferSource();
+      clankSrc.buffer = this.tankClankBuf;
+      clankSrc.loop = true;
+      clankSrc.playbackRate.value = 0.5;
+      clankFilter = ctx.createBiquadFilter();
+      clankFilter.type = 'bandpass';
+      clankFilter.frequency.value = 1150;
+      clankFilter.Q.value = 0.85;
+      clankGain = ctx.createGain();
+      clankGain.gain.value = 0.0001;
+      clankSrc.connect(clankFilter).connect(clankGain).connect(distLp);
+      clankSrc.start(0, Math.random() * 1.5);
+    }
+
+    // 4. Subtle hydraulic turret traverse hiss (filtered pink noise only, zero synthetic tone!)
     let turretSrc = null, turretGain = null;
     if (this.pinkBuf) {
       turretSrc = ctx.createBufferSource();
@@ -806,6 +1013,7 @@ export class SoundFX {
     return {
       engineSrc, engFilter, engGain,
       trackSrc, trackFilter, trackGain,
+      clankSrc, clankFilter, clankGain,
       turretSrc, turretGain,
       distLp, outGain, panner,
     };
@@ -816,6 +1024,7 @@ export class SoundFX {
     try {
       voice.engineSrc?.stop();
       voice.trackSrc?.stop();
+      voice.clankSrc?.stop();
       voice.turretSrc?.stop();
       voice.outGain.disconnect();
       voice.panner?.disconnect();
@@ -894,20 +1103,28 @@ export class SoundFX {
       const load = Math.min(1.25, throttleAbs * 0.65 + moveRatio * 0.65);
 
       if (voice.engineSrc) {
-        const rpmRate = 0.78 + load * 0.58; // deep warm idle -> throaty full-power diesel roar!
+        const rpmRate = 0.64 + load * 0.48; // ultra-deep chest-shaking V12 idle -> massive diesel roar!
         voice.engineSrc.playbackRate.setTargetAtTime(rpmRate, now, 0.09);
-        voice.engFilter.frequency.setTargetAtTime(260 + load * 520, now, 0.10);
-        voice.engGain.gain.setTargetAtTime(0.46 + load * 0.34, now, 0.09);
+        voice.engFilter.frequency.setTargetAtTime(140 + load * 195, now, 0.10);
+        voice.engGain.gain.setTargetAtTime(0.66 + load * 0.34, now, 0.09);
       }
 
-      // Heavy steel tracks: STRICTLY silent when stopped, speeds up naturally with actual motion!
+      // Fresh dual-track steel rolling cadence & heavy iron link clanks (STRICTLY silent at 0 speed!)
+      const rolling = moveRatio > 0.025;
+      const trackRate = Math.max(0.36, Math.min(1.48, 0.38 + speedAbs * 0.075 + turnAbs * 0.34));
       if (voice.trackSrc) {
-        const rolling = moveRatio > 0.025;
-        const trackLevel = rolling ? Math.min(0.68, 0.10 + moveRatio * 0.58) : 0.0001;
-        const trackRate = Math.max(0.32, Math.min(1.42, 0.34 + speedAbs * 0.072 + turnAbs * 0.28));
-        voice.trackGain.gain.setTargetAtTime(trackLevel, now, 0.07);
-        voice.trackSrc.playbackRate.setTargetAtTime(trackRate, now, 0.07);
-        voice.trackFilter.frequency.setTargetAtTime(620 + moveRatio * 680, now, 0.08);
+        const trackLevel = rolling ? Math.min(0.76, 0.18 + moveRatio * 0.58) : 0.0001;
+        voice.trackGain.gain.setTargetAtTime(trackLevel, now, 0.06);
+        voice.trackSrc.playbackRate.setTargetAtTime(trackRate, now, 0.06);
+        voice.trackFilter.frequency.setTargetAtTime(1550 + moveRatio * 1850, now, 0.07);
+      }
+      if (voice.clankSrc) {
+        // Turning / pivoting & accelerating torque bites the iron links harder!
+        const bite = Math.min(1.25, moveRatio * 0.72 + turnAbs * 0.65 + throttleAbs * 0.25);
+        const clankLevel = rolling ? Math.min(0.84, 0.24 + bite * 0.54) : 0.0001;
+        voice.clankGain.gain.setTargetAtTime(clankLevel, now, 0.055);
+        voice.clankSrc.playbackRate.setTargetAtTime(Math.max(0.40, Math.min(1.52, trackRate * 0.96)), now, 0.06);
+        voice.clankFilter.frequency.setTargetAtTime(980 + bite * 620, now, 0.07);
       }
 
       // Subtle hydraulic turret slew hiss (only inside tank while actively rotating!)
@@ -918,12 +1135,192 @@ export class SoundFX {
         voice.turretGain.gain.setTargetAtTime(slewing ? 0.055 : 0.0001, now, 0.06);
       }
 
-      // Distance air absorption lowpass
-      const lp = playerInside ? 2400 : Math.max(240, 2400 / (1 + dist * 0.03));
+      // Distance air absorption lowpass (open up close so forged-steel tread clanks cut through cleanly!)
+      const lp = playerInside ? 3600 : Math.max(280, 3600 / (1 + dist * 0.025));
       voice.distLp.frequency.setTargetAtTime(lp, now, 0.08);
 
       if (voice.panner) {
         const pan = playerInside || dist < 1.5
+          ? 0
+          : Math.max(-0.88, Math.min(0.88, (basis[0] * dx + basis[1] * dy + basis[2] * dz) / dist));
+        voice.panner.pan.setTargetAtTime(pan, now, 0.05);
+      }
+
+      voice.outGain.gain.setTargetAtTime(gain, now, 0.07);
+    }
+  }
+
+  _createHeliVoice(ctx) {
+    const outGain = ctx.createGain();
+    outGain.gain.value = 0.0001;
+
+    const distLp = ctx.createBiquadFilter();
+    distLp.type = 'lowpass';
+    distLp.frequency.value = 2600;
+
+    let panner = null;
+    if (ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = 0;
+      distLp.connect(outGain).connect(panner).connect(this.masterGain);
+    } else {
+      distLp.connect(outGain).connect(this.masterGain);
+    }
+
+    // 1. AH-1 Cobra 2-blade main rotor "WHOP-WHOP-WHOP" loop
+    let rotorSrc = null, rotorFilter = null, rotorGain = null;
+    if (this.heliRotorBuf) {
+      rotorSrc = ctx.createBufferSource();
+      rotorSrc.buffer = this.heliRotorBuf;
+      rotorSrc.loop = true;
+      rotorSrc.playbackRate.value = 0.9;
+      rotorFilter = ctx.createBiquadFilter();
+      rotorFilter.type = 'lowpass';
+      rotorFilter.frequency.value = 680;
+      rotorFilter.Q.value = 1.0;
+      rotorGain = ctx.createGain();
+      rotorGain.gain.value = 0.85;
+      rotorSrc.connect(rotorFilter).connect(rotorGain).connect(distLp);
+      rotorSrc.start(0, Math.random() * 1.5);
+    }
+
+    // 2. Turboshaft jet turbine whine (airy bandpass pink noise, heavily muted inside cockpit!)
+    let turbineSrc = null, turbineFilter = null, turbineGain = null;
+    if (this.pinkBuf) {
+      turbineSrc = ctx.createBufferSource();
+      turbineSrc.buffer = this.pinkBuf;
+      turbineSrc.loop = true;
+      turbineFilter = ctx.createBiquadFilter();
+      turbineFilter.type = 'bandpass';
+      turbineFilter.frequency.value = 1480;
+      turbineFilter.Q.value = 3.6;
+      turbineGain = ctx.createGain();
+      turbineGain.gain.value = 0.08;
+      turbineSrc.connect(turbineFilter).connect(turbineGain).connect(distLp);
+      turbineSrc.start(0, Math.random() * 0.8);
+    }
+
+    return {
+      rotorSrc, rotorFilter, rotorGain,
+      turbineSrc, turbineFilter, turbineGain,
+      distLp, outGain, panner,
+    };
+  }
+
+  _disposeHeliVoice(voice) {
+    if (!voice) return;
+    try {
+      voice.rotorSrc?.stop();
+      voice.turbineSrc?.stop();
+      voice.outGain.disconnect();
+      voice.panner?.disconnect();
+    } catch {}
+  }
+
+  silenceHelicopters() {
+    for (const voice of this._heliVoices.values()) {
+      this._disposeHeliVoice(voice);
+    }
+    this._heliVoices.clear();
+  }
+
+  /**
+   * Drives continuous, realistic 2-blade Cobra chopper WHOP-WHOP + turbine audio
+   * with 3D Doppler externally and heavily muted headset/canopy acoustics inside the cockpit!
+   */
+  updateHelicopters(vehicles = [], player = null) {
+    const ctx = this.activeContext;
+    if (!ctx || !this.listener || !vehicles || !vehicles.length) {
+      if (this._heliVoices.size) this.silenceHelicopters();
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const { position: lPos, matrixWorld } = this.listener;
+    const basis = matrixWorld.elements;
+    const maxRange = 245;
+
+    const scored = [];
+    for (const v of vehicles) {
+      if (!v || v.type !== 'helicopter' || (!v.alive && !v.falling)) continue;
+      const rotorSpd = v.rotorSpeed || 0;
+      const piloted = Boolean(v.occupants?.[0]);
+      if (!piloted && !v.falling && rotorSpd < 2.2) continue;
+
+      const playerInside = Boolean(player && !player.activeDrone && v.occupants?.includes(player));
+      const dx = v.position.x - lPos.x;
+      const dy = v.position.y - lPos.y;
+      const dz = v.position.z - lPos.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (!playerInside && dist >= maxRange) continue;
+
+      const spool = Math.max(0, Math.min(1, (rotorSpd - 1.5) / 23.5));
+      const falloff = playerInside
+        ? 1.0
+        : (1 - (dist / maxRange) ** 2) / (1 + (dist / (maxRange * 0.36)) ** 2);
+      // Muted inside armored cockpit + pilot helmet; big unmistakable chopper thump externally!
+      const baseVol = playerInside ? 0.16 : 0.44;
+      const gain = Math.min(0.48, falloff * baseVol * (0.18 + spool * 0.82));
+      if (gain <= 0.002) continue;
+
+      scored.push({ v, dx, dy, dz, dist, gain, playerInside, spool });
+    }
+
+    scored.sort((a, b) => b.gain - a.gain);
+    const activeList = scored.slice(0, 4);
+    const keep = new Set(activeList.map(item => item.v));
+
+    for (const [heli, voice] of this._heliVoices) {
+      if (!keep.has(heli)) {
+        this._disposeHeliVoice(voice);
+        this._heliVoices.delete(heli);
+      }
+    }
+
+    for (const item of activeList) {
+      const { v, dx, dy, dz, dist, gain, playerInside, spool } = item;
+      let voice = this._heliVoices.get(v);
+      if (!voice) {
+        voice = this._createHeliVoice(ctx);
+        this._heliVoices.set(v, voice);
+      }
+
+      const speed = v.velocity ? Math.hypot(v.velocity.x, v.velocity.y, v.velocity.z) : 0;
+      const bankLoad = Math.abs(v.visualRoll || 0) * 0.18 + Math.abs(v.visualPitch || 0) * 0.12;
+
+      let doppler = 1.0;
+      if (!playerInside && dist > 2.0 && v.velocity) {
+        const radialVel = -(dx * v.velocity.x + dy * v.velocity.y + dz * v.velocity.z) / dist;
+        doppler = Math.max(0.80, Math.min(1.26, 343 / Math.max(220, 343 - radialVel)));
+      }
+
+      // Main 2-blade rotor rate scales from lazy idle spool-up to full 330 RPM + dive/bank blade slap!
+      if (voice.rotorSrc) {
+        const rotorRate = Math.max(0.28, Math.min(1.42, (0.30 + spool * 0.72 + Math.min(0.14, speed * 0.0045)) * doppler));
+        voice.rotorSrc.playbackRate.setTargetAtTime(rotorRate, now, 0.08);
+        const rLp = playerInside
+          ? 240 + bankLoad * 90
+          : Math.min(1250, 420 + spool * 460 + bankLoad * 380 + speed * 8);
+        voice.rotorFilter.frequency.setTargetAtTime(rLp, now, 0.08);
+        voice.rotorGain.gain.setTargetAtTime(playerInside ? 0.92 : 0.85 + bankLoad * 0.3, now, 0.08);
+      }
+
+      // Turboshaft jet whine (very quiet & muffled inside cockpit; audible externally up close!)
+      if (voice.turbineGain) {
+        const tGain = playerInside ? 0.025 + spool * 0.02 : 0.03 + spool * 0.11;
+        voice.turbineGain.gain.setTargetAtTime(tGain, now, 0.09);
+        voice.turbineFilter.frequency.setTargetAtTime((1150 + spool * 720 + speed * 12) * doppler, now, 0.08);
+      }
+
+      // Inside cockpit: deep muffled pilot-headset canopy lowpass (~340 Hz)!
+      // Outside: crisp close-up blade slap muffling smoothly into distant rolling WHOP-WHOP!
+      const lp = playerInside
+        ? 340
+        : Math.max(220, 2600 / (1 + dist * 0.022));
+      voice.distLp.frequency.setTargetAtTime(lp, now, 0.08);
+
+      if (voice.panner) {
+        const pan = playerInside || dist < 2.0
           ? 0
           : Math.max(-0.88, Math.min(0.88, (basis[0] * dx + basis[1] * dy + basis[2] * dz) / dist));
         voice.panner.pan.setTargetAtTime(pan, now, 0.05);
@@ -1093,36 +1490,56 @@ export class SoundFX {
     if (now - this._lastExplosionTime < 0.05) return;
     this._lastExplosionTime = now;
 
-    // Distant artillery/shell impacts (>125m): strictly a soft, muted dull thump (zero distortion or sharp highs!)
-    if (distance > 125) {
-      const thumpGain = Math.min(0.24, volume * 0.38);
-      if (thumpGain <= 0.005) return;
-      const lp = Math.max(90, 215 - (distance - 125) * 0.42);
-      this._punch(ctx, { start: now, dur: 0.30, f0: 62, f1: 22, gain: thumpGain * 0.85, type: 'sine', distort: false, pan });
-      this._burst(ctx, this.brownBuf, { start: now, dur: 0.48, gain: thumpGain * 0.65, filterType: 'lowpass', f0: lp, f1: 40, distort: false, reverb: 0.42, pan });
+    // Distant artillery/drone/rocket impacts (>95m) OR any ground impact heard from inside a muted
+    // helicopter cockpit: heavily lowpassed bass thump with zero harsh distortion or bright shrapnel!
+    const muffledImpact = distance > 95 || (this.inCockpit && distance > 18);
+    if (muffledImpact) {
+      const thumpGain = this.inCockpit
+        ? Math.min(0.38, volume * 0.62)
+        : Math.min(0.34, volume * 0.58);
+      if (thumpGain <= 0.004) return;
+      const lp = this.inCockpit
+        ? Math.max(95, 245 / (1 + distance * 0.008))
+        : Math.max(92, 260 - Math.max(0, distance - 95) * 0.45);
+      this._punch(ctx, { start: now, dur: 0.34, f0: 66, f1: 22, gain: thumpGain * 0.95, type: 'sine', distort: false, pan });
+      this._burst(ctx, this.brownBuf, { start: now, dur: 0.52, gain: thumpGain * 0.72, filterType: 'lowpass', f0: lp, f1: 42, distort: false, reverb: 0.42, pan });
       return;
     }
 
-    const v = Math.min(1.15, volume * 1.3);
-    const farMid = distance > 62;
+    const v = Math.min(1.45, volume * 1.35);
+    const farMid = distance > 55;
+    const huge = volume >= 0.95 && !farMid;
     const key = farMid ? 'explosion_far' : (Math.random() < 0.65 ? 'explosion_close' : 'grenade_blast');
-    const lp = distance > 35 ? Math.max(260, 4200 / (1 + distance * 0.045)) : null;
+    const lp = distance > 30 ? Math.max(240, 3800 / (1 + distance * 0.05)) : null;
     // Never overdrive distant explosions through driveBus (that re-generates harsh crisp highs after lowpass!)
     const distort = !farMid;
     const ok = this._playSample(key, {
-      gain: v * (farMid ? 0.82 : 1.22),
-      rate: farMid ? 0.84 : 0.95,
+      gain: v * (farMid ? 0.80 : huge ? 1.38 : 1.22),
+      rate: farMid ? 0.84 : huge ? 0.82 : 0.95,
       rateJitter: 0.09,
       lowpass: lp,
       distort,
-      reverb: farMid ? 0.58 : 0.75,
+      reverb: farMid ? 0.56 : huge ? 0.92 : 0.75,
       pan,
     });
+    if (huge) {
+      // Secondary deep thunderous shockwave layer for artillery, tank/heli crashes & shot-down drones
+      this._playSample('explosion_far', {
+        gain: v * 0.95,
+        rate: 0.72,
+        rateJitter: 0.06,
+        lowpass: 920,
+        distort: false,
+        reverb: 0.95,
+        delay: 0.035,
+        pan,
+      });
+    }
     // Deep chest-shaking sub-bass shockwave underneath the real explosion sample
-    this._punch(ctx, { start: now, dur: farMid ? 0.45 : 0.65, f0: farMid ? 84 : 105, f1: 19, gain: v * (farMid ? 0.55 : 0.95), distort, pan });
+    this._punch(ctx, { start: now, dur: farMid ? 0.45 : huge ? 0.88 : 0.65, f0: farMid ? 84 : huge ? 114 : 105, f1: huge ? 17 : 19, gain: v * (farMid ? 0.55 : huge ? 1.15 : 0.95), distort, pan });
     if (!ok) {
-      if (!farMid) this._burst(ctx, this.whiteBuf, { start: now, dur: 0.16, gain: v * 1.05, filterType: 'bandpass', f0: 1850, f1: 240, distort: true, reverb: 0.7, pan });
-      this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: 0.95, gain: v * (farMid ? 0.65 : 1.1), filterType: 'lowpass', f0: lp || 640, f1: 54, distort, reverb: 0.7, pan });
+      if (!farMid) this._burst(ctx, this.whiteBuf, { start: now, dur: huge ? 0.22 : 0.16, gain: v * 1.1, filterType: 'bandpass', f0: 1850, f1: 240, distort: true, reverb: 0.7, pan });
+      this._burst(ctx, this.brownBuf, { start: now + 0.02, dur: huge ? 1.25 : 0.95, gain: v * (farMid ? 0.65 : 1.2), filterType: 'lowpass', f0: lp || 640, f1: 54, distort, reverb: 0.7, pan });
     }
   }
 

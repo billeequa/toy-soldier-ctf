@@ -466,10 +466,6 @@ export class ProjectileManager {
       } else if (e.shape === 'shell' || e.shape === 'howitzer') {
         e.mesh.lookAt(travel.copy(e.pos).add(e.vel));
         // Everyone under it gets a second and a half of warning.
-        if (e.shape === 'howitzer' && !e.whistled && e.vel.y < 0 && e.pos.y - terrain.getHeight(e.pos.x, e.pos.z) < -e.vel.y * 1.5) {
-          e.whistled = true;
-          engine.sound.playWorldShellWhistle(travel.copy(e.pos).addScaledVector(e.vel, 1.3), .5);
-        }
       } else if (e.shape === 'flak') {
         e.smokeTimer -= dt;
         if (e.smokeTimer <= 0) {
@@ -744,13 +740,17 @@ export class ProjectileManager {
       }
     }
     if (!e.napalm && e.shape !== 'flak') engine.terrain.craters.dig(e.pos, e.blastRadius);
-    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, e.shape === 'shell' || e.shape === 'howitzer' ? 'shell' : '');
-    engine.sound.playWorldExplosion(e.pos, 0.85, e.shape === 'howitzer' ? 520 : 220);
+    const fxKind = e.shape === 'howitzer' ? 'howitzer' : e.shape === 'shell' ? 'shell' : '';
+    engine.effects.spawnExplosion(e.pos, e.blastRadius, burstColor, fxKind);
+    const blastHearRange = e.shape === 'howitzer' ? 540 : e.shape === 'missile' ? 340 : 220;
+    const blastVol = e.shape === 'howitzer' ? 1.2 : 0.85;
+    engine.sound.playWorldExplosion(e.pos, blastVol, blastHearRange);
 
     if (engine.player) {
       const dist = e.pos.distanceTo(engine.player.position);
-      if (dist < 42) {
-        engine.cameraRig.addShake(0.85 * (1 - dist / 42));
+      const shakeRange = e.shape === 'howitzer' ? 68 : 42;
+      if (dist < shakeRange) {
+        engine.cameraRig.addShake((e.shape === 'howitzer' ? 1.15 : 0.85) * (1 - dist / shakeRange));
       }
     }
 

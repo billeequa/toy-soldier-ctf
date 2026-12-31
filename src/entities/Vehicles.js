@@ -348,7 +348,13 @@ export class BaseVehicle {
       this.falling = this.uncontrolled = this.mesh.visible = true;
       this.crashAttacker = attacker;
       this.crashTeam = crewTeam;
-      engine.effects.spawnExplosion(this.getCenter(), 5, 0xff7622);
+      const center = this.getCenter();
+      engine.effects.spawnExplosion(center, 11.5, 0xff6b1a, 'helicopter');
+      engine.sound.playWorldExplosion(center, 1.1, 380);
+      if (engine.player) {
+        const dist = center.distanceTo(engine.player.position);
+        if (dist < 56) engine.cameraRig.addShake(0.95 * (1 - dist / 56));
+      }
       return;
     }
     this._wreck(engine, attacker, crewTeam);
@@ -362,10 +368,15 @@ export class BaseVehicle {
     const dive = heli && this.diveCrash;
     this.diveCrash = false;
     const radius = dive ? 24 : tank ? 6.5 : heli ? 12 : 9.2;
+    const fxRadius = tank ? 15.5 : heli ? Math.max(17, radius) : radius;
     if (dive) engine.terrain.damageObstaclesInRadius(center, radius, 440, engine, attacker);
     engine.terrain.craters.dig(this.position, radius);
-    engine.effects.spawnExplosion(center, radius, 0xff6b1a, this.type);
-    engine.sound.playWorldExplosion(this.position, .8, 200);
+    engine.effects.spawnExplosion(center, fxRadius, 0xff6b1a, this.type);
+    engine.sound.playWorldExplosion(this.position, tank || heli ? 1.2 : 0.9, tank || heli ? 440 : 240);
+    if ((tank || heli) && engine.player) {
+      const dist = center.distanceTo(engine.player.position);
+      if (dist < 62) engine.cameraRig.addShake(1.1 * (1 - dist / 62));
+    }
     if (tank || heli) {
       for (const s of engine.soldiers) {
         if (!s.alive || (!dive && s.team === team) || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;

@@ -390,7 +390,7 @@ export class DroneManager {
 
       engine.terrain.craters.dig(drone.position, blastRadius);
       engine.effects.spawnExplosion(drone.position, blastRadius, 0xff7b29);
-      engine.sound.playWorldExplosion(drone.position, isDelta ? 0.78 : 0.55, 195);
+      engine.sound.playWorldExplosion(drone.position, isDelta ? 0.94 : 0.82, isDelta ? 520 : 460);
       if (engine.player) {
         const dist = drone.position.distanceTo(engine.player.position);
         if (dist < 32) engine.cameraRig.addShake((isDelta ? 0.85 : 0.65) * (1 - dist / 32));
@@ -426,8 +426,13 @@ export class DroneManager {
         }
       }
     } else {
-      engine.effects.spawnExplosion(drone.position, 4.2, 0xfacc15);
-      engine.sound.playWorldExplosion(drone.position, 0.32, 165);
+      const killRadius = drone.kind === 'delta_kamikaze' ? 15.5 : drone.kind === 'hex_fpv' ? 12.5 : 10.5;
+      engine.effects.spawnExplosion(drone.position, killRadius, 0xff7b29, 'drone_kill');
+      engine.sound.playWorldExplosion(drone.position, drone.kind === 'delta_kamikaze' ? 1.12 : 0.96, 460);
+      if (engine.player) {
+        const dist = drone.position.distanceTo(engine.player.position);
+        if (dist < 44) engine.cameraRig.addShake(0.75 * (1 - dist / 44));
+      }
       if (killer && killer.team !== drone.team) {
         const pts = drone.kind === 'delta_kamikaze' ? 120 : 75;
         const targetLabel = drone.kind === 'delta_kamikaze' ? 'Delta Drone' : drone.kind === 'spotter' ? 'Spotter Drone' : 'FPV Drone';

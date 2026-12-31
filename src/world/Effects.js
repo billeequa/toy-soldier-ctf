@@ -110,7 +110,7 @@ export class EffectsManager {
     // Keep tread impressions independent of the bullet and blast mark budget.
     this.scars = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ color: 0x241b12, transparent: true, opacity: .58,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }), 768);
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }), 2048);
     this.scars.count = this.scarCursor = 0;
     this.scars.frustumCulled = false;
     this.stamp = new THREE.Object3D();
@@ -658,15 +658,15 @@ export class EffectsManager {
     }
   }
 
-  _wreckCloud(pos, dusty) {
+  _wreckCloud(pos, dusty, scale = 1.0) {
     if (this._quality === 'off') return;
-    const count = this._quality === 'full' ? 15 : 6;
+    const count = this._quality === 'full' ? 18 : 8;
     for (let i = 0; i < count; i++) {
-      const angle = i * 2.4, r = Math.sqrt(i / count) * (dusty ? 6 : 3.4);
+      const angle = i * 2.4, r = Math.sqrt(i / count) * (dusty ? 6.5 : 4.2) * scale;
       const smoke = !dusty || i % 3 === 0;
       this._spawnPuff({ x: pos.x + Math.sin(angle) * r, z: pos.z + Math.cos(angle) * r,
-        y: pos.y + (smoke ? i * .22 : 0) }, smoke ? 0x25282b : this._air.dust,
-        6 + Math.random() * 6, smoke ? 5.8 : 3, .68, smoke ? 2.8 : .8, 1.65);
+        y: pos.y + (smoke ? i * .32 * scale : 0) }, smoke ? 0x1f2226 : this._air.dust,
+        (6.8 + Math.random() * 6.8) * scale, smoke ? 6.4 : 3.4, .74, (smoke ? 3.4 : .95) * scale, 1.85 * scale);
     }
   }
 
@@ -800,62 +800,76 @@ export class EffectsManager {
   }
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
-    if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank');
-    if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < radius * .45) {
-      if (vehicle === 'shell' && this._quality !== 'off') {
-        const count = this._quality === 'full' && (!this.eye || this.eye.distanceToSquared(pos) < 120 ** 2) ? 10 : 4;
+    const isHuge = vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter' || vehicle === 'drone_kill';
+    const visR = vehicle === 'howitzer' ? radius * 1.48 : isHuge ? radius * 1.28 : radius;
+
+    if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank', 1.38);
+    else if (vehicle === 'howitzer') this._wreckCloud(pos, true, 1.42);
+    else if (vehicle === 'drone_kill') this._wreckCloud(pos, false, 0.95);
+
+    if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < visR * .48) {
+      if ((vehicle === 'shell' || vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter') && this._quality !== 'off') {
+        const count = this._quality === 'full' && (!this.eye || this.eye.distanceToSquared(pos) < 160 ** 2)
+          ? (isHuge ? 14 : 10) : 5;
         const ground = this.terrain.getHeight(pos.x, pos.z);
         for (let i = 0; i < count; i++) {
           const angle = (i + Math.random() * .45) * Math.PI * 2 / count;
-          const reach = radius * (.55 + Math.random() * .3);
-          this._spawnPuff({ x: pos.x, y: ground + .35, z: pos.z }, this._air.dust,
-            radius * .42, 1.6 + Math.random(), .55, .42, .8, Math.sin(angle) * reach, Math.cos(angle) * reach);
+          const reach = visR * (.58 + Math.random() * .34);
+          this._spawnPuff({ x: pos.x, y: ground + .4, z: pos.z }, this._air.dust,
+            visR * .46, (isHuge ? 2.2 : 1.6) + Math.random(), .60, .55, .95, Math.sin(angle) * reach, Math.cos(angle) * reach);
         }
       }
-      for (let i = 0; i < 9; i++) {
-        const a = i * 2.4, r = radius * (.04 + Math.random() * .23);
-        this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, .32, .35 + Math.random() * .75);
+      const scarCount = isHuge ? 14 : 9;
+      for (let i = 0; i < scarCount; i++) {
+        const a = i * 2.4, r = visR * (.04 + Math.random() * .25);
+        this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, isHuge ? .48 : .32, (isHuge ? .55 : .35) + Math.random() * .9);
       }
     }
     const isFlak = color === 0x334155;
-    if (isFlak) this._spawnGlow(pos, 0xffc27a, radius * .16, .08, FLASH, .4);
+    if (isFlak) this._spawnGlow(pos, 0xffc27a, visR * .16, .08, FLASH, .4);
     else {
-      this._spawnGlow(pos, 0xffd391, radius * .34, .08, FLASH, .5);
-      const flames = this._quality === 'full' ? 6 : 3;
+      this._spawnGlow(pos, 0xffe4ad, visR * (isHuge ? .52 : .34), isHuge ? .12 : .08, FLASH, isHuge ? .72 : .5);
+      const flames = this._quality === 'full' ? (isHuge ? 11 : 6) : (isHuge ? 6 : 3);
       for (let i = 0; i < flames; i++) {
-        const angle = i * 2.4 + Math.random(), offset = i ? radius * .2 : 0;
+        const angle = i * 2.4 + Math.random(), offset = i ? visR * .24 : 0;
         this._spawnGlow({
-          x: pos.x + Math.sin(angle) * offset, y: pos.y + radius * (.1 + i * .035), z: pos.z + Math.cos(angle) * offset,
-        }, color, radius * (.23 + Math.random() * .13), .3 + Math.random() * .26, FIRE, 1.15, radius * .32);
+          x: pos.x + Math.sin(angle) * offset, y: pos.y + visR * (.1 + i * (isHuge ? .06 : .035)), z: pos.z + Math.cos(angle) * offset,
+        }, color, visR * (.28 + Math.random() * .16), (isHuge ? .46 : .3) + Math.random() * .32, FIRE, isHuge ? 1.45 : 1.15, visR * (isHuge ? .46 : .32));
       }
-      this._spawnLight(pos, 0xffa552, 22 + radius * 11, radius * 4.6, .34);
+      this._spawnLight(pos, 0xffa552, (isHuge ? 42 : 22) + visR * 13, visR * 5.4, isHuge ? .48 : .34);
     }
 
     // Towering multi-layer smoke & fireball plume
-    if (isFlak) this._spawnPuff(pos, 0x334155, radius * 0.56, 0.9, 0.65, 1.35, 0.4);
-    this._spawnPuff(pos, this._air.dust, radius * 0.82, 1.45, 0.48, 0.85, 0.85);
-    this._spawnPuff(pos, 0x26292e, radius * 0.68, 2.2, 0.62, 1.95, 1.1);
+    if (isFlak) this._spawnPuff(pos, 0x334155, visR * 0.56, 0.9, 0.65, 1.35, 0.4);
+    this._spawnPuff(pos, this._air.dust, visR * 0.88, isHuge ? 2.1 : 1.45, 0.52, isHuge ? 1.25 : 0.85, isHuge ? 1.15 : 0.85);
+    this._spawnPuff(pos, 0x22252a, visR * 0.78, isHuge ? 3.4 : 2.2, 0.68, isHuge ? 2.75 : 1.95, isHuge ? 1.45 : 1.1);
     if (this._quality === 'full') {
-      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 1.4, y: pos.y + 0.8, z: pos.z + (Math.random() - 0.5) * 1.4 }, 0x3f434a, radius * 0.58, 2.65, 0.48, 2.85, 1.3);
-      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 1.8, y: pos.y + 0.2, z: pos.z + (Math.random() - 0.5) * 1.8 }, 0x1c1f24, radius * 0.72, 2.4, 0.52, 1.3, 0.9);
+      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 1.8, y: pos.y + (isHuge ? 2.0 : 0.8), z: pos.z + (Math.random() - 0.5) * 1.8 }, 0x3f434a, visR * 0.68, isHuge ? 3.8 : 2.65, 0.54, isHuge ? 3.9 : 2.85, isHuge ? 1.7 : 1.3);
+      this._spawnPuff({ x: pos.x + (Math.random() - 0.5) * 2.2, y: pos.y + 0.4, z: pos.z + (Math.random() - 0.5) * 2.2 }, 0x181b20, visR * 0.82, isHuge ? 3.5 : 2.4, 0.58, isHuge ? 1.9 : 1.3, isHuge ? 1.25 : 0.9);
+      if (isHuge) {
+        // Towering upper fireball & mushroom crown for artillery, tank/heli crashes, and shot-down drones
+        this._spawnPuff({ x: pos.x, y: pos.y + visR * 0.45, z: pos.z }, 0x1c1f24, visR * 0.92, 4.4, 0.66, 4.6, 2.0);
+        this._spawnPuff({ x: pos.x, y: pos.y + visR * 0.22, z: pos.z }, 0xff6b1a, visR * 0.52, 0.75, 0.65, 3.4, 1.4);
+      }
     }
 
     // Violent burst of hot sparks, fiery chunks & flying shrapnel/dirt debris
-    const count = this._quality === 'reduced' ? 16 : 26;
+    const count = this._quality === 'reduced' ? (isHuge ? 26 : 16) : (isHuge ? 44 : 26);
+    const speedBoost = isHuge ? 1.38 : 1.0;
     for (let k = 0; k < count; k++) {
-      const speed = 7 + Math.random() * 18;
+      const speed = (7 + Math.random() * 19) * speedBoost;
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.random() * Math.PI * 0.72;
+      const phi = Math.random() * Math.PI * 0.74;
       const col = k % 4 === 0 ? 0xfff099 : k % 4 === 1 ? 0xff6b1a : k % 4 === 2 ? 0x272a2e : this._air.dust;
       this._spawnParticle(
         pos.x,
-        pos.y + 0.2,
+        pos.y + 0.25,
         pos.z,
         Math.cos(theta) * Math.sin(phi) * speed,
-        Math.cos(phi) * speed + 4.8,
+        Math.cos(phi) * speed + (isHuge ? 7.8 : 4.8),
         Math.sin(theta) * Math.sin(phi) * speed,
-        (HOT.has(col) ? 0.2 : 0.4) + Math.random() * (HOT.has(col) ? 0.35 : 0.8),
-        0.5 + Math.random() * 0.75,
+        ((HOT.has(col) ? 0.22 : 0.44) + Math.random() * (HOT.has(col) ? 0.42 : 0.95)) * (isHuge ? 1.25 : 1.0),
+        (isHuge ? 0.75 : 0.5) + Math.random() * (isHuge ? 1.05 : 0.75),
         24,
         col
       );

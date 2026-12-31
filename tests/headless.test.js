@@ -783,12 +783,12 @@ test('fast shell excavates walkable cover matching the rendered triangles and re
     const x = 45 + (i % 8) * .1;
     field.dig(new THREE.Vector3(x, ground.getHeight(x, 20), 20), 10.5);
   }
-  assert.equal(field.entries.length, 48);
+  assert.equal(field.entries.length, 121);
   assert.ok(field.used <= field.capacity);
   assert.equal(field.geo.attributes.position.array, positions);
-  assert.equal(ground.getHeight(30, 20), y);
+  assert.ok(ground.getHeight(30, 20) < y - 1.5);
   replica.craters.sync(field.revision, field.entries);
-  assert.equal(replica.getHeight(30, 20), y);
+  assert.equal(replica.getHeight(30, 20), ground.getHeight(30, 20));
   assert.equal(replica.getHeight(45, 20), ground.getHeight(45, 20));
 });
 
