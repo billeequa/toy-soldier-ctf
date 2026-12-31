@@ -348,6 +348,8 @@ def interactive_controls(page):
     page.mouse.click(430, 345, button="right")
     page.wait_for_function(f"() => {ENGINE}.player.vehicle.stores.ammo.bombs === 2")
     page.keyboard.press("e")
+    page.wait_for_function(f"() => {ENGINE}.player.canOpenChute")
+    page.keyboard.press("Space")
     page.wait_for_function(f"() => {ENGINE}.player.parachuting")
     page.evaluate("""() => {
       const engine = window.__TOY_SOLDIER_ENGINE__;
