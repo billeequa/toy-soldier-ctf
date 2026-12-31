@@ -45,6 +45,8 @@ export class SoundFX {
     this.pinkBuf = null;
     this.brownBuf = null;
     this.twoStrokeBuf = null;
+    this.tankEngineBuf = null;
+    this.tankTrackBuf = null;
     this.samples = {};
     this._samplesLoading = false;
     this.volume = 0.75;
@@ -298,7 +300,148 @@ export class SoundFX {
       b[i] = Math.max(-1, Math.min(1, lastBrown * 3.5));
     }
 
+    // Crossfade loop ends of pink/brown noise so looping buffers never pop/click!
+    const xf = Math.floor(ctx.sampleRate * 0.08);
+    for (const arr of [p, b]) {
+      for (let i = 0; i < xf; i++) {
+        const a = i / xf;
+        arr[len - xf + i] = arr[len - xf + i] * (1 - a) + arr[i] * a;
+      }
+    }
+
     this.twoStrokeBuf = this._buildTwoStrokeBuffer(ctx);
+    this.tankEngineBuf = this._buildTankEngineBuffer(ctx);
+    this.tankTrackBuf = this._buildTankTrackBuffer(ctx);
+  }
+
+  /**
+   * Seamless 2.0s heavy 29L V12 diesel tank engine loop:
+   * Built from 144 discrete compression-ignition strokes (72 Hz cylinder cadence + 12 Hz crank throb)
+   * with warm muffled diesel knock & zero harsh synth oscillators.
+   */
+  _buildTankEngineBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const duration = 2.0;
+    const len = Math.floor(sr * duration);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const strokes = 144; // 72 Hz firing cadence @ heavy idle (~720 RPM V12!)
+    const period = len / strokes;
+    const pulseLen = Math.floor(sr * 0.036);
+
+    for (let k = 0; k < strokes; k++) {
+      // Subtle 6-cylinder bank / crankshaft accent every 6th stroke for unmistakable diesel chug
+      const crankAccent = (k % 6 === 0) ? 1.28 : (k % 3 === 0 ? 1.10 : 0.92);
+      const jitter = (Math.random() - 0.5) * sr * 0.0005;
+      const start = Math.floor(k * period + jitter);
+      const amp = (0.86 + Math.random() * 0.28) * crankAccent;
+      let lpNoise = 0;
+
+      for (let j = 0; j < pulseLen; j++) {
+        const t = j / sr;
+        const att = 1 - Math.exp(-t / 0.0018);
+        const envSub = att * Math.exp(-t / 0.015);
+        const envKnock = att * Math.exp(-t / 0.0055);
+
+        const white = Math.random() * 2 - 1;
+        lpNoise = lpNoise * 0.76 + white * 0.24;
+
+        // Deep V12 exhaust thump (52 Hz & 104 Hz) + warm damped diesel combustion knock (190–340 Hz)
+        const sub = Math.sin(2 * Math.PI * 52 * t) * 0.95 + Math.sin(2 * Math.PI * 104 * t + 0.5) * 0.45;
+        const knock = (Math.sin(2 * Math.PI * 215 * t) * 0.36 + lpNoise * 0.65) * envKnock;
+        const idx = ((start + j) % len + len) % len;
+        out[idx] += (sub * envSub + knock) * amp;
+      }
+    }
+
+    // Two-pass warm lowpass smoothing to strip any digital harshness, then soft-clip & normalize
+    let lp1 = 0, lp2 = 0, mean = 0;
+    for (let i = 0; i < len; i++) {
+      lp1 = lp1 * 0.80 + out[i] * 0.20;
+      lp2 = lp2 * 0.72 + lp1 * 0.28;
+      out[i] = Math.tanh(lp2 * 1.85);
+      mean += out[i];
+    }
+    mean /= len;
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      out[i] -= mean;
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.90 / peak;
+    for (let i = 0; i < len; i++) out[i] *= norm;
+    return buf;
+  }
+
+  /**
+   * Seamless 2.0s heavy 50-ton armored steel track rolling loop:
+   * 48 discrete steel track-shoe impacts + heavy earth-crushing roadwheel rumble (zero ringing bells!).
+   */
+  _buildTankTrackBuffer(ctx) {
+    const sr = ctx.sampleRate;
+    const duration = 2.0;
+    const len = Math.floor(sr * duration);
+    const buf = ctx.createBuffer(1, len, sr);
+    const out = buf.getChannelData(0);
+
+    const shoes = 48; // 24 track shoes/sec at nominal cruise speed
+    const period = len / shoes;
+    const shoeLen = Math.floor(sr * 0.048);
+
+    // Continuous heavy ground-crushing rolling rumble bed
+    let brown = 0;
+    for (let i = 0; i < len; i++) {
+      brown = (brown + 0.035 * (Math.random() * 2 - 1)) / 1.035;
+      out[i] = brown * 1.15;
+    }
+
+    for (let k = 0; k < shoes; k++) {
+      const jitter = (Math.random() - 0.5) * sr * 0.003;
+      const start = Math.floor(k * period + jitter);
+      const amp = 0.75 + Math.random() * 0.45;
+      const pitchShift = 0.88 + Math.random() * 0.24;
+      let grit = 0;
+
+      for (let j = 0; j < shoeLen; j++) {
+        const t = j / sr;
+        const att = 1 - Math.exp(-t / 0.0012);
+        const envThud = att * Math.exp(-t / 0.014);
+        const envClunk = att * Math.exp(-t / 0.0065);
+        const envPin = att * Math.exp(-t / 0.0032);
+
+        const white = Math.random() * 2 - 1;
+        grit = grit * 0.55 + white * 0.45;
+
+        // Heavy track-plate weight thud + damped cast-iron roadwheel clunk + tight track-pin rattle
+        const thud = Math.sin(2 * Math.PI * 82 * pitchShift * t) * 0.85 * envThud;
+        const clunk = (Math.sin(2 * Math.PI * 290 * pitchShift * t) * 0.55 +
+          Math.sin(2 * Math.PI * 520 * pitchShift * t + 0.7) * 0.28) * envClunk;
+        const pin = grit * 0.52 * envPin;
+
+        const idx = ((start + j) % len + len) % len;
+        out[idx] += (thud + clunk + pin) * amp;
+      }
+    }
+
+    // Smooth crossfade & normalize
+    let lp = 0, mean = 0;
+    for (let i = 0; i < len; i++) {
+      lp = lp * 0.62 + out[i] * 0.38;
+      out[i] = Math.tanh(lp * 1.45);
+      mean += out[i];
+    }
+    mean /= len;
+    let peak = 0.001;
+    for (let i = 0; i < len; i++) {
+      out[i] -= mean;
+      const a = Math.abs(out[i]);
+      if (a > peak) peak = a;
+    }
+    const norm = 0.90 / peak;
+    for (let i = 0; i < len; i++) out[i] *= norm;
+    return buf;
   }
 
   /**
@@ -599,7 +742,7 @@ export class SoundFX {
 
     const distLp = ctx.createBiquadFilter();
     distLp.type = 'lowpass';
-    distLp.frequency.value = 3200;
+    distLp.frequency.value = 2800;
 
     let panner = null;
     if (ctx.createStereoPanner) {
@@ -610,108 +753,60 @@ export class SoundFX {
       distLp.connect(outGain).connect(this.masterGain);
     }
 
-    // 1. Deep 750hp V12 Twin-Turbo Diesel Engine (heavily lowpassed for warm throaty power, zero harsh buzz!)
-    const engFilter = ctx.createBiquadFilter();
-    engFilter.type = 'lowpass';
-    engFilter.frequency.value = 135;
-    engFilter.Q.value = 1.6;
-    const engGain = ctx.createGain();
-    engGain.gain.value = 0.45;
-    engFilter.connect(engGain).connect(distLp);
-
-    const engOscs = [];
-    for (const r of [
-      { type: 'sawtooth', mult: 1.0, gain: 0.55 },
-      { type: 'triangle', mult: 0.5, gain: 0.52 },
-      { type: 'sawtooth', mult: 1.5, gain: 0.24 },
-    ]) {
-      const osc = ctx.createOscillator();
-      osc.type = r.type;
-      osc.frequency.value = 30 * r.mult;
-      const g = ctx.createGain();
-      g.gain.value = r.gain;
-      osc.connect(g).connect(engFilter);
-      osc.start();
-      engOscs.push({ osc, mult: r.mult });
+    // 1. Real cycle-by-cycle V12 Diesel Engine Buffer (ZERO oscillators, ZERO LFO artifacts!)
+    let engineSrc = null, engFilter = null, engGain = null;
+    if (this.tankEngineBuf) {
+      engineSrc = ctx.createBufferSource();
+      engineSrc.buffer = this.tankEngineBuf;
+      engineSrc.loop = true;
+      engineSrc.playbackRate.value = 0.82;
+      engFilter = ctx.createBiquadFilter();
+      engFilter.type = 'lowpass';
+      engFilter.frequency.value = 320;
+      engFilter.Q.value = 0.9;
+      engGain = ctx.createGain();
+      engGain.gain.value = 0.55;
+      engineSrc.connect(engFilter).connect(engGain).connect(distLp);
+      engineSrc.start(0, Math.random() * 1.5);
     }
 
-    // V12 diesel cylinder-firing chug LFO
-    const chugLfo = ctx.createOscillator();
-    chugLfo.type = 'sine';
-    chugLfo.frequency.value = 12;
-    const chugDepth = ctx.createGain();
-    chugDepth.gain.value = 0.14;
-    chugLfo.connect(chugDepth).connect(engGain.gain);
-    chugLfo.start();
-
-    // 2. Heavy 50-ton Rolling Track Rumble & Ground Crunch (only audible when moving/pivoting)
-    let rumbleSrc = null, rumbleFilter = null, rumbleGain = null;
-    let treadSrc = null, treadFilter = null, treadGain = null, treadLfo = null;
-    let turboSrc = null, turboFilter = null, turboGain = null;
-    if (this.brownBuf && this.pinkBuf) {
-      rumbleSrc = ctx.createBufferSource();
-      rumbleSrc.buffer = this.brownBuf;
-      rumbleSrc.loop = true;
-      rumbleFilter = ctx.createBiquadFilter();
-      rumbleFilter.type = 'lowpass';
-      rumbleFilter.frequency.value = 140;
-      rumbleGain = ctx.createGain();
-      rumbleGain.gain.value = 0.0001;
-      rumbleSrc.connect(rumbleFilter).connect(rumbleGain).connect(distLp);
-      rumbleSrc.start();
-
-      treadSrc = ctx.createBufferSource();
-      treadSrc.buffer = this.pinkBuf;
-      treadSrc.loop = true;
-      treadFilter = ctx.createBiquadFilter();
-      treadFilter.type = 'bandpass';
-      treadFilter.frequency.value = 520;
-      treadFilter.Q.value = 1.4;
-      treadGain = ctx.createGain();
-      treadGain.gain.value = 0.0001;
-      treadSrc.connect(treadFilter).connect(treadGain).connect(distLp);
-      treadSrc.start();
-
-      treadLfo = ctx.createOscillator();
-      treadLfo.type = 'sine';
-      treadLfo.frequency.value = 8;
-      const treadDepth = ctx.createGain();
-      treadDepth.gain.value = 0.08;
-      treadLfo.connect(treadDepth).connect(treadGain.gain);
-      treadLfo.start();
-
-      // Turbocharger / exhaust air rush under throttle
-      turboSrc = ctx.createBufferSource();
-      turboSrc.buffer = this.pinkBuf;
-      turboSrc.loop = true;
-      turboFilter = ctx.createBiquadFilter();
-      turboFilter.type = 'bandpass';
-      turboFilter.frequency.value = 340;
-      turboFilter.Q.value = 1.2;
-      turboGain = ctx.createGain();
-      turboGain.gain.value = 0.04;
-      turboSrc.connect(turboFilter).connect(turboGain).connect(distLp);
-      turboSrc.start();
+    // 2. Heavy 50-Ton Steel Track Rolling Buffer (strictly SILENT at 0 speed, playbackRate tracks actual speed!)
+    let trackSrc = null, trackFilter = null, trackGain = null;
+    if (this.tankTrackBuf) {
+      trackSrc = ctx.createBufferSource();
+      trackSrc.buffer = this.tankTrackBuf;
+      trackSrc.loop = true;
+      trackSrc.playbackRate.value = 0.5;
+      trackFilter = ctx.createBiquadFilter();
+      trackFilter.type = 'lowpass';
+      trackFilter.frequency.value = 950;
+      trackFilter.Q.value = 0.8;
+      trackGain = ctx.createGain();
+      trackGain.gain.value = 0.0001;
+      trackSrc.connect(trackFilter).connect(trackGain).connect(distLp);
+      trackSrc.start(0, Math.random() * 1.5);
     }
 
-    // 3. Electro-hydraulic Turret Traverse Hum (subtle interior hum while slewing turret!)
-    const turretOsc = ctx.createOscillator();
-    turretOsc.type = 'triangle';
-    turretOsc.frequency.value = 158;
-    const turretFilter = ctx.createBiquadFilter();
-    turretFilter.type = 'lowpass';
-    turretFilter.frequency.value = 280;
-    const turretGain = ctx.createGain();
-    turretGain.gain.value = 0.0001;
-    turretOsc.connect(turretFilter).connect(turretGain).connect(distLp);
-    turretOsc.start();
+    // 3. Subtle hydraulic turret traverse hiss (filtered pink noise only, zero synthetic tone!)
+    let turretSrc = null, turretGain = null;
+    if (this.pinkBuf) {
+      turretSrc = ctx.createBufferSource();
+      turretSrc.buffer = this.pinkBuf;
+      turretSrc.loop = true;
+      const turretFilter = ctx.createBiquadFilter();
+      turretFilter.type = 'bandpass';
+      turretFilter.frequency.value = 380;
+      turretFilter.Q.value = 3.2;
+      turretGain = ctx.createGain();
+      turretGain.gain.value = 0.0001;
+      turretSrc.connect(turretFilter).connect(turretGain).connect(distLp);
+      turretSrc.start(0, Math.random() * 0.8);
+    }
 
     return {
-      engOscs, engFilter, engGain, chugLfo,
-      rumbleSrc, rumbleFilter, rumbleGain,
-      treadSrc, treadFilter, treadGain, treadLfo,
-      turboSrc, turboFilter, turboGain,
-      turretOsc, turretGain,
+      engineSrc, engFilter, engGain,
+      trackSrc, trackFilter, trackGain,
+      turretSrc, turretGain,
       distLp, outGain, panner,
     };
   }
@@ -719,13 +814,9 @@ export class SoundFX {
   _disposeTankVoice(voice) {
     if (!voice) return;
     try {
-      for (const { osc } of voice.engOscs) osc.stop();
-      voice.chugLfo?.stop();
-      voice.rumbleSrc?.stop();
-      voice.treadSrc?.stop();
-      voice.treadLfo?.stop();
-      voice.turboSrc?.stop();
-      voice.turretOsc?.stop();
+      voice.engineSrc?.stop();
+      voice.trackSrc?.stop();
+      voice.turretSrc?.stop();
       voice.outGain.disconnect();
       voice.panner?.disconnect();
     } catch {}
@@ -739,8 +830,8 @@ export class SoundFX {
   }
 
   /**
-   * Drives continuous, realistic V12 diesel engine idle/roar, heavy rolling track rumble,
-   * and hydraulic turret traverse hum for nearby crewed/moving tanks!
+   * Drives continuous, realistic V12 diesel engine idle/roar, heavy rolling steel track cadence,
+   * and subtle hydraulic turret slew for nearby crewed/moving tanks!
    */
   updateTanks(vehicles = [], player = null) {
     const ctx = this.activeContext;
@@ -772,8 +863,8 @@ export class SoundFX {
       const falloff = playerInside
         ? 1.0
         : (1 - (dist / maxRange) ** 2) / (1 + (dist / (maxRange * 0.34)) ** 2);
-      const moveRatio = Math.min(1, speedAbs / 13.5 + turnAbs * 0.55);
-      const gain = Math.min(0.46, falloff * (playerInside ? 0.34 : 0.28) * (0.58 + moveRatio * 0.42));
+      const moveRatio = Math.min(1, speedAbs / 13.5 + turnAbs * 0.50);
+      const gain = Math.min(0.55, falloff * (playerInside ? 0.44 : 0.36) * (0.55 + moveRatio * 0.45));
       if (gain <= 0.003) continue;
 
       scored.push({ v, dx, dy, dz, dist, gain, playerInside, speedAbs, turnAbs, moveRatio });
@@ -798,41 +889,37 @@ export class SoundFX {
         this._tankVoices.set(v, voice);
       }
 
-      // Smooth V12 diesel RPM: deep 27 Hz chug at idle -> throaty 54 Hz roar under full throttle/turn!
-      const load = Math.min(1.2, moveRatio * 0.85 + Math.abs(v.driveThrottle || 0) * 0.35);
-      const rpmHz = 27 + load * 26;
-      for (const { osc, mult } of voice.engOscs) {
-        osc.frequency.setTargetAtTime(rpmHz * mult, now, 0.08);
-      }
-      voice.engFilter.frequency.setTargetAtTime(115 + load * 175, now, 0.09);
-      voice.engGain.gain.setTargetAtTime(0.42 + load * 0.24, now, 0.08);
-      voice.chugLfo.frequency.setTargetAtTime(11 + load * 15, now, 0.08);
+      // Live engine load uses preserved activeThrottle so pressing W revs the diesel immediately!
+      const throttleAbs = Math.abs(v.activeThrottle || 0);
+      const load = Math.min(1.25, throttleAbs * 0.65 + moveRatio * 0.65);
 
-      // Heavy rolling steel track rumble & roadwheel cadence (fades out cleanly when stopped!)
-      if (voice.rumbleGain) {
-        voice.rumbleGain.gain.setTargetAtTime(0.001 + moveRatio * 0.62, now, 0.08);
-        voice.rumbleFilter.frequency.setTargetAtTime(95 + moveRatio * 115, now, 0.08);
-      }
-      if (voice.treadGain) {
-        const treadLevel = moveRatio > 0.04 ? 0.04 + moveRatio * 0.28 : 0.001;
-        voice.treadGain.gain.setTargetAtTime(treadLevel, now, 0.07);
-        voice.treadFilter.frequency.setTargetAtTime(420 + moveRatio * 340, now, 0.08);
-        voice.treadLfo.frequency.setTargetAtTime(4.5 + speedAbs * 1.65 + turnAbs * 6.0, now, 0.08);
-      }
-      if (voice.turboGain) {
-        voice.turboGain.gain.setTargetAtTime(0.025 + load * 0.14, now, 0.09);
-        voice.turboFilter.frequency.setTargetAtTime(280 + load * 320, now, 0.09);
+      if (voice.engineSrc) {
+        const rpmRate = 0.78 + load * 0.58; // deep warm idle -> throaty full-power diesel roar!
+        voice.engineSrc.playbackRate.setTargetAtTime(rpmRate, now, 0.09);
+        voice.engFilter.frequency.setTargetAtTime(260 + load * 520, now, 0.10);
+        voice.engGain.gain.setTargetAtTime(0.46 + load * 0.34, now, 0.09);
       }
 
-      // Subtle hydraulic turret slew hum when player is inside and rotating the turret!
-      let yawErr = (v.targetTurretYaw ?? 0) - (v.turretYaw ?? 0);
-      yawErr = Math.atan2(Math.sin(yawErr), Math.cos(yawErr));
-      const slewing = playerInside && Math.abs(yawErr) > 0.035;
-      voice.turretGain.gain.setTargetAtTime(slewing ? 0.065 : 0.0001, now, 0.06);
-      voice.turretOsc.frequency.setTargetAtTime(slewing ? 162 : 140, now, 0.08);
+      // Heavy steel tracks: STRICTLY silent when stopped, speeds up naturally with actual motion!
+      if (voice.trackSrc) {
+        const rolling = moveRatio > 0.025;
+        const trackLevel = rolling ? Math.min(0.68, 0.10 + moveRatio * 0.58) : 0.0001;
+        const trackRate = Math.max(0.32, Math.min(1.42, 0.34 + speedAbs * 0.072 + turnAbs * 0.28));
+        voice.trackGain.gain.setTargetAtTime(trackLevel, now, 0.07);
+        voice.trackSrc.playbackRate.setTargetAtTime(trackRate, now, 0.07);
+        voice.trackFilter.frequency.setTargetAtTime(620 + moveRatio * 680, now, 0.08);
+      }
+
+      // Subtle hydraulic turret slew hiss (only inside tank while actively rotating!)
+      if (voice.turretGain) {
+        let yawErr = (v.targetTurretYaw ?? 0) - (v.turretYaw ?? 0);
+        yawErr = Math.atan2(Math.sin(yawErr), Math.cos(yawErr));
+        const slewing = playerInside && Math.abs(yawErr) > 0.04;
+        voice.turretGain.gain.setTargetAtTime(slewing ? 0.055 : 0.0001, now, 0.06);
+      }
 
       // Distance air absorption lowpass
-      const lp = playerInside ? 2400 : Math.max(260, 2600 / (1 + dist * 0.028));
+      const lp = playerInside ? 2400 : Math.max(240, 2400 / (1 + dist * 0.03));
       voice.distLp.frequency.setTargetAtTime(lp, now, 0.08);
 
       if (voice.panner) {

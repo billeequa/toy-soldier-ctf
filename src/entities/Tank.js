@@ -36,6 +36,7 @@ export class TankVehicle extends BaseVehicle {
     this.trackPhase = [0, 0];
     this.driveThrottle = 0;
     this.driveSteer = 0;
+    this.activeThrottle = 0;
     this.brake = false;
     this.turretYaw = spawnYaw;
     this.targetTurretYaw = spawnYaw;
@@ -524,6 +525,7 @@ export class TankVehicle extends BaseVehicle {
     const hasDriver = Boolean(this.occupants[0]);
     const rawThrottle = hasDriver ? this.driveThrottle : 0;
     const throttle = this.stalled ? 0 : rawThrottle;
+    this.activeThrottle = throttle;
     const steer = hasDriver && this.grounded ? this.driveSteer : 0;
 
     // Rotational inertia: heavy 50-ton hull builds and carries turn momentum
@@ -705,17 +707,6 @@ export class TankVehicle extends BaseVehicle {
     }
     if (Math.abs(turn) > 0.0002 || Math.hypot(deltaX, deltaZ) > 0.001) {
       this._updateTracks(Math.hypot(deltaX, deltaZ) * Math.sign(throttle || this.speed), turn * 1.8);
-      // Metallic steel track-link clanking, sprocket rattle & diesel rumble while rolling or pivoting
-      const moveIntensity = Math.min(1.4, Math.abs(this.speed) / 8 + Math.abs(turn) * 16);
-      this.treadSoundTimer -= dt * (0.8 + moveIntensity);
-      if (this.treadSoundTimer <= 0 && moveIntensity > 0.06) {
-        this.treadSoundTimer = 0.24;
-        if (this.occupants[0]?.isPlayer) {
-          engine.sound.playTankTread(0.45 + Math.min(0.18, moveIntensity * 0.12));
-        } else {
-          engine.sound.playWorldTankTread(this.position, 0.42);
-        }
-      }
       // Heavy billowing tread dust kicked up behind moving tank tracks!
       if (Math.abs(this.speed) > 2.4) {
         this._dustTimer = (this._dustTimer || 0) - dt;
