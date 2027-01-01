@@ -1,3 +1,4 @@
+import { petra } from '../world/Petra.js';
 import { sandsOfAral } from '../world/SandsOfAral.js';
 import { glacierOutpost } from '../world/GlacierOutpost.js';
 import { flandersField } from '../world/FlandersField.js';
@@ -487,7 +488,7 @@ function expandMap(map, scale) {
   };
 }
 
-export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine, glacier_outpost: glacierOutpost, flanders_field: flandersField, sands_of_aral: sandsOfAral }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
+export const MAPS = Object.fromEntries(Object.entries({ ...DESIGNS, salt_mine: saltMine, glacier_outpost: glacierOutpost, flanders_field: flandersField, sands_of_aral: sandsOfAral, petra }).map(([id, map]) => [id, expandMap(map, 1.25 * 1.5)]));
 
 export function registerMap(def) {
   MAPS[def.id] = def;

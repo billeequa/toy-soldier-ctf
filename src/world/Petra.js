@@ -1,0 +1,127 @@
+import * as THREE from '#three';
+import { batchRigidParts } from './RigidParts.js';
+
+const smooth = THREE.MathUtils.smoothstep;
+// Both rim roads rise from the flat staging areas. Heights stay in metres
+// while the registry expands the horizontal coordinates.
+const rim = side => [[35,-157,6],[52,-145,6],[52,-110,22],[52,-75,38],
+  [52,75,38],[52,110,22],[52,145,6],[35,157,6]].map(([x,z,y])=>[side*x,z,y]);
+
+export const petra = {
+  id: 'petra', name: 'Petra, Jordan', halfSize: 245, baseZ: 184, airbaseX: -33,
+  waterLevel: null, disabledVehicles: ['boat'], clearWeather: true, riverCenterX: () => 340,
+  groundStyle: 'sand', propStyle: 'desert', scatterCount: 0, grassHeight: .05,
+  light: { position: [142,105,-65], fill: 1.1, rim: .48, cloud: .12 },
+  skyTop: '#3879a1', skyHorizon: '#ffe4c4', fogColor: 0xf2cdb0, fogNear: 215, fogFar: 530,
+  hemiSky: 0xfff5e7, hemiGround: 0xc48868, sunColor: 0xffe0b9, sunIntensity: 1.85,
+  backdrop: { kind: 'plain', low: '#bc7051', high: '#df9d76', rock: '#a45643', snowline: 100 },
+  colors: { wet: '#b0644b', low: '#edb989', mid: '#ca7857', high: '#e09869',
+    slope: '#aa503c', path: '#f3c392', rock: 0xb65d45, crate: 0x936144,
+    leaf: 0x878251, leafAlt: 0xb6a15c, trunk: 0x76442e },
+  getHeight(x,z) {
+    const a = Math.abs(z);
+    const bend = 8*Math.sin(a*.065)*smooth(a,28,60);
+    const court = 1-smooth(a,20,46);
+    const distance = Math.abs(x-bend);
+    const strata = Math.sin(z*.19)+.55*Math.cos(z*.47)+.3*Math.sin(x*.72+z*.82);
+    const edge = 11 + court*(x<0 ? 9 : 5) + 2*strata;
+    const rise = THREE.MathUtils.clamp((145-a)/70,0,1);
+    const cliff = .22*smooth(distance,edge,edge+3)+.78*smooth(distance,edge+3,edge+9);
+    const mesa = smooth(Math.abs(x),66,98);
+    const folds = Math.sin(.072*x+.034*z)+Math.cos(.12*z)+.6*strata;
+    return 6 + rise*cliff*(32+.35*strata) + mesa*(27+11*folds)
+      + smooth(a,211,242)*(31+7*folds);
+  },
+  landmark: {
+    name: 'High Place Lookout', site: [65,0,38],
+    path: rim(-1), spur: [[52,0,38],[65,0,38]],
+    outpost: ['Excavation Camp',-65,0,38,'post'],
+    description: 'Drive the Siq to the Treasury. Take either rim from the forks near base, or slip through the two rear side doors to contest the inner hall.',
+  },
+  battlefield: {
+    objectives: [['A','South Gate',-6,-76,6],['B','The Treasury',-9,0,6],['C','North Gate',-6,76,6]],
+    road: [[0,-152,6],[7,-120,6],[1,-95,6],[-6,-76,6],[0,-45,6],[5,-22,6],
+      [5,0,6],[5,22,6],[0,45,6],[-6,76,6],[1,95,6],[7,120,6],[0,152,6]],
+    flank: rim(1),
+    buildings: [['Al-Khazneh',-9,0,6,'treasury']],
+    cover: [-1,1].flatMap(s=>[[10,s*16,'rock'],[-6,s*26,'crate'],[6,s*47,'rock'],
+      [-13,s*72,'crate'],[12,s*105,'rock'],[40,s*48,'rock'],[-41,s*38,'rock'],
+      [58,s*63,'crate'],[-58,s*66,'crate']]),
+    wall: 0xcd7958, roof: 0x883f33, interior: 0xad6046, finish: 'masonry', accent: '#ffa776',
+  },
+};
+
+// Local +X faces the forecourt. Structural stone is shared by server and client.
+export function buildTreasury(site, box, stone, floor, group, headless) {
+  const rock = (x,z,w,d,lo,hi,slab=false) => box(x,z,w,d,lo,hi,stone,'rock',slab,true);
+  const at = (x,z) => new THREE.Vector3(site.x+x,site.y,site.z+z);
+  site.floor = box(0,0,22,32,-.3,.12,floor,'rock',true,true);
+  site.roof = rock(0,0,22,32,9,34,true);
+  rock(-10.5,0,1,32,0,9);
+  // Tie the carved facade into the west cliff with stratified buttresses.
+  for (let i=0;i<7;i++) {
+    const z = (i-3)*5;
+    const depth = 28 + 3*Math.cos(i*4);
+    rock(-11-depth/2,z,depth,5,0,37+3*Math.sin(i*2));
+  }
+  rock(10.5,0,1,5,6,9);
+  site.doors.push({outside:at(16,0),inside:at(8,0)});
+  for (const s of [-1,1]) {
+    rock(10.5,s*9.25,1,13.5,0,9);
+    rock(-9,s*15.5,2,1,0,9);
+    rock(3,s*15.5,16,1,0,9);
+    rock(-6.5,s*15.5,3,1,3.3,9);
+    site.doors.push({outside:at(-6.5,s*19),inside:at(-6.5,s*13)});
+    for (const x of [-3,5]) rock(x,s*6,1.8,1.8,0,9);
+    rock(-1,s*10,6,1,0,1.35);
+    rock(4,s*3.6,1,3,0,2.3);
+    for (const z of [4,10,14]) rock(13,s*z,1.48,1.48,0,13);
+  }
+  if (headless) return;
+  const art = new THREE.Group();
+  group.add(art);
+  const paint = color => new THREE.MeshStandardMaterial({color,roughness:.94});
+  const light = paint(0xf3ac7e), rose = paint(0xde8965), shade = paint(0x8c4235);
+  const cube = new THREE.BoxGeometry();
+  function part(geo,mat,x,y,z,w,h,d) {
+    const mesh = new THREE.Mesh(geo,mat);
+    mesh.position.set(x,y,z);
+    mesh.scale.set(w,h,d);
+    mesh.castShadow = mesh.receiveShadow = true;
+    art.add(mesh);
+    return mesh;
+  }
+  const ledge = (...args) => part(cube,...args);
+  const shaft = new THREE.CylinderGeometry(.88,1,1,16);
+  function column(x,z,y,h,r) {
+    part(shaft,rose,x,y+h/2,z,r,h,r);
+    for (const [offset,size] of [[.35,2.5],[.85,2.2],[h-1,2.1],[h-.45,2.6]]) {
+      ledge(light,x,y+offset,z,size*r,.5,size*r);
+    }
+  }
+  for (const s of [-1,1]) {
+    for (const z of [4,10,14]) column(13,z*s,0,13,1.06);
+    for (const z of [7,10.5,14]) column(12.7,z*s,19,10,.78);
+    for (const z of [7.2,12.2]) ledge(shade,11.05,23.8,z*s,.15,8,3.3);
+    ledge(rose,12,29,s*10.5,4,.9,10);
+    // Broken upper pediment and continuous lower pediment.
+    for (let i=0;i<2;i++) {
+      const beam = ledge(light,13,i?31:16.6,s*(i?10.6:8),3,.65,i?10.6:16.7);
+      beam.rotation.x = s*.29;
+    }
+    ledge(light,11.4,3.4,s*2.95,.85,6.8,.85);
+  }
+  ledge(light,11.6,6.75,0,1.6,.7,7.4);
+  for (const y of [13,14,18.8]) ledge(light,12.5,y,0,4.6,.55,32);
+  for (let i=-15;i<=15;i++) ledge(rose,14.4,13.5,i,.6,.55,.55);
+  // Central circular tholos, conical crown and urn.
+  const drum = (y,r,h,mat) => part(new THREE.CylinderGeometry(1,1,1,32),mat,12,y,0,r,h,r);
+  drum(24,3.2,10,shade);
+  for (let i=-2;i<=2;i++) column(12+4*Math.cos(i*.75),4*Math.sin(i*.75),19,10,.63);
+  drum(29.4,4.8,1,light);
+  part(new THREE.ConeGeometry(4.7,4,32),rose,12,31.9,0,1,1,1);
+  drum(34,.85,1,light);
+  part(new THREE.SphereGeometry(1,16,12),rose,12,35,0,1.1,1.45,1.1);
+  drum(36.4,.75,.4,light);
+  batchRigidParts(art);
+}

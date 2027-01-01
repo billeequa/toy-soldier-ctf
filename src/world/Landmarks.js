@@ -107,11 +107,11 @@ export function buildGallery(terrain, site, group, box, wall, trim, floor, roof)
 
 export function buildSkyline(terrain, site, group, box, trim) {
   const id = terrain.mapDef.id;
-  const height = { sands_of_aral: 13, flanders_field: 15, salt_mine: 9.3, glacier_outpost: 12.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
+  const height = { petra: 10, sands_of_aral: 13, flanders_field: 15, salt_mine: 9.3, glacier_outpost: 12.3, rolling_hills: 12, alpine_peaks: 11, desert_dunes: 10, lagoon_islands: 19, pacific_island: 6.5, maple_hollow: 14 }[id];
   // The solid central core provides hard cover on the deck.
   const core = trim.clone();
   core.color.setHex({
-    sands_of_aral: 0x98755a, flanders_field: 0x9b9180, salt_mine: 0x956355, glacier_outpost: 0x86aabc, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
+    petra: 0xbf684c, sands_of_aral: 0x98755a, flanders_field: 0x9b9180, salt_mine: 0x956355, glacier_outpost: 0x86aabc, rolling_hills: 0xb23524, alpine_peaks: 0x536879, desert_dunes: 0xc78c55,
     lagoon_islands: 0xfff4df, pacific_island: 0x586049, maple_hollow: 0x9b342c,
   }[id]);
   site.tower = box(0, 0, 3.6, 3.6, 4.05, height, core);
@@ -153,7 +153,9 @@ export function buildSkyline(terrain, site, group, box, trim) {
   const animate = (pivot, rate, axis) => {
     terrain.landmarkMotion = dt => { pivot.rotation[axis] += dt * rate; };
   };
-  if (id === 'sands_of_aral') {
+  if (id === 'petra') {
+    for (let i = 0; i < 5; i++) band(i % 2 ? 0xd48060 : 0xf0ac7c, 10.3 + i * .6, 5 - i * .8, .6);
+  } else if (id === 'sands_of_aral') {
     block(metal, 0, 13.15, 0, 5.2, .3, 5.2);
     for (const x of [-1.8, 1.8]) for (const z of [-1.8, 1.8]) {
       block(ivory, x, 14.4, z, .24, 2.5, .24);

@@ -3270,3 +3270,53 @@ test('enemy team fields an AI Major above Lion whose presence energizes nearby t
   blueAllyBot.update(DT, sim);
   assert.equal(blueAllyBot.soldier.energized, true, 'Blue troop near player Major is energized');
 });
+
+test('Petra has three open Treasury entrances and tank approaches to both rims', t => {
+  const sim = newMatch(t, { mapId: 'petra' });
+  const { terrain, player } = sim;
+  const hall = terrain.structureSites.find(site => site.plan === 'treasury');
+  assert.equal(hall.doors.length, 3);
+  for (const door of hall.doors) {
+    assert.ok(terrain.navigation.canWalk(door.outside, door.inside));
+    assert.ok(terrain.navigation.canWalk(door.inside, door.outside));
+  }
+  const tank = sim.vehicles.find(v => v.id === 'blue_tank');
+  tank.addOccupant(player);
+  // Follow the Siq from each approach with normal throttle and steering.
+  for (const side of [-1, 1]) {
+    const points = terrain.battlefield.road.filter(([,z]) => z*side >= 0);
+    if (side > 0) points.reverse();
+    const [startX,startZ] = points.shift();
+    tank.position.set(startX, 6, startZ);
+    tank.yaw = side > 0 ? Math.PI : 0;
+    tank.speed = 0;
+    for (const [x,z] of points) {
+      for (let i = 0; i < 360; i++) {
+        const dx = x-tank.position.x, dz = z-tank.position.z;
+        if (Math.hypot(dx,dz) < 6) break;
+        const error = Math.atan2(dx,dz)-tank.yaw;
+        tank.setDriveInput(1, THREE.MathUtils.clamp(2*Math.sin(error),-1,1));
+        tank.update(DT, terrain, sim);
+      }
+      assert.ok(Math.hypot(x-tank.position.x,z-tank.position.z) < 6, 'Siq waypoint ' + [x,z]);
+    }
+  }
+  const rim = 52 * terrain.mapDef.scale;
+  for (const x of [-rim, rim]) for (const side of [-1, 1]) {
+    tank.turnRate = 0;
+    tank.position.set(x, 6, side * 275);
+    tank.yaw = side > 0 ? Math.PI : 0;
+    tank.speed = 0;
+    for (let i = 0; i < 900 && tank.position.z * side > 125; i++) {
+      tank.setDriveInput(1, 0);
+      tank.update(DT, terrain, sim);
+    }
+    assert.ok(tank.position.z * side <= 125 && tank.position.y >= 37, tank.position.toArray().join(','));
+  }
+  for (const z of [-50, 50]) {
+    const gun = new THREE.Vector3(-rim, 40.5, z);
+    const target = new THREE.Vector3(rim, 40.5, z);
+    assert.ok(!terrain.structureBetween(gun, target));
+    for (let x = -rim; x < rim; x++) assert.ok(terrain.getHeight(x,z) < gun.y);
+  }
+});
