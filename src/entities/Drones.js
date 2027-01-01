@@ -8,6 +8,9 @@ import { Bench } from '../registries/weaponModels.js';
 import { combine } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
 
+export const DELTA_DRONE_COST = 650;
+export const DELTA_DRONE_COOLDOWN = 30.0;
+
 function damp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
@@ -253,6 +256,8 @@ export class DroneManager {
     if (isBotControlled && airfield.isAtPilotControlStation && !airfield.isAtPilotControlStation(operator)) return null;
     const team = operator.team;
     if (this.deltaCooldown[team] > 0) return null;
+    if ((operator.points ?? 0) < DELTA_DRONE_COST) return null;
+    operator.points -= DELTA_DRONE_COST;
 
     const facingYaw = team === 'blue' ? 0 : Math.PI;
     const bay = airfield.droneBayPos ?? new THREE.Vector3(airfield.x, airfield.y + 0.16, airfield.z + airfield.facing * -15.2);
@@ -272,7 +277,7 @@ export class DroneManager {
     group.rotation.set(-0.22, facingYaw, 0);
     this.scene.add(group);
 
-    this.deltaCooldown[team] = 45.0;
+    this.deltaCooldown[team] = DELTA_DRONE_COOLDOWN;
 
     const drone = {
       kind: 'delta_kamikaze',
@@ -460,8 +465,8 @@ export class DroneManager {
     this.deltaCooldown.blue = Math.max(0, this.deltaCooldown.blue - dt);
     this.deltaCooldown.red = Math.max(0, this.deltaCooldown.red - dt);
     if (engine.terrain?.airfields) {
-      engine.terrain.airfields.blue?.updateDronePrep?.(dt, this.deltaCooldown.blue, 45, engine.camera?.position);
-      engine.terrain.airfields.red?.updateDronePrep?.(dt, this.deltaCooldown.red, 45, engine.camera?.position);
+      engine.terrain.airfields.blue?.updateDronePrep?.(dt, this.deltaCooldown.blue, DELTA_DRONE_COOLDOWN, engine.camera?.position);
+      engine.terrain.airfields.red?.updateDronePrep?.(dt, this.deltaCooldown.red, DELTA_DRONE_COOLDOWN, engine.camera?.position);
     }
 
     const { terrain, soldiers, vehicles } = engine;
@@ -528,7 +533,7 @@ export class DroneManager {
         d.yaw += dx;
         // Overhead, the mouse tips the camera while the airframe stays level.
         if (d.overhead) {
-          d.gimbal = THREE.MathUtils.clamp(d.gimbal + dy, -Math.PI / 2, -.55);
+          d.gimbal = THREE.MathUtils.clamp(d.gimbal + dy, -Math.PI / 2, 0);
           d.pitch = damp(d.pitch, 0, 6, dt);
         } else d.pitch = THREE.MathUtils.clamp(d.pitch + dy, -1.25, 1.15);
         const rate = fixedWing ? 5 : d.kind === 'hex_fpv' ? 8 : 11;
@@ -693,6 +698,10 @@ export class DroneManager {
   // Fly to where the enemy will be thickest when a shell can land, and keep the
   // camera on that ground. The battery works the target out; see bestTarget().
   _steerBotDrone(d, dt, engine) {
+    if (d.kind === 'spotter') {
+      engine.artillery?.steerBotSpotter?.(d, dt);
+      return;
+    }
     const isDelta = d.kind === 'delta_kamikaze';
     const targetCenter = unit => unit.getCenter?.() ?? unit.getEyeWorldPosition();
     const isVehicleTarget = unit => Boolean(unit && typeof unit.getCenter === 'function');

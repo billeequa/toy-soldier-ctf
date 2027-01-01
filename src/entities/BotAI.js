@@ -1,6 +1,7 @@
 import { nearbySquad, sharedContact, teamSlot, escortPoint, findPost, marchPoint } from './InfantryTeam.js';
 import { advancePatrol, createDroneSearchRoute, createPatrol, isFieldOperator } from './DronePatrol.js';
 import { WEAPONS } from '../registries/weapons.js';
+import { DELTA_DRONE_COST } from './Drones.js';
 import * as THREE from '#three';
 
 /**
@@ -118,6 +119,9 @@ export class BotAI {
     this.aimNoise = new THREE.Vector3();
     this.shopTimer = 5 + Math.random() * 6;
     this.droneLaunchCooldown = 14 + Math.random() * 22;
+    this.deltaPersonalCooldown = 0;
+    this._headingToPilotShack = false;
+    this._headingToArtillery = false;
     this.heliOrbitPhase = Math.random() * Math.PI * 2;
     this.boatDir = soldier.team === 'blue' ? 1 : -1;
     this.vehicleRole = this._pickRole(soldier.id);
@@ -223,7 +227,10 @@ export class BotAI {
     this.pathTimer -= dt;
     this.thinkTimer -= dt;
     this.shopTimer -= dt;
-    if (!s.activeDrone?.alive) this.droneLaunchCooldown -= dt;
+    if (!s.activeDrone?.alive) {
+      this.droneLaunchCooldown -= dt;
+      this.deltaPersonalCooldown = Math.max(0, this.deltaPersonalCooldown - dt);
+    }
     this.vehicleSkipTimer = Math.max(0, this.vehicleSkipTimer - dt);
     this.creativityTimer -= dt;
     if (this.creativityTimer <= 0) {
@@ -250,13 +257,57 @@ export class BotAI {
       this.trackTime = 0;
     } else this.trackTime += dt;
 
-    // While piloting an FPV Strike Drone, stand briefly for the arm-toss deployment animation, then crouch in cover!
+    // While piloting an FPV Strike Drone or Artillery Spotter Drone, stand briefly for the arm-toss animation, then crouch!
     if (s.activeDrone && s.activeDrone.alive) {
+      this._headingToPilotShack = false;
+      this._headingToArtillery = false;
       s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !s.activeDrone.throwTime, noSlide: true }, engine.terrain, engine);
       return;
     }
 
-    // Bots occasionally launch enemy/ally Fixed-Wing Delta Kamikaze OR Quad FPV Strike Drones (from cover with toss animation!)
+    // One eligible nearby NPC per team can staff an uncrewed artillery fire-control computer and fly its spotter drone.
+    const artyStation = engine.artillery?.forTeam?.(s.team);
+    const playerNearArty = Boolean(
+      artyStation && engine.player?.alive && engine.player.team === s.team &&
+      engine.player.position.distanceTo(artyStation.computerPos) < 14
+    );
+    if (
+      artyStation &&
+      !artyStation.operator &&
+      artyStation.droneCooldown <= 0 &&
+      !playerNearArty &&
+      this.skillTier !== 'major' &&
+      !fieldOperator &&
+      !ordered &&
+      !this.sharpshooter &&
+      !this.targetEnemy &&
+      !(this.incoming?.until > engine.elapsed) &&
+      !s.vehicle &&
+      !s.parachuting &&
+      !s.carryingFlag &&
+      s.onGround &&
+      !s.isSwimming &&
+      engine.teamSize >= 3 &&
+      (this._headingToArtillery || (
+        s.position.distanceTo(artyStation.computerPos) < 85 &&
+        !engine.bots.some(b => b !== this && b.soldier.team === s.team && b._headingToArtillery)
+      ))
+    ) {
+      if (engine.artillery.near(s)) {
+        this._headingToArtillery = false;
+        if (engine.artillery.operate(s, true)) return;
+      } else {
+        this._headingToArtillery = true;
+        const input = this._computeMoveInput(dt, artyStation.computerPos, engine, 1.8);
+        s.update(dt, input, engine.terrain, engine);
+        return;
+      }
+    } else {
+      this._headingToArtillery = false;
+    }
+
+    // Bots occasionally buy & launch a Fixed-Wing Delta Kamikaze (from Pilot Shack only, 1 bot at a time, no lining up!)
+    // OR launch a Quad FPV Strike Drone from cover.
     if (
       engine.selectedModeId !== 'hardcore' && !fieldOperator && !ordered && !this.sharpshooter && !this.targetEnemy && !(this.incoming?.until > engine.elapsed) &&
       this.droneLaunchCooldown <= 0 &&
@@ -269,16 +320,28 @@ export class BotAI {
       engine.drones.drones.length < 4
     ) {
       const airfield = engine.terrain?.airfields?.[s.team];
-      const deltaReady = Boolean(!engine.terrain.mapDef.underground && airfield && engine.drones.deltaCooldown[s.team] <= 0);
-      if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.42))) {
+      const deltaReady = Boolean(
+        !engine.terrain.mapDef.underground &&
+        airfield &&
+        engine.drones.deltaCooldown[s.team] <= 0 &&
+        this.deltaPersonalCooldown <= 0 &&
+        (s.points ?? 0) >= DELTA_DRONE_COST
+      );
+      if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.35))) {
         if (airfield.isAtPilotControlStation(s)) {
           this._headingToPilotShack = false;
-          this.droneLaunchCooldown = 26 + Math.random() * 20;
+          this.droneLaunchCooldown = 28 + Math.random() * 20;
           const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
-          if (launched) return;
+          if (launched) {
+            // After flying a fixed-wing drone, go do regular combat instead of camping the shack.
+            this.deltaPersonalCooldown = 95 + Math.random() * 35;
+            return;
+          }
         } else if (
-          s.position.distanceTo(airfield.shackPos) < 65 &&
-          !engine.bots.some(b => b !== this && b.soldier.team === s.team && b._headingToPilotShack)
+          (this._headingToPilotShack || (
+            s.position.distanceTo(airfield.shackPos) < 60 &&
+            !engine.bots.some(b => b !== this && b.soldier.team === s.team && b._headingToPilotShack)
+          ))
         ) {
           this._headingToPilotShack = true;
           const input = this._computeMoveInput(dt, airfield.shackPos, engine, 2.2);

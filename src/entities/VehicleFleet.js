@@ -247,7 +247,7 @@ export class VehicleFleet {
           slot: 0,
           pad: airfield.shackPos,
           remaining,
-          total: 45,
+          total: 30,
           mode: 'prep',
           blocked: false,
         });

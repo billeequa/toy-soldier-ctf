@@ -6,6 +6,7 @@ import { drawMinimap } from './BattlefieldMap.js';
 import { HELI_STORES } from '../entities/HelicopterStores.js';
 import { objectiveStatus } from './TacticalDeployment.js';
 import { WEAPON_LIST, EQUIPMENT, SHOP_CONSUMABLES, getShotSpread } from '../registries/weapons.js';
+import { DELTA_DRONE_COST } from '../entities/Drones.js';
 
 export class HUD {
   constructor() {
@@ -582,7 +583,9 @@ export class HUD {
       } else if (shack) {
         this.elInteract.classList.remove('hidden');
         const remaining = engine.drones.deltaCooldown[player.team];
-        this.elInteract.textContent = remaining > 0 ? 'DRONE READY IN ' + Math.ceil(remaining) + 's' : '[E] LAUNCH FIXED WING';
+        if (remaining > 0) this.elInteract.textContent = 'DRONE READY IN ' + Math.ceil(remaining) + 's';
+        else if ((player.points ?? 0) < DELTA_DRONE_COST) this.elInteract.textContent = `FIXED WING · ${DELTA_DRONE_COST} PTS REQUIRED`;
+        else this.elInteract.textContent = `[E] BUY & LAUNCH FIXED WING (${DELTA_DRONE_COST} PTS)`;
       } else if (service) {
         this.elInteract.classList.remove('hidden');
         this.elInteract.textContent = '[F] HANGAR LOADOUT · [E] BOARD HELICOPTER';

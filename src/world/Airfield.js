@@ -470,10 +470,10 @@ export class Airfield {
       crew: crewDefs,
       time: 0,
     };
-    this.updateDronePrep(0, 0, 45);
+    this.updateDronePrep(0, 0, 30);
   }
 
-  updateDronePrep(dt, cooldown = 0, totalCooldown = 45, eye = null) {
+  updateDronePrep(dt, cooldown = 0, totalCooldown = 30, eye = null) {
     const prep = this._dronePrep;
     if (!prep) return;
     prep.time += dt;

@@ -9,7 +9,7 @@ import { BOT_DIFFICULTIES, normalizeMatchOptions } from './MatchOptions.js';
 import { BotAI, RANK_BY_TIER, skillTierForSlot, formatRankedName } from '../entities/BotAI.js';
 import { ProjectileManager } from '../entities/Projectiles.js';
 import { LootManager } from '../entities/Loot.js';
-import { DroneManager } from '../entities/Drones.js';
+import { DroneManager, DELTA_DRONE_COST } from '../entities/Drones.js';
 import { ArtilleryBatteries } from '../entities/Artillery.js';
 import { VehicleFleet } from '../entities/VehicleFleet.js';
 import { WEAPON_LIST } from '../registries/weapons.js';
@@ -635,10 +635,14 @@ export class MatchSimulation {
     }
     let drone = null;
     if (kind === 'delta_kamikaze') {
+      if ((this.player.points ?? 0) < DELTA_DRONE_COST) {
+        this.hud.showBanner(`NEED ${DELTA_DRONE_COST} PTS TO BUY FIXED-WING DRONE`, 1.8);
+        return;
+      }
       drone = this.drones.launchDeltaKamikaze(this.player, field);
       if (drone) {
         this.sound.playVehicleToggle(true);
-        this.hud.showBanner('DELTA-WING KAMIKAZE LAUNCHED! W/S SPEED · MOUSE STEER · LMB DETONATE (OPERATOR REMAINS EXPOSED!)', 3.4);
+        this.hud.showBanner(`DELTA-WING KAMIKAZE LAUNCHED (-${DELTA_DRONE_COST} PTS) · W/S SPEED · MOUSE STEER · LMB DETONATE`, 3.4);
       }
     }
     if (drone) {

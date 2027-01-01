@@ -77,11 +77,11 @@ export class ArtilleryBatteries {
     return station.droneCooldown > 0 ? `SPOTTER DRONE READY IN ${Math.ceil(station.droneCooldown)}s` : '';
   }
 
-  operate(soldier) {
+  operate(soldier, isBotControlled = false) {
     const station = this.near(soldier);
     if (!station || this.blocked(station)) return null;
     const { drones, sound, hud, terrain } = this.sim;
-    const drone = drones.launchDrone(soldier, station.yaw, .35, false, 'spotter');
+    const drone = drones.launchDrone(soldier, station.yaw, .35, isBotControlled, 'spotter');
     if (!drone) return null;
     // Play the exact same hand-toss deployment animation as quad/hex FPV drones!
     drone.throwTime = 0.42;
@@ -89,9 +89,15 @@ export class ArtilleryBatteries {
     drone.position.copy(soldier.getEyeWorldPosition());
     drone.position.y -= 0.25;
     drone.velocity.set(Math.sin(drone.yaw) * 4.5, 8, Math.cos(drone.yaw) * 4.5);
+    if (isBotControlled) {
+      drone.overhead = true;
+      drone.gimbal = -0.95;
+    }
     station.operator = soldier;
-    sound.playVehicleToggle(true);
-    hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [T] AUTO-AIM', 3.4);
+    if (!isBotControlled) {
+      sound.playVehicleToggle(true);
+      hud.showBanner('SPOTTER DRONE UP · [V] OVERHEAD VIEW · [LMB] CALL IN A SHELL · [T] AUTO-AIM', 3.4);
+    }
     return drone;
   }
 
@@ -132,11 +138,11 @@ export class ArtilleryBatteries {
     if (!station || station.operator !== owner || !owner?.alive || station.computerPos.distanceTo(owner.position) > 4.5) return false;
     const solution = this.solution(drone, station);
     if (solution.state !== 'ready') {
-      sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
+      if (owner.isPlayer) sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
       return false;
     }
     const shot = this._launch(station, solution.point, solution.range, owner);
-    sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
+    if (owner.isPlayer) sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
     return true;
   }
 
@@ -252,7 +258,7 @@ export class ArtilleryBatteries {
   aimCamera(drone, point, dt, rate = 3.2) {
     const dx = point.x - drone.position.x, dz = point.z - drone.position.z, flat = Math.hypot(dx, dz);
     const turn = flat > 2 ? wrap(Math.atan2(dx, dz) - drone.yaw) : 0;
-    const tilt = THREE.MathUtils.clamp(-Math.atan2(drone.position.y - point.y, Math.max(.1, flat)), -Math.PI / 2, -.18) - drone.gimbal;
+    const tilt = THREE.MathUtils.clamp(-Math.atan2(drone.position.y - point.y, Math.max(.1, flat)), -Math.PI / 2, 0) - drone.gimbal;
     const blend = -Math.expm1(-rate * dt);
     drone.yaw += turn * blend;
     drone.gimbal += tilt * blend;
@@ -308,7 +314,8 @@ export class ArtilleryBatteries {
           s.droneCooldown ||= ARTILLERY.relaunch;
         }
       } else {
-        this._autoFire(s, dt);
+        // Artillery stays idle without a live operator flying a spotter drone.
+        s.autoTarget = null;
       }
       this.animate(s, dt);
     }
@@ -316,7 +323,54 @@ export class ArtilleryBatteries {
 
   _lookPoint(drone) {
     const f = spotterForward(drone);
-    return f.y < -.05 ? drone.position.clone().addScaledVector(f, Math.min(600, -(drone.altitudeAGL ?? 40) / f.y)) : null;
+    return f.y < -.01 ? drone.position.clone().addScaledVector(f, Math.min(600, -(drone.altitudeAGL ?? 40) / f.y)) : null;
+  }
+
+  /**
+   * Steer an NPC-operated spotter drone high over the battlefield, aiming at the
+   * largest enemy concentration and calling in shells while the drone stays airborne.
+   */
+  steerBotSpotter(drone, dt) {
+    const { sim } = this;
+    const station = this.forTeam(drone.team);
+    if (!station || station.operator !== drone.operator) return;
+    drone.overhead = true;
+    drone.spotScanTimer = (drone.spotScanTimer ?? 0) - dt;
+    if (drone.spotScanTimer <= 0) {
+      drone.spotScanTimer = 0.6;
+      drone.spotTarget = this.bestTarget(drone.team, enemy =>
+        drone.position.distanceToSquared(enemy.position) < 420 ** 2 &&
+        sim.terrain.hasLineOfSight(drone.position, enemy.getEyeWorldPosition())
+      );
+    }
+    const target = drone.spotTarget;
+    const enemyBase = drone.team === 'blue' ? sim.terrain.redBase : sim.terrain.blueBase;
+    const destX = target ? target.x : enemyBase.x * 0.45;
+    const destZ = target ? target.z : enemyBase.z * 0.45;
+    const dx = destX - drone.position.x;
+    const dz = destZ - drone.position.z;
+    const flatDist = Math.hypot(dx, dz);
+    const groundY = sim.terrain.getHeight(drone.position.x, drone.position.z);
+    const desiredAlt = groundY + 72;
+    drone.inputLift = THREE.MathUtils.clamp((desiredAlt - drone.position.y) * 0.25, -1, 1);
+
+    if (target && flatDist < 260) {
+      // Orbit gently at safe spotting altitude while tracking the largest group
+      const err = this.aimCamera(drone, target, dt, 3.0);
+      drone.inputForward = flatDist > 135 ? 0.55 : flatDist < 65 ? -0.25 : 0.05;
+      drone.inputStrafe = 0.42;
+      if (err < 0.16 && station.cooldown <= 0) {
+        this.fire(drone);
+      }
+    } else {
+      // Fly out toward the battlefield / target area
+      const bearing = Math.atan2(dx, dz);
+      const turn = wrap(bearing - drone.yaw);
+      drone.yaw += turn * Math.min(1, dt * 2.4);
+      drone.gimbal = THREE.MathUtils.lerp(drone.gimbal, -0.75, Math.min(1, dt * 2));
+      drone.inputForward = 0.92;
+      drone.inputStrafe = 0;
+    }
   }
 
   /**

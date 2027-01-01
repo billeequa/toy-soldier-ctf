@@ -1934,9 +1934,9 @@ test('32v32 infantry batch capacity, no vehicle slope jumping, lethal tank-vs-he
   assert.equal(sim.fleet.getPadCooldowns().some(e => e.key === 'blue_pilot_shack'), false);
 
   const delta = sim.drones.launchDeltaKamikaze(p, blueField, false);
-  assert.ok(delta && sim.drones.deltaCooldown.blue > 40);
+  assert.ok(delta && sim.drones.deltaCooldown.blue > 25 && sim.drones.deltaCooldown.blue <= 30, 'Fixed-wing cooldown is 30s (2/3 of 45s)');
   const shackCd = sim.fleet.getPadCooldowns().find(e => e.key === 'blue_pilot_shack');
-  assert.ok(shackCd && shackCd.mode === 'prep' && shackCd.remaining > 40, 'Pilot shack exposes floating cooldown');
+  assert.ok(shackCd && shackCd.mode === 'prep' && shackCd.remaining > 25 && shackCd.remaining <= 30, 'Pilot shack exposes floating cooldown');
 
   // Tick 2.5s while on cooldown -> crew walks up to the drone and actively works on it
   for (let i = 0; i < 75; i++) sim.drones.update(DT, sim);
@@ -2642,8 +2642,11 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.equal(p.points, 350, 'Destroying a tank with a helicopter awards 250 + 100 bonus = 350 pts');
   blueHeli.removeOccupant(p, sim);
 
-  // 2. Fixed-wing drone holds 1s on tail camera before catapult launch animation
+  // 2. Fixed-wing drone costs 650 pts, holds 1s on tail camera before catapult launch animation
+  assert.equal(sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields.blue, false), null, 'Cannot launch fixed-wing without 650 pts');
+  p.points = 1000;
   const delta = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields.blue, false);
+  assert.equal(p.points, 350, 'Launching fixed-wing deducts 650 pts');
   assert.ok(delta && delta.preLaunchTime >= 0.99 && delta.launchTime > 1.0, 'Fixed-wing drone starts with 1s tail-cam hold then launch');
   const startY = delta.position.y;
   const startZ = delta.position.z;
@@ -2696,7 +2699,7 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   const { vec: steered } = bot._applyVehicleRepulsion(jeep, raw, simNav);
   assert.ok(steered.x > 0, `Expected tank repulsion to steer jeep outward away from tank (+X), got x=${steered.x.toFixed(2)}`);
 
-  // 6. Both guns work on their own: the crew shells the largest reported group and is not part of the head count.
+  // 6. Artillery stays idle without a spotter drone; NPCs staff the computer and fly a shootable spotter drone to shell the largest group.
   const soldierCountBefore = simNav.soldiers.length;
   const redArty = simNav.artillery.forTeam('red');
   assert.ok(redArty && simNav.artillery.forTeam('blue'), 'Both teams have artillery stations');
@@ -2707,14 +2710,35 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   simNav.bots = [];
   blueSquad.forEach((s, i) => i < 7 ? put(s, -15 + i * 2, -120) : put(s, 150, -190));
   reds.forEach(s => put(s, 170, 190));
-  redArty.autoTimer = 0;
-  const work = seconds => { for (let i = 0; i < seconds * 30; i++) simNav.artillery.update(1 / 30); };
-  work(5);
-  assert.equal(redArty.shots.length, 0, 'nobody on the team has seen them yet');
-  put(reds[0], 40, -40);
-  work(5);
-  assert.equal(redArty.shots.length, 1, 'fires once a teammate reports the group');
-  assert.ok(Math.hypot(redArty.shots[0].x + 9, redArty.shots[0].z + 120) < 12, 'on the middle of the group');
+  put(reds[1], 40, -40);
+  const work = seconds => { for (let i = 0; i < seconds * 30; i++) { simNav.drones.update(1 / 30, simNav); simNav.artillery.update(1 / 30); } };
+  work(4);
+  assert.equal(redArty.shots.length, 0, 'Uncrewed artillery stays idle without a live spotter drone');
+  // NPC staffs the artillery fire-control computer and launches a real shootable spotter drone
+  reds[0].spawnAt(redArty.computerPos.clone());
+  const npcSpotter = simNav.artillery.operate(reds[0], true);
+  assert.ok(npcSpotter && npcSpotter.kind === 'spotter' && npcSpotter.alive, 'NPC launches a shootable spotter drone from the computer');
+  npcSpotter.throwTime = 0;
+  npcSpotter.position.set(-9, simNav.terrain.getHeight(-9, -120) + 72, -120);
+  work(3);
+  assert.ok(redArty.shots.length >= 1, 'NPC spotter drone aims at largest group and calls in artillery');
+  assert.ok(Math.hypot(redArty.shots[0].x + 9, redArty.shots[0].z + 120) < 15, 'Shell lands on the largest group');
+  // Shooting down the NPC spotter drone cuts the artillery link
+  simNav.drones.damageDrone(npcSpotter, 100, blueSquad[0], 'Rifle', simNav);
+  simNav.artillery.update(1 / 30);
+  assert.equal(redArty.operator, null, 'Shooting down NPC spotter drone idles the artillery');
+
+  // Spotter drone gimbal in [V] overhead mode can tilt all the way up to level (0 rad)
+  const blueArtySpot = simNav.artillery.forTeam('blue');
+  simNav.player.spawnAt(blueArtySpot.computerPos.clone());
+  const pSpotter = simNav.artillery.operate(simNav.player, false);
+  pSpotter.throwTime = 0;
+  pSpotter.overhead = true;
+  pSpotter.gimbal = -0.3;
+  pSpotter.lookY = 2.0;
+  for (let i = 0; i < 20; i++) simNav.drones.update(1 / 30, simNav);
+  assert.ok(pSpotter.gimbal >= -0.05 && pSpotter.gimbal <= 0, `Spotter gimbal should reach level (0), got ${pSpotter.gimbal}`);
+  simNav.artillery.recall(pSpotter);
 
   // Back of hangar has spare drones staged on the floor!
   assert.ok(simNav.terrain.airfields.blue.spareDroneCount >= 5, 'Blue hangar has spare drones sitting on the floor at the back');
