@@ -503,7 +503,7 @@ export class MatchSimulation {
   setPaused(paused) {
     if (!this.running || this.matchEnded || this.paused === paused) return;
     this.paused = paused;
-    this.music.setState(paused ? 'menu' : 'combat');
+    this.music.setState(paused ? 'paused' : 'combat');
     if (paused) {
       this.setBattlefieldMapOpen(false, false);
       this.closeHangarLoadout(false);
@@ -563,7 +563,8 @@ export class MatchSimulation {
   endMatch(winnerTeam) {
     this.matchEnded = true;
     this.winnerTeam = winnerTeam;
-    this.music.setState('menu');
+    const playerTeam = this.player?.team ?? 'blue';
+    this.music.setState(winnerTeam === playerTeam ? 'victory' : 'defeat');
     this.setBattlefieldMapOpen(false, false);
     this.closeHangarLoadout(false);
     this.closePilotShack(false);

@@ -7,7 +7,7 @@ import { CHARACTER_MODELS } from '../src/registries/characterModels.js';
 import { EffectsManager } from '../src/world/Effects.js';
 import { statSync } from 'node:fs';
 import { FallenSoldiers } from '../src/world/FieldFigures.js';
-import { MusicPlayer, ROCK_PLAYLIST, shufflePlaylist } from '../src/audio/MusicPlayer.js';
+import { MusicPlayer, ROCK_PLAYLIST, MATCH_START_TRACKS, MENU_TRACKS, VICTORY_TRACKS, DEFEAT_TRACKS, ALL_TRACKS, NO_REPEAT_WINDOW, shufflePlaylist } from '../src/audio/MusicPlayer.js';
 import { computeMatchSummary } from '../src/ui/MatchSummary.js';
 import { buildWorld } from '../src/network/Snapshot.js';
 import assert from 'node:assert/strict';
@@ -358,24 +358,45 @@ test('Cobra guns group tightly in both views and the M60 fires at its muzzle', t
   assert.equal(shell.blastRadius, 10.5);
 });
 
-test('all eleven previous tracks and eight battle openers are playable in a single shuffle', () => {
-  const old = ['menu_rock', 'megasong', 'combat_rock', 'heavy_battle_2', 'shadows', 'jrpg_rock',
-    'punk_metal', 'determination', 'bravery_demon', 'bravery_vampire', 'isle_of_avalon'];
-  const additions = [
-    'apex_engagement', 'broken_curb', 'concrete_teeth', 'iron_momentum',
-    'point_of_impact', 'track_breaker', 'redline', 'blacktop_siege',
-  ];
+test('all soundtrack files exist on disk with clean titles', () => {
+  for (const track of ALL_TRACKS) {
+    assert.ok(!track.title.includes('(') && !track.title.includes(')'), `Clean title without genre: ${track.title}`);
+    assert.ok(statSync(new URL('../' + track.url, import.meta.url)).size > 0, `File exists: ${track.url}`);
+  }
+});
+
+test('contextual soundtrack pools and random 6-song no-repeat gameplay rotation', () => {
+  const gameplayIds = new Set(ROCK_PLAYLIST.map(track => track.id));
+  for (const track of MATCH_START_TRACKS) assert.ok(gameplayIds.has(track.id), `Match start ${track.id} in gameplay`);
+  for (const track of [...MENU_TRACKS, ...VICTORY_TRACKS, ...DEFEAT_TRACKS]) {
+    assert.ok(!gameplayIds.has(track.id), `Non-gameplay track ${track.id} excluded from gameplay`);
+  }
   const music = new MusicPlayer({});
-  assert.deepEqual(new Set(music.playlist.map(track => track.id)), new Set([...old, ...additions]));
-  for (const track of music.playlist) assert.ok(statSync(new URL('../' + track.url, import.meta.url)).size > 0);
+  assert.ok(MENU_TRACKS.some(t => t.id === music.currentTrack.id), 'Starts on menu music');
   music.setState('combat');
-  const opener = music.playlist[music.index];
-  assert.ok(additions.includes(opener.id));
-  assert.equal(music.getCurrentTrackLabel(), opener.title);
+  const opener = music.currentTrack;
+  assert.ok(MATCH_START_TRACKS.some(t => t.id === opener.id), 'Fresh match opens with a match-start song');
+  assert.equal(music.getCurrentTrackLabel(), opener.title, 'Track label has no count or genre');
+  // Pausing and resuming keeps the same combat track
+  music.setState('paused');
+  music.setState('combat');
+  assert.equal(music.currentTrack, opener, 'Unpausing preserves current combat track');
+  // Random gameplay rotation never repeats within NO_REPEAT_WINDOW (6) songs
+  const seen = [opener.id];
+  for (let i = 0; i < 60; i++) {
+    music.nextTrack();
+    const id = music.currentTrack.id;
+    assert.ok(gameplayIds.has(id), 'Gameplay nextTrack stays inside gameplay pool');
+    const recent = seen.slice(-NO_REPEAT_WINDOW);
+    assert.ok(!recent.includes(id), `Track ${id} repeated within ${NO_REPEAT_WINDOW} songs: ${recent.join(',')}`);
+    seen.push(id);
+  }
+  music.setState('victory');
+  assert.ok(VICTORY_TRACKS.some(t => t.id === music.currentTrack.id), 'Victory state plays victory track');
+  music.setState('defeat');
+  assert.ok(DEFEAT_TRACKS.some(t => t.id === music.currentTrack.id), 'Defeat state plays defeat track');
   music.setState('menu');
-  music.setState('combat');
-  assert.equal(music.playlist[music.index], opener);
-  assert.equal(new Set(music.playlist).size, 19);
+  assert.ok(MENU_TRACKS.some(t => t.id === music.currentTrack.id), 'Menu state returns to menu track');
 });
 
 test('drone turns ease into a bank and fixed-wing FPV uses the visible tail mount', t => {

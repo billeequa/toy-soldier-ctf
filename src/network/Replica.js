@@ -218,7 +218,9 @@ export class Replica {
     }
     e.updateReplicaUI(self);
     if (world.ended && !wasEnded) {
-      e.music.setState('menu'); e.callbacks.onMatchEnd?.(world.winner, e);
+      const playerTeam = e.player?.team ?? 'blue';
+      e.music.setState(world.winner === playerTeam ? 'victory' : 'defeat');
+      e.callbacks.onMatchEnd?.(world.winner, e);
     }
     return first;
   }
