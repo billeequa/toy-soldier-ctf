@@ -27,9 +27,16 @@ export const petra = {
     const edge = 11 + court*(x<0 ? 9 : 5) + 2*strata;
     const rise = THREE.MathUtils.clamp((145-a)/70,0,1);
     const cliff = .22*smooth(distance,edge,edge+3)+.78*smooth(distance,edge+3,edge+9);
+    // Four paired fighting positions cut into each inner lip, clear of the tank roads.
+    let foxhole = 0;
+    if (Math.abs(Math.abs(x)-38) < 4.2) {
+      const pit = Math.hypot(Math.abs(x)-38, Math.min(Math.abs(a-17), Math.abs(a-30),
+        Math.abs(a-44), Math.abs(a-60)));
+      foxhole = 1.7*(1-smooth(pit,1,2.7)) - .38*(1-smooth(Math.abs(pit-3),0,1.2));
+    }
     const mesa = smooth(Math.abs(x),66,98);
     const folds = Math.sin(.072*x+.034*z)+Math.cos(.12*z)+.6*strata;
-    return 6 + rise*cliff*(32+.35*strata) + mesa*(27+11*folds)
+    return 6 - foxhole + rise*cliff*(32+.35*strata) + mesa*(27+11*folds)
       + smooth(a,211,242)*(31+7*folds);
   },
   landmark: {

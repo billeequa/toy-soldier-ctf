@@ -34,7 +34,7 @@ function boundedInteger(value, min, max, fallback) {
 export function getFleetComposition(teamSize, modeId) {
   const n = boundedInteger(teamSize, 1, MAX_TEAM_SIZE, DEFAULT_MATCH_OPTIONS.teamSize);
   if (modeId === 'hardcore') return {
-    jeep: 1, tank: Number(n >= 6), boat: Number(n >= 12), sam: Number(n >= 24), heli: Number(n >= 24),
+    jeep: 1, tank: n === 32 ? 2 : Number(n >= 6), boat: Number(n >= 12), sam: Number(n >= 24), heli: Number(n >= 24),
   };
   if (n <= 3) return { tank: 1, jeep: 1, boat: 0, sam: 0, heli: 0 };
   if (n <= 6) return { tank: 2, jeep: 0, boat: 0, sam: 0, heli: 0 };

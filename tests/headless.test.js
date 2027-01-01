@@ -3320,3 +3320,103 @@ test('Petra has three open Treasury entrances and tank approaches to both rims',
     for (let x = -rim; x < rim; x++) assert.ok(terrain.getHeight(x,z) < gun.y);
   }
 });
+
+test('Petra Hardcore 32v32 fields two tanks per side and has protected rim positions', t => {
+  const { terrain, vehicles } = newMatch(t, { mapId: 'petra', modeId: 'hardcore', teamSize: 32 });
+  for (const team of ['blue','red']) {
+    assert.equal(vehicles.filter(v => v.team === team && v.type === 'tank').length, 2);
+  }
+  const scale = terrain.mapDef.scale;
+  for (const side of [-1,1]) for (const z of [-60,-44,-30,-17,17,30,44,60]) {
+    const height = x => terrain.getHeight(side*x*scale, z*scale);
+    assert.ok(height(35) - height(38) > 1, 'cover toward the canyon');
+  }
+});
+
+test('tank climb limit checks momentum, reverse and diagonal approaches but permits descent', t => {
+  const sim = newMatch(t);
+  const tank = sim.vehicles.find(v => v.id === 'blue_tank');
+  tank.addOccupant(sim.player);
+  const travel = (degrees, yaw, throttle) => {
+    sim.terrain.getHeight = (x,z) => 90 + z*Math.tan(THREE.MathUtils.degToRad(degrees));
+    tank.position.set(0,90.18,0);
+    tank.yaw = yaw;
+    tank.grounded = true;
+    tank.speed = throttle*8;
+    tank.setDriveInput(throttle,0);
+    tank.update(DT,sim.terrain,sim);
+    return tank.position.z;
+  };
+  assert.ok(travel(54,0,1) > 0);
+  assert.equal(travel(56,0,1),0);
+  assert.equal(travel(56,Math.PI,-1),0);
+  assert.equal(travel(60,Math.PI/4,1),0);
+  assert.ok(travel(60,0,-1) < 0);
+});
+
+test('NPC minigun respects bank and pitch, and flight distinguishes descent from free fall', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const heli = sim.vehicles.find(v => v.id === 'red_heli');
+  const pilot = sim.soldiers.find(s => s.team === 'red');
+  heli.addOccupant(pilot);
+  heli.position.set(0,90,0);
+  heli.mesh.rotation.set(.3,.6,.2,'YXZ');
+  let shot;
+  sim.projectiles.fireHitscan = ({direction}) => { shot = direction.clone(); };
+  heli.fireMinigun(.1,sim,new THREE.Vector3(60,180,80));
+  assert.ok(Math.abs(shot.applyQuaternion(heli.mesh.quaternion.clone().invert()).y) < 1e-6);
+  const lift = input => {
+    heli.velocity.set(0,0,0);
+    heli.setFlightInput(0,0,input);
+    heli.update(DT,sim.terrain,sim);
+    return heli.velocity.y;
+  };
+  assert.ok(-lift(-1) > lift(1));
+  heli.removeOccupant(pilot, sim, { bailOut: true });
+  heli.velocity.y = 0;
+  heli.update(DT,sim.terrain,sim);
+  assert.ok(heli.velocity.y < 0 && heli.velocity.y > -9.8*DT);
+  for (let i=0;i<16;i++) heli.update(DT,sim.terrain,sim);
+  const before = heli.velocity.y;
+  heli.update(DT,sim.terrain,sim);
+  assert.ok(Math.abs((heli.velocity.y-before)/DT + 9.8) < 1e-6);
+});
+
+test('drone descent is faster than climb at equal lift input', t => {
+  const sim = newMatch(t);
+  const drone = sim.drones.launchDrone(sim.player, 0, 0);
+  drone.position.set(0,80,0);
+  drone.throwTime = 0;
+  const lift = input => {
+    drone.velocity.set(0,0,0);
+    drone.liftBlend = drone.inputLift = input;
+    sim.drones.update(DT,sim);
+    return drone.velocity.y;
+  };
+  const up = lift(1), down = lift(-1);
+  assert.ok(up > 0 && -down > up);
+});
+
+test('tank crews prioritize visible armor across Petra over nearby infantry', t => {
+  const sim = newMatch(t, { teamSize: 3, mapId: 'petra' });
+  const bot = sim.bots.find(b => b.soldier.team === 'blue');
+  const tank = sim.vehicles.find(v => v.id === 'blue_tank');
+  const enemy = sim.vehicles.find(v => v.id === 'red_tank');
+  const [driver, infantry] = sim.soldiers.filter(s => s.team === 'red');
+  tank.addOccupant(bot.soldier);
+  enemy.addOccupant(driver);
+  tank.position.set(-97.5,38.18,50);
+  enemy.position.set(97.5,38.18,50);
+  infantry.position.set(-97.5,38,70);
+  bot.targetEnemy = infantry;
+  tank.turretYaw = Math.PI/2;
+  let fired = false;
+  tank.fireCannon = () => { fired = true; };
+  bot._updateInTank(.15,sim);
+  assert.equal(bot._laidOn,driver);
+  assert.ok(fired);
+  sim.terrain.hasLineOfSight = () => false;
+  tank.turretYaw = 0;
+  bot._updateInTank(DT,sim);
+  assert.equal(bot._laidOn,infantry);
+});

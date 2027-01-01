@@ -1235,11 +1235,14 @@ export class BotAI {
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Pick the nearest visible armor and fight from a firing position.
-    let enemyTank = null, tankRange = 150;
+    const armorRange = 400;
+    let enemyTank = null, tankRange = armorRange;
+    const sight = tank.getCenter();
+    sight.y += .9;
     for (const v of engine.vehicles) {
-      if (v.type === 'tank' && v.alive && v.occupants[0] && v.occupants[0].team !== s.team &&
+      if (v.type === 'tank' && v.alive && v.occupants[0]?.alive && v.occupants[0].team !== s.team &&
           tank.position.distanceToSquared(v.position) < tankRange ** 2 &&
-          engine.terrain.hasLineOfSight(tank.getCenter(), v.getCenter())) {
+          engine.terrain.hasLineOfSight(sight, v.getCenter())) {
         enemyTank = v;
         tankRange = tank.position.distanceTo(v.position);
       }
@@ -1312,9 +1315,9 @@ export class BotAI {
       this._driveWithRecovery(tank, dt, throttle, steer);
     }
 
-    const targetUnit = enemyTank && tank.position.distanceTo(enemyTank.position) < 165
-      ? enemyTank.occupants[0]
-      : this.targetEnemy;
+    // Don't keep tracking a previously spotted tank through cover.
+    const targetUnit = enemyTank?.occupants[0] ??
+      (this.targetEnemy?.vehicle?.type === 'tank' ? null : this.targetEnemy);
     if (!targetUnit?.alive && this.targetDrone?.alive) {
       const dr = this.targetDrone;
       const drDist = tank.position.distanceTo(dr.position);
@@ -1337,7 +1340,7 @@ export class BotAI {
     if (!tank.aimAtDirection(dir)) return;
     const turn = tank.targetTurretYaw - tank.turretYaw;
     const angle = Math.atan2(Math.sin(turn), Math.cos(turn));
-    if (Math.abs(angle) > 0.16 || range > 165 || range < 2) return;
+    if (Math.abs(angle) > 0.16 || range > (enemyTank ? armorRange : 165) || range < 2) return;
 
     // Crews have to spot, lay and range a man on foot; armour is a bigger mark.
     const soft = !enemy.vehicle;
@@ -1348,8 +1351,7 @@ export class BotAI {
     const burst = !soft || (this._layTime + this.soldier.id * .37) % 2.4 < 1.35;
     const shootMG = tank.machineGunCooldown <= 0 && enemy.vehicle?.type !== 'tank' && range < 140 && burst && Math.random() < dt * 15;
     if (!shootShell && !shootMG) return;
-    const origin = tank.getCenter();
-    origin.y += 0.9;
+    const origin = sight;
     const shot = point.clone().sub(origin);
     const length = shot.length();
     if (engine.terrain.traceCover(origin, shot.divideScalar(length), length, { nearStep: 0.5, step: 2 })) return;

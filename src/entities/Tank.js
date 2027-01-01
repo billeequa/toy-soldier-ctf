@@ -11,6 +11,7 @@ const MIN_ELEVATION = -0.43;
 const MAX_ELEVATION = 0.33;
 export const TANK_TURRET_SLEW_RATE = (Math.PI / 4) * 1.5; // 67.5 deg/s responsive turret traverse rate (1.5x faster)
 const GUN_PITCH_SLEW_RATE = THREE.MathUtils.degToRad(51);
+const MAX_CLIMB_GRADE = Math.tan(THREE.MathUtils.degToRad(55));
 const TRACK_RADIUS = 0.61;
 const TRACK_STRAIGHT = 4.72;
 const TRACK_LOOP = 2 * TRACK_STRAIGHT + Math.PI * 2 * TRACK_RADIUS;
@@ -657,6 +658,13 @@ export class TankVehicle extends BaseVehicle {
     this.speed = damp(this.speed, targetSpeed, accelRate, dt);
     if (this.grounded && !this.brake && !this.stalled && Math.abs(throttle) < 0.05 && Math.abs(forwardGrade) > 0.04) {
       this.speed = THREE.MathUtils.clamp(this.speed - forwardGrade * 5.2 * dt, -11, 14);
+    }
+
+    // Use both track axes so traversing diagonally cannot bypass the limit.
+    // Check actual momentum, including reverse, and leave downhill escape open.
+    if (this.grounded && this.speed * forwardGrade > 0 &&
+        Math.hypot(forwardGrade, this._support.roll) > MAX_CLIMB_GRADE) {
+      this.speed = 0;
     }
 
     const oldX = this.position.x;

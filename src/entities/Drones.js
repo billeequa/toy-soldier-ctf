@@ -1,3 +1,4 @@
+import { verticalCommand } from './Flight.js';
 import { blastDamageFactor } from './Blast.js';
 import { teamSlot } from './InfantryTeam.js';
 import { advancePatrol, createDroneSearchRoute } from './DronePatrol.js';
@@ -565,7 +566,7 @@ export class DroneManager {
         const desiredVy = fwd.y * d.speed + d.inputLift * 6.5 + (launching ? 5.6 * (1 - launchFrac * 0.45) : 0);
         const desiredVz = fwd.z * d.speed;
         d.velocity.x = damp(d.velocity.x, desiredVx, launching ? 7.0 : 6.4, dt);
-        d.velocity.y = damp(d.velocity.y, desiredVy, launching ? 6.5 : 6.4, dt);
+        d.velocity.y = damp(d.velocity.y, verticalCommand(desiredVy), launching ? 6.5 : 6.4, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, launching ? 7.0 : 6.4, dt);
       } else {
         const heavy = d.kind === 'hex_fpv';
@@ -575,7 +576,7 @@ export class DroneManager {
         const desiredVz = (fwd.z * d.inputForward + right.z * d.inputStrafe) * cruiseSpeed;
         const desiredVy = fwd.y * d.inputForward * cruiseSpeed + d.inputLift * (heavy ? 11 : 16) * speedMultiplier;
         d.velocity.x = damp(d.velocity.x, desiredVx, response, dt);
-        d.velocity.y = damp(d.velocity.y, desiredVy, response, dt);
+        d.velocity.y = damp(d.velocity.y, verticalCommand(desiredVy), response, dt);
         d.velocity.z = damp(d.velocity.z, desiredVz, response, dt);
       }
 

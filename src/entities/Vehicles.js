@@ -1,3 +1,4 @@
+import { verticalCommand } from './Flight.js';
 import { resolveChassis } from './VehicleContacts.js';
 import { batchRigidParts } from '../world/RigidParts.js';
 import { disposeModel } from '../world/disposeModel.js';
@@ -1721,6 +1722,13 @@ export class HelicopterVehicle extends BaseVehicle {
     dir.x += (Math.random() - 0.5) * spread;
     dir.y += (Math.random() - 0.5) * spread;
     dir.z += (Math.random() - 0.5) * spread;
+    if (!pilot.isPlayer) {
+      // Limit the final shot, including spread, in the banked airframe's local coordinates.
+      dir.applyQuaternion(this.mesh.quaternion.clone().invert());
+      dir.y = Math.min(0, dir.y);
+      if (dir.lengthSq() < 1e-10) dir.set(0, 0, 1);
+      dir.applyQuaternion(this.mesh.quaternion);
+    }
     dir.normalize();
 
     engine.projectiles.fireHitscan({
@@ -1852,6 +1860,7 @@ export class HelicopterVehicle extends BaseVehicle {
     const piloted = Boolean(this.occupants[0]);
     const previousYaw = this.yaw;
     if (piloted) this.uncontrolled = false;
+    if (!this.uncontrolled) this.fallAcceleration = 0;
     const targetRotor = piloted ? 25 : this.uncontrolled ? 13 : 1.5;
     this.rotorSpeed = damp(this.rotorSpeed, targetRotor, 3.2, dt);
     if (this.mainRotor) this.mainRotor.rotation.y += this.rotorSpeed * dt;
@@ -1873,7 +1882,7 @@ export class HelicopterVehicle extends BaseVehicle {
     if (piloted) {
       if (this.flightState === 'orbit') {
         this.orbitRadius = Math.max(24, Math.min(120, this.orbitRadius - this.inputForward * 14 * dt));
-        this.orbitAltitude = Math.max(16, Math.min(155, this.orbitAltitude + this.inputLift * 18 * dt));
+        this.orbitAltitude = Math.max(16, Math.min(155, this.orbitAltitude + verticalCommand(this.inputLift * 18) * dt));
         this.orbitAngle += this.orbitDirection * (19 / Math.max(20, this.orbitRadius)) * dt;
 
         const targetX = this.orbitCenter.x + Math.sin(this.orbitAngle) * this.orbitRadius;
@@ -1886,7 +1895,7 @@ export class HelicopterVehicle extends BaseVehicle {
         const desiredVz = (targetZ - this.position.z) * 2.0;
 
         this.velocity.x = damp(this.velocity.x, Math.max(-30.5, Math.min(30.5, desiredVx)), 3.5, dt);
-        this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 3.8, dt);
+        this.velocity.y = damp(this.velocity.y, verticalCommand(THREE.MathUtils.clamp(desiredVy, -14, 14)), 3.8, dt);
         this.velocity.z = damp(this.velocity.z, Math.max(-30.5, Math.min(30.5, desiredVz)), 3.5, dt);
 
         if (Math.hypot(this.velocity.x, this.velocity.z) > 2.0) {
@@ -1903,7 +1912,7 @@ export class HelicopterVehicle extends BaseVehicle {
           this.pitch = damp(this.pitch, this.targetPitch, 8.0, dt);
           this.orbitMarker.rotation.y += dt * 2.2;
         } else {
-          this.hoverAltitude = Math.max(10, Math.min(155, this.hoverAltitude + this.inputLift * 18 * dt));
+          this.hoverAltitude = Math.max(10, Math.min(155, this.hoverAltitude + verticalCommand(this.inputLift * 18) * dt));
           this.yaw = dampAngle(this.yaw, this.turretYaw, 1.8, dt);
           // Backpedaling [S] pitches nose UP aggressively (-0.54 rad ~ +31° nose up) so FLIR can look way up!
           const hoverPitchTarget = this.inputForward < -0.1 ? -0.54 : this.inputForward > 0.1 ? 0.18 : 0.0;
@@ -1919,7 +1928,7 @@ export class HelicopterVehicle extends BaseVehicle {
         const nudge = this.flightState === 'hover' ? (this.inputForward < -0.1 ? 14.75 : 11.25) : 5;
         this.velocity.x = damp(this.velocity.x, (fwdX * this.inputForward + rightX * this.inputStrafe) * nudge, 3.6, dt);
         this.velocity.z = damp(this.velocity.z, (fwdZ * this.inputForward + rightZ * this.inputStrafe) * nudge, 3.6, dt);
-        this.velocity.y = damp(this.velocity.y, Math.max(-14, Math.min(14, desiredVy)), 4.0, dt);
+        this.velocity.y = damp(this.velocity.y, verticalCommand(THREE.MathUtils.clamp(desiredVy, -14, 14)), 4.0, dt);
 
         this.visualPitch = damp(this.visualPitch, this.pitch, 4.8, dt);
       } else {
@@ -1945,14 +1954,16 @@ export class HelicopterVehicle extends BaseVehicle {
 
         this.velocity.x = damp(this.velocity.x, desiredVx, 3.0, dt);
         this.velocity.z = damp(this.velocity.z, desiredVz, 3.0, dt);
-        this.velocity.y = damp(this.velocity.y, desiredVy, 3.6, dt);
+        this.velocity.y = damp(this.velocity.y, verticalCommand(desiredVy), 3.6, dt);
 
         this.visualPitch = damp(this.visualPitch, Math.max(-0.48, Math.min(0.45, this.pitch + this.inputForward * 0.08)), 5.0, dt);
       }
     } else if (this.uncontrolled) {
       this.yaw += (this.diveCrash ? 1.2 : 2.6) * dt;
       // Keep the horizontal velocity the aircraft had when it lost the pilot.
-      this.velocity.y = Math.max(-64, this.velocity.y - (this.diveCrash ? 22 : 15) * dt);
+      // Residual rotor lift decays over the first half second.
+      this.fallAcceleration = Math.min(9.8, (this.fallAcceleration || 0) + 19.6 * dt);
+      this.velocity.y = Math.max(-64, this.velocity.y - this.fallAcceleration * dt);
       this.visualPitch = damp(this.visualPitch, .34 + .19 * Math.sin(this.yaw), 3, dt);
     } else {
       this.orbitMarker.visible = false;
