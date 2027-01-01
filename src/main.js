@@ -54,6 +54,9 @@ const pauseMatchMeta = document.getElementById('pause-match-meta');
 const menuHome = document.getElementById('menu-home');
 const menuHomeActions = document.getElementById('menu-home-actions');
 const pauseQuickActions = document.getElementById('pause-quick-actions');
+const pauseMusicPlayer = document.getElementById('pause-music-player');
+const pauseMusicTitle = document.getElementById('pause-music-title');
+const btnPauseNextTrack = document.getElementById('btn-pause-next-track');
 const btnPauseRestart = document.getElementById('btn-pause-restart');
 const btnPauseQuit = document.getElementById('btn-pause-quit');
 const playWizard = document.getElementById('play-wizard');
@@ -121,6 +124,12 @@ function syncPauseChrome() {
   const profileEl = document.getElementById('profile-row');
   if (profileEl) profileEl.classList.toggle('hidden', isPausedAny || menuView !== 'home');
   if (pauseQuickActions) pauseQuickActions.classList.toggle('hidden', !isPausedSolo);
+  if (pauseMusicPlayer) {
+    pauseMusicPlayer.classList.toggle('hidden', !isPausedAny);
+    if (isPausedAny && pauseMusicTitle && engine.music) {
+      pauseMusicTitle.textContent = engine.music.getCurrentTrackLabel();
+    }
+  }
   btnOpenPlay.classList.toggle('btn-hero-play', !isPausedAny);
   btnOpenPlay.classList.toggle('btn-primary', !isPausedAny);
   btnOpenPlay.classList.toggle('btn-secondary', isPausedAny);
@@ -560,13 +569,19 @@ toggleMute.addEventListener('click', () => commitSettings({ muted: !currentSetti
 const musicNowPlaying = document.getElementById('music-now-playing');
 const btnNextTrack = document.getElementById('btn-next-track');
 if (engine.music) {
-  if (musicNowPlaying) musicNowPlaying.textContent = engine.music.getCurrentTrackLabel();
+  const initialTrack = engine.music.getCurrentTrackLabel();
+  if (musicNowPlaying) musicNowPlaying.textContent = initialTrack;
+  if (pauseMusicTitle) pauseMusicTitle.textContent = initialTrack;
   engine.music.onTrackChange = (label) => {
     if (musicNowPlaying) musicNowPlaying.textContent = label;
+    if (pauseMusicTitle) pauseMusicTitle.textContent = label;
   };
 }
 if (btnNextTrack) {
   btnNextTrack.addEventListener('click', () => engine.music?.nextTrack());
+}
+if (btnPauseNextTrack) {
+  btnPauseNextTrack.addEventListener('click', () => engine.music?.nextTrack());
 }
 window.addEventListener('keydown', (e) => {
   if (e.code === 'BracketRight' && !e.repeat && document.activeElement?.tagName !== 'INPUT') {

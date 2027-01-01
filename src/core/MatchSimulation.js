@@ -185,7 +185,7 @@ export class MatchSimulation {
     for (let i = 0; i < teamSize; i++) {
       const id = nextId++;
       const teamIdx = (id - 1) % teamSize;
-      const tier = skillTierForSlot(teamIdx, teamSize);
+      const tier = skillTierForSlot(teamIdx, teamSize, true);
       const rankInfo = RANK_BY_TIER[tier];
       const bot = new Soldier({
         id,

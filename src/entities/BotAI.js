@@ -15,9 +15,11 @@ export const RANK_BY_TIER = Object.freeze({
   rookie: { id: 'private', prefix: 'Pvt.' },
   regular: { id: 'corporal', prefix: 'Cpl.' },
   lion: { id: 'captain', prefix: 'Capt.' },
+  major: { id: 'major', prefix: 'Maj.' },
 });
 
-export function skillTierForSlot(teamIdx, teamSize) {
+export function skillTierForSlot(teamIdx, teamSize, isBotCommander = false) {
+  if (isBotCommander && teamIdx === 0) return 'major';
   if (teamSize >= 12) {
     if (teamIdx === 0 || teamIdx === 5 || teamIdx === 11 || (teamIdx > 11 && teamIdx % 10 === 0 && teamIdx < 30)) {
       return 'lion';
@@ -41,6 +43,19 @@ export function formatRankedName(baseName, rankId) {
 }
 
 const SKILL_PROFILES = Object.freeze({
+  major: Object.freeze({
+    tier: 'major',
+    reactionScale: 0.48,
+    aimScale: 0.40,
+    spreadScale: 0.46,
+    burstPauseScale: 0.56,
+    spotMult: 1.40,
+    settleMin: 0.24,
+    settleTime: 0.38,
+    leadMult: 1.0,
+    dronePriority: 1.45,
+    coverBonus: 0.24,
+  }),
   lion: Object.freeze({
     tier: 'lion',
     reactionScale: 0.68,
@@ -130,13 +145,18 @@ export class BotAI {
     this.pathStall = 0;
   }
 
-  _assignSkillTier(teamIdx, teamSize) {
-    const tier = skillTierForSlot(teamIdx, teamSize);
+  _assignSkillTier(teamIdx, teamSize, isBotCommander = false) {
+    const tier = skillTierForSlot(teamIdx, teamSize, isBotCommander);
     this.skillTier = tier;
     this.skill = SKILL_PROFILES[tier];
     const rankInfo = RANK_BY_TIER[tier];
     if (rankInfo && this.soldier.rank !== rankInfo.id) {
       this.soldier.setRank(rankInfo.id);
+    }
+    if (tier === 'major') {
+      // Enemy Majors act as aggressive frontline commanders rather than passive stragglers.
+      if (this.tactic === 'marksman') this.tactic = 'assault';
+      this.preferredStandOff = 10;
     }
   }
 
@@ -165,8 +185,14 @@ export class BotAI {
     const fieldOperator = isFieldOperator(s, engine);
     // Keep snipers rare (~1 per 12 soldiers, while slot 2 of Squad 0 remains marksman for 4v4).
     this.sharpshooter = (teamIdx % 12 === 2) && !fieldOperator;
+    // Commander aura: an alive friendly Major within 28m energizes nearby troops.
+    s.energized = s.rank !== 'major' && engine.soldiers.some(
+      ally => ally !== s && ally.alive && ally.team === s.team && ally.rank === 'major' &&
+        ally.position.distanceToSquared(s.position) <= 28 * 28
+    );
     if (this.life !== s.spawnGeneration) {
-      this._assignSkillTier(teamIdx, engine.teamSize);
+      const hasHumanAlly = engine.soldiers.some(ally => ally.isPlayer && ally.team === s.team);
+      this._assignSkillTier(teamIdx, engine.teamSize, !hasHumanAlly);
       if (this.life !== undefined) {
         this.targetEnemy = this.trackedEnemy = this.targetDrone = this.cover = null;
         this.pursuitTime = this.pauseBurstTimer = 0;
@@ -1684,7 +1710,9 @@ export class BotAI {
 
   _aimSettle() {
     const skill = this.skill;
-    return THREE.MathUtils.lerp(1.22 * (skill.tier === 'lion' ? 0.85 : skill.tier === 'rookie' ? 1.15 : 1), skill.settleMin, Math.min(1, this.trackTime / skill.settleTime));
+    const startMult = skill.tier === 'major' ? 0.72 : skill.tier === 'lion' ? 0.85 : skill.tier === 'rookie' ? 1.15 : 1;
+    const base = THREE.MathUtils.lerp(1.22 * startMult, skill.settleMin, Math.min(1, this.trackTime / skill.settleTime));
+    return this.soldier.energized ? base * 0.90 : base;
   }
 
   // Fight aggressively on the move: push diagonally forward while strafing,
@@ -1958,7 +1986,8 @@ export class BotAI {
 
   _lookAndFire(dt, aimPos, dist, engine, suppressing = false, targetingDrone = false) {
     const s = this.soldier;
-    this._facePoint(dt, aimPos, targetingDrone || this.skill.tier === 'lion' ? 15 : 10);
+    const turnRate = this.skill.tier === 'major' ? 19 : (targetingDrone || this.skill.tier === 'lion') ? 15 : 10;
+    this._facePoint(dt, aimPos, turnRate);
     // Bots use the rifle bayonet in close quarters when holding the standard rifle!
     if (!targetingDrone && !suppressing && this.targetEnemy?.alive && !this.targetEnemy.vehicle &&
         dist < 3.1 && s.onGround && !s.isSwimming && s.bayonetCooldown <= 0) {
@@ -1993,11 +2022,11 @@ export class BotAI {
       s.selectWeapon(next);
     }
     if (!s.onGround || Math.hypot(s.velocity.x, s.velocity.z) > 5.8) return;
-    if (this.fireBurstTimer <= 0) this.fireBurstTimer = (this.skill.tier === 'lion' ? 0.85 : 0.72) + Math.random() * 0.55;
+    if (this.fireBurstTimer <= 0) this.fireBurstTimer = (this.skill.tier === 'major' ? 1.05 : this.skill.tier === 'lion' ? 0.85 : 0.72) + Math.random() * 0.55;
     this.fireBurstTimer -= dt;
     if (this.fireBurstTimer <= 0) {
       const supporting = this.peers.some(b => b.soldier.alive && (b.pushing || b.soldier.reloadTimer > 0));
-      this.pauseBurstTimer = (supporting ? .12 : .18 + Math.random() * .20) * engine.botDifficulty.burstPause * this.skill.burstPauseScale;
+      this.pauseBurstTimer = (supporting ? .12 : .18 + Math.random() * .20) * engine.botDifficulty.burstPause * this.skill.burstPauseScale * (s.energized ? 0.88 : 1);
     }
     if (!s.canShoot()) return;
 
@@ -2033,7 +2062,7 @@ export class BotAI {
     }
     const spread = engine.terrain.atmosphere?.isNight ? 0.065 : 0.038;
     const precise = this.sharpshooter && s.activeWeaponId === 'sniper';
-    const droneSpread = targetingDrone ? (this.skill.tier === 'lion' ? 1.15 : 1.55) : .55;
+    const droneSpread = targetingDrone ? (this.skill.tier === 'major' ? 1.05 : this.skill.tier === 'lion' ? 1.15 : 1.55) : .55;
     s.fireAt(aimPos, engine, precise, spread * engine.botDifficulty.aimError * this.skill.spreadScale * (precise ? .2 : droneSpread));
   }
 

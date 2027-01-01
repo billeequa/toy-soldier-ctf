@@ -121,7 +121,8 @@ export class Soldier {
     this.maxHp = 100;
     this.hp = 100;
     this.maxShield = 100;
-    this.shield = isPlayer ? 50 : 25;
+    this.shield = isPlayer || rank === 'major' ? 50 : 25;
+    this.energized = false;
 
     this.setModel(modelId);
   }
@@ -395,7 +396,8 @@ export class Soldier {
     this.pitch = 0;
     this.hp = this.maxHp;
     this.recoveryDelay = 0;
-    this.shield = this.isPlayer ? 50 : 25;
+    this.shield = this.isPlayer || this.rank === 'major' ? 50 : 25;
+    this.energized = false;
     this.alive = true;
     this.respawnTimer = 0;
     this.onGround = true;
@@ -466,7 +468,7 @@ export class Soldier {
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     if (this.reloadTimer > 0) {
-      this.reloadTimer -= dt;
+      this.reloadTimer -= dt * (this.energized ? 1.15 : 1);
       if (this.reloadTimer <= 0) {
         const w = this.getActiveWeapon();
         const rounds = Math.min(w.magSize - this.ammo[w.id], this.reserveAmmo[w.ammoType] ?? 0);
@@ -542,7 +544,7 @@ export class Soldier {
     const nx = wishLen > 1e-4 ? wishX / wishLen : 0;
     const nz = wishLen > 1e-4 ? wishZ / wishLen : 0;
 
-    const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier;
+    const baseSpeed = 7.45 * this.modelDef.moveSpeedMultiplier * (this.energized ? 1.08 : 1);
     const speed = Math.hypot(this.velocity.x, this.velocity.z);
     const sinYaw = Math.sin(this.yaw), cosYaw = Math.cos(this.yaw);
     const fwdDot = speed > 0.05 ? (this.velocity.x * sinYaw + this.velocity.z * cosYaw) / speed : 0;

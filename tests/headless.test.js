@@ -3210,3 +3210,39 @@ test('configuring helicopter blocks NPCs and helicopters ignore friendly fire', 
   blueHeli.takeDamage(80, redShooter, 'Bazooka', sim, true);
   assert.ok(blueHeli.hp + blueHeli.armor < hpBefore + armorBefore, 'Enemy fire still damages helicopter');
 });
+
+test('enemy team fields an AI Major above Lion whose presence energizes nearby troops', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills', modeId: 'tdm', teamSize: 12 });
+  sim.step(DT);
+
+  const redMajorBot = sim.bots.find(b => b.soldier.team === 'red' && b.skillTier === 'major');
+  const redLionBot = sim.bots.find(b => b.soldier.team === 'red' && b.skillTier === 'lion');
+  const redGruntBot = sim.bots.find(b => b.soldier.team === 'red' && b.skillTier === 'regular');
+  const blueAllyBot = sim.bots.find(b => b.soldier.team === 'blue' && b.skillTier === 'regular');
+
+  assert.ok(redMajorBot, 'Red team spawns an AI Major commander to counter the human Major');
+  assert.ok(redLionBot, 'Red team still fields Lion Captains alongside its Major');
+  assert.equal(redMajorBot.soldier.rank, 'major');
+  assert.ok(redMajorBot.soldier.name.startsWith('Maj. '), `Enemy Major has Maj. rank: ${redMajorBot.soldier.name}`);
+  assert.equal(redMajorBot.soldier.shield, 50, 'Enemy Major starts with 50 shield like a player Major');
+  assert.ok(redMajorBot.skill.aimScale < redLionBot.skill.aimScale, 'Major aim is sharper than Lion');
+  assert.ok(redMajorBot.skill.reactionScale < redLionBot.skill.reactionScale, 'Major reacts faster than Lion');
+
+  // Commander aura: nearby troops (within 28m) are energized and gain steadier aim & faster reload
+  const majorPos = redMajorBot.soldier.position;
+  redGruntBot.soldier.position.copy(majorPos).add(new THREE.Vector3(10, 0, 0));
+  redGruntBot.update(DT, sim);
+  assert.equal(redGruntBot.soldier.energized, true, 'Red troop near enemy Major is energized');
+  const energizedSettle = redGruntBot._aimSettle();
+
+  // Moving beyond 28m drops the aura
+  redGruntBot.soldier.position.copy(majorPos).add(new THREE.Vector3(45, 0, 0));
+  redGruntBot.update(DT, sim);
+  assert.equal(redGruntBot.soldier.energized, false, 'Red troop far from Major is not energized');
+  assert.ok(energizedSettle < redGruntBot._aimSettle(), 'Energized aura improves aim steadiness');
+
+  // Human player Major also energizes nearby Blue troops!
+  blueAllyBot.soldier.position.copy(sim.player.position).add(new THREE.Vector3(8, 0, 0));
+  blueAllyBot.update(DT, sim);
+  assert.equal(blueAllyBot.soldier.energized, true, 'Blue troop near player Major is energized');
+});

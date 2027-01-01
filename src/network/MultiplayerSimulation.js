@@ -129,7 +129,8 @@ export class MultiplayerSimulation extends MatchSimulation {
     old.alive = false;
     old.dispose();
     const teamIdx = (old.id - 1) % this.teamSize;
-    const rankId = isPlayer ? 'major' : RANK_BY_TIER[skillTierForSlot(teamIdx, this.teamSize)].id;
+    const hasOtherHuman = this.soldiers.some(s => s !== old && s.team === old.team && s.isPlayer);
+    const rankId = isPlayer ? 'major' : RANK_BY_TIER[skillTierForSlot(teamIdx, this.teamSize, !hasOtherHuman)].id;
     const rankedName = formatRankedName(name, rankId);
     const soldier = new Soldier({ id: old.id, name: rankedName, team: old.team, isPlayer, rank: rankId, modelId: 'soldier', scene: this.scene });
     if (this.selectedModeId === 'hardcore') {
