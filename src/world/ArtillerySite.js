@@ -138,7 +138,8 @@ export function placeArtillery(d) {
     const { x, z } = best, yaw = facing === 1 ? 0 : Math.PI;
     let y = -Infinity;
     for (const [dx, dz] of [[0, 0], [1.4, 0], [-1.4, 0], [0, -2], [0, 1]]) y = Math.max(y, t.getHeight(x + dx, z + dz));
-    t.artillerySites[team] = { x, z, y: y - .06, yaw, buildGun: howitzer };
+    const computer = { x: x - 3.7, z: z - facing * 1.6 };
+    t.artillerySites[team] = { x, z, y: y - .06, yaw, computer, buildGun: howitzer };
     const wall = (name, length, dx, dz, turn) => d.put(name, bags(length, 4), { x: x + dx, z: z + dz }, { yaw: turn, sink: .08,
       solid: { box: [length + .3, .8], height: 1.05, hp: 900, surface: 'sand' } });
     wall('gun pit front', 9, 0, facing * 6.6, 0);
@@ -146,7 +147,7 @@ export function placeArtillery(d) {
     // The carriage is solid so nobody walks through it; the trails are not.
     t.obstacles.push({ x, z, baseY: y, radius: 1.9, halfWidth: 1.6, halfDepth: 1.2, height: 1.9, kind: 'wall', surface: 'metal',
       fixed: true, alive: true, hp: Infinity, maxHp: Infinity, mesh: null });
-    d.put('fire control', table, { x: x - 3.7, z: z - facing * 1.6 }, { yaw: facing === 1 ? Math.PI : 0 });
+    d.put('fire control', table, computer, { yaw: facing === 1 ? Math.PI : 0 });
     d.put('ready shells', shells, { x: x + 3.9, z: z - facing * .6 }, { yaw: Math.PI / 2 });
     d.put('charge crates', crates, { x: x + 3.9, z: z - facing * 3.4 }, { yaw: .2 });
     for (const [ox, oz] of [[0, 0], [0, -4], [4, 0], [-4, 0], [0, 4]]) t.grass?.clear(x + ox, z + oz * facing, 4.4);

@@ -250,6 +250,7 @@ export class DroneManager {
    */
   launchDeltaKamikaze(operator, airfield, isBotControlled = false) {
     if (!operator || !operator.alive || operator.activeDrone || !airfield) return null;
+    if (isBotControlled && airfield.isAtPilotControlStation && !airfield.isAtPilotControlStation(operator)) return null;
     const team = operator.team;
     if (this.deltaCooldown[team] > 0) return null;
 
@@ -279,7 +280,7 @@ export class DroneManager {
       team,
       isBotControlled,
       position: startPos,
-      velocity: new THREE.Vector3(Math.sin(facingYaw) * 18, 4.0, Math.cos(facingYaw) * 18),
+      velocity: new THREE.Vector3(0, 0, 0),
       yaw: facingYaw,
       previousYaw: facingYaw,
       pitch: 0.22,
@@ -292,6 +293,7 @@ export class DroneManager {
       boostRemaining: 0,
       boostUsed: false,
       speed: isBotControlled ? 25 : 28,
+      preLaunchTime: 1.0,
       launchTime: 1.6,
       launchDuration: 1.6,
       alive: true,
@@ -490,12 +492,26 @@ export class DroneManager {
         continue;
       }
 
+      const fixedWing = d.kind === 'delta_kamikaze';
+      if (fixedWing && d.preLaunchTime > 0) {
+        d.preLaunchTime = Math.max(0, d.preLaunchTime - dt);
+        (d.frameStart ??= new THREE.Vector3()).copy(d.position);
+        d.velocity.set(0, 0, 0);
+        d.mesh.visible = true;
+        d.mesh.position.copy(d.position);
+        d.mesh.rotation.order = 'YXZ';
+        d.mesh.rotation.set(-d.pitch, d.yaw, 0);
+        if (d.propeller) d.propeller.rotation.z += dt * (22 + (1 - d.preLaunchTime) * 48);
+        if (d.preLaunchTime === 0) {
+          d.velocity.set(Math.sin(d.yaw) * 18, 4.0, Math.cos(d.yaw) * 18);
+        }
+        continue;
+      }
       if (d.isBotControlled && !(d.throwTime > 0)) {
         this._steerBotDrone(d, dt, engine);
         if (!d.alive) { this.drones.splice(i, 1); continue; }
       }
 
-      const fixedWing = d.kind === 'delta_kamikaze';
       if (d.throwTime > 0) {
         d.throwTime = Math.max(0, d.throwTime - dt);
         d.velocity.y = d.underRoof ? .4 : 2 + d.throwTime * 12;

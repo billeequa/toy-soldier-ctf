@@ -279,11 +279,13 @@ export function renderMatchSummary(els, engine, winnerTeam) {
 
   const fillTeam = (headEl, tbody, label, data) => {
     if (headEl) {
-      headEl.textContent = `${label} · ${data.totals.kills} KILLS · ${data.totals.score.toLocaleString()} PTS`;
+      const shown = Math.min(10, data.rows.length);
+      const topTag = data.rows.length > 10 ? ` (TOP ${shown})` : '';
+      headEl.textContent = `${label}${topTag} · ${data.totals.kills} KILLS · ${data.totals.score.toLocaleString()} PTS`;
     }
     if (!tbody) return;
     tbody.innerHTML = '';
-    for (const row of data.rows) {
+    for (const row of data.rows.slice(0, 10)) {
       const tr = document.createElement('tr');
       if (row.isPlayer) tr.className = 'is-player';
       const cells = [

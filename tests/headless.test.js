@@ -383,6 +383,7 @@ test('drone turns ease into a bank and fixed-wing FPV uses the visible tail moun
   for (const fixed of [false, true]) {
     const d = fixed ? sim.drones.launchDeltaKamikaze(sim.player, sim.terrain.airfields.blue)
       : sim.drones.launchDrone(sim.player, 0, 0);
+    if (fixed) d.preLaunchTime = 0;
     d.yaw -= 0.08;
     d.pitch = -0.23;
     sim.drones.update(DT, sim);
@@ -1220,6 +1221,7 @@ test('drone look eases in and a direct fixed wing hit destroys an armored tank',
   const sim = newMatch(t);
   const p = sim.player;
   const d = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields[p.team]);
+  d.preLaunchTime = 0;
   const tank = sim.vehicles.find(v => v.type === 'tank' && v.team !== p.team);
   const yaw = d.yaw;
   sim.drones.applyPlayerLook(d, 100, 0);
@@ -1284,6 +1286,7 @@ test('airborne drone collisions break both control links', t => {
   const enemy = sim.soldiers.find(s => s.team !== sim.player.team);
   const a = sim.drones.launchDrone(sim.player, 0, 0);
   const b = sim.drones.launchDeltaKamikaze(enemy, sim.terrain.airfields[enemy.team]);
+  b.preLaunchTime = 0;
   a.position.set(0, 48, 0);
   b.position.set(0, 48, 1);
   sim.drones.update(DT, sim);
@@ -1664,8 +1667,14 @@ test('32v32 dynamic fleet scaling, dual pads, 10s solo reserve, 45 deg/s tank sl
   blueTank0.removeOccupant(p, sim32);
 
   // 6. Fixed-wing kamikaze CPU drone strictly prioritizes enemy vehicle over closer infantry
+  //    (and NPCs can only launch fixed-wing drones from the Pilot Shack control station!)
   const redOp = sim32.soldiers.find(s => s.team === 'red');
-  const delta = sim32.drones.launchDeltaKamikaze(redOp, sim32.terrain.airfields.red, true);
+  const redField = sim32.terrain.airfields.red;
+  redOp.position.set(0, sim32.terrain.getHeight(0, 0), 0);
+  assert.equal(sim32.drones.launchDeltaKamikaze(redOp, redField, true), null, 'NPC cannot launch fixed-wing away from Pilot Shack');
+  redOp.position.copy(redField.shackPos);
+  const delta = sim32.drones.launchDeltaKamikaze(redOp, redField, true);
+  assert.ok(delta, 'NPC can launch fixed-wing from Pilot Shack control station');
   p.spawnAt(delta.position.clone().setY(sim32.terrain.getHeight(delta.position.x, delta.position.z)));
   blueTank0.position.set(delta.position.x, sim32.terrain.getHeight(delta.position.x, delta.position.z - 120), delta.position.z - 120);
   // Put the drone over the armor so hills between the launch pad and tank cannot mask it.
@@ -2370,6 +2379,8 @@ test('artillery lobs shells onto the spotted point and respects its range', () =
     const p = sim.player, station = sim.artillery.forTeam('blue');
     assert.ok(station, 'each open-sky map has a gun behind the base');
     p.position.copy(station.position).add(new THREE.Vector3(3, 0, -3));
+    assert.equal(sim.artillery.operate(p), null, 'cannot aim artillery away from the fire-control computer');
+    p.position.copy(station.computerPos);
     const drone = sim.artillery.operate(p);
     assert.equal(drone.kind, 'spotter');
     assert.equal(sim.artillery.operate(p), null, 'one gunner at a time');
@@ -2415,7 +2426,7 @@ test('artillery spotter drone plays throw animation and does not allow retargeti
     sim.startMatch({ mapId: 'rolling_hills', modeId: 'team_deathmatch', teamSize: 1 });
     sim.bots.length = 0;
     const p = sim.player, station = sim.artillery.forTeam('blue');
-    p.position.copy(station.position).add(new THREE.Vector3(3, 0, -3));
+    p.position.copy(station.computerPos);
     const drone = sim.artillery.operate(p);
     assert.ok(drone && drone.alive, 'Spotter drone launches');
     assert.ok(drone.throwTime > 0.35, 'Spotter drone uses hand-toss throw animation like other FPV drones');
@@ -2610,18 +2621,24 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   assert.equal(p.points, 350, 'Destroying a tank with a helicopter awards 250 + 100 bonus = 350 pts');
   blueHeli.removeOccupant(p, sim);
 
-  // 2. Fixed-wing drone deployment launch animation from hangar catapult rail + tail camera ride
+  // 2. Fixed-wing drone holds 1s on tail camera before catapult launch animation
   const delta = sim.drones.launchDeltaKamikaze(p, sim.terrain.airfields.blue, false);
-  assert.ok(delta && delta.launchTime > 1.0, 'Fixed-wing drone starts with deployment launch animation');
+  assert.ok(delta && delta.preLaunchTime >= 0.99 && delta.launchTime > 1.0, 'Fixed-wing drone starts with 1s tail-cam hold then launch');
   const startY = delta.position.y;
   const startZ = delta.position.z;
   sim.cameraRig.update(DT, p, sim.terrain, false);
   const launchFov = sim.camera.fov;
-  for (let i = 0; i < 65; i++) {
+  for (let i = 0; i < 20; i++) {
+    sim.drones.update(DT, sim);
+    sim.cameraRig.update(DT, p, sim.terrain, false);
+  }
+  assert.ok(delta.preLaunchTime > 0 && Math.abs(delta.position.z - startZ) < 0.01, 'Holds stationary on rail during 1s tail-cam hold');
+  for (let i = 0; i < 85; i++) {
     sim.drones.update(DT, sim);
     sim.cameraRig.update(DT, p, sim.terrain, false);
   }
   assert.equal(delta.alive, true, 'Fixed-wing drone cleanly clears hangar during catapult launch');
+  assert.equal(delta.preLaunchTime, 0, 'Pre-launch hold finishes cleanly');
   assert.equal(delta.launchTime, 0, 'Launch animation finishes cleanly');
   assert.ok(delta.position.y > startY + 6, 'Fixed-wing drone climbs cleanly off launch rail');
   assert.ok(Math.abs(delta.position.z - startZ) > 30, 'Fixed-wing drone accelerates out of the hangar');
@@ -2633,7 +2650,7 @@ test('tiered vehicle destroy points + Tank<->Heli 100pt bonuses, fixed-wing laun
   const quadMaxBat = quad.maxBattery;
   sim.drones.recallDrone(quad, sim);
   const blueArty = sim.artillery.forTeam('blue');
-  p.position.copy(blueArty.position).add(new THREE.Vector3(2, 0, -2));
+  p.position.copy(blueArty.computerPos);
   const spotter = sim.artillery.operate(p);
   assert.equal(spotter.maxBattery, quadMaxBat * 2, `Spotter battery (${spotter.maxBattery}) should be 2x standard drone (${quadMaxBat})`);
   sim.artillery.recall(spotter);
@@ -3147,4 +3164,28 @@ test('end-of-match awards and leaderboards work across all four game modes and m
     assert.equal(pSnap.headshotKills, 1);
     assert.ok(pSnap.score >= 200);
   }
+});
+
+test('configuring helicopter blocks NPCs and helicopters ignore friendly fire', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills', modeId: 'conquest', teamSize: 12 });
+  const blueHeli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'blue');
+  const blueBot = sim.bots.find(b => b.soldier.team === 'blue');
+  assert.ok(blueHeli && blueBot);
+
+  // 1. NPCs must not claim or enter a helicopter while the user is configuring its loadout
+  sim.loadoutHelicopter = blueHeli;
+  assert.equal(blueBot._pilotFor(blueHeli, sim), null, 'Bot cannot pilot helicopter under configuration');
+  const picked = blueBot._considerVehicles(sim);
+  assert.notEqual(picked?.veh, blueHeli, 'Bot skips helicopter under configuration');
+  sim.loadoutHelicopter = null;
+
+  // 2. Friendly fire deals zero damage to friendly helicopters (direct & explosive)
+  const hpBefore = blueHeli.hp;
+  const armorBefore = blueHeli.armor;
+  blueHeli.takeDamage(200, sim.player, 'Tank Cannon', sim, true);
+  assert.equal(blueHeli.hp, hpBefore, 'Friendly takeDamage does not damage helicopter HP');
+  assert.equal(blueHeli.armor, armorBefore, 'Friendly takeDamage does not damage helicopter armor');
+  const redShooter = sim.soldiers.find(s => s.team === 'red');
+  blueHeli.takeDamage(80, redShooter, 'Bazooka', sim, true);
+  assert.ok(blueHeli.hp + blueHeli.armor < hpBefore + armorBefore, 'Enemy fire still damages helicopter');
 });

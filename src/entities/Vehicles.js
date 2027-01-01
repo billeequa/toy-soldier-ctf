@@ -269,6 +269,10 @@ export class BaseVehicle {
 
   takeDamage(amount, attacker, weaponName, engine, isExplosive = false, extra = null) {
     if (!this.alive) return;
+    if (this.type === 'helicopter' && attacker?.team) {
+      const heliTeam = this.occupants[0]?.team ?? this.team;
+      if (attacker.team === heliTeam) return;
+    }
 
     const oldHp = this.hp, oldArmor = this.armor;
     let remaining = amount;

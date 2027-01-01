@@ -578,7 +578,7 @@ export class HUD {
       const nearby = engine.findNearestEnterableVehicle(player);
       if (battery) {
         this.elInteract.classList.remove('hidden');
-        this.elInteract.textContent = engine.artillery.blocked(battery) || '[E] Launch spotter drone and aim artillery';
+        this.elInteract.textContent = engine.artillery.blocked(battery) || '[E] Artillery fire control computer';
       } else if (shack) {
         this.elInteract.classList.remove('hidden');
         const remaining = engine.drones.deltaCooldown[player.team];

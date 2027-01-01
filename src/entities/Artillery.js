@@ -38,8 +38,11 @@ export class ArtilleryBatteries {
     for (const team of TEAMS) {
       const site = terrain.artillerySites?.[team];
       if (!site) continue;
+      const computerPos = site.computer
+        ? new THREE.Vector3(site.computer.x, terrain.getHeight(site.computer.x, site.computer.z), site.computer.z)
+        : new THREE.Vector3(site.x, site.y, site.z);
       const station = {
-        team, position: new THREE.Vector3(site.x, site.y, site.z), yaw: site.yaw, elevation: .5,
+        team, position: new THREE.Vector3(site.x, site.y, site.z), computerPos, yaw: site.yaw, elevation: .5,
         cooldown: 0, droneCooldown: 0, recoil: 0, operator: null, shots: [],
         autoTimer: 20 + Math.random() * 6, autoTarget: null,
         gun: headless ? null : site.buildGun(),
@@ -62,11 +65,11 @@ export class ArtilleryBatteries {
 
   forTeam(team) { return this.stations.find(s => s.team === team) ?? null; }
 
-  /** The friendly gun this soldier can reach on foot. */
+  /** The friendly fire-control computer this soldier can reach on foot. */
   near(soldier) {
     if (!soldier?.alive || soldier.vehicle || soldier.parachuting || soldier.activeDrone) return null;
     const station = this.forTeam(soldier.team);
-    return station && station.position.distanceTo(soldier.position) < ARTILLERY.reach ? station : null;
+    return station && station.computerPos.distanceTo(soldier.position) < 2.8 ? station : null;
   }
 
   blocked(station) {
@@ -126,15 +129,13 @@ export class ArtilleryBatteries {
 
   fire(drone) {
     const { sim } = this, station = this.forTeam(drone.team), owner = drone.operator;
-    if (!station || station.operator !== owner) return false;
+    if (!station || station.operator !== owner || !owner?.alive || station.computerPos.distanceTo(owner.position) > 4.5) return false;
     const solution = this.solution(drone, station);
     if (solution.state !== 'ready') {
       sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
       return false;
     }
     const shot = this._launch(station, solution.point, solution.range, owner);
-    // The gunner hears the report over the link however far the drone has gone.
-    sim.sound.playShot('howitzer', .3);
     sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
     return true;
   }
@@ -295,7 +296,7 @@ export class ArtilleryBatteries {
       s.shots = s.shots.filter(shot => shot.eta > 0);
       if (s.operator) {
         const drone = s.operator.activeDrone;
-        if (drone?.kind === 'spotter' && drone.alive) {
+        if (drone?.kind === 'spotter' && drone.alive && s.operator.alive && s.computerPos.distanceTo(s.operator.position) <= 4.5) {
           if (drone.autoAim) this._autoAim(drone, dt);
           const point = this._lookPoint(drone);
           if (point && s.cooldown < ARTILLERY.reload - 1.2) {

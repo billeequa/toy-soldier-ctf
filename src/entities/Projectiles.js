@@ -249,8 +249,8 @@ export class ProjectileManager {
         effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
-      const tankTeam = hitVehicle.occupants[0]?.team ?? hitVehicle.team;
-      if (!(hitVehicle.type === 'tank' && owner?.team === tankTeam)) {
+      const vehTeam = hitVehicle.occupants[0]?.team ?? hitVehicle.team;
+      if (!((hitVehicle.type === 'tank' || hitVehicle.type === 'helicopter') && owner?.team === vehTeam)) {
         const baseDamage = hitVehicle.type === 'tank' ? tankDamage ?? vehicleDamage : vehicleDamage;
         const damageToVehicle = baseDamage === undefined ? finalDamage : baseDamage * finalDamage / Math.max(1, damage);
         hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor, {
@@ -820,7 +820,9 @@ export class ProjectileManager {
     for (const v of engine.vehicles) {
       if (!v.alive) continue;
       if (v === e.sourceVehicle || (e.owner && e.owner.vehicle === v)) continue;
-      if (!friendlyFire && (e.antiArmor || v.type === 'tank') && e.owner?.team === (v.occupants[0]?.team ?? v.team)) continue;
+      const vehTeam = v.occupants[0]?.team ?? v.team;
+      if (v.type === 'helicopter' && e.owner?.team === vehTeam) continue;
+      if (!friendlyFire && (e.antiArmor || v.type === 'tank') && e.owner?.team === vehTeam) continue;
       const center = v.getCenter();
       const dist = center.distanceTo(e.pos);
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {

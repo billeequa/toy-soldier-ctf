@@ -245,10 +245,22 @@ export class BotAI {
       const airfield = engine.terrain?.airfields?.[s.team];
       const deltaReady = Boolean(!engine.terrain.mapDef.underground && airfield && engine.drones.deltaCooldown[s.team] <= 0);
       if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.42))) {
-        this.droneLaunchCooldown = 26 + Math.random() * 20;
-        const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
-        if (launched) return;
+        if (airfield.isAtPilotControlStation(s)) {
+          this._headingToPilotShack = false;
+          this.droneLaunchCooldown = 26 + Math.random() * 20;
+          const launched = engine.drones.launchDeltaKamikaze(s, airfield, true);
+          if (launched) return;
+        } else if (
+          s.position.distanceTo(airfield.shackPos) < 65 &&
+          !engine.bots.some(b => b !== this && b.soldier.team === s.team && b._headingToPilotShack)
+        ) {
+          this._headingToPilotShack = true;
+          const input = this._computeMoveInput(dt, airfield.shackPos, engine, 2.2);
+          s.update(dt, input, engine.terrain, engine);
+          return;
+        }
       }
+      this._headingToPilotShack = false;
       if (s.team === 'red' || Math.random() < 0.45) {
         if (this._stageAndLaunchQuadDrone(dt, engine, null, 52)) {
           this.droneLaunchCooldown = 24 + Math.random() * 20;
@@ -1353,6 +1365,7 @@ export class BotAI {
   /** The bot that should walk to its team's empty helicopter and fly it. */
   _pilotFor(heli, engine) {
     if (!heli.alive || heli.stalled || heli.occupants[0] || heli.hasEnemyOccupant(heli.team)) return null;
+    if (engine.loadoutHelicopter === heli) return null;
     // A human near the pad may want the first one, so give them the chance.
     const humans = engine.soldiers.filter(s => s.isPlayer && s.team === heli.team);
     if (humans.length && (heli.padSlot ?? 0) === 0 && (engine.elapsed < 10 ||
@@ -1401,6 +1414,7 @@ export class BotAI {
 
     for (const v of engine.vehicles) {
       if (!v.alive || v.stalled || !v.hasOpenSeat() || v.hasEnemyOccupant(s.team)) continue;
+      if (engine.loadoutHelicopter === v) continue;
 
       if (v.type === 'tank' && v.occupants[0]?.team === s.team && v.hasOpenRearSeat() &&
           (s.id % 5 === 0) && s.position.distanceTo(this.objectivePos) > 75 &&

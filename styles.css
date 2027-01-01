@@ -3440,9 +3440,7 @@ tr.is-player {
 }
 
 .victory-lb-scroll {
-  max-height: 250px;
-  overflow-y: auto;
-  padding-right: 2px;
+  overflow: visible;
 }
 
 .victory-lb-table {
@@ -3452,18 +3450,16 @@ tr.is-player {
 }
 
 .victory-lb-table th {
-  position: sticky;
-  top: 0;
   background: rgba(14, 22, 34, 0.96);
   color: #94a3b8;
   font-size: 10px;
   letter-spacing: 0.8px;
   text-transform: uppercase;
-  padding: 5px 6px;
+  padding: 4px 6px;
 }
 
 .victory-lb-table td {
-  padding: 4px 6px;
+  padding: 3px 6px;
 }
 
 .victory-lb-table th:nth-child(n+3),

@@ -779,9 +779,11 @@ export class MatchSimulation {
         return;
       }
       if (
-        (this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
+        !(dr.preLaunchTime > 0) &&
+        !(dr.throwTime > 0) &&
+        ((this.input.wasMousePressed(0) && this.input.isPointerLocked) ||
         this.input.wasPressed('KeyE') ||
-        this.input.wasPressed('KeyQ')
+        this.input.wasPressed('KeyQ'))
       ) {
         this.drones.detonateDrone(dr, this);
       }
@@ -1239,6 +1241,7 @@ export class MatchSimulation {
     try {
       if (!this.running || this.paused || this.matchEnded) return false;
       if (!this._updateControlledPlayers(dt)) return false;
+      this._syncAudioListener?.();
 
       this.tick++;
       this.elapsed += dt;
@@ -1263,6 +1266,7 @@ export class MatchSimulation {
       this.drones.update(dt, this);
       this.artillery.update(dt);
       this._updateControlledCameras(dt);
+      this._syncAudioListener?.();
       if (!this.matchEnded) this.fleet.update(dt);
       this.terrain?.updateHulks?.(dt, this);
       this.loot.update(dt, this);
