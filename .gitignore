@@ -12,3 +12,9 @@ Thumbs.db
 node_modules/
 
 dist/
+
+# Local raw soundtrack working folders
+screen-music/
+canon-transfer-*/
+Toy Soldier CTF - *.wav
+Toy Soldier CTF - *.mp3
