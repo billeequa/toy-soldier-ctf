@@ -104,6 +104,8 @@ export class Terrain {
       }
     }
 
+    this.ridgeHoles = (this.mapDef.ridgeHoles ?? []).map(([x,z]) =>
+      new THREE.Vector3(x*this.mapDef.scale, 0, z*this.mapDef.scale));
     this.foxholes = [];
     if (!this.mapDef.underground) {
       // Survey both flanks in successive strips from one base to the other.
@@ -124,6 +126,10 @@ export class Terrain {
         }
       }
     }
+    this.fightingPositions = [
+      ...this.ridgeHoles.map(p => Object.assign(p, {ridge:true})),
+      ...this.foxholes.map(({x,z}) => new THREE.Vector3(x,0,z)),
+    ];
     // The client and server sample the same two triangles as the rendered
     // ground. Cache vertices lazily so headless matches only grade used cells.
     this._heights = new Float32Array((TERRAIN_SEGMENTS + 1) ** 2).fill(NaN);

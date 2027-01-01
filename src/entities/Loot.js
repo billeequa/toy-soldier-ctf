@@ -37,6 +37,12 @@ export class LootManager {
   stockFoxholes(terrain) {
     // Roll a family first so several guns sharing a cartridge don't bias the boxes.
     const supply = new Map(WEAPON_LIST.map(w => [w.ammoType, w.magSize]));
+    // Shared magazines replenish only ammunition for weapons actually carried.
+    const rounds = {};
+    for (const w of WEAPON_LIST) rounds[w.ammoType] = Math.max(rounds[w.ammoType] ?? 0, 3*w.magSize);
+    for (const site of terrain.structureSites) for (const p of site.stashes ?? []) {
+      this._spawn({kind:'ammo', fixed:true, magazine:true, rounds, label:'SIQ RESUPPLY'}, p.x,p.z,terrain,Infinity);
+    }
     const families = [...supply.keys()];
     for (const { x, z } of terrain.foxholes) {
       const type = families[Math.floor(Math.random() * families.length)];
@@ -92,6 +98,7 @@ export class LootManager {
           const applied = this._applyLoot(d, s);
           if (applied) {
             if (s.isPlayer) engine.reportPickup(s, d.label);
+            if (d.magazine) continue;
             this._remove(i);
             break;
           }
@@ -106,6 +113,16 @@ export class LootManager {
       soldier.unlockedWeapons.add(d.weaponId);
       soldier.ammo[d.weaponId] = 0;
       return true;
+    }
+    if (d.magazine) {
+      let changed = false;
+      for (const id of soldier.unlockedWeapons) {
+        const type = WEAPONS[id].ammoType;
+        if ((soldier.reserveAmmo[type] ?? 0) >= d.rounds[type]) continue;
+        soldier.reserveAmmo[type] = d.rounds[type];
+        changed = true;
+      }
+      return changed;
     }
     if (d.rounds) {
       for (const [type, count] of Object.entries(d.rounds)) {

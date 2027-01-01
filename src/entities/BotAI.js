@@ -200,10 +200,12 @@ export class BotAI {
       if (this.life !== undefined) {
         this.targetEnemy = this.trackedEnemy = this.targetDrone = this.cover = null;
         this.pursuitTime = this.pauseBurstTimer = 0;
-        this.incoming = this.duckPoint = null;
+        this.overhead = this.incoming = this.duckPoint = null;
         this.nextDuck = 0;
       }
       this.life = s.spawnGeneration;
+      this.pit = null;
+      this.pitUntil = this.nextPit = this.nextMagazine = 0;
       this.patrol = null;
       this.droneReport = null;
       this._droneCover = null;
@@ -430,6 +432,7 @@ export class BotAI {
       this._pickObjective(engine);
     }
 
+    if (s.vehicle) this.pit = null;
     // Vehicle-specific AI behaviors!
     if (s.vehicle) {
       if (s.vehicle.type === 'helicopter') return this._updateInHelicopter(dt, engine);
@@ -559,6 +562,7 @@ export class BotAI {
         return;
       }
     }
+    if (free && this._useFieldPositions(dt,engine,teamIdx,hasEnemy,enemyDist)) return;
     const squadTarget = ordered ? squad.getTarget(this) : null;
     const squadPush = Boolean(ordered && squad.order === 'push' && squadTarget);
     if (squadPush && s.position.distanceToSquared(squadTarget) > 10 ** 2) {
@@ -674,10 +678,66 @@ export class BotAI {
     s.pitch += (this.scanPitch - s.pitch) * Math.min(1, dt * 4);
   }
 
-  /**
-   * Finds nearby cover (wall, rock, crate, hulk, or shell crater) on the sheltered side away
-   * from the enemy with open sky above so a bot drone operator deploys from cover.
-   */
+  _useFieldPositions(dt, engine, slot, fighting, distance) {
+    const s = this.soldier, {terrain,elapsed:now} = engine;
+    if (s.isSwimming || distance < 10) return false;
+    const home = s.team === 'blue' ? -1 : 1;
+    // Send a rotating detail from each team to the back rooms. Nearby troops
+    // with depleted reserves can break off and resupply regardless of role.
+    if (terrain.ridgeHoles.length && !fighting && now >= this.nextMagazine) {
+      const w = s.getActiveWeapon();
+      const low = (s.reserveAmmo[w.ammoType] ?? 0) < w.magSize;
+      const raider = (slot+s.spawnGeneration)%4 === 0;
+      const side = raider && slot%8 < 4 ? -home : home;
+      const stash = engine.loot.drops.find(d => d.magazine && d.pos.z*side > 0);
+      if (stash && (raider || (low && s.position.distanceTo(stash.pos)<110))) {
+        if (s.position.distanceTo(stash.pos)<2.3) this.nextMagazine = now+90;
+        else {
+          this._moveToward(dt,stash.pos,engine,true);
+          return true;
+        }
+      }
+    }
+    if (this.pit && now >= this.pitUntil) {
+      this.pit = null;
+      this.nextPit = now+15;
+    }
+    if (!this.pit && now >= this.nextPit) {
+      const guard = terrain.ridgeHoles.length && (this.sharpshooter || slot%6 === 4) &&
+        s.position.z*home > 180;
+      let best = fighting || this.incoming?.until > now ? 24 : 0;
+      if (!best && !guard) return false;
+      for (const point of terrain.fightingPositions) {
+        if (point.z*home < 0 && !best) continue;
+        const d = Math.hypot(point.x-s.position.x,point.z-s.position.z);
+        const assigned = guard && point.ridge && point.z*home > 0 && Math.sign(point.x) === (slot%4<2 ? home : -home)
+          && Math.abs(point.z) === (slot%3===0 ? 44 : 30)*terrain.mapDef.scale;
+        if (d >= best && !assigned) continue;
+        if (engine.bots.some(b=>b !== this && b.soldier.alive && b.pit === point)) continue;
+        if (!assigned && Math.abs(terrain.getHeight(point.x,point.z)-s.position.y)>5) continue;
+        best = d;
+        this.pit = point;
+        this.pitUntil = now+Math.max(12,d/4+15);
+        if (assigned) break;
+      }
+    }
+    if (!this.pit) return false;
+    const p = this.pit;
+    p.y = terrain.getHeight(p.x,p.z);
+    if (Math.hypot(p.x-s.position.x,p.z-s.position.z)>2.1) {
+      if (fighting && s.position.distanceTo(p)>24) return false;
+      const target = p.ridge && s.position.y < 23 && Math.abs(s.position.x) < 60
+        ? new THREE.Vector3(Math.sign(p.x)*95, 6, home*271) : p;
+      this._moveToward(dt,target,engine,true);
+    } else {
+      const peek = (now+s.id)%3 < 1.25 && s.reloadTimer<=0;
+      s.update(dt,{x:0,z:0,crouch:!peek,noSlide:true},terrain,engine);
+      if (fighting && peek) this._lookAndFire(dt,this.targetEnemy.getEyeWorldPosition(),distance,engine);
+      else this._scanSurroundings(dt,engine,{x:-Math.sign(p.x),z:-home});
+    }
+    return true;
+  }
+
   _findDroneCover(engine) {
     const s = this.soldier;
     const terrain = engine.terrain;
@@ -1234,18 +1294,22 @@ export class BotAI {
     }
     s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
-    // Pick the nearest visible armor and fight from a firing position.
+    // Favor clear opposing rim shots while retaining close defense.
     const armorRange = 400;
     let enemyTank = null, tankRange = armorRange;
     const sight = tank.getCenter();
     sight.y += .9;
+    const onRim = engine.terrain.mapDef.id === 'petra' && tank.position.y > 34;
+    let bestScore = Infinity;
     for (const v of engine.vehicles) {
-      if (v.type === 'tank' && v.alive && v.occupants[0]?.alive && v.occupants[0].team !== s.team &&
-          tank.position.distanceToSquared(v.position) < tankRange ** 2 &&
-          engine.terrain.hasLineOfSight(sight, v.getCenter())) {
-        enemyTank = v;
-        tankRange = tank.position.distanceTo(v.position);
-      }
+      if (v.type !== 'tank' || !v.alive || !v.occupants[0]?.alive || v.occupants[0].team === s.team) continue;
+      const range = tank.position.distanceTo(v.position);
+      const across = onRim && v.position.y > 34 && v.position.x*tank.position.x < 0;
+      const score = across ? range*.35 : range;
+      if (range >= armorRange || score >= bestScore || !engine.terrain.hasLineOfSight(sight,v.getCenter())) continue;
+      enemyTank = v;
+      tankRange = range;
+      bestScore = score;
     }
     const goal = enemyTank && tank.position.distanceTo(enemyTank.position) < 150
       ? enemyTank.position
@@ -1253,7 +1317,8 @@ export class BotAI {
         ? this.targetEnemy.position
         : this.objectivePos;
 
-    const { x: dx, z: dz } = this._groundDriveVector(tank, goal, engine.terrain);
+    const ridge = this._ridgeGoal(tank, engine.terrain);
+    const { x: dx, z: dz } = ridge ?? this._groundDriveVector(tank, goal, engine.terrain);
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
@@ -1263,7 +1328,7 @@ export class BotAI {
 
     const damaged = tank.hp < tank.maxHp * .55;
     const infantryRange = this.targetEnemy?.alive ? tank.position.distanceTo(this.targetEnemy.position) : Infinity;
-    const hold = tankRange < (damaged ? 125 : 96) || infantryRange < (damaged ? 100 : 70);
+    const hold = ridge ? distance <= 12 : tankRange < (damaged ? 125 : 96) || infantryRange < (damaged ? 100 : 70);
 
     const vehicleBlocked = (px, pz) => engine.vehicles.some((v) => {
       if (v === tank || !v.alive || Math.abs(v.position.y - tank.position.y) > 4) return false;
@@ -1389,6 +1454,22 @@ export class BotAI {
       if (moved >= .85) state.stalls = 0;
     }
     vehicle.setDriveInput(blocked ? 0 : throttle, steer, blocked);
+  }
+
+  _ridgeGoal(tank, terrain) {
+    if (terrain.mapDef.id !== 'petra') return null;
+    // Opposing lead crews take opposite rims. Second crews cover the other
+    // side so they keep a clear cross-canyon firing lane.
+    const home = tank.team === 'blue' ? -1 : 1;
+    const side = tank.padSlot ? -home : home;
+    const { x,z,y } = tank.position;
+    const rim = side * 52 * terrain.mapDef.scale;
+    if (home*z < 260 && y < 18 && Math.abs(x) < 60) return null;
+    // Stagger both firing lines to see past the Treasury and gallery roofs.
+    const goalZ = side < 0 ? 104 : 47;
+    const approach = Math.max(goalZ, home*z - 26);
+    const goalX = rim * THREE.MathUtils.clamp((337-approach)/62,0,1);
+    return { x:goalX-x, z:home*approach-z };
   }
 
   _groundDriveVector(vehicle, goal, terrain) {
@@ -1593,13 +1674,19 @@ export class BotAI {
     return new THREE.Vector3(fx, fy, fz);
   }
 
-  noticeIncoming(dx, dz, now, hit = false) {
+  noticeIncoming(dx, dz, now, hit = false, high = false) {
     const s = this.soldier;
     if (!s.alive || s.vehicle || Math.hypot(dx, dz) < .001) return;
-    // Direct hits ALWAYS immediately refresh the threat bearing and trigger an instant re-scan!
+    // Repeated rounds from one bearing must not restart the recognition delay.
+    if (high) {
+      const yaw = Math.atan2(-dx,-dz);
+      if (!this.overhead || this.overhead.until < now || Math.cos(yaw-this.overhead.yaw)<.75) {
+        this.overhead = { yaw, ready:now+1.6*this.skill.reactionScale };
+      }
+      this.overhead.until = now+4.2;
+    }
     if (!hit && this.incoming?.sampleAfter > now) return;
-    // Tight bearing from passing round or impact so the bot immediately snaps toward whoever is shooting at them.
-    const jitter = hit ? 0.16 : 0.28;
+    const jitter = high ? .85 : hit ? 0.16 : 0.28;
     const yaw = Math.atan2(-dx, -dz) + (Math.random() - .5) * 2 * jitter;
     const point = s.position.clone();
     point.x += Math.sin(yaw) * 18;
@@ -1648,13 +1735,21 @@ export class BotAI {
       const d = s.position.distanceTo(other.position);
       if (d > maxSpotRange) continue;
       const isMarked = (markedEnemy && other === markedEnemy) || (markedVehicle && other.vehicle === markedVehicle);
-      if (!s.vehicle && other !== this.targetEnemy && d > 23 && !alerted && !isMarked) {
+      if (!s.vehicle && other !== this.targetEnemy) {
         const dx = other.position.x - s.position.x, dz = other.position.z - s.position.z;
         const length = Math.hypot(dx, dz) || 1;
         const facing = (dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw)) / length;
         const range = (this.sharpshooter ? 160 : 128) * this.skill.spotMult * (other.isCrouching ? .78 : 1) *
           (engine.terrain.atmosphere.isNight ? .74 : 1);
-        if (d > range || facing < (d > 65 ? .35 : -.32)) continue;
+        const high = other.position.y-s.position.y > Math.max(3,length*.25);
+        if (high) {
+          if (!this.overhead || engine.elapsed < this.overhead.ready || engine.elapsed > this.overhead.until ||
+              Math.cos(Math.atan2(dx,dz)-this.overhead.yaw) < .75) continue;
+        } else if (!isMarked) {
+          const warned = alerted && ((this.incoming.point.x-s.position.x)*dx +
+            (this.incoming.point.z-s.position.z)*dz) > length*12;
+          if (!warned && (d > range || facing < (d > 65 ? .45 : .25))) continue;
+        }
       }
       const inTank = other.vehicle?.type === 'tank';
       const inHeli = other.vehicle?.type === 'helicopter';

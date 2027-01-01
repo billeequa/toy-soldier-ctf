@@ -39,18 +39,19 @@ export const petra = {
     return 6 - foxhole + rise*cliff*(32+.35*strata) + mesa*(27+11*folds)
       + smooth(a,211,242)*(31+7*folds);
   },
+  ridgeHoles: [-1,1].flatMap(side => [-60,-44,-30,-17,17,30,44,60].map(z => [side*38,z])),
   landmark: {
     name: 'High Place Lookout', site: [65,0,38],
     path: rim(-1), spur: [[52,0,38],[65,0,38]],
     outpost: ['Excavation Camp',-65,0,38,'post'],
-    description: 'Drive the Siq to the Treasury. Take either rim from the forks near base, or slip through the two rear side doors to contest the inner hall.',
+    description: 'Drive the Siq to the Treasury. Take either rim from the forks near base, raid the Siq ammo rooms below the east stairs, or flank the Treasury through its side doors.',
   },
   battlefield: {
     objectives: [['A','South Gate',-6,-76,6],['B','The Treasury',-9,0,6],['C','North Gate',-6,76,6]],
     road: [[0,-152,6],[7,-120,6],[1,-95,6],[-6,-76,6],[0,-45,6],[5,-22,6],
       [5,0,6],[5,22,6],[0,45,6],[-6,76,6],[1,95,6],[7,120,6],[0,152,6]],
     flank: rim(1),
-    buildings: [['Al-Khazneh',-9,0,6,'treasury']],
+    buildings: [['Al-Khazneh',-9,0,6,'treasury'], ['Siq Galleries',22.4,0,6,'siq']],
     cover: [-1,1].flatMap(s=>[[10,s*16,'rock'],[-6,s*26,'crate'],[6,s*47,'rock'],
       [-13,s*72,'crate'],[12,s*105,'rock'],[40,s*48,'rock'],[-41,s*38,'rock'],
       [58,s*63,'crate'],[-58,s*66,'crate']]),
@@ -131,4 +132,56 @@ export function buildTreasury(site, box, stone, floor, group, headless) {
   part(new THREE.SphereGeometry(1,16,12),rose,12,35,0,1.1,1.45,1.1);
   drum(36.4,.75,.4,light);
   batchRigidParts(art);
+}
+
+// Galleries cut into the east wall. The open staircase runs parallel to the
+// canyon so its upper landing leads straight onto the eastern rim.
+export function buildSiq(site, box, stone, floor, timber, detail) {
+  const wall = (x,z,w,d,lo=0,hi=5) => box(x,z,w,d,lo,hi,stone,'rock',false,true);
+  const slab = (x,z,w,d,lo,hi) => box(x,z,w,d,lo,hi,floor,'rock',true,true);
+  const at = (x,z) => new THREE.Vector3(site.x+x,site.y+.12,site.z+z);
+  site.floor = slab(-1,0,34,76,-.4,.12);
+  site.roof = slab(-5,0,26,76,5,32);
+  slab(13,35,10,6,31,32);
+  slab(13,-35,10,6,5,32);
+  wall(16,0,4,76,0,31.9);
+  wall(8,0,1,64,0,31.9);
+  // Short, shallow treads keep walking and descending smooth at 30 Hz.
+  for (let i=0;i<128;i++) {
+    const top = .12 + (32-.12)*(i+1)/128;
+    slab(11.25,-31.75+i*.5,5.5,.5,-.5,top);
+  }
+  // Carved horizontal courses and recessed bays above the passage doors.
+  for (const y of [5,6,18,29,31]) detail(-18.25,y,0,.8,.44,76,floor);
+  for (let z=-36;z<=36;z+=8) {
+    detail(-18.03,12,z,.12,10,4,timber);
+    detail(-18.05,24,z,.16,7,4,timber);
+    for (const side of [-1,1]) detail(-18.3,17.5,z+side*2.4,.7,22,.72,stone);
+    for (const y of [7,17,20.5,27.5]) detail(-18.38,y,z,.9,.46,5.8,floor);
+  }
+  site.stashes = [];
+  for (const s of [-1,1]) {
+    wall(-2,37.5*s,32,1);
+    wall(-17.5,9*s,1,18);
+    wall(-17.5,30*s,1,16);
+    wall(-17.5,20*s,1,4,3.4);
+    for (const edge of [17.6,22.4]) detail(-18.3,1.8,edge*s,.65,3.6,.65,floor);
+    detail(-18.35,3.5,20*s,.8,.25,5.6,floor);
+    site.doors.push({outside:at(-21,20*s),inside:at(-15,20*s)});
+    // Two entries per magazine and offset breastworks along the main aisle.
+    wall(-3,9*s,1,10);
+    wall(-3,25*s,1,14);
+    wall(2.5,4*s,12,1);
+    wall(-12,11*s,10,1);
+    wall(-7,26*s,7,1,0,1.3);
+    wall(-10,5*s,2,2);
+    wall(4,23*s,4,1,0,1.15);
+    site.stashes.push(at(3,16*s));
+    for (const z of [8,13,19,28]) {
+      detail(7.35,1.1,z*s,.6,2.2,3,timber);
+      for (const y of [.25,1.15,2.1]) detail(6.8,y,z*s,1.2,.12,3,timber);
+    }
+    for (const z of [5,15,25,35]) detail(-5,4.7,z*s,25,.45,.5,timber);
+  }
+  wall(-8,0,11,1,0,1.45);
 }

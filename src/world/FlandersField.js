@@ -16,11 +16,16 @@ const value = (x, z) => {
 const WATER = 3.4, DEEP = 2.35;
 // Fire and support trenches run across the front in square traverses; the
 // communication trenches tie them together. `foe` is the side facing the enemy.
-const ACROSS = [
-  { z: -46, from: -122, to: 64, foe: 1, wire: true }, { z: -88, from: -112, to: 60, foe: 1 },
-  { z: 46, from: -122, to: 64, foe: -1, wire: true }, { z: 88, from: -112, to: 60, foe: -1 },
-];
-const ALONG = [{ x: -66, from: -88, to: -46 }, { x: 26, from: -88, to: -46 }, { x: -66, from: 46, to: 88 }, { x: 26, from: 46, to: 88 }];
+const ACROSS = [], ALONG = [];
+for (const side of [-1,1]) {
+  for (const [distance,from,to] of [[23,-102,60],[46,-122,64],[66,-118,62],[88,-112,60],[108,-99,55]]) {
+    ACROSS.push({ z: side*distance, from, to, foe: -side, wire: distance === 46 });
+  }
+  for (const x of [-94,-66,-46,-18,26,49]) {
+    const end = x === -66 || x === 26 ? 110 : 90;
+    ALONG.push({ x, from: side < 0 ? -end : 21, to: side < 0 ? -21 : end });
+  }
+}
 const traverse = (t, phase) => clamp(Math.sin(t * .24 + phase) * 1.9, -1, 1) * 2.1;
 const acrossAt = (line, x) => line.z + traverse(x, line.z);
 const alongAt = (line, z) => line.x + traverse(z, line.x) * .7;
@@ -105,7 +110,7 @@ export const flandersField = {
     path: [[-12, -108, 7.2], [-31, -70, 6.4], [-37, -40, 6.4], [-34, -14, 9], [-34, 14, 9], [-37, 40, 6.4], [-31, 70, 6.4], [-12, 108, 7.2]],
     spur: [[-74, -5, 7.4], [-52, -2, 8.4], [-34, 0, 9], [-19, 7, 9], [-2, 7, 9]],
     outpost: ['Messines Post', -96, 6, 9, 'post'],
-    description: 'Two trench lines face each other over flooded shell holes. Work along the traverses, hold the ruined Cloth Hall, or bring armour through the wire.',
+    description: 'Five trench lines on each side face off over flooded shell holes. Work along the traverses, hold the ruined Cloth Hall, or bring armour through the wire.',
   },
   battlefield: {
     objectives: [['A', 'Tyne Dugouts', -9, -74, 7], ['B', 'Passchendaele Ridge', 0, 0, 9], ['C', 'Hill 60 Works', -9, 74, 7]],

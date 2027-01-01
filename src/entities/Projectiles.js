@@ -192,7 +192,7 @@ export class ProjectileManager {
       const dz = s.position.z - origin.z;
       const along = THREE.MathUtils.clamp(dx * dir.x + dy * dir.y + dz * dir.z, 0, bestDist);
       if ((dx - along * dir.x) ** 2 + (dy - along * dir.y) ** 2 + (dz - along * dir.z) ** 2 < 4.3 ** 2) {
-        bot.noticeIncoming(dir.x, dir.z, engine.elapsed);
+        bot.noticeIncoming(dir.x, dir.z, engine.elapsed, false, dir.y < -.22);
       }
     }
     // Ballistic bullet whizz / snap when enemy gunfire passes close to the player!
@@ -206,7 +206,7 @@ export class ProjectileManager {
         const distSq = rx * rx + ry * ry + rz * rz;
         if (distSq < 4.6 ** 2) {
           const closest = new THREE.Vector3(origin.x + along * dir.x, origin.y + along * dir.y, origin.z + along * dir.z);
-          engine.sound?.playBulletWhizz?.(closest, Math.sqrt(distSq));
+          engine.sound?.playBulletWhizz?.(closest, Math.sqrt(distSq), dir);
         }
       }
     }

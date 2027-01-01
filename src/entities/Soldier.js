@@ -1166,7 +1166,8 @@ export class Soldier {
       const bot = engine.bots?.find(b => b.soldier === this);
       // Use local impact motion. A directionless hit gives the victim a startle, not the attacker's position.
       const angle = knockback ? 0 : Math.random() * Math.PI * 2;
-      bot?.noticeIncoming(knockback?.x ?? Math.sin(angle), knockback?.z ?? Math.cos(angle), engine.elapsed, true);
+      bot?.noticeIncoming(knockback?.x ?? Math.sin(angle), knockback?.z ?? Math.cos(angle), engine.elapsed, true,
+        attacker.position && attacker.position.y - this.position.y > Math.max(3, this.position.distanceTo(attacker.position)*.24));
     }
     const willDie = this.hp <= 0;
     if (engine?.sound && incoming >= 6) {

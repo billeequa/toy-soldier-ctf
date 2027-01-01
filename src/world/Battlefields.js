@@ -1,5 +1,5 @@
 import * as THREE from '#three';
-import { buildTreasury } from './Petra.js';
+import { buildTreasury, buildSiq } from './Petra.js';
 import { buildFreighter } from './SandsOfAral.js';
 import { buildGallery, buildSkyline } from './Landmarks.js';
 import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
@@ -125,6 +125,7 @@ export const BATTLEFIELDS = {
 };
 
 const PLANS = {
+  siq: { w: 36, d: 76 },
   treasury: { w: 22, d: 32 },
   freighter: { w: 16.5, d: 72 },
   ice_cave: { w: 18, d: 33, north: 0, south: 0, west: -4, east: 4, layout: 'offset' },
@@ -159,6 +160,13 @@ export function gradeBattlefield(terrain, x, z, height) {
   }
   for (const site of terrain.structureSites) {
     if (site.plan === 'armory') continue;
+    // The cliff meets the stair landing at roof height on the east side.
+    if (site.plan === 'siq' && x > site.x + 15 && Math.abs(z-site.z) <= 38) {
+      const rise = THREE.MathUtils.smoothstep(x-site.x, 15, 18);
+      const blend = THREE.MathUtils.smoothstep(x-site.x,18,24);
+      height = THREE.MathUtils.lerp(site.y + 32*rise, height, blend);
+      continue;
+    }
     const distance = Math.max(Math.abs(x - site.x) - site.w / 2, Math.abs(z - site.z) - site.d / 2);
     if (distance < 14) height = THREE.MathUtils.lerp(height, site.y, 1 - THREE.MathUtils.smoothstep(distance, 2, 14));
   }
@@ -371,6 +379,18 @@ export function addFieldStructures(terrain) {
       for (let x = -hx + 2; x < hx; x += 3) detail(x, 3.5, 0, .32, .3, site.d + .5);
       site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
+    } else if (site.plan === 'siq') {
+      buildSiq(site, box, exterior, floor, trim, detail);
+      for (const side of [-1,1]) {
+        const sign = fieldSign('SIQ GALLERIES', 'Ammo stores  /  Rim stairs', design.accent, 3.6);
+        sign.position.set(-18.12,4.1,20*side);
+        sign.rotation.y = -Math.PI/2;
+        group.add(sign);
+        const ammo = fieldSign('AMMUNITION', 'Shared supply', design.accent, 2.7);
+        ammo.position.set(7.45,2.4,16*side);
+        ammo.rotation.y = -Math.PI/2;
+        group.add(ammo);
+      }
     } else if (site.plan === 'treasury') {
       buildTreasury(site, box, exterior, floor, group, terrain.headless);
     } else if (site.plan === 'freighter') {

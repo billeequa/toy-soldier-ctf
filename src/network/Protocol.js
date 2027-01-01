@@ -6,7 +6,8 @@
 // v9 adds Sands of Aral and its shared ship collision geometry.
 // v10 shares field trenches, typed ammunition and dropped weapon models.
 // v11 synchronizes operator crawl poses and the finite Hardcore fleet.
-export const PROTOCOL_VERSION = 11;
+// v12 shares Siq geometry and the expanded Flanders trench layout.
+export const PROTOCOL_VERSION = 12;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

@@ -831,7 +831,7 @@ export class SoundFX {
   }
 
   /** Supersonic ballistic bullet whizz & air snap for close near-misses (small arms/MG only). */
-  playBulletWhizz(pos, missDist = 2.0) {
+  playBulletWhizz(pos, missDist = 2.0, direction = null) {
     const ctx = this.activeContext;
     if (!ctx || !pos) return;
     const now = ctx.currentTime;
@@ -841,9 +841,16 @@ export class SoundFX {
     this._spatial(pos, 18, (gain, pan) => {
       const g = Math.min(0.75, gain * (0.35 + prox * 0.55));
       if (g < 0.02) return;
-      // Sharp ballistic crack + fast air-tear whizz past the ear
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.032, gain: g * 0.85, filterType: 'bandpass', f0: 4400, f1: 1850, q: 1.9, pan });
-      this._burst(ctx, this.pinkBuf, { start: now + 0.012, dur: 0.075, gain: g * 0.72, filterType: 'bandpass', f0: 2550, f1: 980, q: 2.6, pan });
+      // A short pressure doublet, then turbulent air moving past the listener.
+      const right = this.listener.matrixWorld.elements;
+      const sweep = direction ? .72*(direction.x*right[0]+direction.y*right[1]+direction.z*right[2]) : 0;
+      const side = t => Math.max(-1,Math.min(1,pan+t*sweep));
+      const tone = .84+Math.random()*.32;
+      const crack = g*prox;
+      this._burst(ctx,this.whiteBuf,{start:now,dur:.013,gain:crack*.9,filterType:'highpass',f0:3200*tone,q:.8,pan:side(-.6)});
+      this._burst(ctx,this.pinkBuf,{start:now+.004,dur:.029,gain:crack*.75,f0:1550*tone,q:1.1,pan});
+      this._burst(ctx,this.whiteBuf,{start:now+.009,dur:.046,gain:g*.54,f0:3800*tone,f1:2100*tone,q:3.4,pan:side(.25)});
+      this._burst(ctx,this.pinkBuf,{start:now+.026,dur:.08+.045*(1-prox),gain:g*.66,f0:2100*tone,f1:650*tone,q:2.2,pan:side(1),reverb:.08});
     });
   }
 

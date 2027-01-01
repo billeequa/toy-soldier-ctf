@@ -3420,3 +3420,95 @@ test('tank crews prioritize visible armor across Petra over nearby infantry', t 
   bot._updateInTank(DT,sim);
   assert.equal(bot._laidOn,infantry);
 });
+
+test('Petra tank AI drives from the pads to opposing ridges and fires across the canyon', t => {
+  const sim = newMatch(t, { teamSize: 6, mapId: 'petra' });
+  const crews = sim.vehicles.filter(v => v.type === 'tank').map(tank => {
+    const bot = sim.bots.find(b => b.soldier.team === tank.team && !b.soldier.vehicle);
+    tank.addOccupant(bot.soldier);
+    return { tank, bot };
+  });
+  const firingTeams = new Set();
+  for (const { tank } of crews) {
+    tank.fireCannon = (_, point) => {
+      if (tank.position.y > 35 && point.y > 35 && point.x*tank.position.x < 0) firingTeams.add(tank.team);
+    };
+  }
+  for (let i=0; i<1350; i++) {
+    sim.elapsed += DT;
+    for (const {tank,bot} of crews) {
+      bot._updateInTank(DT,sim);
+      tank.update(DT,sim.terrain,sim);
+    }
+  }
+  for (const {tank} of crews) assert.ok(tank.position.y>35 && Math.abs(tank.position.x)>90,tank.id);
+  assert.equal(firingTeams.size,2);
+});
+
+test('Siq stairs can be walked both ways and both teams can repeatedly use the ammo rooms', t => {
+  const sim = newMatch(t, { mapId:'petra' });
+  const {terrain,player} = sim;
+  const site = terrain.structureSites.find(s=>s.plan==='siq');
+  for (const side of [-1,1]) {
+    player.spawnAt(new THREE.Vector3(site.x+11.25,side<0 ? 6.12 : 38,side*34));
+    for (let i=0;i<600 && player.position.z*side>-34;i++) player.update(DT,{x:0,z:-side},terrain,sim);
+    assert.ok(player.position.z*side <= -34);
+    assert.ok(Math.abs(player.position.y-(side<0 ? 38 : 6.12))<.1);
+  }
+  const stores = sim.loot.drops.filter(d=>d.magazine);
+  assert.equal(stores.length,2);
+  for (const d of stores) {
+    for (const door of site.doors) {
+      const path = terrain.navigation.findPath(door.outside,d.pos);
+      assert.ok(path.at(-1).distanceTo(d.pos)<1);
+    }
+    for (const s of sim.soldiers) {
+      s.spawnAt(d.pos.clone());
+      s.reserveAmmo.rifle = 0;
+    }
+    sim.loot.update(DT,sim);
+    assert.ok(sim.soldiers.every(s=>s.reserveAmmo.rifle>0));
+    assert.ok(sim.loot.drops.includes(d));
+  }
+});
+
+test('infantry seek nearby Petra foxholes and crouch under fire', t => {
+  const sim = newMatch(t, {mapId:'petra'});
+  const bot = sim.bots[0], s = bot.soldier, pit = sim.terrain.ridgeHoles[0];
+  const x = pit.x-7;
+  s.spawnAt(new THREE.Vector3(x,sim.terrain.getHeight(x,pit.z),pit.z));
+  bot.nextPit = 0;
+  bot.nextMagazine = 99;
+  bot.incoming = {until:10};
+  let crouched = false;
+  for (let i=0;i<150;i++) {
+    sim.elapsed += DT;
+    bot.pathTimer -= DT;
+    bot._useFieldPositions(DT,sim,1,false,Infinity);
+    if (s.isCrouching && s.position.distanceTo(pit)<2.4) crouched = true;
+  }
+  assert.ok(bot.pit===pit && crouched);
+});
+
+test('a flank needs a sighting or incoming fire and elevated fire takes time to locate', t => {
+  const sim = newMatch(t), b = sim.bots[0], p = sim.player;
+  b.soldier.position.set(0,70,0);
+  b.soldier.yaw = 0;
+  p.position.set(10,70,0);
+  b._pickEnemy(sim);
+  assert.ok(!b.targetEnemy);
+  b.noticeIncoming(-1,0,0);
+  b._pickEnemy(sim);
+  assert.equal(b.targetEnemy,p);
+  b.targetEnemy = null;
+  p.position.set(0,90,30);
+  b._pickEnemy(sim);
+  assert.ok(!b.targetEnemy);
+  b.noticeIncoming(0,-1,0,true,true);
+  sim.elapsed = .5;
+  b._pickEnemy(sim);
+  assert.ok(!b.targetEnemy);
+  sim.elapsed = 2.5;
+  b._pickEnemy(sim);
+  assert.equal(b.targetEnemy,p);
+});
