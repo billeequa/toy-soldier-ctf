@@ -67,7 +67,7 @@ def run():
                 };
             }
             const frame = () => new Promise(done => requestAnimationFrame(() => done(performance.now())));
-            const times = [];
+            const times = []; let maxCalls = 0;
             let start = await frame(), prev = start;
             while (!e.matchEnded && prev-start < cfg.seconds*1000) {
                 if (cfg.battle && prev-start > 10000) {
@@ -80,6 +80,7 @@ def run():
                 times.push(now-prev);
                 prev=now;
                 stats.calls+=r.info.render.calls;
+                maxCalls=Math.max(maxCalls,r.info.render.calls);
                 stats.triangles+=r.info.render.triangles;
             }
             if (!times.length) throw Error('No frames recorded');
@@ -91,6 +92,8 @@ def run():
                 bodies:e.effects.bodies.order.length, scars:e.effects.scars.count, craters:e.terrain.craters.revision,
                 overBudgetPct:+(100*times.filter(t=>t>1000/144).length/times.length).toFixed(2),
                 p99ms:+times[Math.floor(times.length*.99)].toFixed(2),
+                gpuMs:+e.governor.gpuMs.toFixed(2), gpuScale:+e.governor.scale.toFixed(2), post:e.settings.postProcessing,
+                maxCalls, p50ms:+times[Math.floor(times.length*.5)].toFixed(2),
                 displacement:Math.round(e.player.position.distanceTo(origin)),
                 fps:Math.round(times.length*1000/(prev-start)), p95ms:+times[Math.floor(times.length*.95)].toFixed(2), ...stats};
         }""", options))
