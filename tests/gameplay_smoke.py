@@ -772,6 +772,9 @@ def main():
                 route.abort()
 
         page.route("**/*", allow_local)
+        # A software renderer needs many seconds for the first full-detail frame.
+        page.add_init_script("""localStorage.toy_soldier_settings_v2 ??= JSON.stringify({
+          materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0, shadowQuality: 'low' });""")
         page.goto(URL)
         map_and_display_controls(page)
         interactive_tank(page)

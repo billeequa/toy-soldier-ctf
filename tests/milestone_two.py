@@ -29,7 +29,8 @@ def match_and_squad_controls(page):
       const ok = e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
         e.fleet.classes.length === 3 && !e.vehicles.some(v => ['tank', 'heli'].includes(v.fleetClass)) &&
         e.settings.targetFps === 144;
-      e.applySettings({{ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' }});
+      e.applySettings({{ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced',
+        materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0 }});
       return ok;
     }}""")
     for key, text, order in (
