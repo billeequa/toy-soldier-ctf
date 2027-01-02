@@ -35,7 +35,7 @@ export const petra = {
   groundStyle: 'sand', propStyle: 'desert', scatterCount: 0, grassHeight: .05,
   light: { position: [142,105,-65], fill: 1.1, rim: .48, cloud: .12 },
   skyTop: '#3879a1', skyHorizon: '#ffe4c4', fogColor: 0xf2cdb0, fogNear: 215, fogFar: 530,
-  hemiSky: 0xfff5e7, hemiGround: 0xc48868, sunColor: 0xffe0b9, sunIntensity: 1.85,
+  hemiSky: 0xfff5e7, hemiGround: 0xa08474, sunColor: 0xffe0b9, sunIntensity: 1.85,
   backdrop: { kind: 'plain', low: '#bc7051', high: '#df9d76', rock: '#a45643', snowline: 100 },
   colors: { wet: '#b0644b', low: '#edb989', mid: '#ca7857', high: '#e09869',
     slope: '#aa503c', path: '#f3c392', rock: 0xb65d45, crate: 0x936144,
@@ -110,8 +110,8 @@ export function buildTreasury(site, box, stone, floor, group, headless) {
   if (headless) return;
   const art = new THREE.Group();
   group.add(art);
-  const paint = color => new THREE.MeshStandardMaterial({color,roughness:.94});
-  const light = paint(0xf3ac7e), rose = paint(0xde8965), shade = paint(0x8c4235);
+  const paint = color => new THREE.MeshStandardMaterial({ color, roughness: .95, userData: { surface: 'rock' } });
+  const light = paint(0xc8957a), rose = paint(0xb98468), shade = paint(0x75483a);
   const cube = new THREE.BoxGeometry();
   function part(geo,mat,x,y,z,w,h,d) {
     const mesh = new THREE.Mesh(geo,mat);

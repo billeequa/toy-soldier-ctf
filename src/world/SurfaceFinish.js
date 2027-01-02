@@ -147,6 +147,58 @@ const RELIEF = {
     const dent = fractal(u, v, 4, 2, 13), run = fractal(u, v * .25, 16, 2, 29);
     return [dent * .24 + (tileNoise(u, v, 150, 4) - .5) * .04, run * .07 + fractal(u, v, 3, 2, 39) * .09];
   },
+  // Lapped weatherboard: each board leans out over the one below it.
+  clapboard(u, v) {
+    const row = Math.floor(v * 8), a = v * 8 - row, butt = (u + lattice(row, 3, 8, 5)) % 1;
+    const grain = (tileNoise(u * .25 + row * .3, v, 128, 6) - .5) * .09 + fractal(u, v, 24, 2, 31) * .06;
+    const peel = ease(.27, .36, fractal(u, v * .6, 11, 4, 47));
+    return [(1 - a) * .2 - (1 - ease(0, .09, 1 - a)) * .42 + grain - (1 - joint(butt, .006)) * .25 - peel * .05,
+      (lattice(row, 1, 8, 2) - .5) * .07 - peel * .22 + fractal(u, v, 3, 3, 19) * .1];
+  },
+  shingle(u, v) {
+    const row = Math.floor(v * 8), a = v * 8 - row, x = u * 14 + lattice(row, 5, 8, 3), column = Math.floor(x) % 14;
+    const edge = joint(x - Math.floor(x), .07), drop = lattice(column, row, 14, 12) * .12;
+    return [(1 - a) * .2 - (1 - ease(0, .12 + drop, 1 - a)) * .4 - (1 - edge) * .28 + (tileNoise(u, v * .2, 180, 6) - .5) * .14,
+      (lattice(column, row, 14, 9) - .5) * .34 + fractal(u, v, 3, 3, 27) * .2];
+  },
+  // Half-round clay tiles in courses, lichen in the hollows.
+  pantile(u, v) {
+    const row = Math.floor(v * 6), a = v * 6 - row, x = u * 10, column = Math.floor(x), round = Math.sin((x - column) * Math.PI);
+    return [Math.sqrt(Math.max(0, round)) * .42 - .25 + (1 - a) * .1 - (1 - ease(0, .1, 1 - a)) * .25,
+      (lattice(column, row, 10, 9) - .5) * .26 + fractal(u, v, 4, 3, 27) * .22];
+  },
+  thatch(u, v) {
+    const straw = tileNoise(u, v * .09, 210, 6) - .5, clump = fractal(u, v * .3, 22, 3, 15), a = v * 3 % 1;
+    return [straw * .4 + clump * .4 - (1 - ease(0, .08, 1 - a)) * .3, clump * .3 + fractal(u, v, 4, 2, 3) * .2];
+  },
+  plaster(u, v) {
+    const crack = Math.abs(fractal(u, v, 4, 4, 57)), worn = ease(.25, .31, fractal(u, v, 5, 4, 88));
+    return [fractal(u, v, 24, 3, 8) * .16 + (tileNoise(u, v, 200, 3) - .5) * .05 - (1 - ease(0, .007, crack)) * .16 - worn * .16,
+      fractal(u, v, 3, 4, 33) * .24 - worn * .14];
+  },
+  // Board-marked concrete: the grain of the formwork, tie holes and stains.
+  cast(u, v) {
+    const row = Math.floor(v * 10), gap = joint(v * 10 - row, .05), step = (lattice(row, 2, 10, 4) - .5) * .09;
+    const tie = Math.hypot(Math.abs(u * 3 % 1 - .5) / 3, Math.abs(v * 2 % 1 - .5) / 2), run = fractal(u, v * .2, 14, 3, 29);
+    return [step + (tileNoise(u * .2, v, 150, 6) - .5) * .09 - (1 - gap) * .1 - (1 - ease(.006, .01, tie)) * .4, run * .2 + fractal(u, v, 3, 3, 19) * .2];
+  },
+  // Field stones bedded in mortar.
+  rubble(u, v) {
+    const x = u * 6, y = v * 9, i = Math.floor(x), j = Math.floor(y);
+    let near = 9, next = 9, tone = 0;
+    for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) {
+      const p = (a + 12) % 6, q = (b + 18) % 9;
+      const d = Math.hypot(a + .5 + (LATTICE[p * 31 + q * 57] - .5) * .7 - x, b + .5 + (LATTICE[p * 91 + q * 23 + 400] - .5) * .6 - y);
+      if (d < near) { next = near; near = d; tone = LATTICE[p * 17 + q * 71 + 900]; } else if (d < next) next = d;
+    }
+    const bed = ease(.03, .2, next - near);
+    return [bed * .34 - .22 + fractal(u, v, 24, 3, 8) * .2 * bed, (tone - .5) * .24 * bed + fractal(u, v, 3, 3, 5) * .2];
+  },
+  logs(u, v) {
+    const row = Math.floor(v * 4), a = v * 4 - row, check = Math.abs(fractal(u * .5, v, 12, 2, row * 7));
+    return [Math.sqrt(Math.max(0, 1 - (a * 2 - 1) ** 2)) * .6 - .4 + (tileNoise(u * .2, v, 128, 6) - .5) * .12 - (1 - ease(0, .02, check)) * .1,
+      (lattice(row, 1, 4, 2) - .5) * .12 + fractal(u, v, 4, 3, 9) * .2];
+  },
   bark(u, v) {
     const ridge = Math.abs(fractal(u, v * .5, 9, 2, 61) + fractal(u, v, 6, 2, 3) * .4);
     return [ease(0, .2, ridge) * .5 - .3 + (tileNoise(u, v, 60, 2) - .5) * .12, fractal(u, v, 3, 2, 7) * .15];
@@ -188,7 +240,7 @@ export function packRelief(height, size, gain, out, start, rest) {
 }
 
 // Steep joints and soft drifts need different gains to read at the same depth.
-const DEPTH = { boards: 3.2, masonry: 3.6, corrugated: 5, apron: 3, concrete: 4, plate: 5, naval: 5, stone: 4.6, bark: 3.4, sand: 4, snow: 5, salt: 4, loam: 3.6, coral: 3.6, leaf: 2 };
+const DEPTH = { clapboard: 3.4, shingle: 3.4, pantile: 4.5, thatch: 3, plaster: 4, cast: 4, rubble: 4, logs: 4.5, boards: 3.2, masonry: 3.6, corrugated: 5, apron: 3, concrete: 4, plate: 5, naval: 5, stone: 4.6, bark: 3.4, sand: 4, snow: 5, salt: 4, loam: 3.6, coral: 3.6, leaf: 2 };
 const normals = new Map();
 /** The normal map of a surface: (slope x, slope y, roughness change, hollows). */
 export function surfaceNormal(kind) {
@@ -260,13 +312,14 @@ export function surfaceBump(kind) {
 
 // Corrugated sheet and plate are painted steel; rust and scuffs show through.
 // The wear tile that carries each surface up close, by layer.
-const GRIT = { plate: 0, naval: 3, corrugated: 0, boards: 4, bark: 4 };
+const GRIT = { plate: 0, naval: 3, corrugated: 0, boards: 4, bark: 4, clapboard: 4, shingle: 4, logs: 4 };
 /** The detail tiles are drawn by SurfaceDetail.js, which builds on this file. */
 export const detailTile = { make: null };
 const STEEL = new Set(['plate', 'corrugated']);
 
 // Project at consistent scale through walls split into door and window sections.
-export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLight = 0, cap = null) {
+// A `mapped` finish follows the uv attribute instead, measured in metres.
+export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLight = 0, cap = null, mapped = false) {
   const material = new THREE.MeshStandardMaterial({
     color, map: surfaceFinish(finish), emissive: color, emissiveIntensity: reflectedLight,
     roughness: STEEL.has(finish) ? Math.min(.62, roughness) : roughness,
@@ -282,8 +335,9 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
     shader.uniforms.surfaceDetail = surfaceUniforms.surfaceDetail;
     shader.uniforms.finishGrit = { value: GRIT[finish] ?? 3 };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFinishPosition;\nvarying vec3 vFinishNormal;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFinishPosition;\nvarying vec3 vFinishNormal;\nvarying vec2 vFinishUv;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${mapped ? 'vFinishUv = uv;' : 'vFinishUv = vec2(0.);'}
         vec4 finishPosition = vec4(position, 1.0);
         vec3 finishNormal = normal;
         #ifdef USE_INSTANCING
@@ -301,7 +355,8 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
         uniform mediump sampler2DArray surfaceDetail;
         uniform float finishGrit;
         varying vec3 vFinishPosition;
-        varying vec3 vFinishNormal;`)
+        varying vec3 vFinishNormal;
+        varying vec2 vFinishUv;`)
       .replace('#include <map_fragment>', `
         vec3 finishAt = vFinishPosition / finishTile, finishFace = abs(vFinishNormal);
         vec3 finishX = dFdx(finishAt), finishY = dFdy(finishAt), finishT, finishB;
@@ -309,7 +364,12 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
         {
           vec3 t, b;
           vec2 uv, dx, dy;
-          ${dominantUv('finishFace', 'finishAt', 'finishX', 'finishY', ['viewMatrix[0].xyz', 'viewMatrix[1].xyz', 'viewMatrix[2].xyz'])}
+          ${mapped ? `uv = vFinishUv / finishTile; dx = dFdx(uv); dy = dFdy(uv);
+          vec3 acrossX = dFdx(vViewPosition), acrossY = dFdy(vViewPosition), facet = cross(acrossX, acrossY);
+          vec3 alongX = cross(acrossY, facet), alongY = cross(facet, acrossX);
+          t = alongX * dx.x + alongY * dy.x; b = alongX * dx.y + alongY * dy.y;
+          float reach = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20)); t *= -reach; b *= -reach;`
+    : dominantUv('finishFace', 'finishAt', 'finishX', 'finishY', ['viewMatrix[0].xyz', 'viewMatrix[1].xyz', 'viewMatrix[2].xyz'])}
           finishUv = uv; finishT = t; finishB = b;
           finishX.xy = dx; finishY.xy = dy;
         }
@@ -352,9 +412,12 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
         float finishFilm = surfaceWet * (.25 + .75 * smoothstep(-.1, .8, vFinishNormal.y));
         diffuseColor.rgb *= 1. - finishFilm * .2 * (1. - finishSteel);
         roughnessFactor = clamp(roughnessFactor * (1. - finishFilm * .5), .08, 1.);`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= finishGrain.rgb;');
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance *= finishGrain.rgb;
+        #ifdef USE_COLOR
+          totalEmissiveRadiance *= vColor;
+        #endif`);
   };
-  material.customProgramCacheKey = () => `${cap === null ? 'finish' : 'finish-cap'} ${surfaceQuality.level}`;
+  material.customProgramCacheKey = () => `${mapped ? 'mapped ' : ''}${cap === null ? 'finish' : 'finish-cap'} ${surfaceQuality.level}`;
   return material;
 }
 
