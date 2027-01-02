@@ -11,10 +11,10 @@ import { FrameGovernor } from '../src/core/FrameGovernor.js';
 import { Terrain } from '../src/world/Terrain.js';
 import { Undergrowth } from '../src/world/Undergrowth.js';
 
-function match(t) {
+function match(t, mapId = 'rolling_hills') {
   const sim = new MatchSimulation();
   t.after(() => sim.dispose());
-  sim.startMatch({ mapId: 'rolling_hills', teamSize: 3, modeId: 'ctf' });
+  sim.startMatch({ mapId, teamSize: 3, modeId: 'ctf' });
   return sim;
 }
 
@@ -296,4 +296,47 @@ test('bots take turns when many need a route at once', t => {
   navigation.findPath = (...args) => { searches++; const path = search(...args); navigation.allowance = -1; return path; };
   for (let i = 0; i < 60; i++) { searches = 0; sim.step(1 / 60); assert.ok(searches <= 1, `${searches} searches in one step`); }
   assert.equal(navigation.allowance, Infinity);
+});
+
+const shellRun = (t, id, shape, pick, aim) => {
+  const sim = match(t, id), { terrain } = sim, roof = pick(terrain), shots = [];
+  for (const s of sim.soldiers) s.position.set(0, 400, 0);
+  const detonate = sim.projectiles._detonate.bind(sim.projectiles);
+  sim.projectiles._detonate = (e, engine) => { shots.push({ pos: e.pos.clone(), pierced: Boolean(e.pierced) }); detonate(e, engine); };
+  const { origin, velocity } = aim(roof);
+  sim.projectiles.spawnExplosive({ origin, velocity, owner: null, weaponName: 'Test', shape, radius: shape === 'shell' ? .17 : .34,
+    damage: 135, vehicleDamage: 350, antiArmor: shape === 'shell', blastRadius: 10, gravity: 9.81, fuse: 9, explodeOnImpact: true });
+  for (let i = 0; i < 120 && !shots.length; i++) sim.projectiles.update(1 / 60, sim);
+  assert.equal(shots.length, 1);
+  return { roof, sim, ...shots[0] };
+};
+const drop = roof => ({ origin: new THREE.Vector3(roof.x + 1.2, roof.baseY + 40, roof.z + 1.2), velocity: new THREE.Vector3(0, -150, 0) });
+const thinSite = terrain => terrain.structureSites.find(s => s.pitch && s.roof.thin).roof;
+
+test('shells break through thin roofs and burst inside, and burst on top of thick ones', t => {
+  const thin = shellRun(t, 'maple_hollow', 'howitzer', thinSite, drop);
+  assert.ok(thin.pierced && thin.pos.y < thin.roof.baseY, `burst at ${thin.pos.y}, roof at ${thin.roof.baseY}`);
+  assert.ok(thin.roof.hp < thin.roof.maxHp - 350);
+  const hangar = shellRun(t, 'maple_hollow', 'howitzer', terrain => terrain.airfields.blue.hangarRoof, drop);
+  assert.ok(hangar.pierced && hangar.pos.y < hangar.roof.baseY - 3);
+  // A flat shot from a tank covers 25 m a step, yet must not come out of the other side.
+  const flat = shellRun(t, 'maple_hollow', 'shell', thinSite, roof => ({
+    origin: new THREE.Vector3(roof.x + 30, roof.baseY + 1.2, roof.z + 1.2), velocity: new THREE.Vector3(-1500, 0, 0) }));
+  assert.ok(flat.pierced && Math.abs(flat.pos.x - flat.roof.x) < flat.roof.halfWidth, `burst ${flat.pos.x - flat.roof.x} m from the middle`);
+  const thick = shellRun(t, 'maple_hollow', 'howitzer', terrain => terrain.structureSites.find(s => s.plan === 'armory').roof, drop);
+  assert.ok(!thick.pierced && thick.pos.y > thick.roof.baseY);
+});
+
+test('hits anywhere on a raised roof wear down the roof itself, once per blast', () => {
+  const terrain = new Terrain(new THREE.Scene(), 'maple_hollow', { headless: true });
+  for (const roof of [thinSite(terrain), terrain.airfields.blue.hangarRoof]) {
+    const top = roof.dependents.at(-1), ridge = new THREE.Vector3(roof.x, top.baseY + top.height, roof.z);
+    terrain.damageObstacle(top, 100);
+    assert.equal(roof.hp, roof.maxHp - 100);
+    terrain.damageObstaclesInRadius(ridge, 5, 100, null);
+    const lost = roof.maxHp - 100 - roof.hp;
+    assert.ok(lost > 90 && lost <= 135, `one blast took ${lost}`);
+    terrain.damageObstacle(top, roof.hp);
+    assert.ok(!roof.alive && roof.dependents.every(part => !part.alive));
+  }
 });

@@ -168,3 +168,18 @@ export function styleOf(terrain, site) {
   const plan = site.plan === 'shelter' ? 'armory' : site.plan;
   return map[site.name] ?? map[plan] ?? map.default;
 }
+
+/** Make the stacked boxes inside a slope or a curve share the health of their roof. */
+export function raiseRoof(roof, parts) {
+  roof.dependents = parts;
+  for (const part of parts) part.raisedOn = roof;
+  const top = parts.at(-1);
+  if (top) roof.crown = top.baseY + top.height - roof.baseY;
+}
+
+
+// Sheeting, tiles, thatch and boards on rafters stop a bullet but not a shell.
+const THIN_ROOFS = new Set(['steel', 'shingle', 'pantile', 'thatch', 'boards']);
+// Shelters are heaped with earth, towers are vaulted and ships have armoured decks.
+const HEAVY_PLANS = new Set(['armory', 'shelter', 'gallery', 'freighter', 'ice_cave']);
+export const hasThinRoof = (site, style) => Boolean(style?.roof) && !HEAVY_PLANS.has(site.plan) && THIN_ROOFS.has(style.roof[0]);

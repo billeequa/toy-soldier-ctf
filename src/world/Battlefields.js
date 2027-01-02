@@ -4,7 +4,7 @@ import { buildFreighter } from './SandsOfAral.js';
 import { buildGallery, buildSkyline } from './Landmarks.js';
 import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
-import { styleOf } from './BuildingStyles.js';
+import { hasThinRoof, raiseRoof, styleOf } from './BuildingStyles.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
 export const BATTLEFIELDS = {
@@ -475,19 +475,21 @@ export function addFieldStructures(terrain) {
 
       site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
+      site.roof.thin = hasThinRoof(site, style);
       if (style) {
         if (style.pitch) {
           // The drawn slope and the one underfoot are the same plane. Shots meet
           // the solid courses stacked just inside it.
           const reach = site.w / 2 + .43, rise = Math.min(4.6, reach * style.pitch), courses = 8;
           site.pitch = { rise, hip: !!style.hip };
-          site.roof.dependents = [];
+          const parts = [];
           for (let course = 1; course <= courses; course++) {
             const shrink = 2 * reach * (course - .35) / courses, base = 4.05 + (course - 1) * rise / courses;
             const depth = site.d + .86 - (style.hip ? shrink : 0);
             if (depth <= .2 || site.w + .86 - shrink <= .2) break;
-            site.roof.dependents.push(box(0, 0, site.w + .86 - shrink, depth, base, base + rise / courses, roof, 'metal', true, 'course'));
+            parts.push(box(0, 0, site.w + .86 - shrink, depth, base, base + rise / courses, roof, 'metal', true, 'course'));
           }
+          raiseRoof(site.roof, parts);
         }
         if (art) {
           art.shell();
@@ -497,14 +499,15 @@ export function addFieldStructures(terrain) {
         }
       } else if (site.paint !== undefined) {
         // Shallow courses make the raised roof visible and solid when landing from a parachute.
-        site.roof.dependents = [];
+        const parts = [];
         for (let course = 1; course <= 7; course++) {
           const width = (site.w + 0.86) * (1 - course / 8);
           const base = 4.05 + (course - 1) * 0.27;
-          site.roof.dependents.push(box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true));
+          parts.push(box(0, 0, width, site.d + 0.86, base, base + 0.27, roof, 'metal', true));
           for (const z of [-hz, hz]) detail(0, base + 0.135, z + Math.sign(z) * 0.435,
             width, 0.27, 0.06, exterior);
         }
+        raiseRoof(site.roof, parts);
       }
       if (!style) for (const x of [-hx, hx]) {
         for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);

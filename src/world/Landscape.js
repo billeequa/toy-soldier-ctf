@@ -1,5 +1,5 @@
 import * as THREE from '#three';
-import { surfaceFinish, surfaceNormal, surfaceQuality, surfaceUniforms } from './SurfaceFinish.js';
+import { normalUniform, surfaceFinish, surfaceQuality, surfaceUniforms } from './SurfaceFinish.js';
 
 // GPU landscape layers for the browser: sky, water, ground detail and grass.
 // Gameplay continues to use the terrain height grid; nothing here is simulated.
@@ -254,7 +254,7 @@ export function detailGround(material, terrain) {
   const style = mapDef.groundFinish ?? mapDef.groundStyle ?? 'loam';
   const porous = !['snow', 'sand'].includes(mapDef.groundStyle) && !mapDef.underground;
   const uniforms = {
-    rockMap: { value: surfaceFinish('stone') }, rockNormal: { value: surfaceNormal('stone') }, groundNormal: { value: surfaceNormal(style) },
+    rockMap: { value: surfaceFinish('stone') },
     groundWet: porous ? surfaceUniforms.surfaceWet : { value: 0 },
     airTime, cloudDepth: { value: mapDef.underground ? 0 : cloudDepth(atmo) },
     halfSize: { value: halfSize },
@@ -265,7 +265,7 @@ export function detailGround(material, terrain) {
   };
   material.customProgramCacheKey = () => `ground ${surfaceQuality.level}`;
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { rockNormal: normalUniform('stone'), groundNormal: normalUniform(style) });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nvarying vec3 vGroundNormal;\nuniform float halfSize;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;\nvGroundNormal = normal;')

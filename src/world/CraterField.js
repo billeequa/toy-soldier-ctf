@@ -28,12 +28,12 @@ export class CraterField {
   }
 
   // Track scenery by cell so an impact only moves objects on changed ground.
-  anchor(x, z, move) {
+  anchor(x, z, move, item) {
     const i = Math.floor((x + this.terrain.halfSize) / this.step);
     const j = Math.floor((z + this.terrain.halfSize) / this.step);
     const key = j * this.segments + i;
     if (!this.anchors.has(key)) this.anchors.set(key, []);
-    this.anchors.get(key).push({ x, z, move });
+    this.anchors.get(key).push({ x, z, move, item });
   }
 
   /** Whether the ground here has been reshaped by a blast. */
@@ -109,7 +109,7 @@ export class CraterField {
     }
     for (const key of dirty) {
       const anchors = this.anchors.get(key);
-      if (anchors) for (const a of anchors) a.move(this.terrain.getHeight(a.x, a.z));
+      if (anchors) for (const a of anchors) a.move(this.terrain.getHeight(a.x, a.z), a.item);
     }
     // Only routes across the changed ground need another look.
     for (const e of old ? [old, entry] : [entry]) this.terrain.navigation?.clearCache(e[0] / 100, e[1] / 100, e[2] / 100 + this.step * 1.5);

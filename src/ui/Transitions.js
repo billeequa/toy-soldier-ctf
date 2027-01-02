@@ -11,6 +11,8 @@ const shown = el => el.getClientRects().length > 0;
 const zoomOf = el => el.currentCSSZoom ?? 1;
 
 let finish = null;
+/** End a slide that is still running, before the screen changes some other way. */
+export const settleContent = () => finish?.();
 
 /**
  * Run `change`, then slide the parts it hid out of `card` and the parts it showed in.
@@ -118,7 +120,7 @@ export function animateOverlays(overlays, home) {
     el.classList.remove('leaving', 'opening', 'overlay-swap', 'overlay-back');
     el.inert = false;
   }
-  new MutationObserver(() => {
+  const observer = new MutationObserver(() => {
     const opened = [], closed = [];
     for (const el of overlays) {
       const hidden = el.classList.contains('hidden');
@@ -139,5 +141,7 @@ export function animateOverlays(overlays, home) {
       // Timed rather than event driven, so a dropped animation cannot strand a screen.
       exits.set(el, setTimeout(() => stop(el), swap || opened.includes(el) ? 350 : 180));
     }
-  }).observe(home.parentElement, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  });
+  // Only the screens themselves: the HUD beside them changes classes all the time.
+  for (const el of overlays) observer.observe(el, { attributes: true, attributeFilter: ['class'] });
 }

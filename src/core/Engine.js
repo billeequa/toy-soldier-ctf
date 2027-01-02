@@ -720,8 +720,7 @@ export class GameEngine extends MatchSimulation {
 
   /** One of each thing that first appears in the middle of a match. */
   _lateArrivals() {
-    const part = new THREE.BoxGeometry();
-    part.deleteAttribute('uv');
+    const part = this._wreckSample ??= new THREE.BoxGeometry().deleteAttribute('uv');
     const wreck = new THREE.Mesh(part, this.terrain.getHulkMaterial());
     wreck.castShadow = wreck.receiveShadow = true;
     // Kept, because a program is thrown away with its last material.

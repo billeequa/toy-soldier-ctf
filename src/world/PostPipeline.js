@@ -236,7 +236,7 @@ export class PostPipeline {
       cameraRotation: new THREE.Matrix3(), sunDirection: new THREE.Vector3(0, 1, 0), sunColor: new THREE.Color(),
       haze: 0, exposure: 1, time: 0,
       eye: new THREE.Vector3(), mist: new THREE.Vector3(0, 0, 10), mistColor: new THREE.Color(), sunScreen: new THREE.Vector3(),
-      tAir: this.airBlur.texture, airTexel: texel(), airLight: new THREE.Color(), flashColor: new THREE.Color(), encode: 0,
+      tAir: this.airBlur.texture, airTexel: texel(), airLight: new THREE.Color(), flashColor: new THREE.Color(),
       saturation: 1.07, cool: new THREE.Color(.97, 1, 1.05), warm: new THREE.Color(1.03, 1.005, .965), sharpen: 0, texel: texel(),
     }, `
       varying vec2 vUv;
@@ -347,8 +347,8 @@ export class PostPipeline {
         float sw = texture2D(tInput, vUv + vec2(-.5) * texel).a, se = texture2D(tInput, vUv + vec2(.5, -.5) * texel).a;
         float low = min(c.a, min(min(nw, ne), min(sw, se))), high = max(c.a, max(max(nw, ne), max(sw, se)));
         if (high - low < max(.035, high * .11)) { gl_FragColor = vec4(c.rgb, 1.); return; }
-        vec2 d = vec2(nw + ne - sw - se, nw + sw - ne - se);
-        d.x = -d.x; d = vec2(d.x, d.y);
+        // Along the edge: the brightness slope turned a quarter, with y pointing up.
+        vec2 d = vec2(sw + se - nw - ne, ne + se - nw - sw);
         d = clamp(d / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * .03, .008)), -8., 8.) * texel;
         vec3 a = .5 * (texture2D(tInput, vUv - d / 6.).rgb + texture2D(tInput, vUv + d / 6.).rgb);
         vec3 b = a * .5 + .25 * (texture2D(tInput, vUv - d * .5).rgb + texture2D(tInput, vUv + d * .5).rgb);

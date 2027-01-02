@@ -1,5 +1,5 @@
 import * as THREE from '#three';
-import { detailTile, dominantUv, fractal, finishRandom, packRelief, surfaceQuality, surfaceUniforms, tileNoise } from './SurfaceFinish.js';
+import { detailTile, dropReliefs, dominantUv, fractal, finishRandom, packRelief, surfaceQuality, surfaceUniforms, tileNoise } from './SurfaceFinish.js';
 
 // Physically based surface detail for every standard material in the game.
 //
@@ -266,6 +266,7 @@ export function installSurfaceDetail() {
 export function setSurfaceQuality(level, roots) {
   if (surfaceQuality.level === level) return;
   surfaceQuality.level = level;
+  if (!level) dropReliefs();
   for (const root of roots) root.traverse(node => {
     for (const material of [node.material].flat()) if (material) material.needsUpdate = true;
   });

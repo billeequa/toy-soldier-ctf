@@ -2,6 +2,7 @@ import { batchRigidParts, joinBaked } from './RigidParts.js';
 import * as THREE from '#three';
 import { getWornApronTexture } from './Textures.js';
 import { CrewFigure, spanner, tablet } from './CrewFigures.js';
+import { raiseRoof } from './BuildingStyles.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
 
 const PAD_RADIUS = 8;
@@ -199,14 +200,15 @@ export class Airfield {
     // The roof curves up from its eaves. Shots meet the courses inside the curve.
     const roof = this.hangarRoof;
     roof.rise = ROOF_RISE;
-    roof.dependents = [];
+    roof.thin = true;
+    const parts = [];
     for (let i = 0; i < 3; i++) {
       const halfWidth = roof.halfWidth * Math.sqrt(1 - (i + .5) / 3), height = ROOF_RISE / 3;
       const course = { ...roof, baseY: roof.baseY + roof.height + i * height, height, halfWidth, radius: Math.hypot(halfWidth, roof.halfDepth), course: true };
-      delete course.dependents;
-      roof.dependents.push(course);
+      parts.push(course);
       terrain.obstacles.push(course);
     }
+    raiseRoof(roof, parts);
     terrain.architecture?.hangar(this, blue ? 0x7c8888 : 0x94806a, blue ? 0x46545a : 0x62503f);
     for (const x of [-8.1, 8.1]) {
       box(0.43, 1.2, 0.21, x, 1.8, -10.68, insignia);
