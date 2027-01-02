@@ -16,6 +16,13 @@ MAPS = ("rolling_hills", "alpine_peaks", "desert_dunes", "lagoon_islands")
 ENGINE = "window.__TOY_SOLDIER_ENGINE__"
 
 
+def use_light_graphics(page):
+    # Software rendering draws about one default-quality frame a second. Set this
+    # before the match starts, or its first frames block the page past the timeout.
+    page.evaluate(f"""() => {ENGINE}.applySettings({{ renderScale: 0.55, shadowQuality: 'off',
+      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' }})""")
+
+
 def start_from_menu(page, mode=None, team_size=None):
     page.locator("#btn-open-play").click()
     if mode:
@@ -107,12 +114,12 @@ def map_and_display_controls(page):
 
 
 def interactive_tank(page):
+    use_light_graphics(page)
     start_from_menu(page, "Capture the Flag", team_size=5)
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.evaluate("""() => {
       const e = window.__TOY_SOLDIER_ENGINE__;
       e.bots = [];
-      e.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' });
       const tank = e.vehicles.find((v) => v.id === 'blue_tank');
       const position = tank.position.clone();
       position.x += 3.8;
@@ -272,12 +279,12 @@ def tank_combat_scenarios(page):
 
 
 def interactive_controls(page):
+    use_light_graphics(page)
     start_from_menu(page, "Conquest", team_size=10)
     deployment = page.locator("#deployment-overlay")
     expect(deployment).to_be_visible()
     page.evaluate("""() => {
       const engine = window.__TOY_SOLDIER_ENGINE__;
-      engine.applySettings({ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' });
       engine.bots = []; // Keep real input checks isolated from combat.
     }""")
     expect(deployment.locator("[data-site='A']")).to_be_disabled()
