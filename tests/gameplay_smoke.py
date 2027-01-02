@@ -433,8 +433,8 @@ def regression_scenarios(page):
             check(e.terrain.hitsObstacle({ x: field.x, y: field.y + 1, z: field.z - field.facing * 27 }),
               map + ': solid rear hangar wall');
           }
-          const bot = e.bots.find((b) => b.soldier.team === 'red' && b.soldier.id > e.teamSize + 2 && b.vehicleRole === 'infantry') ||
-            e.bots.find((b) => b.soldier.team === 'red');
+          // The third soldier goes on foot; most others start by taking a tank or flying a patrol drone.
+          const bot = e.bots.find((b) => b.soldier.team === 'red' && b.soldier.slot === 3);
           if (modeId === 'ctf') {
             for (let i = 0; i < 3; i++) {
               e.player.position.copy(e.mode.flags.red.position);
