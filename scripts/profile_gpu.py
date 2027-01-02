@@ -65,7 +65,8 @@ MEASURE = """async cfg => {
     const start = performance.now();
     let last = start, seen = g.gpuMs;
     while (last - start < cfg.seconds * 1000) {
-      await frame();
+      const drawn = e.renderer.info.render.frame;
+      do await frame(); while (cfg.cap && e.renderer.info.render.frame === drawn);
       if (e.deployment?.remaining <= 0) e.deployPlayer();
       if (cfg.play) e.cameraRig.yaw += Math.sin((last - start) / 1350) * .006;
       const now = performance.now();
@@ -84,7 +85,8 @@ MEASURE = """async cfg => {
       shadowFrame: tidy(mid(frames.filter(f => f.shadow).map(f => f.ms))), plainFrame: tidy(mid(frames.filter(f => !f.shadow).map(f => f.ms))),
       slow: { shadows: tidy(slow.filter(f => f.shadow).length / slow.length), js: tidy(mid(slow.map(f => f.js))) },
       worst: slow.slice(0, 6).map(f => `${tidy(f.ms)}/${tidy(f.js)}${f.shadow ? 's' : ''}`).join(' '),
-      over7: +(frames.filter(f => f.ms > 6.95).length / frames.length * 100).toFixed(1),
+      over12: frames.filter(f => f.ms > 12).length,
+      over7: +(frames.filter(f => f.ms > (cfg.cap ? 1000 / cfg.cap + .6 : 6.95)).length / frames.length * 100).toFixed(1),
     };
     times.sort((a, b) => a - b);
     gpu.sort((a, b) => a - b);
@@ -155,6 +157,29 @@ def busiest(profile, slow_ms=12):
         table([t], 14)
 
 
+def stalls(trace, slow_ms=12):
+    """List what Chrome's own threads were busy with during the longest waits."""
+    events = json.loads(trace)["traceEvents"]
+    threads = {(e["pid"], e["tid"]): e["args"]["name"] for e in events if e.get("name") == "thread_name"}
+    spans = {}
+    for e in events:
+        if e.get("ph") == "X" and e.get("dur", 0) > slow_ms * 500:
+            spans.setdefault((e["pid"], e["tid"]), []).append(e)
+    for key, found in spans.items():
+        found.sort(key=lambda e: (e["ts"], -e["dur"]))
+        roots, end = [], -1
+        for e in found:
+            if e["ts"] >= end:
+                roots.append([])
+                end = e["ts"] + e["dur"]
+            roots[-1].append(e)
+        roots = sorted((r for r in roots if r[0]["dur"] > slow_ms * 1000), key=lambda r: -r[0]["dur"])
+        if roots:
+            print(f"    {threads.get(key, key)}: {len(roots)} over {slow_ms} ms")
+        for r in roots[:6]:
+            print(f"      at {r[0]['ts'] // 1000 % 100000} ms: " + " > ".join(f"{e['name']} {e['dur'] / 1000:.0f}" for e in r[:12]))
+
+
 def run():
     args = argparse.ArgumentParser()
     args.add_argument("--maps", default="rolling_hills,petra")
@@ -166,6 +191,8 @@ def run():
     args.add_argument("--presets", help="Comma separated presets to play; all by default")
     args.add_argument("--repeat", type=int, default=1, help="Play each preset this many times")
     args.add_argument("--trace", action="store_true", help="Name the functions behind busy frames and hitches")
+    args.add_argument("--stalls", action="store_true", help="Show what the browser's graphics process did during hitches")
+    args.add_argument("--cap", type=int, default=0, help="Hold this frame rate, as players do, instead of running flat out")
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
@@ -195,16 +222,20 @@ def run():
                 wanted = options.presets.split(",") if options.presets else presets
                 for label in [name for name in wanted for _ in range(options.repeat)]:
                     settings = presets[label]
-                    settings = {"dynamicResolution": True, **settings, "targetFps": 0}
+                    settings = {"dynamicResolution": True, **settings, "targetFps": options.cap}
+                    if options.stalls:
+                        browser.start_tracing(page=page, categories=["toplevel", "gpu", "gpu.angle", "v8", "blink_gc", "disabled-by-default-gpu.service"])
                     if options.trace:
                         cdp = page.context.new_cdp_session(page)
                         cdp.send("Profiler.enable")
                         cdp.send("Profiler.setSamplingInterval", {"interval": 250})
                         cdp.send("Profiler.start")
-                    print(f"  play {label:23}", page.evaluate(MEASURE, {"settings": settings, "seconds": 12, "play": True}), flush=True)
+                    print(f"  play {label:23}", page.evaluate(MEASURE, {"settings": settings, "seconds": 12, "play": True, "cap": options.cap}), flush=True)
                     if options.trace:
                         busiest(cdp.send("Profiler.stop")["profile"])
                         cdp.detach()
+                    if options.stalls:
+                        stalls(browser.stop_tracing())
             page.close()
         browser.close()
     server.shutdown()

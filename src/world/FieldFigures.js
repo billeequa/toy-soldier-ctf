@@ -155,13 +155,7 @@ export class FallenSoldiers {
     }
     const { fallen } = uniform(team);
     let batch = this.batches.find(b => b.geometry === fallen.geometry && b.count < b.instanceMatrix.count);
-    if (!batch) {
-      batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, BODY_LIMIT);
-      batch.count = 0;
-      batch.receiveShadow = true;
-      this.batches.push(batch);
-      this.scene.add(batch);
-    }
+    batch ??= this._addBatch(team);
     const { x, y, z } = position;
     const floor = terrain.getStandingHeight(x, z, y);
     const entry = { batch, index: batch.count++, x, z, yaw, ground: floor === terrain.getHeight(x, z),
@@ -174,6 +168,21 @@ export class FallenSoldiers {
     entry.target = null;
     this.place(entry);
     batch.computeBoundingSphere();
+  }
+
+  _addBatch(team) {
+    const { fallen } = uniform(team);
+    const batch = new THREE.InstancedMesh(fallen.geometry, fallen.material, BODY_LIMIT);
+    batch.count = 0;
+    batch.receiveShadow = true;
+    this.batches.push(batch);
+    this.scene.add(batch);
+    return batch;
+  }
+
+  /** Have the first batches ready before anyone falls. */
+  prepare() {
+    if (!this.batches.length) for (const team of ['blue', 'red']) this._addBatch(team);
   }
 
   // Where a body comes to lie. In a crater it slides down to the bottom.

@@ -14,6 +14,7 @@ import { HangarLoadout } from '../ui/HangarLoadout.js';
 import { mineLampLight } from '../world/MineLights.js';
 import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { PostPipeline } from '../world/PostPipeline.js';
+import { warmUp } from '../world/Warmup.js';
 import { installSurfaceDetail, setSurfaceQuality } from '../world/SurfaceDetail.js';
 import { surfaceUniforms } from '../world/SurfaceFinish.js';
 import { useDepthShadows } from '../world/SunShadows.js';
@@ -708,7 +709,7 @@ export class GameEngine extends MatchSimulation {
     air.quality = quality;
     air.mine = mine;
     // Low sun crosses more air, and storms leave it heavy.
-    air.density = mine ? .0042 : (low ? .0080 : atmo.isNight ? .0036 : .0048) * (1 + atmo.weatherIntensity * .35);
+    air.density = mine ? .0042 : (low ? .0080 : atmo.isNight ? .0036 : .0034) * (1 + atmo.weatherIntensity * .35);
     air.clouds = mine ? 0 : cloudDepth(atmo) * 2.6;
     air.color.copy(mine ? this.mineLamps.color : this.sunLight.color).multiplyScalar(mine ? 1.5 : this.sunLight.intensity * 2.4);
     const blast = this.effects?.blastLight;
@@ -717,8 +718,26 @@ export class GameEngine extends MatchSimulation {
     return air;
   }
 
+  /** One of each thing that first appears in the middle of a match. */
+  _lateArrivals() {
+    const part = new THREE.BoxGeometry();
+    part.deleteAttribute('uv');
+    const wreck = new THREE.Mesh(part, this.terrain.getHulkMaterial());
+    wreck.castShadow = wreck.receiveShadow = true;
+    // Kept, because a program is thrown away with its last material.
+    const label = this._labelSample ??= new THREE.Sprite(new THREE.SpriteMaterial({
+      map: Object.assign(new THREE.CanvasTexture(document.createElement('canvas')), { colorSpace: THREE.SRGBColorSpace }), transparent: true, depthWrite: false,
+    }));
+    return [wreck, label];
+  }
+
   _renderScene() {
     this.governor.update(this.settings.targetFps, this.settings.dynamicResolution);
+    if (this.running && this._warmed !== this.terrain) {
+      this._warmed = this.terrain;
+      this.effects.bodies.prepare();
+      warmUp(this.scene, () => this._renderView(), this._lateArrivals());
+    }
     this.governor.begin();
     try { this._renderView(); } finally { this.governor.end(); }
   }

@@ -788,6 +788,16 @@ export class Terrain {
     }
   }
 
+  getHulkMaterial() {
+    return this._hulkMat ??= new THREE.MeshStandardMaterial({
+      color: 0x22201e,
+      roughness: 0.94,
+      metalness: 0.38,
+      emissive: 0x3b1204,
+      emissiveIntensity: 0.32,
+    });
+  }
+
   /**
    * Leaves a charred, smoking destructible wreck hulk on the battlefield when a vehicle is destroyed.
    * Hulks act as hard cover and can be shattered completely by shooting/blasting them further!
@@ -799,16 +809,7 @@ export class Terrain {
       this._removeHulk(this.hulks[0]);
     }
 
-    if (!this._hulkMat) {
-      this._hulkMat = new THREE.MeshStandardMaterial({
-        color: 0x22201e,
-        roughness: 0.94,
-        metalness: 0.38,
-        emissive: 0x3b1204,
-        emissiveIntensity: 0.32,
-      });
-    }
-
+    this.getHulkMaterial();
     const x = vehicle.position.x;
     const z = vehicle.position.z;
     const waterY = this.getWaterLevel();
