@@ -195,7 +195,7 @@ test('parts of different metals and paints share one draw and keep their own fin
 });
 
 test('distant scenery faces the player', () => {
-  const terrain = new Terrain(new THREE.Scene(), { mapId: 'alpine_peaks' });
+  const terrain = new Terrain(new THREE.Scene(), 'alpine_peaks');
   const { normal } = terrain.group.getObjectByName('backdrop').geometry.attributes;
   let up = 0;
   for (let i = 0; i < normal.count; i++) up += normal.getY(i) > 0;
@@ -230,7 +230,7 @@ test('a jointed vehicle is drawn in one piece that follows its turret and hides 
 
 test('undergrowth keeps clear of water, buildings and roads, and only draws what is near', () => {
   for (const id of ['rolling_hills', 'alpine_peaks', 'petra']) {
-    const terrain = new Terrain(new THREE.Scene(), { mapId: id }), growth = new Undergrowth(terrain), water = terrain.getWaterLevel();
+    const terrain = new Terrain(new THREE.Scene(), id), growth = new Undergrowth(terrain), water = terrain.getWaterLevel();
     const camera = new THREE.PerspectiveCamera(70);
     const plants = Object.entries(growth.kinds).flatMap(([name, { items }]) => items.map(item => ({ name, ...item })));
     assert.ok(plants.length > 3000, `${id} grows ${plants.length} plants`);
@@ -247,4 +247,34 @@ test('undergrowth keeps clear of water, buildings and roads, and only draws what
     growth.update(camera);
     assert.ok(Object.values(growth.kinds).every(({ mesh }) => mesh.count === 0), 'foliage off hides it');
   }
+});
+
+test('routes stay correct when only the ground around a change is checked again', () => {
+  const terrain = new Terrain(new THREE.Scene(), 'petra'), { navigation } = terrain;
+  const from = terrain.blueBase, to = terrain.redBase;
+  const route = () => navigation.findPath(from, to, true).map(p => p.toArray());
+  const before = route(), middle = before[before.length >> 1];
+  // Wreck the way in one place and dig it up in another.
+  const wall = { x: middle[0], z: middle[2], radius: 5, height: 6, baseY: middle[1] - 1, kind: 'rock', alive: true, hp: 9, maxHp: 9 };
+  terrain.obstacles.push(wall);
+  terrain._indexObstacle(wall);
+  terrain._forgetRoutes(wall);
+  const around = route();
+  navigation.clearCache();
+  assert.deepEqual(around, route());
+  assert.notDeepEqual(around, before);
+  terrain.damageObstacle(wall, 99);
+  const [x, y, z] = before[2];
+  terrain.craters.dig(new THREE.Vector3(x, y, z), 12);
+  const dug = route();
+  navigation.clearCache();
+  assert.deepEqual(dug, route());
+});
+
+test('bots take turns when many need a route at once', t => {
+  const sim = match(t), { navigation } = sim.terrain, search = navigation.findPath.bind(navigation);
+  let searches = 0;
+  navigation.findPath = (...args) => { searches++; const path = search(...args); navigation.allowance = -1; return path; };
+  for (let i = 0; i < 60; i++) { searches = 0; sim.step(1 / 60); assert.ok(searches <= 1, `${searches} searches in one step`); }
+  assert.equal(navigation.allowance, Infinity);
 });

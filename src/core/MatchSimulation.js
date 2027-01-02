@@ -39,6 +39,7 @@ const BOT_NAMES_RED = [
   'Voronov', 'Makarov', 'Egorov', 'Pavlov', 'Stepanov',
   'Nikolaev', 'Zaitsev',
 ];
+const ROUTE_CELLS_PER_SECOND = 220_000;
 
 export class MatchSimulation {
   constructor({
@@ -1253,7 +1254,11 @@ export class MatchSimulation {
 
       this.tick++;
       this.elapsed += dt;
-      for (const bot of this.bots) bot.update(dt, this);
+      // Share long route searches out over frames. One always runs to its end;
+      // the rest wait a moment once this much ground has been searched.
+      const { navigation } = this.terrain;
+      navigation.allowance = dt * ROUTE_CELLS_PER_SECOND;
+      try { for (const bot of this.bots) bot.update(dt, this); } finally { navigation.allowance = Infinity; }
 
       for (const v of this.vehicles) {
         v.update(dt, this.terrain, this);

@@ -220,6 +220,11 @@ export class Terrain {
     }
   }
 
+  // Soldiers may now walk where this stood, or have to go around it.
+  _forgetRoutes({ x, z, radius = 0, halfWidth = radius, halfDepth = radius }) {
+    this.navigation?.clearCache(x, z, Math.max(halfWidth, halfDepth) + 2);
+  }
+
   _rebuildObstacleGrid() {
     this._obstacleGrid.clear();
     this.navigation?.clearCache();
@@ -743,7 +748,7 @@ export class Terrain {
 
     if (ob.hp <= 0) {
       ob.alive = false;
-      this.navigation?.clearCache();
+      this._forgetRoutes(ob);
       if (ob.treeParts) this._updateTreeInstances(ob);
       if (ob.structureInstance) {
         const { mesh, index } = ob.structureInstance;
@@ -886,7 +891,7 @@ export class Terrain {
     this.obstacles.push(ob);
     this.hulks.push(ob);
     this._indexObstacle(ob);
-    this.navigation?.clearCache();
+    this._forgetRoutes(ob);
     return ob;
   }
 
@@ -1001,7 +1006,7 @@ export class Terrain {
     ob.mesh?.children[0]?.geometry.dispose();
     const idx = this.hulks.indexOf(ob);
     if (idx !== -1) this.hulks.splice(idx, 1);
-    this.navigation?.clearCache();
+    this._forgetRoutes(ob);
   }
 
   clearHulksNear(pos, radius = 5.5) {

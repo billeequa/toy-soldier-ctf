@@ -97,7 +97,8 @@ export class CraterField {
         }
       }
     };
-    if (this.entries[slot]) update(this.entries[slot], false);
+    const old = this.entries[slot];
+    if (old) update(old, false);
     this.entries[slot] = entry;
     this.terrain.grass?.clear(entry[0] / 100, entry[1] / 100, entry[2] / 100);
     update(entry, true);
@@ -110,7 +111,8 @@ export class CraterField {
       const anchors = this.anchors.get(key);
       if (anchors) for (const a of anchors) a.move(this.terrain.getHeight(a.x, a.z));
     }
-    this.terrain.navigation?.clearCache();
+    // Only routes across the changed ground need another look.
+    for (const e of old ? [old, entry] : [entry]) this.terrain.navigation?.clearCache(e[0] / 100, e[1] / 100, e[2] / 100 + this.step * 1.5);
     this.geo?.setDrawRange(0, this.used * SUB * SUB * 6);
     if (this.mask) this.mask.needsUpdate = true;
   }

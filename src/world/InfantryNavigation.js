@@ -50,7 +50,15 @@ export class InfantryNavigation {
     this.heights = new Float32Array(size);
     this.walkable = new Int8Array(size);
     this.trenchCost = terrain.mapDef.trenchProfile ? new Float32Array(size) : null;
+    // Half-way points between cells, where a thin wall can stand.
+    this.gaps = new Int8Array((this.width * 2) ** 2);
+    this.scores = new Float64Array(size);
+    this.parents = new Int32Array(size);
+    this.reached = new Uint32Array(size); // The search that last scored each cell.
+    this.search = 0;
     this.water = terrain.getWaterLevel() ?? -Infinity;
+    // Cells that searches may still open in this step; the match sets it.
+    this.allowance = Infinity;
   }
 
   _id(x, z) {
@@ -94,6 +102,12 @@ export class InfantryNavigation {
       this.walkable[id] = this.isClear(wx, wz, y) ? 1 : -1;
     }
     return this.walkable[id] === 1;
+  }
+
+  _gapIsClear(x, z) {
+    const id = z * this.width * 2 + x;
+    if (!this.gaps[id]) this.gaps[id] = this.isClear(this._world(x / 2), this._world(z / 2)) ? 1 : -1;
+    return this.gaps[id] === 1;
   }
 
   canWalk(from, to) {
@@ -177,16 +191,19 @@ export class InfantryNavigation {
     const gz = this._z(goal);
     const estimate = (x, z) => Math.hypot(x - gx, z - gz);
     const pending = new OpenNodes();
-    const scores = new Map([[start, 0]]);
-    const parents = new Map();
+    const { scores, parents, reached } = this, search = ++this.search;
+    scores[start] = 0;
+    parents[start] = -1;
+    reached[start] = search;
     pending.push({ id: start, cost: 0, priority: 0 });
     let closest = start;
     let closestDistance = estimate(this._x(start), this._z(start));
 
     // Bound any one search, and return reachable progress when a goal is temporarily blocked.
-    for (let visited = 0; pending.items.length && visited < this.searchBudget;) {
+    let visited = 0;
+    while (pending.items.length && visited < this.searchBudget) {
       const { id, cost } = pending.pop();
-      if (cost !== scores.get(id)) continue;
+      if (cost !== scores[id]) continue;
       visited++; // Stale heap entries never expand a cell.
       const x = this._x(id);
       const z = this._z(id);
@@ -207,17 +224,20 @@ export class InfantryNavigation {
         const step = diagonal ? Math.SQRT2 : 1;
         if (rise > STEP_HEIGHT * CELL * step) continue;
         const nextCost = cost + step * (costs ? costs[next] : 1) + rise * 0.45;
-        if (nextCost >= (scores.get(next) ?? Infinity)) continue;
+        if (reached[next] === search && nextCost >= scores[next]) continue;
         // Wall pieces can be thinner than a cell.
-        if (!this.isClear(this._world(x + dx / 2), this._world(z + dz / 2))) continue;
-        scores.set(next, nextCost);
-        parents.set(next, id);
+        if (!this._gapIsClear(x * 2 + dx, z * 2 + dz)) continue;
+        scores[next] = nextCost;
+        parents[next] = id;
+        reached[next] = search;
         pending.push({ id: next, cost: nextCost, priority: nextCost + estimate(nx, nz) * (costs ? 2.25 : 1.3) });
       }
     }
 
+    this.allowance -= visited;
+
     const path = [];
-    for (let id = closest; id !== undefined; id = parents.get(id)) {
+    for (let id = closest; id !== -1; id = parents[id]) {
       path.push(new THREE.Vector3(this._world(this._x(id)), this.heights[id], this._world(this._z(id))));
     }
     path.reverse();
@@ -236,7 +256,19 @@ export class InfantryNavigation {
     return waypoints;
   }
 
-  clearCache() {
-    this.walkable.fill(0);
+  /** Forget what was walkable: everywhere, or only around a change. */
+  clearCache(x = null, z = null, reach = 0) {
+    if (x === null) {
+      this.walkable.fill(0);
+      this.gaps.fill(0);
+      return;
+    }
+    const clear = (cells, width, scale) => {
+      const index = v => THREE.MathUtils.clamp(Math.round((v + this.limit) / CELL * scale), 0, width - 1);
+      const from = index(x - reach - CELL), to = index(x + reach + CELL) + 1;
+      for (let row = index(z - reach - CELL); row <= index(z + reach + CELL); row++) cells.fill(0, row * width + from, row * width + to);
+    };
+    clear(this.walkable, this.width, 1);
+    clear(this.gaps, this.width * 2, 2);
   }
 }
