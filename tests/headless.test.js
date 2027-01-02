@@ -11,7 +11,7 @@ import { MusicPlayer, ROCK_PLAYLIST, MATCH_START_TRACKS, MENU_TRACKS, VICTORY_TR
 import { computeMatchSummary } from '../src/ui/MatchSummary.js';
 import { buildWorld } from '../src/network/Snapshot.js';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test from './parts.js';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { SimulationInput } from '../src/core/SimulationInput.js';
 import { listMaps } from '../src/registries/maps.js';
@@ -2302,8 +2302,8 @@ test('every spawn trench leads straight up a ramp onto open ground', t => {
   }
 });
 
-test('boarding a tank starts with an open line of fire on every base pad', t => {
-  for (const { id } of listMaps()) {
+for (const id of MAPS) {
+  test(`boarding a tank starts with an open line of fire on every base pad of ${id}`, t => {
     const sim = newMatch(t, { mapId: id, modeId: 'conquest', teamSize: 20 });
     for (const tank of sim.vehicles.filter(v => v.type === 'tank')) {
       sim.player.team = tank.team;
@@ -2321,8 +2321,8 @@ test('boarding a tank starts with an open line of fire on every base pad', t => 
       assert.ok(hitPoint.distanceTo(gun) > range * .92, `${id} ${tank.team}: ${hitPoint.distanceTo(gun)} of ${range}`);
       tank.removeOccupant(sim.player);
     }
-  }
-});
+  });
+}
 
 test('drone boost costs 20% of a two-minute battery and works once per launch', t => {
   const sim = newMatch(t);
@@ -2401,8 +2401,8 @@ test('a wreck is a single mesh and releases its geometry when cleared', t => {
   assert.ok(disposed && !sim.terrain.hulks.includes(wreck));
 });
 
-test('infantry bots keep moving after their side has captured the objectives', t => {
-  for (const mapId of ['rolling_hills', 'salt_mine']) {
+for (const mapId of ['rolling_hills', 'salt_mine']) {
+  test(`infantry bots keep moving after their side has captured the objectives on ${mapId}`, t => {
     const sim = newMatch(t, { teamSize: 20, modeId: 'conquest', mapId, conquestTickets: 9999 });
     const rest = new Map();
     let idle = 0, seen = 0;
@@ -2421,8 +2421,8 @@ test('infantry bots keep moving after their side has captured the objectives', t
       }
     }
     assert.ok(idle / seen < .03, `${mapId}: ${(100 * idle / seen).toFixed(1)}% of infantry samples were idle`);
-  }
-});
+  });
+}
 
 test('a flag carrier waiting at home does not hold the whole team there', t => {
   const sim = newMatch(t, { teamSize: 12, modeId: 'ctf' });
@@ -2434,8 +2434,8 @@ test('a flag carrier waiting at home does not hold the whole team there', t => {
   assert.ok(waiting.length <= Math.ceil(blue.length / 4));
 });
 
-test('every map dresses the same solid props on the server and keeps spawns, points and roads usable', t => {
-  for (const mapId of MAPS) {
+for (const mapId of MAPS) {
+  test(`${mapId} dresses the same solid props on the server and keeps spawns, points and roads usable`, t => {
     const list = () => {
       const sim = newMatch(t, { mapId, modeId: 'conquest' });
       return { sim, text: JSON.stringify(sim.terrain.obstacles.map(o => [o.kind, +o.x.toFixed(3), +o.z.toFixed(3), +o.height.toFixed(3), o.radius, o.halfWidth])) };
@@ -2448,8 +2448,8 @@ test('every map dresses the same solid props on the server and keeps spawns, poi
       const end = path.at(-1);
       assert.ok(end && Math.hypot(end.x - point.x, end.z - point.z) < 12, `${mapId}: no route from blue base to ${point.id}`);
     }
-  }
-});
+  });
+}
 
 test('steep banks slow a climb while walking speed on the flat is unchanged', t => {
   const sim = newMatch(t), s = sim.player;
@@ -3839,34 +3839,38 @@ test('carrier chain-link stops bodies and thrown grenades but not shots or sight
   for (const o of terrain.obstacles) if (o.seeThrough) assert.ok(o.fixed && o.height <= 1);
 });
 
-test('bots ration sprinting on the carrier only, and keep their top speed', t => {
-  const sprinting = (mapId, rationed = true) => {
-    const sim = newMatch(t, { mapId, teamSize: 16, modeId: 'hardcore' });
-    const tactics = sim.terrain.mapDef.npcPackage;
-    const rules = tactics?.sprint;
-    if (!rationed) delete tactics.sprint;
-    let foot = 0, sprint = 0, top = 0;
-    try {
-      for (let i = 0; i < 600; i++) {
-        sim.step(DT);
-        for (const { soldier: s } of sim.bots) {
-          if (!s.alive || s.vehicle || s.parachuting || s.activeDrone) continue;
-          foot++;
-          if (!s.isSprinting || s.energized || !s.onGround) continue;
-          sprint++;
-          top = Math.max(top, Math.hypot(s.velocity.x, s.velocity.z));
-        }
+const sprintShare = (t, mapId, rationed = true) => {
+  const sim = newMatch(t, { mapId, teamSize: 16, modeId: 'hardcore' });
+  const tactics = sim.terrain.mapDef.npcPackage;
+  const rules = tactics?.sprint;
+  if (!rationed) delete tactics.sprint;
+  let foot = 0, sprint = 0, top = 0;
+  try {
+    for (let i = 0; i < 600; i++) {
+      sim.step(DT);
+      for (const { soldier: s } of sim.bots) {
+        if (!s.alive || s.vehicle || s.parachuting || s.activeDrone) continue;
+        foot++;
+        if (!s.isSprinting || s.energized || !s.onGround) continue;
+        sprint++;
+        top = Math.max(top, Math.hypot(s.velocity.x, s.velocity.z));
       }
-    } finally { if (!rationed) tactics.sprint = rules; }
-    return { share: sprint / foot, top };
-  };
-  const carrier = sprinting('helicopter_carrier'), before = sprinting('helicopter_carrier', false);
+    }
+  } finally { if (!rationed) tactics.sprint = rules; }
+  return { share: sprint / foot, top };
+};
+
+test('bots ration sprinting on the carrier only, and keep their top speed', t => {
+  const carrier = sprintShare(t, 'helicopter_carrier'), before = sprintShare(t, 'helicopter_carrier', false);
   assert.ok(carrier.share > .03 && carrier.share < .17, 'carrier share ' + carrier.share.toFixed(3));
   assert.ok(carrier.share < before.share * .55, 'down from ' + before.share.toFixed(3));
   // 7.45 m/s at the same 1.48 multiplier the player uses.
   assert.ok(carrier.top > 10.9, 'top speed ' + carrier.top.toFixed(2));
   assert.equal(listMaps().filter(map => map.npcPackage?.sprint).map(map => map.id).join(), 'helicopter_carrier');
-  const hills = sprinting('rolling_hills');
+});
+
+test('bots on other maps still sprint freely', t => {
+  const hills = sprintShare(t, 'rolling_hills');
   assert.ok(hills.share > .15, 'other maps still sprint freely: ' + hills.share.toFixed(3));
 });
 

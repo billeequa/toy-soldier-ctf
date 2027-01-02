@@ -126,19 +126,14 @@ npm test                                                                     # H
 npm run simulate -- --map lagoon_islands --mode conquest --team-size 20 --seconds 60
 ```
 
-Browser regression suites (with `python play.py --no-browser` running and Playwright Chromium installed):
+Browser regression suites, including two-client multiplayer (with Playwright Chromium installed). This starts its own local servers and runs several sections at once:
 
 ```bash
-python tests/gameplay_smoke.py
-python tests/milestone_two.py
-python tests/presentation_smoke.py
+python tests/run_browser.py                # everything
+python tests/run_browser.py tank maps_1    # only sections whose name contains a word
 ```
 
-Two-client multiplayer browser test (with `npm run server` on 8080 and `PORT=8081 python play.py --no-browser`):
-
-```bash
-TOY_SOLDIER_SERVER_URL=http://127.0.0.1:8080 TOY_SOLDIER_URL=http://127.0.0.1:8081 python tests/multiplayer_browser.py
-```
+To add a browser check, write a function that takes the page, list it in its suite's `SECTIONS`, and add it to `JOBS` in `tests/run_browser.py`. Frames are drawn only in `tests/drawing_smoke.py`; everywhere else drawing is skipped, because software rendering is slow.
 
 ### Extending the Game
 - **Weapons & Shop**: Add entries to `WEAPONS` or `SHOP_CONSUMABLES` in `src/registries/weapons.js`.

@@ -4,20 +4,24 @@ Run with TOY_SOLDIER_SERVER_URL and TOY_SOLDIER_URL pointing at the Node server
 and the Python offline launcher. The server password is TOY_SOLDIER_PASSWORD.
 """
 import os
+import subprocess
+import sys
+from pathlib import Path
+
 from playwright.sync_api import expect, sync_playwright
+
+from browser_harness import SKIP_DRAWING, launch
 
 SERVER = os.environ.get("TOY_SOLDIER_SERVER_URL", "http://127.0.0.1:8080")
 OFFLINE = os.environ.get("TOY_SOLDIER_URL", "http://127.0.0.1:8081")
 PASSWORD = os.environ.get("TOY_SOLDIER_PASSWORD", "")
 E = "window.__TOY_SOLDIER_ENGINE__"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def connect(page, name, direct):
     page.goto(SERVER if direct else OFFLINE)
     page.wait_for_function(f"Boolean({E})")
-    # The existing visual smoke suites cover WebGL. Avoid concurrent software
-    # rasterization dominating the network/browser test in a CPU-only runner.
-    page.evaluate(f"{E}.renderer.render = () => {{}}")
     if not direct:
         page.locator("#btn-open-play").click()
         page.locator("#btn-step-mode-next").click()
@@ -34,19 +38,17 @@ def connect(page, name, direct):
     expect(page.locator("#server-connection-overlay")).to_be_hidden()
 
 
-def main():
+def dedicated_server():
     errors = []
     with sync_playwright() as p:
-        args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]
-        kw = {"args": args}
-        if binary := os.environ.get("TOY_SOLDIER_CHROMIUM"):
-            kw["executable_path"] = binary
-        browser = p.chromium.launch(**kw)
+        browser = launch(p, ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                             "--disable-backgrounding-occluded-windows"])
         # Two isolated contexts. Separate origins exercise the downloaded-client path.
         a = browser.new_page(viewport={"width": 800, "height": 600})
         b = browser.new_page(viewport={"width": 800, "height": 600})
         for page in [a, b]:
             page.set_default_timeout(45_000)
+            page.add_init_script(SKIP_DRAWING)
             page.add_init_script("""
               localStorage.setItem('toy_soldier_settings_v2', JSON.stringify({
                 targetFps:30,renderScale:0.65,shadowQuality:'off',drawDistance:'short',
@@ -152,14 +154,25 @@ def main():
         browser.close()
 
 
-if __name__ == "__main__":
-    from quick_host_browser import main as quick_host
+def quick_host_web():
+    from quick_host_browser import main
     main()
-    quick_host()
+
+
+def quick_host_file():
     # The standalone ZIP has no HTTP server. Exercise file:// in both clients too.
-    import subprocess
-    from pathlib import Path
-    subprocess.run(["npm", "run", "build"], check=True)
-    standalone = Path("dist/Toy-Soldier-CTF.html").resolve().as_uri()
-    subprocess.run([os.sys.executable, "tests/quick_host_browser.py"], check=True,
+    subprocess.run(["npm", "run", "build"], check=True, cwd=ROOT)
+    standalone = (ROOT / "dist/Toy-Soldier-CTF.html").as_uri()
+    subprocess.run([sys.executable, ROOT / "tests/quick_host_browser.py"], check=True,
                    env={**os.environ, "TOY_SOLDIER_URL": standalone, "TOY_SOLDIER_GUEST_URL": standalone})
+
+
+SECTIONS = {
+    "dedicated_server": dedicated_server,
+    "quick_host_web": quick_host_web,
+    "quick_host_file": quick_host_file,
+}
+
+if __name__ == "__main__":
+    for section in sys.argv[1:] or SECTIONS:
+        SECTIONS[section]()

@@ -4,24 +4,17 @@ Requires Python Playwright and Chromium (TOY_SOLDIER_CHROMIUM can select a binar
 TOY_SOLDIER_URL defaults to http://127.0.0.1:8080/.
 """
 
-import os
 import re
-from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 
-
-URL = os.environ.get("TOY_SOLDIER_URL", "http://127.0.0.1:8080/")
-MAPS = ("rolling_hills", "alpine_peaks", "desert_dunes", "lagoon_islands")
-ENGINE = "window.__TOY_SOLDIER_ENGINE__"
+from browser_harness import ENGINE, MAPS, run_suite
 
 
-def use_light_graphics(page):
-    # Software rendering draws about one default-quality frame a second. Set this
-    # before the match starts, or its first frames block the page past the timeout.
-    page.evaluate(f"""() => {ENGINE}.applySettings({{ renderScale: 0.55, shadowQuality: 'off',
-      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced',
-      materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0 }})""")
+def wait_for_relock(page):
+    # Chromium refuses a new pointer lock for about 1.25 s after one is released.
+    page.wait_for_function("() => !document.pointerLockElement")
+    page.wait_for_timeout(1350)
 
 
 def start_from_menu(page, mode=None, team_size=None):
@@ -84,6 +77,7 @@ def map_and_display_controls(page):
     large_map.get_by_role("button", name="Exit fullscreen", exact=True).click()
     page.wait_for_function("() => !document.fullscreenElement")
 
+    wait_for_relock(page)
     page.keyboard.press("Tab")
     expect(large_map).to_be_hidden()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
@@ -95,6 +89,7 @@ def map_and_display_controls(page):
     page.keyboard.press("Tab")
     expect(large_map).to_be_visible()
     assert large_map.locator("canvas").evaluate("(canvas) => canvas.toDataURL()") == terrain_view
+    wait_for_relock(page)
     large_map.get_by_role("button", name="Close map", exact=False).click()
     expect(large_map).to_be_hidden()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
@@ -109,13 +104,10 @@ def map_and_display_controls(page):
         frames(60, 144) === 240 && frames(240, 0) === 960;
     }""")
 
-    page.evaluate("localStorage.removeItem('toy_soldier_settings_v2')")
-    page.reload()
     print("PASS terrain-only Tab map, pointer-lock return, K scoreboard, native fullscreen, and paced 144 FPS settings")
 
 
 def interactive_tank(page):
-    use_light_graphics(page)
     start_from_menu(page, "Capture the Flag", team_size=5)
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.evaluate("""() => {
@@ -170,6 +162,7 @@ def interactive_tank(page):
         shop.get_by_role("tab", name="Ordnance" if "Sticky" in name else "Heavy").click()
         shop.locator(".shop-item").filter(has_text=name).get_by_role("button", name="BUY", exact=False).click()
     expect(page.locator("#sticky-grenade-count")).to_have_text("3")
+    wait_for_relock(page)
     shop.get_by_role("button", name="CLOSE [B]", exact=True).click()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     page.keyboard.press("6")
@@ -178,7 +171,6 @@ def interactive_tank(page):
     expect(page.locator("#weapon-name")).to_contain_text("BAZOOKA")
     page.keyboard.press("x")
     expect(page.locator("#sticky-grenade-count")).to_have_text("2")
-    page.reload()
     print("PASS M60 Patton third-person driving, cannon and machine gun, and shop controls for all three counters")
 
 
@@ -282,7 +274,6 @@ def tank_combat_scenarios(page):
 
 
 def interactive_controls(page):
-    use_light_graphics(page)
     start_from_menu(page, "Conquest", team_size=10)
     deployment = page.locator("#deployment-overlay")
     expect(deployment).to_be_visible()
@@ -299,8 +290,10 @@ def interactive_controls(page):
     page.keyboard.press("Tab")
     expect(page.locator("#battlefield-map-overlay")).to_be_visible()
     expect(page.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
+    wait_for_relock(page)
     page.keyboard.press("Tab")
     expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
+    page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
 
     page.evaluate("""() => {
       const engine = window.__TOY_SOLDIER_ENGINE__;
@@ -321,6 +314,7 @@ def interactive_controls(page):
     hangar.get_by_label("Bombs", exact=False).check()
     hangar.get_by_label("Air-to-surface missiles", exact=False).check()
     expect(hangar.get_by_label("Napalm", exact=False)).to_be_disabled()
+    wait_for_relock(page)
     hangar.get_by_role("button", name="Apply and rearm").click()
     expect(hangar).to_be_hidden()
     page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
@@ -371,8 +365,7 @@ def interactive_controls(page):
     expect(deployment).to_be_visible()
     deployment.locator("[data-site='A']").click()
     expect(deployment.locator("[data-site='A']")).to_have_attribute("aria-pressed", "true")
-    # The countdown runs on game time, which falls behind on a slow software renderer.
-    expect(page.locator("#btn-deploy")).to_be_enabled(timeout=120_000)
+    expect(page.locator("#btn-deploy")).to_be_enabled()
     page.locator("#btn-deploy").click()
     expect(deployment).to_be_hidden()
     assert page.evaluate(f"{ENGINE}.player.position.distanceTo({ENGINE}.mode.points[0].position) < 10")
@@ -384,9 +377,7 @@ def interactive_original_modes(page):
         page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
         page.evaluate("document.exitPointerLock()")
         expect(page.locator("#menu-overlay")).to_be_visible()
-        # Chromium enforces a ~1.25s cooldown after exitPointerLock before a new lock succeeds;
-        # cached map switching is now fast enough to hit it unless we pause briefly.
-        page.wait_for_timeout(1350)
+        wait_for_relock(page)
         start_from_menu(page, mode)
         expect(page.locator("#mode-name")).to_contain_text(hud_name)
         expect(page.locator("#deployment-overlay")).to_be_hidden()
@@ -395,13 +386,15 @@ def interactive_original_modes(page):
         page.keyboard.press("Tab")
         expect(page.locator("#battlefield-map-overlay")).to_be_visible()
         expect(page.locator("#battlefield-map-title")).to_have_text("Mekong Valley")
+        wait_for_relock(page)
         page.keyboard.press("Tab")
         expect(page.locator("#battlefield-map-overlay")).to_be_hidden()
+        page.wait_for_function(f"() => {ENGINE}.input.isPointerLocked")
     print("PASS menu-driven CTF and Team Deathmatch starts and terrain maps")
 
 
-def regression_scenarios(page):
-    report = page.evaluate("""(maps) => {
+def regression_scenarios(page, maps, match_rules):
+    report = page.evaluate("""({ maps, matchRules }) => {
       const e = window.__TOY_SOLDIER_ENGINE__;
       const check = (value, description) => { if (!value) throw new Error(description); };
       const start = (mapId, modeId, teamSize = 10) => e.startMatch({ mapId, modeId, teamSize });
@@ -462,6 +455,7 @@ def regression_scenarios(page):
           report.push(map + '/' + modeId);
         }
       }
+      if (!matchRules) return report;
 
       start('rolling_hills', 'conquest');
       const [a, b, c] = e.mode.points;
@@ -587,9 +581,10 @@ def regression_scenarios(page):
         e.fleet.classes.every((group) => group.remaining === 30),
         'full match reset clears deployment, ordnance and airframe cooldowns');
       return report;
-    }""", MAPS)
+    }""", {"maps": maps, "matchRules": match_rules})
     print("PASS map/mode matrix:", ", ".join(report))
-    print("PASS Conquest capture, contest, tickets, win, spawn revalidation, respawn timing/occupancy, NPC stores, ammo, and reset")
+    if match_rules:
+        print("PASS Conquest capture, contest, tickets, win, spawn revalidation, respawn timing/occupancy, NPC stores, ammo, and reset")
 
 
 def infantry_polish_scenarios(page):
@@ -753,44 +748,21 @@ def fleet_and_fpv_scenarios(page):
     print("PASS 30-second waves and fair capped spawns for each vehicle class, plus FPV quality restoration")
 
 
-def main():
-    failures = []
-    launch_options = {"args": ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}
-    if binary := os.environ.get("TOY_SOLDIER_CHROMIUM"):
-        launch_options["executable_path"] = binary
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(**launch_options)
-        page = browser.new_page(viewport={"width": 880, "height": 680})
-        # One software-drawn frame can take seconds on a busy runner.
-        page.set_default_timeout(60_000)
-        expect.set_options(timeout=60_000)
-        page.on("pageerror", lambda error: failures.append(str(error)))
-        page.on("console", lambda msg: failures.append(msg.text) if msg.type == "error" else None)
+def flight_and_modes(page):
+    interactive_controls(page)
+    interactive_original_modes(page)
 
-        def allow_local(route):
-            if urlsplit(route.request.url).netloc == urlsplit(URL).netloc:
-                route.continue_()
-            else:
-                failures.append("Unexpected external asset request: " + route.request.url)
-                route.abort()
 
-        page.route("**/*", allow_local)
-        # A software renderer needs many seconds for the first full-detail frame.
-        page.add_init_script("""localStorage.toy_soldier_settings_v2 ??= JSON.stringify({
-          materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0, shadowQuality: 'low' });""")
-        page.goto(URL)
-        map_and_display_controls(page)
-        interactive_tank(page)
-        interactive_controls(page)
-        interactive_original_modes(page)
-        regression_scenarios(page)
-        infantry_polish_scenarios(page)
-        tank_combat_scenarios(page)
-        fleet_and_fpv_scenarios(page)
-        assert not failures, "\n".join(failures)
-        print("PASS browser console and offline-only requests")
-        browser.close()
-
+SECTIONS = {
+    "map_and_display": map_and_display_controls,
+    "tank": interactive_tank,
+    "flight_and_modes": flight_and_modes,
+    "regressions_first_maps": lambda page: regression_scenarios(page, MAPS[:2], match_rules=True),
+    "regressions_last_maps": lambda page: regression_scenarios(page, MAPS[2:], match_rules=False),
+    "infantry": infantry_polish_scenarios,
+    "tank_combat": tank_combat_scenarios,
+    "fleet_and_fpv": fleet_and_fpv_scenarios,
+}
 
 if __name__ == "__main__":
-    main()
+    run_suite(SECTIONS, {"width": 880, "height": 680})
