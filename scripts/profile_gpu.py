@@ -97,6 +97,32 @@ MEASURE = """async cfg => {
   } finally { e.step = step; e._loop = loop; }
 }"""
 
+# Puts the player on foot or in a tank, in live play, and keeps them alive.
+# Part of the cost can be left out to see what it was worth.
+RIDE = """([ride, without]) => {
+  const e = window.__TOY_SOLDIER_ENGINE__, p = e.player;
+  window.undoRide?.();
+  if (!p.alive && e.deployment) { e.deployment.remaining = 0; e.deployPlayer(); }
+  const tank = e.vehicles.find(v => v.type === 'tank' && v.team === p.team && (v.alive || v.respawn(e.terrain) || v.alive));
+  if (ride === 'foot') { if (p.vehicle) p.vehicle.removeOccupant(p, e); }
+  else if (p.vehicle !== tank) {
+    for (const crew of [...tank.occupants]) if (crew) tank.removeOccupant(crew, e);
+    tank.addOccupant(p, true);
+  }
+  const isDown = e.input.isDown, step = e.step, puffs = e.effects._puffMesh, hud = document.getElementById('hud');
+  e.input.isDown = key => ride.startsWith('drive') && (key === 'KeyW' || (key === 'KeyA' && performance.now() % 3000 < 900));
+  e.step = function (...args) {
+    p.hp = p.maxHp ?? 100;
+    if (p.vehicle) p.vehicle.hp = p.vehicle.maxHp;
+    e.cameraRig.isSniperScoped = ride.endsWith('sight');
+    return step.apply(this, args);
+  };
+  puffs.layers.set(without === 'smoke' ? 31 : 0);
+  hud.style.display = without === 'hud' ? 'none' : '';
+  window.undoRide = () => { e.input.isDown = isDown; e.step = step; };
+  return `${p.vehicle?.type ?? 'on foot'}, ${p.alive ? 'alive' : 'dead'}`;
+}"""
+
 X4 = {"renderScale": 2}
 CONFIGS = [
     ("balanced", {}),
@@ -193,6 +219,7 @@ def run():
     args.add_argument("--trace", action="store_true", help="Name the functions behind busy frames and hitches")
     args.add_argument("--stalls", action="store_true", help="Show what the browser's graphics process did during hitches")
     args.add_argument("--cap", type=int, default=0, help="Hold this frame rate, as players do, instead of running flat out")
+    args.add_argument("--rides", action="store_true", help="Compare walking with sitting in and driving a tank, in live play")
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
@@ -212,7 +239,13 @@ def run():
             page.goto(f"http://127.0.0.1:{server.server_port}/")
             gpu = page.evaluate(START, {"map": name, "team": options.team, "weather": options.weather, "time": options.time})
             print(f"\n{name} on {gpu}", flush=True)
-            for label, settings in configs:
+            if options.rides:
+                for ride in ("foot", "tank", "drive", "drive sight"):
+                    for without in ("nothing", "smoke", "hud"):
+                        state = page.evaluate(RIDE, [ride, without])
+                        result = page.evaluate(MEASURE, {"settings": {"targetFps": options.cap}, "seconds": options.seconds, "play": True, "cap": options.cap})
+                        print(f"  {ride}, without {without} ({state})".ljust(52), result, flush=True)
+            for label, settings in [] if options.rides else configs:
                 print(f"  {label:28}", page.evaluate(MEASURE, {"settings": settings, "seconds": options.seconds}), flush=True)
             if options.capture:
                 page.evaluate(MEASURE, {"settings": {}, "seconds": .3})
