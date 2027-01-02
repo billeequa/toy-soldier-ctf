@@ -3,6 +3,7 @@ import { placeArtillery } from './ArtillerySite.js';
 import { dressAral } from './SandsOfAral.js';
 import * as THREE from '#three';
 import { Dresser } from './MapDressing.js';
+import { styleOf } from './BuildingStyles.js';
 import { dressGlacier } from './GlacierOutpost.js';
 import { dressFlanders } from './FlandersField.js';
 import { dressSaltMine } from './SaltMine.js';
@@ -20,19 +21,25 @@ const jetty = length => k => {
   for (let z = 0; z < length; z += .62) k.box(z % 1.24 < .5 ? 0x9a7750 : 0x86663f, 0, 1.25, z, 2.3, .1, .54);
   for (let z = .5; z < length; z += 3.4) for (const x of [-1.05, 1.05]) k.drum(0x5d452e, x, .1, z, .13, 3.8, .12, 7);
 };
-const hut = ({ wall, roof, trim, stilts = 1.4, lamp = true }) => k => {
-  for (const x of [-2.3, 2.3]) for (const z of [-2, 2]) k.drum(0x5a422d, x, stilts / 2 - 1, z, .16, stilts + 2, .14, 7);
-  k.box(0x8a6a45, 0, stilts, 0, 6, .22, 5.6);
-  k.box(wall, 0, stilts + 1.35, .3, 4.8, 2.5, 4.2);
-  k.box(0x2d2118, 0, stilts + 1.1, -1.82, 1.1, 2, .08); k.box(trim, 0, stilts + 2.55, -1.84, 5, .14, .12);
-  for (const side of [-1, 1]) {
-    k.box(roof, side * 1.55, stilts + 3.55, 0, 3.9, .22, 6.2, 0, -side * .62);
-    k.box(trim, side * 2.43, stilts + 1.5, .4, .07, .8, 1.1);
-  }
-  k.box(roof, 0, stilts + 4.66, 0, .5, .2, 6.3);
-  for (let i = 0; i < 4; i++) k.box(0x7a5b3a, 0, stilts - .3 - i * .34, -3 - i * .32, 1.2, .1, .34);
-  if (lamp) k.on('glow', () => k.ball(lit(0xffbd66, 2.6), 1.2, stilts + 2, -2.05, .16));
-};
+// A house on posts over the water, with a railed deck all round and a ladder down.
+function stiltHut(d, name, place, { yaw, y, stilts, height, hp, style }) {
+  const entry = d.put(name, () => {}, place, { yaw, y, solid: { box: [6, 6], height, hp, surface: 'wood' } });
+  if (!entry) return;
+  d.terrain.architecture?.cottage(entry, { ...style, footing: false, eave: .5 }, { ...place, y: y + stilts, yaw, w: 5.4, d: 4.9, size: .78, sides: [0],
+    draw: (art, owner) => {
+      const [finish, color] = style.trim, foot = -(stilts + 1.6) / .78;
+      for (const x of [-3.2, 0, 3.2]) for (const z of [-3.1, 0, 3.1]) art.drum('logs', 0x6b533b, x, foot / 2 - .1, z, .15, -foot, { top: .13, sides: 7, owner });
+      for (let i = 0; i < 17; i++) art.box('boards', i % 3 ? 0x8d7350 : 0x7d6546, -3.6 + i * .45, -.05, 0, .43, .09, 7.4, { grain: 2, owner });
+      for (const z of [-3.1, 0, 3.1]) art.box('boards', 0x6b533b, 0, -.2, z, 7.4, .2, .16, { owner });
+      for (const s of [-1, 1]) {
+        for (const z of [-3.6, -1.2, 1.2, 3.6]) art.box('boards', color, s * 3.6, .5, z, .1, 1, .1, { owner });
+        art.box('boards', color, s * 3.6, .98, 0, .1, .08, 7.3, { owner }); art.box('boards', color, s * 3.6, .52, 0, .06, .06, 7.3, { owner });
+        for (const y of [.98, .52]) art.box('boards', color, s * 2.2, y, -3.6, 2.8, .07, .07, { owner });
+        art.rod([s * .42, .9, -3.66], [s * .42, foot * .55, -4.3], .05, 0x6b533b, 'boards');
+      }
+      for (let i = 0; i < 6; i++) art.box('boards', 0x7d6546, 0, -.3 + i * foot * .09, -3.76 - i * .09, .84, .06, .1, { owner });
+    } });
+}
 const logs = k => {
   for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) {
     k.pipe(i % 2 ? 0x7d5a3c : 0x6b4b32, (i - (3 - row) / 2) * .78, .4 + row * .67, 0, .39, 5.2, 'z', 9);
@@ -54,13 +61,12 @@ const railFence = k => {
 // ---- Mekong Valley -------------------------------------------------------
 function mekong(d) {
   const { terrain } = d, river = z => terrain.mapDef.riverCenterX(z);
-  const stilt = hut({ wall: 0xa98a5c, roof: 0x7c6a3d, trim: 0x5b4028, stilts: 2.2 });
   // A fishing hamlet lines the west bank.
   for (const [i, z] of [-138, -86, -26, 40, 96, 168].entries()) {
     let x = river(z) - 20;
     while (x > river(z) - 90 && terrain.getHeight(x, z) < d.water - .7) x -= 2;
     if (d.free(x - 4, z, 4, { slope: .72, road: true })) {
-      d.put('stilt hut', stilt, { x: x - 4, z }, { yaw: -Math.PI / 2, y: Math.max(d.water, terrain.getHeight(x - 4, z)) - .6, solid: { box: [6, 6], height: 5.6, hp: 900, surface: 'wood' } });
+      stiltHut(d, 'stilt hut', { x: x - 4, z }, { yaw: -Math.PI / 2, y: Math.max(d.water, terrain.getHeight(x - 4, z)) - .6, stilts: 2.2, height: 5.6, hp: 900, style: { ...styleOf(terrain, { name: 'Farmhouse' }), roof: i % 3 === 1 ? ['steel', 0x86796a] : ['thatch', 0x8f7f55] } });
       d.put('jetty', jetty(13), { x: x - 1, z: z + 4.6 }, { yaw: Math.PI / 2, y: d.water - .75 });
       d.put(`sampan ${i % 2}`, skiff(i % 2 ? 0x3f6b63 : 0x7a4a30, 0xc79a5c), { x: x + 6, z: z + 7.5 }, { yaw: 1.7 + i, y: d.water - .5 });
     }
@@ -101,18 +107,22 @@ function mekong(d) {
 // ---- Alpine Fjord --------------------------------------------------------
 function alpine(d) {
   const { terrain } = d;
-  const chalet = k => {
-    k.box(0x8f8d86, 0, .4, 0, 8.4, 1.4, 7.4); k.box(0x7c5535, 0, 2.5, 0, 8, 3, 7);
-    for (let y = 1.3; y < 4; y += .5) for (const z of [-3.54, 3.54]) k.box(0x65432a, 0, y, z, 8.1, .1, .08);
-    for (const side of [-1, 1]) k.box(0x4e3524, side * 2.5, 5.3, 0, 6.2, .3, 9.2, 0, -side * .56);
-    k.mesh(0x7c5535, new THREE.CylinderGeometry(4.1, 4.1, 6.9, 3, 1).rotateX(Math.PI / 2), 0, 4.2, 0).scale.y = .62;
-    k.box(0x7f7a72, 2.4, 6.3, 1.6, .9, 2.6, .9); k.box(0x5a3d28, 0, 2.7, -4.3, 8, .16, 1.5);
-    for (let x = -3.8; x <= 3.8; x += .5) k.box(0x8a6240, x, 3.15, -5, .09, .8, .06);
-    k.box(0x3a2719, -2, 1.95, -3.58, 1.1, 2, .08);
-    k.on('glow', () => { for (const [x, y] of [[.4, 2], [2.5, 2], [-1.5, 3.7], [1.5, 3.7]]) k.box(lit(0xffc271, 2), x, y, -3.6, 1, .9, .08); });
-  };
-  for (const [x, z, turn] of [[8, -76, 1], [4, -60, 1], [6, 72, 1], [52, 74, 0], [58, -100, 0], [-84, -40, 1], [-92, 34, 0]])
-    d.put('chalet', chalet, d.spot(x, z, 6.2, { slope: .82 }), { yaw: turn * Math.PI / 2, solid: { box: [8.4, 7.6], height: 5.6, hp: 1900, surface: 'wood' } });
+  for (const [x, z, turn] of [[8, -76, 1], [4, -60, 1], [6, 72, 1], [52, 74, 0], [58, -100, 0], [-84, -40, 1], [-92, 34, 0]]) {
+    const place = d.spot(x, z, 6.2, { slope: .82 }), yaw = turn * Math.PI / 2;
+    const entry = d.put('chalet', () => {}, place, { yaw, solid: { box: [8.4, 7.6], height: 5.6, hp: 1900, surface: 'wood' } });
+    if (!entry) continue;
+    const style = styleOf(terrain, { name: Math.abs(x) % 4 ? '' : 'Fjord Rescue' });
+    terrain.architecture?.cottage(entry, style, { ...place, y: entry.baseY + .75, yaw, w: 7.4, d: 6.6, openings: [[-2.5, 1.3], [2.5, 1.3]], draw: (art, owner) => {
+      const [, color] = style.trim;
+      art.chimney(-2.2, 1, { finish: 'rubble', color: 0x8d8d8a, size: 1, top: .5 });
+      // A balcony under the gable, with sawn balusters and stacked firewood below.
+      for (let i = 0; i < 4; i++) art.box('boards', 0x7d6142, 0, 3.05, -3.72 - i * .32, 6.6, .09, .3, { owner });
+      art.box('boards', color, 0, 3.98, -4.8, 6.7, .1, .14, { owner });
+      for (let i = 0; i < 17; i++) art.box('boards', color, -3.2 + i * .4, 3.5, -4.8, .2, .84, .05, { owner, grain: 1 });
+      for (const s of [-1, 1]) { art.bar('boards', color, [s * 2.9, 2.2, -3.6], [s * 2.9, 3, -4.75], .14, .14, { owner }); art.box('boards', color, s * 3.3, 3.5, -4.2, .1, 1, 1.2, { owner }); }
+      for (let i = 0; i < 26; i++) art.drum('logs', i % 3 ? 0x8a6a48 : 0xa78a62, 4.05 + i % 2 * .03, .14 + Math.floor(i / 9) * .24, -1.9 + i % 9 * .25, .12, .5, { rz: Math.PI / 2, sides: 7, owner });
+    } });
+  }
   for (const [x, z] of [[14, -56], [40, -34], [26, 32], [10, 44], [40, 62], [60, 36], [70, -66], [92, 26], [30, -70], [-80, -20]])
     d.put('logs', logs, d.spot(x, z, 3.2, { slope: .86 }), { yaw: quarter(d), solid: { box: [3.4, 5.4], height: 2, hp: 900, surface: 'wood' } });
   const snowFence = k => { for (const x of [-3, 0, 3]) { k.box(0x5b4330, x, 1, 0, .18, 2.4, .18); k.beam(0x5b4330, [x, 1.7, 0], [x, 0, 1.3], .13); } for (let y = .5; y < 2.1; y += .38) k.box(0x8b6b4c, 0, y, -.1, 6.6, .2, .07); };
@@ -197,14 +207,14 @@ function redrock(d) {
 
 // ---- Coral Lagoon --------------------------------------------------------
 function lagoon(d) {
-  const { terrain } = d, bungalow = hut({ wall: 0xe0c896, roof: 0xb5945a, trim: 0x2f9c97, stilts: 2.6 });
+  const { terrain } = d;
   // Overwater bungalows follow the inner reef.
   for (const [ax, az] of [[-112, -44], [-116, -22], [-118, 2], [-114, 26], [18, -96], [16, 98], [58, -34], [60, 30], [-108, 54]]) {
     let best = null;
     for (let i = 0; i < 150; i++) { const a = i * 2.4, r = Math.sqrt(i) * 3, x = ax * d.scale + Math.cos(a) * r, z = az * d.scale + Math.sin(a) * r; const depth = d.water - terrain.getHeight(x, z);
       if (depth > .5 && depth < 1.7 && Math.abs(x - terrain.mapDef.riverCenterX(z)) > 21 && d.free(x, z, 4.5, { water: true })) { best = { x, z }; break; } }
     if (!best) continue;
-    d.put('bungalow', bungalow, best, { yaw: quarter(d), y: d.water - 1, solid: { box: [6, 6], height: 6, hp: 1000, surface: 'wood' } });
+    stiltHut(d, 'bungalow', best, { yaw: quarter(d), y: d.water - 1, stilts: 2.6, height: 6, hp: 1000, style: styleOf(terrain, {}) });
     d.put('walkway', jetty(12), { x: best.x, z: best.z + 3 }, { y: d.water - .9 });
   }
   for (let i = 0; i < 9; i++) { const hull = [0xe9efe9, 0x2f8f95, 0xd8623c][i % 3];
@@ -258,14 +268,28 @@ function pacific(d) {
 // ---- Maple Hollow --------------------------------------------------------
 function maple(d) {
   const { terrain } = d;
-  const church = k => {
-    k.box(0x9a978e, 0, .3, 0, 8.6, 1.2, 13.4); k.box(0xf1ede2, 0, 3.3, .6, 8, 5.2, 12); for (const s of [-1, 1]) k.box(0x4a5359, s * 2.45, 7.1, .6, 6.2, .26, 12.9, 0, -s * .78);
-    k.mesh(0xf1ede2, new THREE.CylinderGeometry(4.6, 4.6, 11.9, 3).rotateX(Math.PI / 2), 0, 6.2, .6).scale.y = .82;
-    k.box(0xf1ede2, 0, 6.6, -5.6, 3.4, 12.4, 3.2); k.box(0x4a5359, 0, 12.9, -5.6, 3.9, .3, 3.7); k.box(0xf1ede2, 0, 14, -5.6, 2.5, 2.2, 2.4); k.mesh(0x4a5359, new THREE.ConeGeometry(2, 7, 4), 0, 18.6, -5.6).rotation.y = Math.PI / 4; k.box(0xd9b657, 0, 22.8, -5.6, .12, 1.5, .12); k.box(0xd9b657, 0, 22.9, -5.6, .8, .12, .12);
-    k.box(0x6e3425, 0, 1.9, -7.24, 1.5, 2.6, .1); for (const x of [-4.04, 4.04]) for (let z = -3; z <= 5; z += 2.7) k.box(0x2f3c46, x, 3.5, z, .08, 2.7, 1);
-    k.on('glow', () => { for (const x of [-4.09, 4.09]) for (let z = -3; z <= 5; z += 2.7) k.box(lit(0xffc478, 1.2), x, 3.5, z, .05, 2.3, .7); });
-  };
-  d.put('church', church, d.spot(-2, -34, 9, { slope: .84 }) ?? d.spot(24, 40, 9, { slope: .8 }), { yaw: Math.PI, solid: { box: [8.8, 14], height: 7, fixed: true, surface: 'wood' } });
+  const green = d.spot(-2, -34, 9, { slope: .84 }) ?? d.spot(24, 40, 9, { slope: .8 });
+  const church = d.put('church', () => {}, green, { yaw: Math.PI, solid: { box: [8.8, 14], height: 7, fixed: true, surface: 'wood' } });
+  const white = { ...styleOf(terrain, {}), wall: ['siding', 0xe9e5d8], trim: ['boards', 0xf0ece0], shutters: false, pitch: 1.02, attic: 'none', leafColor: 0x6e3425 };
+  if (church) terrain.architecture?.cottage(church, white, { ...green, y: church.baseY + 1, yaw: Math.PI, w: 7.4, d: 11.6, openings: [], sides: null, draw: (art, owner) => {
+    const front = -5.3, half = 1.65, top = 4.05 + art.site.pitch.rise;
+    for (const s of [-1, 1]) for (let z = -3; z <= 4.6; z += 2.5) {
+      // Tall lancets down both sides.
+      art.box('glass', 0x2f3f47, s * 3.95, 2, z, .03, 2.3, .95, { owner });
+      for (const e of [-1, 1]) { art.box('boards', 0xf0ece0, s * 3.98, 2, z + e * .53, .1, 2.4, .14, { owner }); art.box('boards', 0xf0ece0, s * 3.98, 2 + e * 1.2, z, .12, .14, 1.3, { owner }); }
+      for (const e of [-1, 1]) art.box('boards', 0xf0ece0, s * 3.98, 3.36, z + e * .28, .1, .13, .72, { owner, rx: e * .6 });
+      for (const y of [1.3, 2, 2.7]) art.box('boards', 0xf0ece0, s * 3.97, y, z, .04, .045, .95, { owner }); art.box('boards', 0xf0ece0, s * 3.97, 2, z, .04, 2.3, .045, { owner });
+    }
+    art.box('siding', 0xe9e5d8, 0, top / 2, front, half * 2, top + .4, half * 2, { owner, grain: 0 });
+    for (const a of [-1, 1]) for (const b of [-1, 1]) art.box('boards', 0xf0ece0, a * half, top / 2, front + b * half, .2, top + .4, .2, { owner, grain: 1 });
+    art.box('rubble', 0x8e887c, 0, -.6, front, half * 2 + .3, 1.5, half * 2 + .3, { owner });
+    for (let i = 0; i < 4; i++) art.box('rubble', 0x9b9588, 0, -.12 - i * .2, front - half - .35 - i * .32, 2.6, .22, .7, { owner });
+    const face = front - half - .03;
+    for (const s of [-1, 1]) { art.box('boards', 0x6e3425, s * .5, 1.2, face, .96, 2.3, .08, { owner, grain: 1 }); for (const y of [.6, 1.7]) art.box('boards', 0x5b2a1e, s * .5, y, face - .04, .6, .8, .04, { owner, grain: 1 }); art.box('boards', 0xf0ece0, s * 1.1, 1.3, face - .03, .22, 2.6, .12, { owner, grain: 1 }); art.box('boards', 0xf0ece0, s * .62, 2.95, face - .04, 1.5, .16, .14, { owner, rz: -s * .5 }); }
+    art.box('boards', 0xf0ece0, 0, 2.55, face - .03, 2.4, .18, .14, { owner });
+    art.drum('boards', 0xf0ece0, 0, 5.3, face, .78, .12, { owner, sides: 24, rx: Math.PI / 2 }); art.drum('glass', 0x2f3f47, 0, 5.3, face - .04, .6, .12, { owner, sides: 24, rx: Math.PI / 2 });
+    art.cupola(front, { size: 3, spire: 5.4, clock: true });
+  } });
   for (let turn = 0; turn < 2; turn++) d.scatter(30, 3.2, p => d.put('stone wall', drystone, p, { yaw: turn * Math.PI / 2, solid: { box: [6, .85], height: 1.25, hp: 1300, surface: 'rock' } }), { slope: .86 });
   const bale = k => { k.pipe(0xcda955, 0, .82, 0, .82, 1.5, 'z', 16); for (const z of [-.76, .76]) for (const r of [.7, .45, .2]) k.mesh(0xb18e42, new THREE.TorusGeometry(r, .035, 4, 18), 0, .82, z); };
   for (const [x, z] of [[44, -46], [40, -64], [52, -44], [30, -56], [54, -66], [38, 36], [44, 30], [-22, 40], [-30, -56], [26, 22], [60, 10], [52, -10], [-24, 54]]) for (let i = 0; i < 2; i++)

@@ -2127,13 +2127,15 @@ test('hangar roofs support falling soldiers and block passage from below', t => 
   const sim = newMatch(t);
   const p = sim.player, terrain = sim.terrain;
   const roof = terrain.airfields.blue.hangarRoof;
-  const top = roof.baseY + roof.height;
+  // The roof is curved, so it stands highest along its middle.
+  const top = roof.baseY + roof.height + roof.rise;
   p.spawnAt(new THREE.Vector3(roof.x, top + 3, roof.z));
   p.onGround = false;
   for (let i = 0; i < 35; i++) p.update(DT, {}, terrain, sim);
   assert.ok(p.onGround && Math.abs(p.position.y - top) < .005);
   assert.equal(terrain.getCeiling(roof.x, roof.z, roof.baseY - 3, .3, 1.7), roof.baseY);
   assert.ok(terrain.getStandingHeight(roof.x, roof.z, roof.baseY - 3) < roof.baseY);
+  assert.ok(Math.abs(terrain.getStandingHeight(roof.x + roof.halfWidth, roof.z, top + 1) - roof.baseY - roof.height) < .005);
 });
 
 test('tank cannon aim stays steady when the crosshair crosses near terrain at the horizon', t => {
