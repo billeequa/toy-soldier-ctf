@@ -10,7 +10,7 @@ from functools import partial
 from browser_harness import run_suite
 
 # The maps are shared out over this many sections, which can run side by side.
-MAP_GROUPS = 3
+MAP_GROUPS = 4
 
 DRAW = """async scenes => {
   const e = window.__TOY_SOLDIER_ENGINE__;

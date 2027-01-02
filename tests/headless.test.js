@@ -2302,8 +2302,8 @@ test('every spawn trench leads straight up a ramp onto open ground', t => {
   }
 });
 
-test('boarding a tank starts with an open line of fire on every base pad', t => {
-  for (const { id } of listMaps()) {
+for (const id of MAPS) {
+  test(`boarding a tank starts with an open line of fire on every base pad of ${id}`, t => {
     const sim = newMatch(t, { mapId: id, modeId: 'conquest', teamSize: 20 });
     for (const tank of sim.vehicles.filter(v => v.type === 'tank')) {
       sim.player.team = tank.team;
@@ -2321,8 +2321,8 @@ test('boarding a tank starts with an open line of fire on every base pad', t => 
       assert.ok(hitPoint.distanceTo(gun) > range * .92, `${id} ${tank.team}: ${hitPoint.distanceTo(gun)} of ${range}`);
       tank.removeOccupant(sim.player);
     }
-  }
-});
+  });
+}
 
 test('drone boost costs 20% of a two-minute battery and works once per launch', t => {
   const sim = newMatch(t);
@@ -2434,8 +2434,8 @@ test('a flag carrier waiting at home does not hold the whole team there', t => {
   assert.ok(waiting.length <= Math.ceil(blue.length / 4));
 });
 
-test('every map dresses the same solid props on the server and keeps spawns, points and roads usable', t => {
-  for (const mapId of MAPS) {
+for (const mapId of MAPS) {
+  test(`${mapId} dresses the same solid props on the server and keeps spawns, points and roads usable`, t => {
     const list = () => {
       const sim = newMatch(t, { mapId, modeId: 'conquest' });
       return { sim, text: JSON.stringify(sim.terrain.obstacles.map(o => [o.kind, +o.x.toFixed(3), +o.z.toFixed(3), +o.height.toFixed(3), o.radius, o.halfWidth])) };
@@ -2448,8 +2448,8 @@ test('every map dresses the same solid props on the server and keeps spawns, poi
       const end = path.at(-1);
       assert.ok(end && Math.hypot(end.x - point.x, end.z - point.z) < 12, `${mapId}: no route from blue base to ${point.id}`);
     }
-  }
-});
+  });
+}
 
 test('steep banks slow a climb while walking speed on the flat is unchanged', t => {
   const sim = newMatch(t), s = sim.player;
