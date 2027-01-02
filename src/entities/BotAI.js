@@ -2,6 +2,7 @@ import { nearbySquad, sharedContact, teamSlot, escortPoint, findPost, marchPoint
 import { advancePatrol, createDroneSearchRoute, createPatrol, isFieldOperator } from './DronePatrol.js';
 import { WEAPONS } from '../registries/weapons.js';
 import { DELTA_DRONE_COST } from './Drones.js';
+import { MAX_ELEVATION } from './Tank.js';
 import * as THREE from '#three';
 
 /**
@@ -122,6 +123,7 @@ export class BotAI {
     this.pauseBurstTimer = 0;
     this.cover = null;
     this.aimNoise = new THREE.Vector3();
+    this._tankUp = new THREE.Vector3();
     this.shopTimer = 5 + Math.random() * 6;
     this.droneLaunchCooldown = 14 + Math.random() * 22;
     this.deltaPersonalCooldown = 0;
@@ -950,23 +952,23 @@ export class BotAI {
     const recentHit = (engine.elapsed - (heli.lastDamagedAt ?? -999)) < 3.5;
     const heavyBurst = recentHit && (heli.recentDamage || 0) > 95;
 
-    // Pop countermeasure Flares automatically if incoming SAM missile, locked, or retreating under fire!
-    if ((heli.incomingMissile || (heli.isBeingLocked && Math.random() < dt * 0.8) || (heavyBurst && Math.random() < dt * 1.2)) && heli.flareCooldown <= 0) {
-      heli.deployFlares(engine);
-    }
+    // Flares only matter against a missile in the air, so save them for one.
+    if (heli.incomingMissile && heli.flareCooldown <= 0) heli.deployFlares(engine);
 
     // Retreat to home airfield when damaged; return to combat once patched up!
-    if (hpFrac < 0.48 || (hpFrac < 0.68 && heavyBurst)) {
+    if (hpFrac < 0.55 || (hpFrac < 0.75 && heavyBurst)) {
       this.heliRetreating = true;
-    } else if (this.heliRetreating && hpFrac >= 0.72) {
+    } else if (this.heliRetreating && hpFrac >= 0.85) {
       this.heliRetreating = false;
     }
 
     const home = engine.terrain.airfields[s.team];
     const homePos = home?.spawn ?? (s.team === 'blue' ? engine.terrain.blueBase : engine.terrain.redBase);
 
-    // Scan enemy tanks to climb cleanly ABOVE their 0.33 rad (~19 deg) cannon elevation sights!
+    // Stay above the steepest angle that each enemy tank's guns can reach.
     let tankSafeAlt = 0;
+    let inTankSights = false;
+    const groundY = heli.position.y - heli.altitudeAGL;
     let nearestEnemyTank = null;
     let nearestTankDist = 225;
     for (const v of engine.vehicles) {
@@ -978,13 +980,18 @@ export class BotAI {
         nearestTankDist = hd;
         nearestEnemyTank = v;
       }
-      if (hd < 220) {
-        // Stay comfortably above tan(0.33) ~= 0.343 elevation arc, plus extra climb if turret faces us!
+      // Start the climb well before the tank comes into range.
+      if (hd < 265) {
         const toHeliYaw = Math.atan2(heli.position.x - v.position.x, heli.position.z - v.position.z);
         const aimDelta = Math.abs(Math.atan2(Math.sin(toHeliYaw - v.turretYaw), Math.cos(toHeliYaw - v.turretYaw)));
+        // A tank parked nose-up on a slope reaches higher, and one on a hill starts higher.
+        const hullUp = this._tankUp.set(0, 1, 0).applyQuaternion(v.mesh.quaternion);
+        const tilt = -(hullUp.x * Math.sin(toHeliYaw) + hullUp.z * Math.cos(toHeliYaw));
+        const reach = MAX_ELEVATION + THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(tilt, -1, 1)), -.1, .3);
         const turretBonus = aimDelta < 0.6 ? 16 : 0;
-        const needed = Math.min(132, Math.max(60, hd * 0.44 + 22 + turretBonus));
-        if (needed > tankSafeAlt) tankSafeAlt = needed;
+        const needed = v.position.y - groundY + hd * Math.tan(reach + .08) + 24 + turretBonus;
+        tankSafeAlt = Math.max(tankSafeAlt, Math.min(155, Math.max(72, needed)));
+        if (aimDelta < .6 && Math.atan2(heli.position.y - v.position.y, hd) < reach + .04) inTankSights = true;
       }
     }
 
@@ -1016,7 +1023,7 @@ export class BotAI {
       heli.targetYaw = this._lerpAngle(heli.targetYaw, desiredYaw, Math.min(1, dt * 3.4));
       heli.targetPitch = homeDist > 30 ? 0.14 : 0.0;
       // Climb high while breaking contact from tanks/AA, then descend onto home pad to repair!
-      const retreatAlt = homeDist < 24 ? 0.5 : Math.max(82, tankSafeAlt + 12);
+      const retreatAlt = homeDist < 24 ? 0.5 : Math.max(96, tankSafeAlt + 12);
       const lift = heli.altitudeAGL < retreatAlt - 3 ? 1 : heli.altitudeAGL > retreatAlt + 4 ? -0.85 : 0;
       const fwd = homeDist < 12 ? 0 : homeDist < 30 ? 0.42 : 1.0;
       heli.setFlightInput(fwd, 0, lift);
@@ -1030,8 +1037,8 @@ export class BotAI {
     const horizDist = Math.hypot(toTargetX, toTargetZ) || 1;
     const bearingToTarget = Math.atan2(toTargetX, toTargetZ);
 
-    const standoffMin = combatTarget?.vehicle?.type === 'tank' ? 88 : 74;
-    const standoffMax = combatTarget?.vehicle?.type === 'tank' ? 128 : 112;
+    const standoffMin = combatTarget?.vehicle?.type === 'tank' ? 88 : 80;
+    const standoffMax = combatTarget?.vehicle?.type === 'tank' ? 128 : 118;
     const strafeDir = (s.slot % 2 ? 1 : -1) * (Math.sin(this.heliOrbitPhase * 0.45) >= -0.35 ? 1 : -1);
 
     let fwdInput = 0.72;
@@ -1060,21 +1067,34 @@ export class BotAI {
       strafeInput = 0;
     }
 
+    // Under fire, slide sideways at full speed and change direction every so often.
+    const evading = heli.incomingMissile || inTankSights || recentHit;
+    if (evading) {
+      strafeInput = Math.sin(engine.elapsed * 1.9 + s.slot) >= 0 ? 1 : -1;
+      fwdInput = Math.min(fwdInput, inTankSights ? 0 : .3);
+    }
+
     heli.targetYaw = this._lerpAngle(heli.targetYaw, desiredYaw, Math.min(1, dt * 3.0));
     heli.targetPitch = fwdInput > 0.4 ? 0.08 : fwdInput < -0.2 ? -0.14 : 0.02;
 
-    // Climb boldly to standoff altitude, and climb much higher whenever enemy tanks could elevate onto us!
+    // Hold a safe height, and go higher over enemy tanks or after taking hits.
     const baseStandoffAlt = combatTarget?.vehicle?.type === 'helicopter'
-      ? Math.max(58, (combatTarget.vehicle.altitudeAGL || 45) + 12)
-      : 52;
-    const desiredAlt = Math.max(baseStandoffAlt, tankSafeAlt);
+      ? Math.max(68, (combatTarget.vehicle.altitudeAGL || 45) + 12)
+      : 66;
+    const desiredAlt = Math.max(baseStandoffAlt, tankSafeAlt) + (recentHit ? 12 : 0);
     const lift = heli.altitudeAGL < desiredAlt - 4 ? 1 : heli.altitudeAGL > desiredAlt + 8 ? -0.65 : 0;
     heli.setFlightInput(fwdInput, strafeInput, lift);
 
     // Bold standoff weapons employment!
     if (combatTarget && combatTarget.alive) {
+      // Against men on foot the first rounds land wide and walk in, and the gun rests between bursts.
+      const onFoot = !combatTarget.vehicle;
+      if (this._laidOn !== combatTarget) { this._laidOn = combatTarget; this._layTime = 0; }
+      this._layTime += dt;
+      const stray = onFoot ? 1 + .5 / (1 + this._layTime) : 1;
+      const bursting = !onFoot || (engine.elapsed + s.slot * .37) % 2.6 < 2.2;
       const aimPos = (combatTarget.vehicle ? combatTarget.vehicle.getCenter() : combatTarget.position.clone())
-        .addScaledVector(this.aimNoise, Math.max(1.2, horizDist * 0.022));
+        .addScaledVector(this.aimNoise, Math.max(1.2, horizDist * 0.022) * stray);
       if (!combatTarget.vehicle) aimPos.y += 1.0;
       const dist = heli.position.distanceTo(aimPos);
       if (heli.altitudeAGL > 12) {
@@ -1083,7 +1103,7 @@ export class BotAI {
           heli.stores.fireAAM(engine, aimPos);
         }
         // Focused minigun standoff bursts
-        if (dist < 205 && Math.random() < 0.88) {
+        if (dist < 205 && bursting && Math.random() < 0.88) {
           heli.fireMinigun(dt, engine, aimPos);
         }
         // Bold rocket / missile / HARM standoff salvos

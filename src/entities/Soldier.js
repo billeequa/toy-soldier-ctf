@@ -1,5 +1,6 @@
 import { grenadeModel } from './GrenadeModel.js';
 import * as THREE from '#three';
+import { DroneTrigger } from '../core/DroneTrigger.js';
 import { disposeModel } from '../world/disposeModel.js';
 import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, EQUIPMENT, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
@@ -96,6 +97,7 @@ export class Soldier {
     this.manpadsTarget = null;
     this.manpadsPair = 0;
     this.activeDrone = null;
+    this.droneTrigger = new DroneTrigger();
     this.fireCooldown = 0;
     this.fireBuffer = 0;
     this.shotSerial = 0;

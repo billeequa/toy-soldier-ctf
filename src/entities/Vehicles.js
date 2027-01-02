@@ -1527,14 +1527,11 @@ export class HelicopterVehicle extends BaseVehicle {
       engine.effects.spawnHopDust(this.position.clone().addScaledVector(spread, 0.2));
     }
 
-    // Decoy every active heat-seeking SAM missile currently tracking this helicopter!
-    if (engine.projectiles) {
-      engine.projectiles.decoyMissilesTargeting(this, this.activeFlarePos);
-    }
+    const { decoyed = 0, tracking = 0 } = engine.projectiles?.decoyMissilesTargeting(this, this.activeFlarePos) ?? {};
 
     if (this.occupants[0] && this.occupants[0].isPlayer) {
       engine.sound.playVehicleToggle(true);
-      engine.hud.showBanner('FLARES DEPLOYED! MISSILES DECOYED', 2.0);
+      engine.hud.showBanner(tracking ? 'FLARES FAILED · MISSILE STILL TRACKING' : decoyed ? 'FLARES DEPLOYED · MISSILE DECOYED' : 'FLARES DEPLOYED', 2.0);
     }
     return true;
   }

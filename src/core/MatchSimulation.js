@@ -763,6 +763,7 @@ export class MatchSimulation {
 
     // Branch 0: Piloting Remote Strike Drones (Delta-Wing Kamikaze or Quad FPV — body stays vulnerable!)
     if (p.activeDrone && p.activeDrone.alive) {
+      p.droneTrigger.flying();
       const dr = p.activeDrone;
       if (this.input.wasPressed('ShiftLeft') || this.input.wasPressed('ShiftRight')) this.drones.startBoost(dr);
       this.drones.applyPlayerLook(dr, dx, dy, this.settings.lookSensitivity);
@@ -1129,6 +1130,8 @@ export class MatchSimulation {
 
     // On-foot infantry controls.
     this.cameraRig.applyLook(dx, dy);
+    const triggerLive = !p.droneTrigger.blocks(dt, this.input) && this.input.isPointerLocked;
+    const clicked = triggerLive && this.input.wasMousePressed(0);
     const tracking = this._manpadsEquipped(p) && !p.parachuting && p.manpadsAmmo > 0 &&
       p.manpadsCooldown <= 0;
     const isAiming = tracking || (!p.equippedGearId && this.input.isMouseDown(2));
@@ -1155,21 +1158,21 @@ export class MatchSimulation {
     }
     if (tracking) {
       p.fireBuffer = 0;
-      p.trackManpads(dt, this.cameraRig.getForwardVector(), this, this.input.isPointerLocked && this.input.wasMousePressed(0));
+      p.trackManpads(dt, this.cameraRig.getForwardVector(), this, clicked);
       return;
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
     if (this.input.wasPressed('KeyV') && !p.equippedGearId && p.activeWeaponId === 'rifle') {
       p.bayonetAttack(this, this.cameraRig.getForwardVector());
     }
-    if (!p.equippedGearId && this.input.isPointerLocked && this.input.wasMousePressed(0)) p.fireBuffer = 0.12;
-    if (!this.input.isPointerLocked || p.equippedGearId) p.fireBuffer = 0;
-    if (!p.equippedGearId && (this.input.isMouseDown(0) || p.fireBuffer > 0) && this.input.isPointerLocked && !this.muzzleBlocked && p.canShoot()) {
+    if (!p.equippedGearId && clicked) p.fireBuffer = 0.12;
+    if (!triggerLive || p.equippedGearId) p.fireBuffer = 0;
+    if (!p.equippedGearId && (this.input.isMouseDown(0) || p.fireBuffer > 0) && triggerLive && !this.muzzleBlocked && p.canShoot()) {
       const w = p.getActiveWeapon();
       const target = this.projectiles.aimInfantry(this.camera, p, this, w.id === 'sniper' ? 440 : 300, w.kind !== 'bullet');
       p.fireAt(target, this, isAiming);
     }
-    let use = this.input.wasMousePressed(0) && this.input.isPointerLocked ? p.equippedGearId : null;
+    let use = clicked ? p.equippedGearId : null;
     if (this.input.wasPressed('KeyG')) use = 'frag';
     else if (this.input.wasPressed('KeyX')) use = 'sticky';
     else if (this.input.wasPressed('KeyQ')) use = p.fpvDrones > 0 ? 'fpv' : 'hex';
