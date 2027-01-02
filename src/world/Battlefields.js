@@ -370,7 +370,8 @@ export function addFieldStructures(terrain) {
       }
       for (const side of [-1, 1]) {
         if (site.plan === 'armory') box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
-        detail(side * 2.12, 1.48, f * hz, .24, 2.96, .7);
+        // The jamb stands proud of the wall's end, or the two faces flicker.
+        detail(side * 2.08, 1.48, f * hz, .24, 2.96, .7);
         const sign = fieldSign(site.plan === 'armory' ? 'FIELD ARMORY' : 'DRONE BUNKER', site.plan === 'armory' ? '[B / E] SUPPLIES' : '[Q] FPV', '#ffd052', 3.6);
         sign.position.set(0, side === f ? 3.28 : 2.1, side * (hz + (side === f ? .28 : -.28)));
         sign.rotation.y = f > 0 ? 0 : Math.PI;

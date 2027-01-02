@@ -192,7 +192,7 @@ export class Airfield {
     }
     box(18.7, 7.4, 0.65, 0, 3.7, -27, siding, true);
     box(19.8, 0.45, 16.7, 0, 7.55, -HANGAR_OFFSET, siding, true);
-    box(19.8, 1.10, 0.4, 0, 7.16, -10.6, trim);
+    box(19.9, 1.10, 0.4, 0, 7.16, -10.6, trim);
     box(4.8, 0.12, 0.42, 0, 6.78, -10.35, paint);
     box(2.0, 0.44, 0.43, 0, 7.10, -10.33, insignia);
     for (const x of [-8.1, 8.1]) {
