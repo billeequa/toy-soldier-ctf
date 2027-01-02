@@ -9,6 +9,7 @@ import { batchJoints } from '../src/world/JointBatch.js';
 import { batchRigidParts, mergeInstances } from '../src/world/RigidParts.js';
 import { FrameGovernor } from '../src/core/FrameGovernor.js';
 import { Terrain } from '../src/world/Terrain.js';
+import { Undergrowth } from '../src/world/Undergrowth.js';
 
 function match(t) {
   const sim = new MatchSimulation();
@@ -225,4 +226,25 @@ test('a jointed vehicle is drawn in one piece that follows its turret and hides 
   skin.skeleton.update();
   assert.equal(skin.skeleton.boneMatrices[16], 0);
   assert.ok(!hull.layers.isEnabled(0) || hull.layers.mask === 0);
+});
+
+test('undergrowth keeps clear of water, buildings and roads, and only draws what is near', () => {
+  for (const id of ['rolling_hills', 'alpine_peaks', 'petra']) {
+    const terrain = new Terrain(new THREE.Scene(), { mapId: id }), growth = new Undergrowth(terrain), water = terrain.getWaterLevel();
+    const camera = new THREE.PerspectiveCamera(70);
+    const plants = Object.entries(growth.kinds).flatMap(([name, { items }]) => items.map(item => ({ name, ...item })));
+    assert.ok(plants.length > 3000, `${id} grows ${plants.length} plants`);
+    for (const { name, x, y, z } of plants) {
+      assert.ok(!terrain._structureAt(x, z, .7), `${name} inside a building on ${id}`);
+      assert.ok(terrain._travelWear(x, z) <= .62, `${name} on a road on ${id}`);
+      if (water !== null && name !== 'reeds') assert.ok(y > water, `${name} under water on ${id}`);
+    }
+    camera.position.set(0, terrain.getHeight(0, 0) + 2, 0);
+    growth.update(camera);
+    const drawn = Object.values(growth.kinds).reduce((sum, { mesh }) => sum + mesh.count, 0);
+    assert.ok(drawn > 0 && drawn < plants.length / 3, `${drawn} of ${plants.length} drawn on ${id}`);
+    growth.setDensity(0);
+    growth.update(camera);
+    assert.ok(Object.values(growth.kinds).every(({ mesh }) => mesh.count === 0), 'foliage off hides it');
+  }
 });
