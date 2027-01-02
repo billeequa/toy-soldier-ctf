@@ -204,8 +204,10 @@ export class Terrain {
 
   _indexObstacle(ob) {
     const cs = this._cellSize;
-    const extentX = (ob.halfWidth ?? ob.radius) + 3.2;
-    const extentZ = (ob.halfDepth ?? ob.radius) + 3.2;
+    const turned = ob.bank !== undefined;
+    const extentX = (turned ? ob.radius : ob.halfWidth ?? ob.radius) + 3.2;
+    const extentZ = (turned ? ob.radius : ob.halfDepth ?? ob.radius) + 3.2;
+    if (turned) this.hasBanks = true;
     const minX = Math.floor((ob.x - extentX) / cs);
     const maxX = Math.floor((ob.x + extentX) / cs);
     const minZ = Math.floor((ob.z - extentZ) / cs);
@@ -225,7 +227,7 @@ export class Terrain {
 
   // Soldiers may now walk where this stood, or have to go around it.
   _forgetRoutes({ x, z, radius = 0, halfWidth = radius, halfDepth = radius }) {
-    this.navigation?.clearCache(x, z, Math.max(halfWidth, halfDepth) + 2);
+    this.navigation?.clearCache(x, z, Math.max(radius, halfWidth, halfDepth) + 2);
   }
 
   _rebuildObstacleGrid() {
@@ -423,7 +425,7 @@ export class Terrain {
 
   getStandingHeight(x, z, previousY = -Infinity) {
     if (this.mapDef.carrier) return carrierFloor(this, x, z, previousY);
-    const terrain = this.getHeight(x, z);
+    const terrain = this.hasBanks ? this._bankHeight(x, z, previousY) : this.getHeight(x, z);
     const site = this._structureAt(x, z, 0.43);
     if (!site) {
       for (const field of this.airfieldList) {
@@ -455,6 +457,18 @@ export class Terrain {
       if (hip) inward = Math.min(inward, end);
       const slope = site.y + 4.05 + rise * inward / run;
       if (inward >= 0 && end >= 0 && previousY >= slope - .7) height = Math.max(height, slope);
+    }
+    return height;
+  }
+
+  /** Ground including the earth packed behind trench walls, unless `feet` are below its top. */
+  _bankHeight(x, z, feet) {
+    let height = this.getHeight(x, z);
+    for (const ob of this._obstacleGrid.get(this._gridKey(Math.floor(x / this._cellSize), Math.floor(z / this._cellSize))) ?? []) {
+      if (ob.bank === undefined || !ob.alive) continue;
+      const p = bankFrame(ob, x, z);
+      if (Math.abs(p.x) > ob.halfWidth || Math.abs(p.z) > ob.halfDepth) continue;
+      if (feet === -Infinity || feet >= p.top - BANK_STEP) height = Math.max(height, p.top);
     }
     return height;
   }
@@ -557,6 +571,17 @@ export class Terrain {
     for (const ob of bucket) {
       if (!ob.alive) continue;
       if (ob.course && infantry) continue;
+      if (ob.bank !== undefined) {
+        // Tracks and wheels ride over a trench wall. Boots step onto its top or stop at its face.
+        if (!infantry) continue;
+        const p = bankFrame(ob, pos.x, pos.z);
+        if (Math.max(entityY, previousY) >= p.top - BANK_STEP) continue;
+        const { x, z } = p;
+        this._resolveBoxCollision(p, entityRadius, { x: 0, z: 0, halfWidth: ob.halfWidth, halfDepth: ob.halfDepth });
+        pos.x += (p.x - x) * ob.cos + (p.z - z) * ob.sin;
+        pos.z += (p.z - z) * ob.cos - (p.x - x) * ob.sin;
+        continue;
+      }
       if (ob.slab) {
         // Roof edges have thickness. A soldier walking into the side of
         // a raised platform cannot move through it with their head or chest.
@@ -614,6 +639,11 @@ export class Terrain {
     for (const obstacle of bucket) {
       if (!obstacle.alive || obstacle.slab || y >= obstacle.baseY + obstacle.height ||
           y + 1.86 <= obstacle.baseY) continue;
+      if (obstacle.bank !== undefined) {
+        const p = bankFrame(obstacle, x, z);
+        if (y < p.top - BANK_STEP && Math.abs(p.x) < obstacle.halfWidth + radius && Math.abs(p.z) < obstacle.halfDepth + radius) return true;
+        continue;
+      }
       const dx = Math.abs(x - obstacle.x);
       const dz = Math.abs(z - obstacle.z);
       if (obstacle.halfWidth !== undefined) {
@@ -643,6 +673,12 @@ export class Terrain {
       const ob = bucket[i];
       if (!ob.alive || (openMesh && ob.seeThrough) || isPartOf(ob, without)) continue;
       if (point.y < ob.baseY - clearance || point.y > ob.baseY + ob.height + clearance) continue;
+      if (ob.bank !== undefined) {
+        if (clearance > 1) continue; // A vehicle looking for room drives over it.
+        const p = bankFrame(ob, point.x, point.z);
+        if (point.y <= p.top + clearance && Math.abs(p.x) <= ob.halfWidth + clearance && Math.abs(p.z) <= ob.halfDepth + clearance) return ob;
+        continue;
+      }
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
       if (ob.halfWidth !== undefined) {
@@ -1058,7 +1094,7 @@ export class Terrain {
     const bucket = this._obstacleGrid.get(this._gridKey(Math.floor(x / this._cellSize), Math.floor(z / this._cellSize)));
     let smashed = null;
     for (const ob of bucket ?? []) {
-      if (!ob.alive || ob.fixed || ob.slab || ob.kind === 'rock' || ob.kind === 'hulk' ||
+      if (!ob.alive || ob.fixed || ob.slab || ob.bank !== undefined || ob.kind === 'rock' || ob.kind === 'hulk' ||
           ob.baseY > y + 2.75 || ob.baseY + ob.height < y + .18) continue;
       const heavy = ob.kind === 'wall' && ob.surface !== 'dirt' && ob.surface !== 'wood';
       if (heavy && speed < (ob.height > 2.75 ? 7 : 5)) continue;
@@ -2190,7 +2226,21 @@ export class Terrain {
 
 const isPartOf = (ob, roof) => roof !== null && (ob === roof || ob.raisedOn === roof);
 
+// Feet this close to the top of a packed trench wall step onto it.
+const BANK_STEP = .3;
+
+/** A point in the frame of a trench wall, and the height of its sloping top there. */
+function bankFrame(ob, x, z) {
+  const dx = x - ob.x, dz = z - ob.z, out = dx * ob.sin + dz * ob.cos;
+  const back = THREE.MathUtils.clamp((ob.halfDepth - out) / (2 * ob.halfDepth), 0, 1);
+  return { x: dx * ob.cos - dz * ob.sin, z: out, top: ob.baseY + ob.height - ob.bank * back };
+}
+
 function distanceToFootprint(ob, x, z) {
+  if (ob.bank !== undefined) {
+    const p = bankFrame(ob, x, z);
+    return Math.hypot(Math.max(0, Math.abs(p.x) - ob.halfWidth), Math.max(0, Math.abs(p.z) - ob.halfDepth));
+  }
   const dx = Math.abs(ob.x - x), dz = Math.abs(ob.z - z);
   if (ob.halfWidth === undefined) return Math.max(0, Math.hypot(dx, dz) - ob.radius);
   return Math.hypot(Math.max(0, dx - ob.halfWidth), Math.max(0, dz - ob.halfDepth));

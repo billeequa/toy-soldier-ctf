@@ -832,7 +832,7 @@ export class BotAI {
       ? this.incoming.point
       : (s.team === 'blue' ? terrain.redBase : terrain.blueBase);
     const candidates = terrain.obstacles
-      .filter((o) => o.alive && !o.fixed && o.height >= 1.05 &&
+      .filter((o) => o.alive && !o.fixed && o.bank === undefined && o.height >= 1.05 &&
         ['wall', 'rock', 'crate', 'hulk'].includes(o.kind) &&
         Math.hypot(o.x - s.position.x, o.z - s.position.z) < 42)
       .sort((a, b) =>
@@ -2141,7 +2141,7 @@ export class BotAI {
       return score;
     };
     const candidates = terrain.obstacles
-      .filter((obstacle) => obstacle.alive && !obstacle.fixed && obstacle.height >= 1.18 &&
+      .filter((obstacle) => obstacle.alive && !obstacle.fixed && obstacle.bank === undefined && obstacle.height >= 1.18 &&
         ['wall', 'rock', 'crate', 'hulk'].includes(obstacle.kind) &&
         (!preferForward || obstacle !== this.lastCoverObstacle) &&
         Math.hypot(obstacle.x - soldier.position.x, obstacle.z - soldier.position.z) < (preferForward ? 18 : 14))
