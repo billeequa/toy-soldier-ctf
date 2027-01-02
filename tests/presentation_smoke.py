@@ -1,12 +1,8 @@
 """Presentation regressions using the documented local launcher and Chromium."""
 
-import os
-from urllib.parse import urlsplit
+from playwright.sync_api import expect
 
-from playwright.sync_api import expect, sync_playwright
-
-URL = os.environ.get("TOY_SOLDIER_URL", "http://127.0.0.1:8080/")
-ENGINE = "window.__TOY_SOLDIER_ENGINE__"
+from browser_harness import ENGINE, run_suite
 
 
 def audio_settings(page):
@@ -159,31 +155,12 @@ def modes_and_mixing(page):
     print("PASS all twelve map/mode starts, per-map audio, stereo falloff, shelter detection, pooled smoke, automatic track rotation and menu return")
 
 
-def main():
-    errors = []
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=os.environ.get("TOY_SOLDIER_CHROMIUM"),
-            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        page = browser.new_page(viewport={"width": 840, "height": 630})
-        page.set_default_timeout(60_000)
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+def audio_and_modes(page):
+    audio_settings(page)
+    modes_and_mixing(page)
 
-        def offline_only(route):
-            if urlsplit(route.request.url).netloc == urlsplit(URL).netloc:
-                route.continue_()
-            else:
-                errors.append("Unexpected external request: " + route.request.url)
-                route.abort()
 
-        page.route("**/*", offline_only)
-        page.goto(URL)
-        audio_settings(page)
-        modes_and_mixing(page)
-        assert not errors, "\n".join(errors)
-        print("PASS presentation browser console and offline-only requests")
-        browser.close()
-
+SECTIONS = {"audio_and_modes": audio_and_modes}
 
 if __name__ == "__main__":
-    main()
+    run_suite(SECTIONS, {"width": 840, "height": 630})

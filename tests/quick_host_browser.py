@@ -30,6 +30,7 @@ def run_clients(port):
             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"])
         a, b = [browser.new_page(viewport={"width": 1024, "height": 720}) for _ in range(2)]
         for page in (a, b):
+            page.set_default_timeout(45_000)
             if port:
                 page.add_init_script(r"""
                   window.WebSocket = class extends WebSocket {

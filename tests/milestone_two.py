@@ -4,11 +4,9 @@ Start the game with python play.py --no-browser. Set TOY_SOLDIER_CHROMIUM to
 select a Chromium executable and TOY_SOLDIER_URL to override the launcher URL.
 """
 
-import os
+from playwright.sync_api import expect
 
-from playwright.sync_api import expect, sync_playwright
-
-from gameplay_smoke import ENGINE, MAPS, URL
+from browser_harness import ENGINE, MAPS, run_suite
 
 
 def match_and_squad_controls(page):
@@ -26,12 +24,9 @@ def match_and_squad_controls(page):
     page.wait_for_function("document.pointerLockElement?.id === 'game-canvas'")
     assert page.evaluate(f"""() => {{
       const e = {ENGINE};
-      const ok = e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
+      return e.soldiers.length === 14 && e.botDifficulty.aimError < 1 && e.mode.scores.blue === 65 &&
         e.fleet.classes.length === 3 && !e.vehicles.some(v => ['tank', 'heli'].includes(v.fleetClass)) &&
         e.settings.targetFps === 144;
-      e.applySettings({{ renderScale: 0.55, shadowQuality: 'off', foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced',
-        materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0 }});
-      return ok;
     }}""")
     for key, text, order in (
         ("8", "FOLLOWING", "follow"),
@@ -39,7 +34,7 @@ def match_and_squad_controls(page):
         ("0", "CAPTURE", "capture"),
     ):
         page.keyboard.press(key)
-        expect(page.locator("#squad-status")).to_contain_text(text, timeout=15_000)
+        expect(page.locator("#squad-status")).to_contain_text(text)
         assert page.evaluate(f"{ENGINE}.squad.order") == order
     page.evaluate("document.exitPointerLock()")
     expect(page.locator("#menu-overlay")).to_be_visible()
@@ -221,21 +216,11 @@ def balance_and_large_match(page):
     print("PASS 20v20 Conquest simulation", results)
 
 
-def main():
-    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
-    with sync_playwright() as playwright:
-        binary = os.environ.get("TOY_SOLDIER_CHROMIUM") or None
-        browser = playwright.chromium.launch(args=args, executable_path=binary)
-        page = browser.new_page(viewport={"width": 1040, "height": 800})
-        errors = []
-        page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(URL)
-        match_and_squad_controls(page)
-        layouts_and_interiors(page)
-        balance_and_large_match(page)
-        assert not errors, "\n".join(errors)
-        browser.close()
-
+SECTIONS = {
+    "match_and_squad": match_and_squad_controls,
+    "layouts_and_interiors": layouts_and_interiors,
+    "balance_and_large_match": balance_and_large_match,
+}
 
 if __name__ == "__main__":
-    main()
+    run_suite(SECTIONS, {"width": 1040, "height": 800})
