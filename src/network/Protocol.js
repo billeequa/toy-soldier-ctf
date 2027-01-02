@@ -7,7 +7,8 @@
 // v10 shares field trenches, typed ammunition and dropped weapon models.
 // v11 synchronizes operator crawl poses and the finite Hardcore fleet.
 // v12 shares Siq geometry and the expanded Flanders trench layout.
-export const PROTOCOL_VERSION = 12;
+// v13 makes the plank walls of the Flanders trenches solid.
+export const PROTOCOL_VERSION = 13;
 export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([

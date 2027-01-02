@@ -93,3 +93,53 @@ test('pack badges follow player and bot ranks, including changes after batching'
     assert.equal(buildWorld(sim).soldiers.find(u => u.id === s.id).rank, rank);
   }
 });
+
+test('trench walls stop soldiers, let them drop in from the field and always leave a way out', t => {
+  const sim = match(t), { terrain, player: p } = sim;
+  sim.bots.length = sim.vehicles.length = 0;
+  const walls = terrain.obstacles.filter(o => o.bank !== undefined);
+  assert.ok(walls.length > 150, walls.length + ' walls');
+  // `out` runs from the middle of the packed earth toward the trench, `along` beside it.
+  const spot = (o, out, along = 0) => {
+    const x = o.x + o.sin * out + o.cos * along, z = o.z + o.cos * out - o.sin * along;
+    return new THREE.Vector3(x, terrain.getStandingHeight(x, z), z);
+  };
+  const out = o => (p.position.x - o.x) * o.sin + (p.position.z - o.z) * o.cos;
+  const walk = (o, sign, done) => {
+    for (let i = 0; i < 60 && !done(); i++) p.update(dt, { x: o.sin * sign, z: o.cos * sign, sprint: true }, terrain, sim);
+  };
+  let dropped = 0;
+  for (const o of walls) {
+    const where = `wall at ${o.x.toFixed(1)}, ${o.z.toFixed(1)}`;
+    for (const along of [-.35, 0, .35]) {
+      p.spawnAt(spot(o, o.halfDepth + 1.4, along * 2 * o.halfWidth));
+      walk(o, -1, () => false);
+      const beside = Math.abs((p.position.x - o.x) * o.cos - (p.position.z - o.z) * o.sin);
+      assert.ok(out(o) >= o.halfDepth || beside > o.halfWidth, where + ' let a soldier through');
+    }
+    p.spawnAt(spot(o, -.5));
+    assert.ok(p.position.y > o.baseY + 1.2, where + ' can be stood on');
+    walk(o, 1, () => out(o) > o.halfDepth + .8);
+    if (out(o) > o.halfDepth + .8) dropped++;
+    const from = spot(o, o.halfDepth + 2), to = spot(o, -6);
+    const path = terrain.navigation.findPath(from, to);
+    if (terrain.navigation.isClear(to.x, to.z)) assert.ok(path.at(-1)?.distanceTo(to) < 3, where + ' has a way out for bots');
+  }
+  assert.ok(dropped > walls.length * .95, `${dropped} of ${walls.length} can be dropped into`);
+});
+
+test('a shell blows a trench wall open, and tanks ride over the ones still standing', t => {
+  const sim = match(t), { terrain, player: p } = sim;
+  sim.replicaId = () => 1;
+  const wall = terrain.obstacles.find(o => o.bank !== undefined);
+  const face = new THREE.Vector3(wall.x + wall.sin * wall.halfDepth, wall.baseY + 1, wall.z + wall.cos * wall.halfDepth);
+  assert.equal(terrain.findHitObstacle(new THREE.Vector3(wall.x, wall.baseY + 1, wall.z)), wall);
+  const hull = face.clone();
+  terrain.resolveObstacleCollision(hull, 1.5, wall.baseY, 2);
+  assert.ok(hull.equals(face));
+  assert.ok(terrain.isInfantryBlocked(face.x, wall.baseY, face.z, .5));
+  terrain.damageObstaclesInRadius(face, 5, 200, sim, p, true);
+  assert.ok(!wall.alive);
+  assert.ok(!terrain.isInfantryBlocked(wall.x, terrain.getStandingHeight(wall.x, wall.z), wall.z, .1));
+  assert.ok(buildWorld(sim).obstacles.some(o => !o.alive && terrain.obstacles[o.id] === wall));
+});

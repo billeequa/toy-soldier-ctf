@@ -139,7 +139,23 @@ const PLANK = [0x6d5840, 0x5e4a34, 0x7a6348], BRICK = [0x86604c, 0x745141, 0x937
 const pick = (list, i) => list[Math.abs(i) % list.length];
 const sack = (k, x, y, z, i, w = .36) => { const b = k.mesh(pick([0x9c8c66, 0x8d7f5c, 0xa79770, 0x7f7253], i), new THREE.SphereGeometry(w, 7, 4), x, y, z); b.scale.set(1, .48, .7); };
 const breastwork = k => { for (let row = 0; row < 3; row++) for (let i = 0; i < 7 - row; i++) sack(k, (i - (6 - row) / 2) * .6, .14 + row * .28, (i * 5 % 3 - 1) * .03, i * 3 + row); };
-const boards = k => { for (let y = 0; y < 5; y++) k.box(pick(PLANK, y * 2), 0, .24 + y * .46, (y % 2) * .03, 4.3, .42, .07, 0, (y % 3 - 1) * .008); for (const x of [-1.9, 0, 1.9]) k.box(0x4a3827, x, 1.2, .08, .13, 2.7, .12); };
+// Planks hold back the cut face of a trench and the earth is packed in behind
+// them up to the bank, so the wall is solid and its top can be walked on.
+const WALL = { length: 4.1, height: 2.4, depth: 2.3, fall: .5 };
+const boards = k => {
+  const front = WALL.depth / 2;
+  k.hull(0x604c36, [[front - .06, -.1], [front - .06, WALL.height - .03], [-front, WALL.height - WALL.fall], [-front, -.1]], WALL.length);
+  // Turf and spoil thrown on top, overlapping the next length of wall.
+  for (let i = 0; i < 21; i++) {
+    const row = Math.floor(i / 7), x = (i % 7 - 3) * .66 + (row % 2 - .5) * .3, z = front - .3 - row * .8 - (i * 5 % 3) * .1;
+    const sod = k.mesh(pick([0x6b5735, 0x6f5a40, 0x604e30, 0x75613a], i * 3 + row), new THREE.SphereGeometry(1, 7, 4), x, WALL.height - .05 - WALL.fall * (front - z) / WALL.depth, z);
+    sod.scale.set(.62 + (i * 7 % 4) * .06, .09 + (i * 3 % 4) * .02, .5 + (i * 5 % 3) * .08);
+    sod.rotation.y = i * 1.3;
+  }
+  const before = k.layer.length;
+ for (let y = 0; y < 5; y++) k.box(pick(PLANK, y * 2), 0, .24 + y * .46, (y % 2) * .03, 4.3, .42, .07, 0, (y % 3 - 1) * .008); for (const x of [-1.9, 0, 1.9]) k.box(0x4a3827, x, 1.2, .08, .13, 2.7, .12);
+  for (const part of k.layer.slice(before)) part.position.z += front;
+};
 const duckwalk = k => { for (const x of [-.42, .42]) k.box(0x4d3d2b, x, .05, 0, .09, .09, 3.8); for (let i = 0; i < 9; i++) k.box(pick(PLANK, i), 0, .12, (i - 4) * .42, 1.12, .05, .26); };
 const wire = k => {
   for (const x of [-2.6, 0, 2.6]) for (const s of [-1, 1]) k.beam(0x4f3f30, [x + s * .55, -.2, -.45], [x - s * .5, 1.15, .4], .075);
@@ -238,7 +254,16 @@ export function dressFlanders(d) {
       const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, nx = -dz / length, nz = dx / length, floor = height(mid.x, mid.z);
       const deep = [-1, 1].every(side => height(mid.x + nx * side * 5, mid.z + nz * side * 5) - floor > 1.5) && Math.abs(height(a.x, a.z) - height(b.x, b.z)) < .5;
       if (!deep || !clear(mid) || terrain.trenches.some(l => Math.hypot(l.x - mid.x, l.z - mid.z) < 26)) continue;
-      for (const side of [-1, 1]) d.put('trench boards', boards, { x: mid.x + nx * side * 2.05, z: mid.z + nz * side * 2.05 }, { y: floor - .1, yaw: yaw + (side > 0 ? Math.PI : 0), size: length / 4.1 });
+      for (const side of [-1, 1]) {
+        const at = (out, along) => ({ x: mid.x + nx * side * out + dx / length * along, z: mid.z + nz * side * out + dz / length * along });
+        // Meet the bank behind, and leave the mouths of other trenches open.
+        const bank = [-.4, 0, .4].map(along => { const p = at(2.05 + WALL.depth + .2, along * length); return height(p.x, p.z) - floor; });
+        const tall = (bank[0] + bank[1] + bank[2]) / 3 + .25;
+        if (tall < 1.9 || Math.min(...bank) < 1.2) continue;
+        const wall = d.put('trench boards', boards, at(2.05 + WALL.depth / 2, 0), { y: floor - .1, yaw: yaw + (side > 0 ? Math.PI : 0),
+          solid: { box: [length, WALL.depth], height: tall, hp: 2400, surface: 'wood', bank: WALL.fall } });
+        wall.mesh.scale.set(length / WALL.length, tall / WALL.height, 1);
+      }
       if (i % 2) d.put('duckwalk', duckwalk, mid, { y: floor, yaw: yaw + Math.PI / 2 });
       if (foe && i % 3 !== 1) {
         const p = { x: mid.x + nx * 4.7 * Math.sign(nz * foe || 1), z: mid.z + nz * 4.7 * Math.sign(nz * foe || 1) };
