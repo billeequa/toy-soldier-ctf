@@ -238,7 +238,10 @@ export class ProjectileManager {
       if (hitSoldier.vehicle && hitSoldier.vehicle.type === 'helicopter') {
         const heli = hitSoldier.vehicle;
         const shield = heli.getPilotDamageMultiplier(dir);
-        if (shield.deflectedToHull > 0) {
+        if (antiArmor && vehicleDamage) {
+          // An anti-tank round goes through the crew and still wrecks the airframe.
+          heli.takeDamage(vehicleDamage * finalDamage / Math.max(1, damage), owner, weaponName, engine, true);
+        } else if (shield.deflectedToHull > 0) {
           heli.takeDamage(finalDamage * shield.deflectedToHull, owner, weaponName, engine, false);
         }
         if (shield.pilotMult > 0) {
@@ -256,7 +259,8 @@ export class ProjectileManager {
       if (!((hitVehicle.type === 'tank' || hitVehicle.type === 'helicopter') && owner?.team === vehTeam)) {
         const baseDamage = hitVehicle.type === 'tank' ? tankDamage ?? vehicleDamage : vehicleDamage;
         const damageToVehicle = baseDamage === undefined ? finalDamage : baseDamage * finalDamage / Math.max(1, damage);
-        hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, false, antiArmor, {
+        // Helicopter armor softens bullets, but not anti-tank rounds.
+        hitVehicle.takeDamage(damageToVehicle, owner, weaponName, engine, antiArmor && hitVehicle.type === 'helicopter', antiArmor, {
           smallArms: Boolean(smallArms || infantryShot),
           hitDir: dir,
           hitPoint,

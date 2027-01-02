@@ -47,6 +47,7 @@ const BLASTS = [
   { upTo: Infinity, name: 'large', gain: 1.35, near: 42, range: 3000 },
 ];
 const SOUND_SPEED = 343;
+const CLEAR_HEARING = 20000;
 
 /**
  * One-shot sounds and the mix. Engines and other loops live in VehicleAudio.
@@ -75,7 +76,7 @@ export class SoundFX {
     this.waterLevel = -Infinity;
     this._lag = 0;
     this._blasts = [];
-    this._ringUntil = 0;
+    this._deaf = null;
     this._recent = {};
     this.listener = null;
     this._lastShotTime = -Infinity;
@@ -118,7 +119,12 @@ export class SoundFX {
       comp.release.value = 0.12;
       this.output = this.ctx.createGain();
       this.output.gain.value = this.muted ? 0 : 1;
-      this.masterGain.connect(this.output);
+      // A close blast dulls everything heard through this filter for a few seconds.
+      this.hearing = this.ctx.createBiquadFilter();
+      this.hearing.type = 'lowpass';
+      this.hearing.frequency.value = CLEAR_HEARING;
+      this.hearingGain = this.ctx.createGain();
+      this.masterGain.connect(this.hearing).connect(this.hearingGain).connect(this.output);
       this.output.connect(comp).connect(this.ctx.destination);
 
       // Engines sit on their own bus so that a close blast can push them down.
@@ -376,7 +382,7 @@ export class SoundFX {
     src.start(start, offset, dur + 0.02);
   }
 
-  _punch(ctx, { start = ctx.currentTime, dur = 0.12, f0 = 180, f1 = 42, gain = 0.35, type = 'sine', distort = false, pan = null }) {
+  _punch(ctx, { start = ctx.currentTime, dur = 0.12, f0 = 180, f1 = 42, gain = 0.35, type = 'sine', distort = false, pan = null, out = null }) {
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(f0, start);
@@ -387,7 +393,7 @@ export class SoundFX {
     g.gain.exponentialRampToValueAtTime(0.0006, start + dur);
 
     osc.connect(g);
-    const output = distort && this.driveBus ? this.driveBus : this.masterGain;
+    const output = out ?? (distort && this.driveBus ? this.driveBus : this.masterGain);
     if (pan !== null && ctx.createStereoPanner) {
       const panner = ctx.createStereoPanner();
       panner.pan.value = pan;
@@ -397,6 +403,7 @@ export class SoundFX {
     }
     osc.start(start);
     osc.stop(start + dur + 0.01);
+    return g;
   }
 
   _spatial(point, range, emit) {
@@ -421,18 +428,34 @@ export class SoundFX {
   /** `size` is the blast radius. It sets loudness and reach. */
   playWorldExplosion(point, size) {
     const kind = BLASTS.find(b => size < b.upTo);
-    const ctx = this.activeContext, ears = this.playerEars;
-    if (ctx && ears && ctx.currentTime >= this._ringUntil) {
+    const ears = this.playerEars;
+    if (this.activeContext && ears) {
       const distance = Math.hypot(point.x - ears.x, point.y - ears.y, point.z - ears.z);
-      const proximity = 1 - distance / (kind.near * .6);
-      if (proximity > 0) {
-        const start = ctx.currentTime + distance / SOUND_SPEED + .08;
-        const duration = 2.2 + proximity * 1.4;
-        this._ringUntil = start + duration;
-        this._punch(ctx, { start, dur: duration, f0: 2380, f1: 2250, gain: .007 + .043 * proximity });
-      }
+      this._deafen((1 - distance / (kind.near * 1.5)) * (this.earsCovered ? .45 : 1), distance);
     }
     this._spatial(point, kind.range, (_, pan, distance) => this.playExplosion(kind, pan, distance, point.y < this.waterLevel + .3));
+  }
+
+  /** Strength 0 to 1: the world goes dull and quiet, the ears ring, then hearing returns. */
+  _deafen(strength, distance) {
+    if (strength <= 0) return;
+    const { ctx } = this, now = ctx.currentTime, last = this._deaf;
+    // In a barrage, only a blast worse than what is left of the last one counts.
+    if (last && now < last.until && strength <= last.strength * (last.until - now) / last.duration) return;
+    const start = now + distance / SOUND_SPEED + .09;
+    const hold = .35 + 1.5 * strength, recovery = .45 + 1.05 * strength, duration = 2.6 + 4 * strength;
+    const ease = (param, low, clear) => {
+      param.cancelScheduledValues(now);
+      param.setTargetAtTime(low, start, .025);
+      param.setTargetAtTime(clear, start + hold, recovery);
+    };
+    ease(this.hearing.frequency, CLEAR_HEARING * (320 / CLEAR_HEARING) ** strength, CLEAR_HEARING);
+    ease(this.hearingGain.gain, 1 - .62 * strength, 1);
+    last?.ring.gain.cancelScheduledValues(start);
+    last?.ring.gain.setTargetAtTime(0, start, .03);
+    // The ringing is inside the head, so it skips the dulled path.
+    const ring = this._punch(ctx, { start, dur: duration, f0: 2380, f1: 2250, gain: (.012 + .1 * strength) * this.volume, out: this.output });
+    this._deaf = { strength, duration, until: start + duration, ring };
   }
 
   playWorldImpact(surface, point, volume, range = 52) {

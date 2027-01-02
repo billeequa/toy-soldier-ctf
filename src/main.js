@@ -384,6 +384,9 @@ window.addEventListener('keydown', (e) => {
       document.activeElement?.blur?.();
       engine.deployFromShop();
     }
+  } else if (engine.spectator.leftMap && (e.code === 'Space' || e.code === 'Enter')) {
+    e.preventDefault();
+    if (e.code === 'Enter' && !e.repeat) engine.spectator.returnToMap();
   } else if ((e.code === 'Space' || e.code === 'Enter') && engine.deployment && !engine.shopOpen && !engine.paused && !e.altKey && !e.ctrlKey && !e.metaKey) {
     const deployBtn = document.getElementById('btn-deploy');
     if (deployBtn && !deployBtn.disabled && document.activeElement?.tagName !== 'BUTTON') {
