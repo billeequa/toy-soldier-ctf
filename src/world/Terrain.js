@@ -827,7 +827,7 @@ export class Terrain {
     const isHeli = vehicle.type === 'helicopter';
     const cloneParts = (src, dst) => {
       for (const child of src.children) {
-        if (!child.visible || child.isSprite || child.isInstancedMesh) continue;
+        if (!child.visible || child.isSprite || child.isInstancedMesh || child.isSkinnedMesh) continue;
         if (child === vehicle.healthBar || child === vehicle.flagMount) continue;
         if (isHeli && (child === vehicle.mainRotor || child === vehicle.tailRotor || child === vehicle.minigunBarrel)) continue;
         let copy;

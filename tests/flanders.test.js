@@ -86,8 +86,9 @@ test('pack badges follow player and bot ranks, including changes after batching'
     const parts = batches.bindings.get(s.rig.packBadge);
     assert.equal(parts.length, count);
     parts.forEach(({mesh},i) => {
-      assert.equal(mesh.material.color.getHex(), s.rankBadge.children[i].material.color.getHex());
-      assert.equal(mesh.geometry.parameters.width, s.rankBadge.children[i].geometry.parameters.width);
+      const { color, position } = mesh.geometry.attributes, bar = s.rankBadge.children[i];
+      assert.equal(new THREE.Color().fromBufferAttribute(color, i * 4).getHex(), bar.material.color.getHex());
+      assert.ok(Math.abs(position.getX(i * 4 + 1) - position.getX(i * 4) - bar.geometry.parameters.width) < 1e-6);
     });
     assert.equal(buildWorld(sim).soldiers.find(u => u.id === s.id).rank, rank);
   }

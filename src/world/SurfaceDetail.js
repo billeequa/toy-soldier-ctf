@@ -11,6 +11,7 @@ import { detailTile, dominantUv, fractal, finishRandom, packRelief, surfaceQuali
 const SIZE = 512;
 const KINDS = ['paint', 'metal', 'cloth', 'polymer', 'wood', 'leather'];
 const METRES = [1.7, .8, .42, .6, 1.3, .45];
+const LAMP = 7;
 const layerOf = kind => KINDS.indexOf(kind);
 
 const ease = (a, b, x) => {
@@ -115,6 +116,8 @@ const shade = color => color.r * .2126 + color.g * .7152 + color.b * .0722;
  * never metallic itself. Only the steel under a chip is.
  */
 export function surfaceOf(material) {
+  // Lamps keep their flat color when they are baked in with painted parts.
+  if (material.isMeshBasicMaterial) return [1, 0, 0, LAMP];
   const { roughness, metalness, color, map, userData } = material;
   let kind = userData.surface;
   if (!kind) {
@@ -144,6 +147,9 @@ const VERTEX = `
   mat4 surfaceModel = modelMatrix;
   #ifdef USE_INSTANCING
     surfaceModel = surfaceModel * instanceMatrix;
+  #endif
+  #ifdef USE_SKINNING
+    surfaceModel = surfaceModel * boneMatX;
   #endif
   vec3 surfaceSize = vec3(length(surfaceModel[0].xyz), length(surfaceModel[1].xyz), length(surfaceModel[2].xyz));
   vSurfaceAt = position * surfaceSize;
@@ -177,6 +183,8 @@ const FRAGMENT = `
     float upward = dot(normal, viewMatrix[1].xyz);
     float range = vViewPosition.z;
     int layer = int(look.w);
+    bool lamp = layer == 7;
+    if (lamp) { layer = 1; totalEmissiveRadiance += diffuseColor.rgb; diffuseColor.rgb = vec3(0.); }
     vec3 at = vSurfaceAt * SURFACE_METRES[layer];
     vec3 atX = dFdx(at), atY = dFdy(at);
     float near = 1. - smoothstep(26., 48., range);

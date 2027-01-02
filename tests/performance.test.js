@@ -5,6 +5,7 @@ import { GameEngine } from '../src/core/Engine.js';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { CraterField } from '../src/world/CraterField.js';
 import { InfantryBatches } from '../src/world/InfantryBatches.js';
+import { batchJoints } from '../src/world/JointBatch.js';
 import { batchRigidParts, mergeInstances } from '../src/world/RigidParts.js';
 import { FrameGovernor } from '../src/core/FrameGovernor.js';
 import { Terrain } from '../src/world/Terrain.js';
@@ -147,7 +148,7 @@ test('the player is batched, and a hidden head takes its helmet with it', t => {
   sim.scene.updateMatrixWorld();
   const drawn = () => {
     batches.update([s], sim.camera, true);
-    return batches.bindings.get(s.rig.visual).reduce((n, { mesh }) => n + mesh.count, 0);
+    return batches.bindings.get(s.rig.visual).filter(({ crowd }, i) => crowd.poses[i * 16 + 15]).length;
   };
   const whole = drawn();
   s.rig.head.visible = false;
@@ -198,4 +199,30 @@ test('distant scenery faces the player', () => {
   let up = 0;
   for (let i = 0; i < normal.count; i++) up += normal.getY(i) > 0;
   assert.ok(up / normal.count > .99);
+});
+
+test('a jointed vehicle is drawn in one piece that follows its turret and hides lost parts', () => {
+  const root = new THREE.Group(), turret = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1);
+  const paint = new THREE.MeshStandardMaterial();
+  const hull = new THREE.Mesh(box, paint), gun = new THREE.Mesh(box, paint);
+  root.position.set(40, 2, -9);
+  turret.position.y = 1;
+  gun.position.z = 2;
+  turret.add(gun);
+  root.add(hull, turret);
+  batchJoints(root);
+  const skin = root.children.find(child => child.isSkinnedMesh), corner = hull.geometry.attributes.position.count;
+  const shown = new THREE.Vector3(), real = new THREE.Vector3();
+  turret.rotation.y = 1.2;
+  root.position.x = 55;
+  root.updateMatrixWorld(true);
+  skin.skeleton.update();
+  shown.fromBufferAttribute(skin.geometry.attributes.position, corner)
+    .applyMatrix4(new THREE.Matrix4().fromArray(skin.skeleton.boneMatrices, 16)).applyMatrix4(skin.matrixWorld);
+  real.fromBufferAttribute(box.attributes.position, 0).applyMatrix4(gun.matrixWorld);
+  assert.ok(shown.distanceTo(real) < 1e-4);
+  gun.visible = false;
+  skin.skeleton.update();
+  assert.equal(skin.skeleton.boneMatrices[16], 0);
+  assert.ok(!hull.layers.isEnabled(0) || hull.layers.mask === 0);
 });

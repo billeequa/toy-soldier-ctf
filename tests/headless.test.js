@@ -1379,11 +1379,9 @@ test('infantry batches follow animated joints and drop hidden soldiers', t => {
   batches.prepare(s);
   sim.scene.updateMatrixWorld();
   batches.update([s], sim.camera, true);
-  const [{ node, mesh }] = batches.bindings.get(s.rig.visual);
+  const [{ node, mesh, crowd }] = batches.bindings.get(s.rig.visual);
   assert.equal(mesh.count, 1);
-  const matrix = new THREE.Matrix4();
-  mesh.getMatrixAt(0, matrix);
-  assert.ok(matrix.elements.every((n, i) => Math.abs(node.matrixWorld.elements[i] - n) < .0001));
+  assert.ok(node.matrixWorld.elements.every((n, i) => Math.abs(crowd.poses[i] - n) < .0001));
   s.rig.root.visible = false;
   batches.update([s], sim.camera, true);
   assert.equal(mesh.count, 0);

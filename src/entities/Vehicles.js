@@ -1,6 +1,7 @@
 import { verticalCommand } from './Flight.js';
 import { resolveChassis } from './VehicleContacts.js';
 import { batchRigidParts } from '../world/RigidParts.js';
+import { batchJoints } from '../world/JointBatch.js';
 import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
@@ -80,6 +81,7 @@ export class BaseVehicle {
     const paint = new Set(this._teamColorBindings.map(entry => entry.material));
     const moving = new Set([this.minigunBarrel, this.barrel]);
     batchRigidParts(this.mesh, moving, paint);
+    batchJoints(this.mesh);
   }
 
   _registerTeamMaterial(material, { neutral, blue, red }) {

@@ -113,6 +113,48 @@ CONFIGS = [
 ]
 
 
+def busiest(profile, slow_ms=12):
+    """Name the functions that fill ordinary frames and the ones behind hitches."""
+    nodes = {n["id"]: n for n in profile["nodes"]}
+    parent = {c: n["id"] for n in profile["nodes"] for c in n.get("children", [])}
+    label = {i: f'{n["callFrame"]["functionName"] or "anon"} {n["callFrame"]["url"].split("/")[-1]}:{n["callFrame"]["lineNumber"] + 1}' for i, n in nodes.items()}
+    stacks = {}
+
+    def stack(i):
+        if i not in stacks:
+            stacks[i] = (stack(parent[i]) if i in parent else []) + [i]
+        return stacks[i]
+
+    tasks, task = [], []
+    for node, delta in zip(profile["samples"], profile["timeDeltas"][1:] + [0]):
+        if nodes[node]["callFrame"]["functionName"] in ("(idle)", "(program)", "(root)"):
+            if task:
+                tasks.append(task)
+            task = []
+        else:
+            task.append((node, delta / 1000))
+    total = sum(ms for t in tasks for _, ms in t) or 1
+
+    def table(chosen, rows):
+        own, whole = {}, {}
+        for t in chosen:
+            for node, ms in t:
+                own[label[node]] = own.get(label[node], 0) + ms
+                for name in {label[i] for i in stack(node)}:
+                    whole[name] = whole.get(name, 0) + ms
+        time = sum(own.values()) or 1
+        for title, data in (("self", own), ("total", whole)):
+            print(f"      {title}: " + " | ".join(f"{k} {v / time * 100:.1f}%" for k, v in sorted(data.items(), key=lambda x: -x[1])[:rows]))
+
+    print("    all frames")
+    table(tasks, 45)
+    slow = sorted((t for t in tasks if sum(ms for _, ms in t) > slow_ms), key=lambda t: -sum(ms for _, ms in t))
+    print(f"    {len(slow)} tasks over {slow_ms} ms, {sum(ms for t in slow for _, ms in t) / total * 100:.0f}% of the work")
+    for t in slow[:6]:
+        print(f"    {sum(ms for _, ms in t):.0f} ms")
+        table([t], 14)
+
+
 def run():
     args = argparse.ArgumentParser()
     args.add_argument("--maps", default="rolling_hills,petra")
@@ -123,6 +165,7 @@ def run():
     args.add_argument("--play", action="store_true", help="Also play live with each preset")
     args.add_argument("--presets", help="Comma separated presets to play; all by default")
     args.add_argument("--repeat", type=int, default=1, help="Play each preset this many times")
+    args.add_argument("--trace", action="store_true", help="Name the functions behind busy frames and hitches")
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
@@ -153,7 +196,15 @@ def run():
                 for label in [name for name in wanted for _ in range(options.repeat)]:
                     settings = presets[label]
                     settings = {"dynamicResolution": True, **settings, "targetFps": 0}
+                    if options.trace:
+                        cdp = page.context.new_cdp_session(page)
+                        cdp.send("Profiler.enable")
+                        cdp.send("Profiler.setSamplingInterval", {"interval": 250})
+                        cdp.send("Profiler.start")
                     print(f"  play {label:23}", page.evaluate(MEASURE, {"settings": settings, "seconds": 12, "play": True}), flush=True)
+                    if options.trace:
+                        busiest(cdp.send("Profiler.stop")["profile"])
+                        cdp.detach()
             page.close()
         browser.close()
     server.shutdown()
