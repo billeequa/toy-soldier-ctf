@@ -104,7 +104,9 @@ export class Dresser {
 
   /**
    * Put a model down. `solid` describes its collision; without it the model is
-   * scenery. Boxes keep to quarter turns because collision boxes are axis aligned.
+   * scenery. Boxes keep to quarter turns because collision boxes are axis aligned,
+   * except a `bank`: packed earth at any angle that only stops people and shots.
+   * Its top falls away by `bank` metres toward local -z and can be walked on.
    */
   put(name, draw, place, { yaw = 0, size = 1, y = null, sink = 0, tilt = 0, roll = 0, solid = null } = {}) {
     if (!place) return null;
@@ -121,9 +123,11 @@ export class Dresser {
     }
     const entry = { x, z, baseY: base, mesh, alive: true };
     if (!solid) { if (!this.terrain.headless) this.terrain.scenery.push(entry); return entry; }
-    const { box, radius, height, hp = 1200, kind = 'wall', surface = 'metal', fixed = false } = solid;
+    const { box, radius, height, hp = 1200, kind = 'wall', surface = 'metal', fixed = false, bank } = solid;
     Object.assign(entry, { kind, surface, hp, maxHp: hp, height: height * size, baseRoll: roll });
-    if (box) {
+    if (bank !== undefined) {
+      Object.assign(entry, { bank, sin: Math.sin(yaw), cos: Math.cos(yaw), halfWidth: box[0] / 2, halfDepth: box[1] / 2, radius: Math.hypot(...box) / 2 });
+    } else if (box) {
       const quarter = Math.abs(Math.sin(yaw)) > .7;
       entry.halfWidth = (quarter ? box[1] : box[0]) / 2 * size;
       entry.halfDepth = (quarter ? box[0] : box[1]) / 2 * size;

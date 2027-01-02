@@ -677,6 +677,7 @@ export class ProjectileManager {
         const top = ob.baseY + ob.height;
         if (e.pos.y >= top + e.radius - 0.005) normal.set(0, 1, 0);
         else if (e.pos.y <= ob.baseY - e.radius + 0.005) normal.set(0, -1, 0);
+        else if (ob.bank !== undefined) normal.set(ob.sin, 0, ob.cos);
         else if (ob.halfWidth === undefined) normal.set(dx, 0, dz).normalize();
         else if (Math.abs(dx) - ob.halfWidth > Math.abs(dz) - ob.halfDepth) normal.set(Math.sign(dx), 0, 0);
         else normal.set(0, 0, Math.sign(dz));
