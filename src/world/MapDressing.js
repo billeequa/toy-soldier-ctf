@@ -59,11 +59,11 @@ export class Dresser {
     const cap = terrain.mapDef.groundStyle === 'snow' ? 0xeaf3fb : null;
     this.materials = {
       paint: worldFinish(0xffffff, 'concrete', 3.2, .82, 0, cap),
-      metal: worldFinish(0xffffff, 'concrete', 2.6, .46, 0, cap),
+      metal: worldFinish(0xffffff, 'plate', 2.6, .46, 0, cap),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
     };
     this.materials.paint.vertexColors = this.materials.metal.vertexColors = true;
-    this.materials.metal.metalness = .55;
+    this.materials.metal.metalness = .3;
   }
 
   parts(name, draw) {

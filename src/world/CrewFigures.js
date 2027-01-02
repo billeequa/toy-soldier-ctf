@@ -10,7 +10,7 @@ const SHOULDER = .235, V = THREE.Vector3;
 
 const lathe = (points, depth = 1, sides = 12) => new THREE.LatheGeometry(points.map(([y, r]) => new THREE.Vector2(r, y)), sides).scale(1, 1, depth);
 const materials = {
-  paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .84 }),
+  paint: new THREE.MeshStandardMaterial({ userData: { surface: 'polymer' }, vertexColors: true, roughness: .84 }),
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, metalness: .62 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
 };
@@ -28,7 +28,7 @@ const LOOKS = {
 const SKIN = [0xd9a47c, 0xa87150, 0xe5b592, 0x7d5138];
 const BOOT = 0x2a2320, GLOVE = 0x8c6a3e, STRAP = 0x3f3b2c, SILVER = 0xd9dfe0, BLACK = 0x1d2022;
 
-const body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .76, metalness: .04 });
+const body = new THREE.MeshStandardMaterial({ userData: { surface: 'cloth' }, vertexColors: true, roughness: .76, metalness: .04 });
 const JOINTS = ['hips', 'torso', 'head', ...['right', 'left'].flatMap(s => ['Upper', 'Fore', 'Thigh', 'Shin', 'Foot'].map(n => s + n))];
 const bound = new THREE.Sphere(new V(0, .9, 0), 1.4);
 

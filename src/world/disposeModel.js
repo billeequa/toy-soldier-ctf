@@ -7,8 +7,9 @@ export function disposeModel(root) {
     if (Array.isArray(object.material)) object.material.forEach(material => materials.add(material));
     else if (object.material) materials.add(object.material);
     if (object.isInstancedMesh) object.dispose();
+    object.skeleton?.dispose();
   });
   root.removeFromParent();
   for (const geometry of geometries) geometry.dispose();
-  for (const material of materials) material.dispose();
+  for (const material of materials) if (!material.userData.shared) material.dispose();
 }

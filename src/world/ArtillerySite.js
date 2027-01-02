@@ -11,9 +11,9 @@ function paint(kit, materials, group) {
 
 /** M198-style towed howitzer: a carriage that turns, a cradle that lifts and a tube that recoils. */
 export function howitzer() {
-  const materials = { paint: worldFinish(0xffffff, 'concrete', 2.2, .7), metal: worldFinish(0xffffff, 'concrete', 1.8, .38) };
+  const materials = { paint: worldFinish(0xffffff, 'concrete', 2.2, .7), metal: worldFinish(0xffffff, 'plate', 1.8, .38) };
   materials.paint.vertexColors = materials.metal.vertexColors = true;
-  materials.metal.metalness = .75;
+  materials.metal.metalness = .4;
   const root = new THREE.Group(), barrel = new THREE.Group(), tube = new THREE.Group();
   barrel.position.set(0, 1.7, 0);
   root.add(barrel);

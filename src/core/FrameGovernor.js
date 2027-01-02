@@ -2,6 +2,8 @@
 // It reads the GPU's own timer, so a busy CPU never lowers the resolution.
 const MIN_SCALE = .6;
 const STEP = .05;
+// Measurements to wait before trying a lower resolution that did not help again.
+const PATIENCE = 60;
 
 export class FrameGovernor {
   constructor(gl) {
@@ -9,6 +11,8 @@ export class FrameGovernor {
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.scale = 1;
     this.gpuMs = 0;
+    this._hold = 0;
+    this._fullMs = 0;
     this._pending = [];
     this._samples = [];
     this._frame = 0;
@@ -16,6 +20,7 @@ export class FrameGovernor {
 
   reset() {
     this.scale = 1;
+    this._hold = this._fullMs = 0;
     this._samples.length = 0;
   }
 
@@ -45,7 +50,24 @@ export class FrameGovernor {
     this._samples.sort((a, b) => a - b);
     this.gpuMs = this._samples[Math.floor(this._samples.length * .75)];
     this._samples.length = 0;
-    this.scale = enabled ? nextScale(this.scale, this.gpuMs, targetFps) : 1;
+    this.scale = enabled ? this._choose(targetFps) : 1;
+  }
+
+  /**
+   * The timer also counts the gaps while the card waits for draw calls. In a
+   * big battle those dominate, and a blurry picture would buy nothing. So
+   * compare each lower resolution with the full one and go back if it did not
+   * save a fair share of what its missing pixels should have.
+   */
+  _choose(targetFps) {
+    if (this.scale >= 1) {
+      this._fullMs = this.gpuMs;
+      if (this._hold-- > 0) return 1;
+    } else if (this.scale <= .8 && this.gpuMs > this._fullMs * (1 - (1 - this.scale ** 2) * .3)) {
+      this._hold = PATIENCE;
+      return 1;
+    }
+    return nextScale(this.scale, this.gpuMs, targetFps);
   }
 }
 

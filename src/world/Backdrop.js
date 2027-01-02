@@ -71,7 +71,7 @@ export function buildBackdrop(terrain, material) {
       uv.set([x / (half * 2) + .5, .5 - z / (half * 2)], i * 2);
       if (k < count && r < rows - 1) {
         const a = i, b = i + 1, c = i + rows, d = c + 1;
-        index.push(a, b, c, b, d, c);
+        index.push(a, c, b, b, c, d);
       }
     }
   }
@@ -84,7 +84,7 @@ export function buildBackdrop(terrain, material) {
   for (let i = 0; i < normal.count; i++) {
     const x = position[i * 3], y = position[i * 3 + 1], z = position[i * 3 + 2];
     tint.copy(low).lerp(high, smooth(y, backdrop.snowline ?? 18, (backdrop.snowline ?? 18) + 45));
-    if (accents) tint.lerp(accents[Math.floor(noise2D(x / 9, z / 9) * accents.length * .999)], .72);
+    if (accents) tint.lerp(accents[Math.floor(noise2D(x / 9, z / 9) * accents.length * .999)], .5);
     tint.lerp(rock, smooth(1 - normal.getY(i), .26, .6) * (backdrop.kind === 'isles' ? .35 : .75));
     if (y < water + 2) tint.lerp(shore, .7);
     tint.multiplyScalar(.88 + noise2D(x / 27, z / 27) * .24);

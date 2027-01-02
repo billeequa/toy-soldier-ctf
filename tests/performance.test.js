@@ -5,7 +5,9 @@ import { GameEngine } from '../src/core/Engine.js';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { CraterField } from '../src/world/CraterField.js';
 import { InfantryBatches } from '../src/world/InfantryBatches.js';
-import { mergeInstances } from '../src/world/RigidParts.js';
+import { batchJoints } from '../src/world/JointBatch.js';
+import { batchRigidParts, mergeInstances } from '../src/world/RigidParts.js';
+import { FrameGovernor } from '../src/core/FrameGovernor.js';
 import { Terrain } from '../src/world/Terrain.js';
 
 function match(t) {
@@ -146,10 +148,81 @@ test('the player is batched, and a hidden head takes its helmet with it', t => {
   sim.scene.updateMatrixWorld();
   const drawn = () => {
     batches.update([s], sim.camera, true);
-    return batches.bindings.get(s.rig.visual).reduce((n, { mesh }) => n + mesh.count, 0);
+    return batches.bindings.get(s.rig.visual).filter(({ crowd }, i) => crowd.poses[i * 16 + 15]).length;
   };
   const whole = drawn();
   s.rig.head.visible = false;
   const headless = drawn();
   assert.ok(headless > 0 && headless < whole - 1);
+});
+
+// A timer that reports the given GPU time for the scale each frame was drawn at.
+function timed(cost) {
+  const gl = {
+    QUERY_RESULT_AVAILABLE: 1, QUERY_RESULT: 2,
+    getExtension: () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 }), getParameter: () => false,
+    createQuery: () => ({}), deleteQuery() {}, endQuery() {},
+    beginQuery: (_, query) => { query.ms = cost(governor.scale); },
+    getQueryParameter: (query, what) => what === 1 ? true : query.ms * 1e6,
+  };
+  const governor = new FrameGovernor(gl), seen = [];
+  return frames => {
+    for (let i = 0; i < frames; i++) { governor.update(144, true); governor.begin(); governor.end(); seen.push(governor.scale); }
+    return seen;
+  };
+}
+
+test('the picture stays sharp when a lower resolution would not be faster', () => {
+  const waiting = timed(() => 9)(3000);
+  assert.ok(Math.min(...waiting) < 1, 'it tries a lower resolution');
+  assert.ok(waiting.filter(scale => scale === 1).length > 2500, 'and goes back when that did not help');
+  const filling = timed(scale => 1 + 9 * scale ** 2)(3000);
+  assert.ok(filling.at(-1) < .9, 'it stays low when the pixels are the cost');
+});
+
+test('parts of different metals and paints share one draw and keep their own finish', () => {
+  const group = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1);
+  const steel = new THREE.MeshStandardMaterial({ roughness: .3, metalness: .9 });
+  const cloth = new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0, userData: { surface: 'cloth' } });
+  group.add(new THREE.Mesh(box, steel), new THREE.Mesh(box, cloth));
+  batchRigidParts(group);
+  assert.equal(group.children.length, 1);
+  const { surface, position } = group.children[0].geometry.attributes;
+  assert.equal(surface.count, position.count);
+  assert.ok(surface.getY(0) > .8 && surface.getY(position.count - 1) === 0);
+  assert.notEqual(surface.array[3], surface.array.at(-1));
+});
+
+test('distant scenery faces the player', () => {
+  const terrain = new Terrain(new THREE.Scene(), { mapId: 'alpine_peaks' });
+  const { normal } = terrain.group.getObjectByName('backdrop').geometry.attributes;
+  let up = 0;
+  for (let i = 0; i < normal.count; i++) up += normal.getY(i) > 0;
+  assert.ok(up / normal.count > .99);
+});
+
+test('a jointed vehicle is drawn in one piece that follows its turret and hides lost parts', () => {
+  const root = new THREE.Group(), turret = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1);
+  const paint = new THREE.MeshStandardMaterial();
+  const hull = new THREE.Mesh(box, paint), gun = new THREE.Mesh(box, paint);
+  root.position.set(40, 2, -9);
+  turret.position.y = 1;
+  gun.position.z = 2;
+  turret.add(gun);
+  root.add(hull, turret);
+  batchJoints(root);
+  const skin = root.children.find(child => child.isSkinnedMesh), corner = hull.geometry.attributes.position.count;
+  const shown = new THREE.Vector3(), real = new THREE.Vector3();
+  turret.rotation.y = 1.2;
+  root.position.x = 55;
+  root.updateMatrixWorld(true);
+  skin.skeleton.update();
+  shown.fromBufferAttribute(skin.geometry.attributes.position, corner)
+    .applyMatrix4(new THREE.Matrix4().fromArray(skin.skeleton.boneMatrices, 16)).applyMatrix4(skin.matrixWorld);
+  real.fromBufferAttribute(box.attributes.position, 0).applyMatrix4(gun.matrixWorld);
+  assert.ok(shown.distanceTo(real) < 1e-4);
+  gun.visible = false;
+  skin.skeleton.update();
+  assert.equal(skin.skeleton.boneMatrices[16], 0);
+  assert.ok(!hull.layers.isEnabled(0) || hull.layers.mask === 0);
 });

@@ -1,6 +1,7 @@
 import { verticalCommand } from './Flight.js';
 import { resolveChassis } from './VehicleContacts.js';
 import { batchRigidParts } from '../world/RigidParts.js';
+import { batchJoints } from '../world/JointBatch.js';
 import { disposeModel } from '../world/disposeModel.js';
 import * as THREE from '#three';
 import { getMilitaryMetalTextures } from '../world/Textures.js';
@@ -80,6 +81,7 @@ export class BaseVehicle {
     const paint = new Set(this._teamColorBindings.map(entry => entry.material));
     const moving = new Set([this.minigunBarrel, this.barrel]);
     batchRigidParts(this.mesh, moving, paint);
+    batchJoints(this.mesh);
   }
 
   _registerTeamMaterial(material, { neutral, blue, red }) {
@@ -588,7 +590,7 @@ export class PickupVehicle extends BaseVehicle {
     parts.rod(trim, .045, [.93, 1.5, 1.02], [.93, 2.28, .62], 10);
     box(.13, .14, .16, .93, 2.32, .64, trim);
     // Spare wheel, bedroll and a jerrycan on the rack.
-    const canvas = new THREE.MeshStandardMaterial({ color: 0x77714f, roughness: .92 }), can = new THREE.MeshStandardMaterial({ color: 0x515a3c, roughness: .6 });
+    const canvas = new THREE.MeshStandardMaterial({ userData: { surface: 'cloth' }, color: 0x77714f, roughness: .92 }), can = new THREE.MeshStandardMaterial({ color: 0x515a3c, roughness: .6 });
     parts.put(new THREE.TorusGeometry(.27, .1, 8, 22).rotateX(Math.PI / 2), rubber, -.3, 2.42, .02);
     parts.drum(steel, .19, .1, -.3, 2.42, .02);
     parts.put(new THREE.CapsuleGeometry(.1, .62, 4, 12).rotateX(Math.PI / 2), canvas, .28, 2.43, .06);

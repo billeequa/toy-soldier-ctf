@@ -301,7 +301,7 @@ export class GunboatVehicle extends BaseVehicle {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.65, metalness: 0.4 });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x8594a3, roughness: 0.35, metalness: 0.72 });
     const oliveMat = new THREE.MeshStandardMaterial({ color: 0x59613f, roughness: 0.72 });
-    const canvasMat = new THREE.MeshStandardMaterial({ color: 0x6d6b4c, roughness: 0.92 });
+    const canvasMat = new THREE.MeshStandardMaterial({ userData: { surface: 'cloth' }, color: 0x6d6b4c, roughness: 0.92 });
     const safety = new THREE.MeshStandardMaterial({ color: 0xec672b, roughness: 0.68 });
     const rubber = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.92 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.3, roughness: .08 });

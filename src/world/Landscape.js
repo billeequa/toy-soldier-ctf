@@ -1,10 +1,10 @@
 import * as THREE from '#three';
-import { surfaceFinish } from './SurfaceFinish.js';
+import { surfaceFinish, surfaceNormal, surfaceQuality, surfaceUniforms } from './SurfaceFinish.js';
 
 // GPU landscape layers for the browser: sky, water, ground detail and grass.
 // Gameplay continues to use the terrain height grid; nothing here is simulated.
 
-const NOISE = `
+export const NOISE = `
   float hash12(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * .1031);
     q += dot(q, q.yzx + 33.33);
@@ -19,12 +19,12 @@ const NOISE = `
 
 // One slow clock for cloud shadows and foliage sway.
 export const airTime = { value: 0 };
-const CLOUD_SHADE = `
+export const CLOUD_SHADE = `
   float cloudShade(vec2 p) {
     p = p / 118. + airTime * vec2(.021, .009);
     return smoothstep(.40, .66, valueNoise(p) * .66 + valueNoise(p * 2.7 + 4.) * .34);
   }`;
-const cloudDepth = atmo => atmo.isNight || atmo.weatherIntensity > 1 ? 0 : .3;
+export const cloudDepth = atmo => atmo.isNight || atmo.weatherIntensity > 1 ? 0 : .3;
 
 export function skyMaterial(atmo, aurora = 0) {
   const warm = atmo.timeOfDay === 'dawn' || atmo.timeOfDay === 'dusk';
@@ -251,13 +251,19 @@ export function waterMaterial(terrain, maps) {
  */
 export function detailGround(material, terrain) {
   const { atmosphere: atmo, mapDef, halfSize } = terrain;
+  const style = mapDef.groundFinish ?? mapDef.groundStyle ?? 'loam';
+  const porous = !['snow', 'sand'].includes(mapDef.groundStyle) && !mapDef.underground;
   const uniforms = {
-    rockMap: { value: surfaceFinish('stone') },
+    rockMap: { value: surfaceFinish('stone') }, rockNormal: { value: surfaceNormal('stone') }, groundNormal: { value: surfaceNormal(style) },
+    groundWet: porous ? surfaceUniforms.surfaceWet : { value: 0 },
     airTime, cloudDepth: { value: mapDef.underground ? 0 : cloudDepth(atmo) },
     halfSize: { value: halfSize },
+    // Fresh snow returns nearly all the light that reaches it.
+    groundGain: { value: mapDef.groundStyle === 'snow' && !mapDef.underground ? 1.38 : 1 },
     strata: { value: mapDef.strata ?? .12 },
     sparkle: { value: mapDef.groundStyle === 'snow' || mapDef.underground ? 1 : 0 },
   };
+  material.customProgramCacheKey = () => `ground ${surfaceQuality.level}`;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -268,12 +274,14 @@ export function detailGround(material, terrain) {
         #ifdef USE_FOG
           vFogDepth *= mix(1., .62, smoothstep(1., 1.5, max(abs(position.x), abs(position.z)) / halfSize));
         #endif`);
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = `#define GROUND_NORMAL ${surfaceQuality.level}\n` + shader.fragmentShader
       .replace('#include <common>', `#include <common>
+        uniform sampler2D rockNormal, groundNormal;
+        uniform float groundWet;
         varying vec3 vGround;
         varying vec3 vGroundNormal;
         uniform sampler2D rockMap;
-        uniform float airTime, cloudDepth, strata, sparkle, halfSize;
+        uniform float airTime, cloudDepth, strata, sparkle, halfSize, groundGain;
         ${NOISE}
         ${CLOUD_SHADE}`)
       .replace('#include <map_fragment>', `
@@ -284,7 +292,6 @@ export function detailGround(material, terrain) {
         vec3 grain = mix(fine, vec3(.80), smoothstep(20., 120., range) * .7) * mix(vec3(1.), broad / .80, .55);
         grain *= mix(vec3(1.), pow(close / .80, vec3(1.25)), 1. - smoothstep(5., 34., range));
         float patches = valueNoise(vGround.xz * .085) * .6 + valueNoise(vGround.xz * .31) * .4;
-        float relief = fine.g * .5 + close.g * .5;
 
         // Cliffs are textured from the side, so their grain never stretches.
         vec3 face = normalize(vGroundNormal);
@@ -296,12 +303,11 @@ export function detailGround(material, terrain) {
           float layer = sin(vGround.y * 1.55 + patches * 3.4) * .6 + sin(vGround.y * 4.3 + patches * 2.) * .4;
           vec3 cliff = pow(coarse / .82, vec3(1.7)) * mix(vec3(1.), chips / .84, 1. - smoothstep(25., 90., range));
           grain = mix(grain, cliff * (1. + layer * strata), steep);
-          relief = mix(relief, coarse.g * .7 + chips.g * .5, steep);
         }
         // Past the border the hills are far away: less grain, more air.
         float beyond = smoothstep(1.02, 1.3, max(abs(vGround.x), abs(vGround.z)) / halfSize);
         grain = mix(grain, vec3(1.), beyond * .75);
-        diffuseColor.rgb *= grain * (.90 + patches * .28);
+        diffuseColor.rgb *= grain * (.90 + patches * .28) * groundGain;
         diffuseColor.rgb *= 1. - cloudDepth * cloudShade(vGround.xz);
         if (sparkle > 0. && range < 45.) {
           float glint = step(.9965, hash12(floor(vGround.xz * 34.) + floor(cameraPosition.xz * 1.5)));
@@ -310,14 +316,47 @@ export function detailGround(material, terrain) {
       `)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * beyond * .22;')
       .replace('#include <normal_fragment_maps>', `
-        float bump = 1. - smoothstep(12., 60., range);
-        if (bump > .01) {
-          vec3 across = dFdx(-vViewPosition), upward = dFdy(-vViewPosition);
-          vec3 r1 = cross(upward, normal), r2 = cross(normal, across);
-          float area = dot(across, r1);
-          vec3 tilt = sign(area) * (dFdx(relief) * r1 + dFdy(relief) * r2);
-          normal = normalize(abs(area) * normal - tilt * bump * .30);
-        }`);
+        vec3 smoothNormal = normal;
+        float puddle = 0.;
+        #if GROUND_NORMAL > 0
+        float nearby = 1. - smoothstep(35., 80., range);
+        if (nearby > 0.) {
+          vec3 wx = viewMatrix[0].xyz, wy = viewMatrix[1].xyz, wz = viewMatrix[2].xyz;
+          vec4 soil = texture2D(groundNormal, vMapUv);
+          vec2 tilt = (soil.rg * 2. - 1.) * 1.3;
+          diffuseColor.rgb *= mix(1., soil.a, .6 * nearby * (1. - steep));
+          #if GROUND_NORMAL > 1
+            // The close layer is turned, so its slopes turn back with it.
+            vec2 clod = texture2D(groundNormal, mat2(.8, .6, -.6, .8) * vMapUv * 5.3).rg * 2. - 1.;
+            tilt += clod * mat2(.8, .6, -.6, .8) * (1. - smoothstep(6., 26., range)) * 1.3;
+          #endif
+          vec3 bend = wx * tilt.x - wz * tilt.y;
+          roughnessFactor += (soil.b - .5) * .3;
+          if (steep > .001) {
+            vec2 side = face.xz / (abs(face.x) + abs(face.z) + .0001);
+            vec2 a = texture2D(rockNormal, vGround.zy / 9.5).rg * 2. - 1., c = texture2D(rockNormal, vGround.xy / 9.5).rg * 2. - 1.;
+            #if GROUND_NORMAL > 1
+              a += (texture2D(rockNormal, vGround.zy / 2.3).rg * 2. - 1.) * .7;
+              c += (texture2D(rockNormal, vGround.xy / 2.3).rg * 2. - 1.) * .7;
+            #endif
+            bend = mix(bend, (wz * a.x + wy * a.y) * abs(side.x) + (wx * c.x + wy * c.y) * abs(side.y), steep);
+          }
+          normal = normalize(normal + bend * nearby);
+        }
+        #endif
+        if (groundWet > 0.) {
+          // Water fills the lowest, flattest patches first.
+          float basin = valueNoise(vGround.xz * .19 + 7.) * .62 + valueNoise(vGround.xz * .71) * .38;
+          puddle = smoothstep(.63, .72, basin + (fine.g - .9) * -.25) * smoothstep(.970, .992, face.y) * groundWet * (1. - beyond);
+          diffuseColor.rgb *= 1. - groundWet * .22 - puddle * .42;
+          roughnessFactor = mix(mix(roughnessFactor, roughnessFactor * .72, groundWet), .07, puddle);
+          normal = normalize(mix(normal, smoothNormal, puddle * .96));
+        }`)
+      // Dry soil reflects no sky worth paying for. Standing water does.
+      .replace('#include <lights_fragment_maps>', `
+        #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+          if (roughnessFactor < .8) radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * smoothstep(.8, .6, roughnessFactor);
+        #endif`);
   };
   return material;
 }

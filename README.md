@@ -112,7 +112,7 @@ Serves both the web client and WebSocket server on `http://127.0.0.1:8080/` (con
 
 ## Display, Audio & Music
 
-- **Graphics & FPS**: Targets 144 FPS by default with **Hold Target FPS** dynamic resolution scaling on Chromium GPUs. **Settings → Graphics & FPS** provides Performance / Balanced / High / Ultra presets, shadow/foliage/draw-distance controls, and optional HDR post-processing (automatically bypassed on software WebGL renderers).
+- **Graphics & FPS**: Targets 144 FPS by default with **Hold Target FPS** dynamic resolution scaling on Chromium GPUs. **Settings → Graphics & FPS** provides Performance / Balanced / High / Ultra presets, controls for volumetric light, material detail, anti-aliasing, ambient occlusion, shadows, foliage and draw distance, a live graphics-card readout, and optional HDR post-processing (automatically bypassed on software WebGL renderers).
 - **Audio**: Independent music (30%) and effects (75%) sliders, spatialized explosions with distant low-passed thumps, supersonic bullet near-miss whizzes, armor ricochet clanks, engine sputtering below 35% HP, and ground-audible helicopter minigun bursts.
 - **Offline Soundtrack**: Contextual menu, match-start, victory, and defeat music plus a randomized gameplay rotation that avoids repeating any track within 6 songs (`]` to skip). See [music credits](assets/music/LICENSE-CC0.txt) and [effects credits](assets/sfx/LICENSE-CC0.txt).
 

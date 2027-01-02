@@ -67,7 +67,10 @@ export class MatchSimulation {
       drawDistance: 'far', // 'short' | 'medium' | 'far' | 'ultra'
       effectQuality: 'full',
       postProcessing: true,
-      antialias: 2,
+      antialias: 2, // 0 off, 1 fast edge smoothing, 2 or 4 samples
+      ambientOcclusion: true,
+      volumetrics: 'medium', // 'off' | 'low' | 'medium' | 'high'
+      materialDetail: 'high', // 'low' | 'medium' | 'high'
       dynamicResolution: true,
       foliageDensity: 'high', // 'off' | 'low' | 'medium' | 'high'
       fov: 70,

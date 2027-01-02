@@ -20,7 +20,8 @@ def use_light_graphics(page):
     # Software rendering draws about one default-quality frame a second. Set this
     # before the match starts, or its first frames block the page past the timeout.
     page.evaluate(f"""() => {ENGINE}.applySettings({{ renderScale: 0.55, shadowQuality: 'off',
-      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' }})""")
+      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced',
+      materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0 }})""")
 
 
 def start_from_menu(page, mode=None, team_size=None):
@@ -326,7 +327,9 @@ def interactive_controls(page):
     assert page.evaluate("""() => {
       const heli = window.__TOY_SOLDIER_ENGINE__.vehicles.find((v) => v.id === 'blue_heli');
       return heli.stores.mounts.length === 2 &&
-        heli.stores.mounts.every((mount) => mount.visible && mount.parent === heli.mesh && mount.children.length > 1);
+        heli.stores.mounts.every((mount) => mount.visible && mount.parent === heli.mesh &&
+          // Rack and weapons are baked into one mesh. A bare rack has far fewer corners.
+          mount.children.reduce((sum, part) => sum + part.geometry.attributes.position.count, 0) > 200);
     }""")
 
     page.keyboard.press("e")
@@ -769,6 +772,9 @@ def main():
                 route.abort()
 
         page.route("**/*", allow_local)
+        # A software renderer needs many seconds for the first full-detail frame.
+        page.add_init_script("""localStorage.toy_soldier_settings_v2 ??= JSON.stringify({
+          materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0, shadowQuality: 'low' });""")
         page.goto(URL)
         map_and_display_controls(page)
         interactive_tank(page)

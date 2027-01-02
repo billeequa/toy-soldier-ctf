@@ -26,6 +26,24 @@ export function mineLamps() {
 const f = n => Number(n).toFixed(3);
 const PICK = MINE_LAMPS.rows.map(({ x, gap, end, reach, upTo }) =>
   `${upTo < 1e4 ? `if ( away < ${f(upTo)} ) ` : ''}lampRow = vec4( lampSpot.x < 0. ? ${f(x[0])} : ${f(x[1])}, ${f(gap)}, ${f(end)}, ${f(reach)} );`).join(' else ');
+/** How brightly the lamps light the air at a point, for the volumetric pass. */
+export const LAMP_AIR = `
+  float lampAir(vec3 lampSpot) {
+    float away = abs(lampSpot.x), sum = 0.;
+    vec4 lampRow;
+    ${PICK}
+    float lampIndex = floor(lampSpot.z / lampRow.y);
+    for (int i = 0; i < 2; i++) {
+      float lampZ = (lampIndex + float(i)) * lampRow.y;
+      if (abs(lampZ) > lampRow.z + 1.) continue;
+      vec3 toLamp = vec3(lampRow.x, ${f(MINE_LAMPS.height)}, lampZ) - lampSpot;
+      float d = length(toLamp);
+      // Floodlights point down, so their light leaves in a cone.
+      sum += smoothstep(.45, .95, toLamp.y / d) * 60. / (d * d + 14.);
+    }
+    return sum;
+  }`;
+
 const LAMP_LIGHT = `
 #if ( NUM_HEMI_LIGHTS > 1 ) && defined( RE_Direct )
   {
