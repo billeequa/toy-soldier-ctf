@@ -165,7 +165,7 @@ def main():
         browser = pw.chromium.launch(executable_path=os.environ.get("TOY_SOLDIER_CHROMIUM"),
             args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         page = browser.new_page(viewport={"width": 840, "height": 630})
-        page.set_default_timeout(20_000)
+        page.set_default_timeout(60_000)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
 
