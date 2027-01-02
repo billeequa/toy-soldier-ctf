@@ -23,8 +23,10 @@ const FAR_POSE_RANGE = 35;
 const FAR_POSE_STEP = .02;
 
 export class Soldier {
-  constructor({ id, name, team, isPlayer = false, modelId = 'soldier', rank = null, scene }) {
+  constructor({ id, slot = id, name, team, isPlayer = false, modelId = 'soldier', rank = null, scene }) {
     this.id = id;
+    // Place in the team, from 1. Bot roles follow it, so both teams get the same mix.
+    this.slot = slot;
     this.name = name;
     this.team = team;
     this.isPlayer = isPlayer;

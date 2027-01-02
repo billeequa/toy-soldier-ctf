@@ -174,6 +174,7 @@ export class MatchSimulation {
       const rankInfo = RANK_BY_TIER[tier];
       const bot = new Soldier({
         id,
+        slot: teamIdx + 1,
         name: formatRankedName(BOT_NAMES_BLUE[(i + 1) % BOT_NAMES_BLUE.length], rankInfo.id),
         team: 'blue',
         isPlayer: false,
@@ -193,6 +194,7 @@ export class MatchSimulation {
       const rankInfo = RANK_BY_TIER[tier];
       const bot = new Soldier({
         id,
+        slot: teamIdx + 1,
         name: formatRankedName(BOT_NAMES_RED[i % BOT_NAMES_RED.length], rankInfo.id),
         team: 'red',
         isPlayer: false,
@@ -1258,7 +1260,9 @@ export class MatchSimulation {
       // the rest wait a moment once this much ground has been searched.
       const { navigation } = this.terrain;
       navigation.allowance = dt * ROUTE_CELLS_PER_SECOND;
-      try { for (const bot of this.bots) bot.update(dt, this); } finally { navigation.allowance = Infinity; }
+      // Blue bots come first in the list, so turn the order around every other step: neither team always acts first.
+      const count = this.bots.length, backwards = this.tick % 2 === 1;
+      try { for (let n = 0; n < count; n++) this.bots[backwards ? count - 1 - n : n].update(dt, this); } finally { navigation.allowance = Infinity; }
 
       for (const v of this.vehicles) {
         v.update(dt, this.terrain, this);

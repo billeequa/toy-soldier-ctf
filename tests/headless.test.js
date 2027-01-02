@@ -3817,3 +3817,24 @@ test('a bot beside its empty tank boards it instead of leaving for the artillery
     assert.equal(tank.occupants[0], bot.soldier, mapId);
   }
 });
+
+test('bots of both teams follow the same rules', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills', teamSize: 12 });
+  const roster = team => sim.bots.filter(b => b.soldier.team === team && b.soldier.slot > 1)
+    .map(b => [b.soldier.slot, b.soldier.rank, b.vehicleRole, b.tactic, b.flankSign, b.flankWidth]);
+  assert.equal(roster('blue').length, 11);
+  assert.deepEqual(roster('blue'), roster('red'));
+
+  sim.elapsed = 20; // the head start that the human's own team gives is over
+  sim.player.position.set(0, 0, 0);
+  for (const team of ['blue', 'red']) {
+    const driver = sim.bots.find(b => b.soldier.team === team && b.soldier.slot === 2);
+    const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === team);
+    driver.soldier.position.copy(tank.position).x += 4;
+    assert.equal(driver._considerVehicles(sim)?.veh, tank, `${team} tank driver`);
+
+    const helicopter = sim.vehicles.find(v => v.type === 'helicopter' && v.team === team);
+    helicopter.addOccupant(sim.bots.find(b => b.soldier.team === team && b.soldier.slot === 4).soldier);
+    assert.ok(helicopter.botOutfitted, `${team} helicopter weapons`);
+  }
+});

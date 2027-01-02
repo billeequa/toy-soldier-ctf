@@ -67,7 +67,7 @@ export function escortPoint(bot, engine) {
       other !== bot && other.soldier.alive && other.soldier.team === s.team &&
       other.escortTank === tank && other.soldier.id < s.id);
     if (alreadyCovered) continue;
-    const back = 7.5, side = (s.id % 2 ? 1 : -1) * 4.5;
+    const back = 7.5, side = (s.slot % 2 ? 1 : -1) * 4.5;
     const sin = Math.sin(tank.yaw), cos = Math.cos(tank.yaw);
     const point = walkPoint(engine.terrain, tank.position.x - sin * back + cos * side,
       tank.position.z - cos * back - sin * side);

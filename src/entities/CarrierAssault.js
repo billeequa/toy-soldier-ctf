@@ -50,7 +50,7 @@ export const carrierAssault = {
   },
   reserveInfantry(bot, slot, engine) {
     // Keep the flag sentry on its patrol, even when another slot would flank.
-    return Boolean(assignments[slot % 8]) && !(engine.mode.flags && bot.soldier.id % 5 === 3);
+    return Boolean(assignments[slot % 8]) && !(engine.mode.flags && bot.soldier.slot % 5 === 3);
   },
 
   updateInfantry(bot, dt, engine, slot, reserved, enemyDistance) {

@@ -1807,10 +1807,10 @@ export class HelicopterVehicle extends BaseVehicle {
 
   addOccupant(soldier, preferDriver = true) {
     if (this.uncontrolled || !super.addOccupant(soldier, preferDriver)) return false;
-    if (!soldier.isPlayer && soldier.team === 'red' && this.team === 'red' && !this.botOutfitted &&
+    if (!soldier.isPlayer && soldier.team === this.team && !this.botOutfitted &&
         this.spawnPos.distanceToSquared(this.position) < 9 ** 2) {
       this.botOutfitted = true;
-      this.stores.outfitBot(soldier.id + soldier.deaths + this.sorties);
+      this.stores.outfitBot(soldier.slot + soldier.deaths + this.sorties);
     }
     return true;
   }

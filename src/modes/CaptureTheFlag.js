@@ -204,7 +204,7 @@ export class CaptureTheFlagMode extends BaseMode {
   /** Three in five go for the flag, one holds the base and one fights in the middle. */
   isRunner(soldier) {
     if (soldier.carryingFlag) return true;
-    return soldier.id % 5 < 3 && this.flags[soldier.team === 'blue' ? 'red' : 'blue'].state !== 'carried';
+    return soldier.slot % 5 < 3 && this.flags[soldier.team === 'blue' ? 'red' : 'blue'].state !== 'carried';
   }
 
   /**
@@ -213,7 +213,7 @@ export class CaptureTheFlagMode extends BaseMode {
    * the enemy base, and an overrun team falls back to its own.
    */
   getForwardSpawn(soldier) {
-    if (soldier.id % 5 === 3) return null;
+    if (soldier.slot % 5 === 3) return null;
     const { terrain, soldiers } = this.engine, side = soldier.team === 'blue' ? -1 : 1;
     for (const reach of [-.5, -.25, 0, .25, .45]) {
       const z = side * terrain.mapDef.baseZ * reach, x = terrain.groundLaneX(z) ?? 0;
@@ -232,7 +232,7 @@ export class CaptureTheFlagMode extends BaseMode {
   /** Attackers fan out over the road, the flank route and the footpath. */
   _approach(soldier, goal) {
     const { travelRoutes, mapDef } = this.engine.terrain;
-    const lane = travelRoutes[soldier.id % (mapDef.carrier ? travelRoutes.length : 3)]?.[0];
+    const lane = travelRoutes[soldier.slot % (mapDef.carrier ? travelRoutes.length : 3)]?.[0];
     const { x, z } = soldier.position, ahead = Math.sign(goal.z - z);
     if (!lane || Math.abs(goal.z - z) < 95) return goal;
     const next = lane.filter(p => (p[1] - z) * ahead > 14 && (goal.z - p[1]) * ahead > 0).sort((a, b) => Math.abs(a[1] - z) - Math.abs(b[1] - z))[0];
@@ -249,10 +249,10 @@ export class CaptureTheFlagMode extends BaseMode {
       return this._approach(soldier, ownFlag.homePos);
     }
     const carrier = enemyFlag.state === 'carried' ? enemyFlag.carrier : null;
-    const escort = carrier && soldier.id % 4 === 1;
+    const escort = carrier && soldier.slot % 4 === 1;
     // A carrier cannot score while our own flag is out. Everyone but a small
     // escort hunts it, instead of the whole team waiting beside the carrier.
-    if (ownFlag.state !== 'home' && (carrier ? !escort : soldier.id % 2 === 0)) return ownFlag.position;
+    if (ownFlag.state !== 'home' && (carrier ? !escort : soldier.slot % 2 === 0)) return ownFlag.position;
     if (escort) return carrier.position;
     if (carrier) {
       // The rest screen the run home by pressing the nearest opponent.
@@ -264,9 +264,9 @@ export class CaptureTheFlagMode extends BaseMode {
       }
       return nearest?.position ?? carrier.position;
     }
-    if (ownFlag.state === 'home' && soldier.id % 5 === 3) {
+    if (ownFlag.state === 'home' && soldier.slot % 5 === 3) {
       // Sentries walk a ring round their own flag.
-      const angle = this._waveTime * .05 + soldier.id * 2.4;
+      const angle = this._waveTime * .05 + soldier.slot * 2.4;
       return new THREE.Vector3(ownFlag.homePos.x + Math.cos(angle) * 17, ownFlag.homePos.y, ownFlag.homePos.z + Math.sin(angle) * 17);
     }
     return this._approach(soldier, enemyFlag.position);
