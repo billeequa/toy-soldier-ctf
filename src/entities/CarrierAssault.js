@@ -28,6 +28,11 @@ function makeAdvance(bot, slot, engine) {
 
 export const carrierAssault = {
   reserveRunners: true,
+  // Close quarters: run by default. Sprint in bursts when carrying the flag,
+  // under fire, pushing, or out in the open. All values are in seconds.
+  // Longer rests mean less sprinting; `urgency` is taken off the rest when
+  // the bot is under fire or has the flag.
+  sprint: { burst: 1.9, rest: [3, 7], urgency: 2 },
 
   // Descend via the lower compartments before taking the short walk down
   // the sloping quay. A water target alone would steer straight at the hull.

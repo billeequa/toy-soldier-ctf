@@ -3745,3 +3745,34 @@ test('carrier chain-link stops bodies and thrown grenades but not shots or sight
   // Nothing with holes in it is offered as cover.
   for (const o of terrain.obstacles) if (o.seeThrough) assert.ok(o.fixed && o.height <= 1);
 });
+
+test('bots ration sprinting on the carrier only, and keep their top speed', t => {
+  const sprinting = (mapId, rationed = true) => {
+    const sim = newMatch(t, { mapId, teamSize: 16, modeId: 'hardcore' });
+    const tactics = sim.terrain.mapDef.npcPackage;
+    const rules = tactics?.sprint;
+    if (!rationed) delete tactics.sprint;
+    let foot = 0, sprint = 0, top = 0;
+    try {
+      for (let i = 0; i < 600; i++) {
+        sim.step(DT);
+        for (const { soldier: s } of sim.bots) {
+          if (!s.alive || s.vehicle || s.parachuting || s.activeDrone) continue;
+          foot++;
+          if (!s.isSprinting || s.energized || !s.onGround) continue;
+          sprint++;
+          top = Math.max(top, Math.hypot(s.velocity.x, s.velocity.z));
+        }
+      }
+    } finally { if (!rationed) tactics.sprint = rules; }
+    return { share: sprint / foot, top };
+  };
+  const carrier = sprinting('helicopter_carrier'), before = sprinting('helicopter_carrier', false);
+  assert.ok(carrier.share > .03 && carrier.share < .17, 'carrier share ' + carrier.share.toFixed(3));
+  assert.ok(carrier.share < before.share * .55, 'down from ' + before.share.toFixed(3));
+  // 7.45 m/s at the same 1.48 multiplier the player uses.
+  assert.ok(carrier.top > 10.9, 'top speed ' + carrier.top.toFixed(2));
+  assert.equal(listMaps().filter(map => map.npcPackage?.sprint).map(map => map.id).join(), 'helicopter_carrier');
+  const hills = sprinting('rolling_hills');
+  assert.ok(hills.share > .15, 'other maps still sprint freely: ' + hills.share.toFixed(3));
+});

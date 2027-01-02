@@ -271,7 +271,7 @@ export class BotAI {
     if (s.activeDrone && s.activeDrone.alive) {
       this._headingToPilotShack = false;
       this._headingToArtillery = false;
-      s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !s.activeDrone.throwTime, noSlide: true }, engine.terrain, engine);
+      this._move(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !s.activeDrone.throwTime, noSlide: true }, engine);
       return;
     }
 
@@ -309,7 +309,7 @@ export class BotAI {
       } else {
         this._headingToArtillery = true;
         const input = this._computeMoveInput(dt, artyStation.computerPos, engine, 1.8);
-        s.update(dt, input, engine.terrain, engine);
+        this._move(dt, input, engine);
         return;
       }
     } else {
@@ -355,7 +355,7 @@ export class BotAI {
         ) {
           this._headingToPilotShack = true;
           const input = this._computeMoveInput(dt, airfield.shackPos, engine, 2.2);
-          s.update(dt, input, engine.terrain, engine);
+          this._move(dt, input, engine);
           return;
         }
       }
@@ -459,7 +459,7 @@ export class BotAI {
     if (s.parachuting) {
       const toObj = new THREE.Vector3().subVectors(this.objectivePos, s.position);
       const len = Math.hypot(toObj.x, toObj.z) || 1;
-      s.update(dt, { x: toObj.x / len, z: toObj.z / len, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+      this._move(dt, { x: toObj.x / len, z: toObj.z / len, jump: false, sprint: false, crouch: false }, engine);
       return;
     }
 
@@ -538,7 +538,7 @@ export class BotAI {
       this.pushing = this.holdingForShot = false;
       const input = this.duckPoint ? this._computeMoveInput(dt, this.duckPoint, engine, .8) : { x: 0, z: 0 };
       // Never slide backwards while ducking under fire; snap-face the threat and immediately return fire if visible!
-      s.update(dt, { ...input, crouch: !hasEnemy, sprint: false, noSlide: true }, engine.terrain, engine);
+      this._move(dt, { ...input, crouch: !hasEnemy, sprint: false, noSlide: true }, engine);
       const look = hasEnemy ? this.targetEnemy.getEyeWorldPosition() : alarm.point;
       this._facePoint(dt, look, 15);
       if (hasEnemy) this._lookAndFire(dt, look, enemyDist, engine);
@@ -653,7 +653,7 @@ export class BotAI {
     }
     // Never let a combat crouch or stop trigger a weird backwards slide on bots!
     if (moveInput.crouch) moveInput.noSlide = true;
-    s.update(dt, moveInput, engine.terrain, engine);
+    this._move(dt, moveInput, engine);
 
     if (suppress) {
       this._lookAndFire(dt, mark.point.clone().add(new THREE.Vector3(0, 1, 0)), s.position.distanceTo(mark.point), engine, true);
@@ -678,6 +678,31 @@ export class BotAI {
       else if (mark) this._facePoint(dt, mark.point, 10);
       else this._scanSurroundings(dt, engine, moveInput);
     }
+  }
+
+  /** Every order to a soldier on foot goes through here. */
+  _move(dt, input, engine) {
+    if (input.sprint && !this._maySprint(engine)) input = { ...input, sprint: false };
+    this.soldier.update(dt, input, engine.terrain, engine);
+  }
+
+  // Maps can ration sprinting: short bursts for a reason, then a rest that
+  // differs by bot, so a squad never breaks into a sprint together.
+  _maySprint(engine) {
+    const s = this.soldier, rules = engine.terrain.mapDef.npcPackage?.sprint, now = engine.elapsed;
+    if (!rules || s.isSwimming) return true;
+    if (this.sprintLife !== s.spawnGeneration) {
+      this.sprintLife = s.spawnGeneration;
+      this.sprintUntil = 0;
+      this.nextSprint = now + Math.random() * rules.rest[1];
+    }
+    if (now < this.sprintUntil) return true;
+    const urgent = s.carryingFlag || this.incoming?.until > now;
+    if (now < this.nextSprint - (urgent ? rules.urgency : 0)) return false;
+    if (!urgent && !this.pushing && engine.terrain.isSheltered(s.position)) return false;
+    this.sprintUntil = now + rules.burst;
+    this.nextSprint = this.sprintUntil + THREE.MathUtils.randFloat(...rules.rest);
+    return true;
   }
 
   _scanSurroundings(dt, engine, movement) {
@@ -759,7 +784,7 @@ export class BotAI {
       this._moveToward(dt,target,engine,true);
     } else {
       const peek = (now+s.id)%3 < 1.25 && s.reloadTimer<=0;
-      s.update(dt,{x:0,z:0,crouch:!peek,noSlide:true},terrain,engine);
+      this._move(dt, {x:0,z:0,crouch:!peek,noSlide:true}, engine);
       if (fighting && peek) this._lookAndFire(dt,this.targetEnemy.getEyeWorldPosition(),distance,engine);
       else this._scanSurroundings(dt,engine,{x:-Math.sign(p.x),z:-home});
     }
@@ -830,7 +855,7 @@ export class BotAI {
       }
       this._droneCoverTimer += dt;
       const input = this._computeMoveInput(dt, this._droneCover.point, engine, 0.8);
-      s.update(dt, { ...input, crouch: false, sprint: dist > 6, noSlide: true }, terrain, engine);
+      this._move(dt, { ...input, crouch: false, sprint: dist > 6, noSlide: true }, engine);
       if (input.x || input.z) s.yaw = this._lerpAngle(s.yaw, Math.atan2(input.x, input.z), Math.min(1, dt * 8));
       return false;
     }
@@ -853,7 +878,7 @@ export class BotAI {
     drone.position.y -= 0.25;
     drone.patrol = patrolRoute ?? createDroneSearchRoute(s, engine);
     drone.battery = drone.maxBattery = battery;
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false, noSlide: true }, terrain, engine);
+    this._move(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false, noSlide: true }, engine);
     return true;
   }
 
@@ -880,7 +905,7 @@ export class BotAI {
     }
     const input = this._computeMoveInput(dt, goal, engine, 1.5);
     // Upright tactical movement (no 90-deg horizontal plank crawl!)
-    s.update(dt, { ...input, crouch: false, sprint: false, noSlide: true }, engine.terrain, engine);
+    this._move(dt, { ...input, crouch: false, sprint: false, noSlide: true }, engine);
     this._scanSurroundings(dt, engine, input);
   }
 
@@ -2034,7 +2059,7 @@ export class BotAI {
   _moveToward(dt, target, engine, sprint, allowWater = false) {
     const s = this.soldier;
     const movement = this._computeMoveInput(dt, target, engine, 2, allowWater);
-    s.update(dt, { ...movement, sprint }, engine.terrain, engine);
+    this._move(dt, { ...movement, sprint }, engine);
     if (movement.x || movement.z) {
       s.yaw = this._lerpAngle(s.yaw, Math.atan2(movement.x, movement.z), Math.min(1, dt * 7));
     }
@@ -2143,8 +2168,7 @@ export class BotAI {
     const travel = goal.clone().sub(soldier.position).setY(0);
     if (!at(goal)) travel.normalize();
     else travel.set(0, 0, 0);
-    soldier.update(dt, { x: travel.x, z: travel.z, crouch: cover.phase === 'hold', jump: false, sprint: cover.phase === 'approach' && soldier.position.distanceToSquared(goal) > 25, noSlide: true },
-      engine.terrain, engine);
+    this._move(dt, { x: travel.x, z: travel.z, crouch: cover.phase === 'hold', jump: false, sprint: cover.phase === 'approach' && soldier.position.distanceToSquared(goal) > 25, noSlide: true }, engine);
     if (cover.trench && !this.targetEnemy) {
       this._facePoint(dt, cover.threat);
       return true;
