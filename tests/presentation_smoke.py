@@ -13,6 +13,21 @@ def audio_settings(page):
     expect(page.locator("#slider-music")).to_have_value("30")
     expect(page.locator("#slider-volume")).to_have_value("75")
 
+    page.wait_for_function(f"""() => {{
+      const samples = {ENGINE}.sound.samples;
+      return ['heavy_mg', 'sniper', 'heli_minigun', 'bolt', 'handle_switch', 'handle_charge', 'handle_magazine',
+              'hit_plastic', 'hit_dirt', 'hit_wood', 'hit_metal', 'heavy_mg_distant', 'heli_minigun_distant',
+              'rifle_distant', 'sniper_distant', 'smg_distant', 'shotgun_distant'].every(key => samples[key]?.duration > 0);
+    }}""")
+    assert page.evaluate(f"""() => {{
+      const sound = {ENGINE}.sound;
+      sound.playShot('heli_minigun', .1);
+      const first = sound._rotaryVoices.get('pilot');
+      sound.playShot('heli_minigun', .1);
+      return first?.src.loop && first === sound._rotaryVoices.get('pilot');
+    }}""")
+    page.wait_for_function(f"{ENGINE}.sound._rotaryVoices.size === 0")
+
     scores = page.evaluate(f"""() => {{
       const e = {ENGINE};
       const scores = e.music.playlist.map(item => item.url);

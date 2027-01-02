@@ -1,4 +1,9 @@
-All audio files in this directory are CC0 1.0 Universal (Public Domain) recordings curated from OpenGameArt.org:
+New game effects (not part of the OpenGameArt collection below):
+bolt, handle_*, heavy_mg, heli_minigun, hit_* and sniper_shared were created
+with OpenAI Sound and edited for this game. The *_distant variants are
+processed from their respective weapon recordings.
+
+The original recordings listed below are CC0 1.0 Universal (Public Domain) recordings curated from OpenGameArt.org:
 - rifle.ogg: The Free Firearm Sound Library (CC0)
 - sniper.wav, shotgun.wav, smg.wav, minigun_shot.wav: Gunshot Sounds (CC0)
 - cannon.ogg: Cannon Fire (CC0)

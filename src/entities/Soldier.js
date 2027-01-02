@@ -2,7 +2,7 @@ import { grenadeModel } from './GrenadeModel.js';
 import * as THREE from '#three';
 import { DroneTrigger } from '../core/DroneTrigger.js';
 import { disposeModel } from '../world/disposeModel.js';
-import { BAYONET, bayonetPose, bayonetStepTime } from '../registries/bayonet.js';
+import { BAYONET, bayonetPose, bayonetReach, bayonetStepTime } from '../registries/bayonet.js';
 import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, EQUIPMENT, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
 
@@ -307,6 +307,7 @@ export class Soldier {
     this.equippedGearId = null;
     if (this.activeWeaponId === weaponId) return true;
     this.activeWeaponId = weaponId;
+    this._switchSoundPending = this.isPlayer && this.alive;
     this.reloadTimer = 0;
     this._equipWeaponMesh(weaponId);
     return true;
@@ -491,6 +492,11 @@ export class Soldier {
       return;
     }
 
+    if (this._switchSoundPending && !engine.predictMovementOnly) {
+      this._switchSoundPending = false;
+      engine.sound.playReload('switch');
+    }
+
     // Retain the sub-tick remainder so automatic fire honors its actual RPM.
     this.fireCooldown = this.fireCooldown > 0 ? this.fireCooldown - dt : 0;
     this.fireBuffer = Math.max(0, this.fireBuffer - dt);
@@ -501,7 +507,9 @@ export class Soldier {
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
     if (this.reloadTimer > 0) {
+      const before = this.reloadTimer;
       this.reloadTimer -= dt * (this.energized ? 1.15 : 1);
+      if (this.isPlayer && before > .9 && this.reloadTimer <= .9) engine.sound.playReload('charge');
       if (this.reloadTimer <= 0) {
         const w = this.getActiveWeapon();
         const rounds = Math.min(w.magSize - this.ammo[w.id], this.reserveAmmo[w.ammoType] ?? 0);
@@ -850,6 +858,7 @@ export class Soldier {
       reloadProgress,
       pitch: this.pitch,
       parachuting: this.parachuting,
+      rifle: this.activeWeaponId === 'rifle' && !this.manpadsRaised,
       bayonet: bayonetPose(this.bayonetAnim),
     };
     // Past this range a body only needs a new pose about fifty times a second.
@@ -1024,7 +1033,7 @@ export class Soldier {
     if (this.bayonetAnim <= 0 || this.bayonetHit || this.isSwimming || time < BAYONET.strikeFrom || time - dt > BAYONET.strikeTo) return;
     const fx = Math.sin(this.yaw + this.bayonetTurn), fz = Math.cos(this.yaw + this.bayonetTurn);
     const eye = this.getEyeWorldPosition();
-    let target = null, nearest = BAYONET.bladeReach;
+    let target = null, nearest = bayonetReach(time);
     for (const other of engine.soldiers || []) {
       if (!other.alive || other.team === this.team || other.vehicle) continue;
       const x = other.position.x - this.position.x, z = other.position.z - this.position.z;

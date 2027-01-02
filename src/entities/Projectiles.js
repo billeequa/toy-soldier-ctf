@@ -249,12 +249,14 @@ export class ProjectileManager {
         }
         effects.spawnImpact(hitPoint, shield.hitBelly ? 0xf97316 : 0xfef08a, impactCount);
       } else {
+        if (infantryShot) engine.sound.playWorldImpact('plastic', hitPoint, .25);
         const kb = dir.clone().multiplyScalar(2.4);
         kb.y = 0.9;
         hitSoldier.takeDamage(finalDamage * (hitHeadshot ? headshotMultiplier : 1), owner, weaponName, kb, engine, hitPoint, hitHeadshot);
         effects.spawnImpact(hitPoint, hitSoldier.shield > 0 ? 0x38bdf8 : 0xfef08a, impactCount);
       }
     } else if (hitVehicle) {
+      if (infantryShot) engine.sound.playWorldImpact('metal', hitPoint, .25, 52, true);
       const vehTeam = hitVehicle.occupants[0]?.team ?? hitVehicle.team;
       if (!((hitVehicle.type === 'tank' || hitVehicle.type === 'helicopter') && owner?.team === vehTeam)) {
         const baseDamage = hitVehicle.type === 'tank' ? tankDamage ?? vehicleDamage : vehicleDamage;
@@ -291,7 +293,7 @@ export class ProjectileManager {
       dirt: 0x9d885e, sand: 0xcdb38a, water: 0x99c5cd };
     engine.effects.spawnImpact(point, color[surface] ?? color.dirt, surface === 'metal' ? 4 : 2);
     engine.effects.spawnSurfaceEffect(point, surface);
-    engine.sound.playWorldImpact(surface, point, 0.25);
+    engine.sound.playWorldImpact(surface, point, 0.25, 52, true);
   }
 
   _buildMissileMesh() {

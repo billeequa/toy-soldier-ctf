@@ -1,11 +1,11 @@
 // Timing and reach of the rifle bayonet, shared by the simulation and the pose.
 // Seconds count from the key press; distances are between soldier centres.
 export const BAYONET = {
-  duration: .5,
-  cooldown: .65,
-  stepFrom: .07, stepTo: .27, stepSpeed: 6.2, // the lunge itself carries the body about 1.4 m
-  strikeFrom: .12, strikeTo: .28,             // the point only wounds while it is driven forward
-  bladeReach: 2.25,                           // full thrust, from the hips to inside a target's chest
+  duration: .76,
+  cooldown: .76,
+  stepFrom: .06, stepTo: .22, stepSpeed: 8.1, // 1.30 m of travel
+  strikeFrom: .12, strikeTo: .22,             // the point only wounds while it is driven forward
+  bladeReach: 2.19,                           // full thrust, from the soldier root to the tip
   halfWidth: .45,                             // how far off the line of the blade a body still gets hit
   height: 1.5,
   damage: 125,
@@ -20,11 +20,22 @@ const ramp = (x, from, to) => {
 export function bayonetPose(remaining) {
   if (!(remaining > 0)) return null;
   const t = BAYONET.duration - remaining;
+  const wave = (a, b, c, d) => ramp(t, a, b) - ramp(t, c, d);
   return {
-    guard: ramp(t, 0, .08) * (1 - ramp(t, .36, .5)),
-    draw: ramp(t, 0, .07) * (1 - ramp(t, .07, .13)),
-    thrust: ramp(t, .07, .15) * (1 - ramp(t, .28, .46)),
+    guard: wave(0, .06, .54, .76),
+    draw: wave(0, .06, .06, .22),
+    thrust: wave(.06, .22, .31, .48),
+    step: wave(.04, .22, .42, .71),
+    weight: wave(.05, .23, .365, .70),
+    retract: wave(.32, .50, .50, .74),
+    returning: t > .31,
   };
+}
+
+// Sample the furthest point reached this frame, including frames crossing full extension.
+export function bayonetReach(time) {
+  const drive = ramp(time, BAYONET.stepFrom, BAYONET.stepTo);
+  return 1 + (BAYONET.bladeReach - 1) * drive;
 }
 
 /** Seconds of the lunge step that fall within the frame that just ended. */

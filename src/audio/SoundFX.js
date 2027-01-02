@@ -3,7 +3,23 @@ import { VehicleAudio } from './VehicleAudio.js';
 
 const SAMPLE_FILES = {
   rifle: './assets/sfx/rifle_report.ogg',
-  sniper: './assets/sfx/sniper_report.ogg',
+  sniper: './assets/sfx/sniper_shared.ogg',
+  heavy_mg: './assets/sfx/heavy_mg.ogg',
+  heli_minigun: './assets/sfx/heli_minigun.ogg',
+  bolt: './assets/sfx/bolt.ogg',
+  hit_plastic: './assets/sfx/hit_plastic.ogg',
+  hit_metal: './assets/sfx/hit_metal.ogg',
+  hit_dirt: './assets/sfx/hit_dirt.ogg',
+  hit_wood: './assets/sfx/hit_wood.ogg',
+  handle_magazine: './assets/sfx/handle_magazine.ogg',
+  handle_switch: './assets/sfx/handle_switch.ogg',
+  handle_charge: './assets/sfx/handle_charge.ogg',
+  rifle_distant: './assets/sfx/rifle_distant.ogg',
+  shotgun_distant: './assets/sfx/shotgun_distant.ogg',
+  smg_distant: './assets/sfx/smg_distant.ogg',
+  sniper_distant: './assets/sfx/sniper_distant.ogg',
+  heavy_mg_distant: './assets/sfx/heavy_mg_distant.ogg',
+  heli_minigun_distant: './assets/sfx/heli_minigun_distant.ogg',
   shotgun: './assets/sfx/shotgun_report.ogg',
   smg: './assets/sfx/smg_report.ogg',
   minigun: './assets/sfx/minigun_report.ogg',
@@ -11,7 +27,6 @@ const SAMPLE_FILES = {
   // Built by scripts/make-sfx.py
   blast_close: './assets/sfx/blast_close.ogg',
   blast_far: './assets/sfx/blast_far.ogg',
-  rifle_far: './assets/sfx/rifle_far.ogg',
   howitzer_gun_1: './assets/sfx/howitzer_gun_1.ogg',
   howitzer_gun_2: './assets/sfx/howitzer_gun_2.ogg',
   tank_reload: './assets/sfx/tank_reload.ogg',
@@ -36,7 +51,6 @@ const SAMPLE_FILES = {
   grunt3: './assets/sfx/grunt3.wav',
   death_yell1: './assets/sfx/death_yell1.wav',
   death_yell2: './assets/sfx/death_yell2.wav',
-  reload: './assets/sfx/reload.mp3',
   pump: './assets/sfx/pump.mp3',
 };
 
@@ -50,7 +64,7 @@ const SOUND_SPEED = 343;
 const CLEAR_HEARING = 20000;
 
 /**
- * One-shot sounds and the mix. Engines and other loops live in VehicleAudio.
+ * Weapon sounds and the mix. Engine loops live in VehicleAudio.
  * Every distant sound arrives late, duller and quieter by the same rules.
  */
 export class SoundFX {
@@ -79,6 +93,7 @@ export class SoundFX {
     this._deaf = null;
     this._recent = {};
     this.listener = null;
+    this._rotaryVoices = new Map();
     this._lastShotTime = -Infinity;
     this._lastRemoteShotTime = -Infinity;
     this._lastImpactTime = -Infinity;
@@ -215,6 +230,7 @@ export class SoundFX {
     offset = 0,
     dur = null,
     delay = 0,
+    rotary = null,
   } = {}) {
     const ctx = this.activeContext;
     const buffer = this.samples[key];
@@ -247,6 +263,7 @@ export class SoundFX {
     const dest = distort && this.driveBus ? this.driveBus : this.masterGain;
     if (pan !== null && ctx.createStereoPanner) {
       const panner = ctx.createStereoPanner();
+      if (rotary) rotary.pan = panner.pan;
       panner.pan.value = Math.max(-0.9, Math.min(0.9, pan));
       g.connect(panner).connect(dest);
     } else {
@@ -260,6 +277,12 @@ export class SoundFX {
     }
 
     const startTime = ctx.currentTime + delay + this._lag;
+    if (rotary) {
+      src.loop = true;
+      src.loopStart = .35;
+      src.loopEnd = 2.85;
+      rotary.level = g.gain;
+    }
     if (dur !== null) {
       // Fade short samples before the cutoff, including pitched automatic fire.
       const end = startTime + Math.min(dur, buffer.duration - offset) / src.playbackRate.value;
@@ -418,10 +441,10 @@ export class SoundFX {
     return emit(falloff, Math.max(-.88, Math.min(.88, side)), distance);
   }
 
-  playWorldShot(weapon, volume, point, range) {
+  playWorldShot(weapon, volume, point, range, sourceId) {
     this._spatial(point, range, (falloff, pan, distance) => {
       this._lag = distance > 30 ? distance / SOUND_SPEED : 0;
-      try { this.playShot(weapon, volume * falloff, pan, distance); } finally { this._lag = 0; }
+      try { this.playShot(weapon, volume * falloff, pan, distance, sourceId); } finally { this._lag = 0; }
     });
   }
 
@@ -458,8 +481,11 @@ export class SoundFX {
     this._deaf = { strength, duration, until: start + duration, ring };
   }
 
-  playWorldImpact(surface, point, volume, range = 52) {
-    this._spatial(point, range, (falloff, pan) => this.playSurfaceImpact(surface, volume * falloff, pan));
+  playWorldImpact(surface, point, volume, range = 52, bullet = false) {
+    this._spatial(point, range, (falloff, pan) => {
+      if (surface === 'metal' && !bullet) this.playMetalClank(volume * falloff, pan);
+      else this.playSurfaceImpact(surface, volume * falloff, pan);
+    });
   }
 
   playWorldBreak(kind, point, volume) {
@@ -543,16 +569,48 @@ export class SoundFX {
     }
   }
 
-  playShot(weaponId = 'rifle', volume = 0.52, pan = null, distance = 0) {
+  // A helicopter sends firing pulses about every 60 ms. Extend a single
+  // voice until the pulses stop, including when the pilot releases the trigger.
+  _rotaryShot(id, volume, pan, distance) {
+    const now = this.activeContext.currentTime + this._lag;
+    let voice = this._rotaryVoices.get(id);
+    const key = distance >= 55 && this.samples.heli_minigun_distant ? 'heli_minigun_distant' : 'heli_minigun';
+    const gain = Math.min(.9, volume * 1.15);
+    if (!voice || voice.end <= now || voice.key !== key) {
+      voice = { key };
+      voice.src = this._playSample(key, { gain, pan, rateJitter: 0, reverb: .06, rotary: voice });
+      if (!voice.src) return;
+      this._rotaryVoices.set(id, voice);
+      voice.src.onended = () => {
+        if (this._rotaryVoices.get(id) === voice) this._rotaryVoices.delete(id);
+      };
+    }
+    voice.pan?.setTargetAtTime(pan, now, .02);
+    voice.level.cancelScheduledValues(now);
+    voice.level.setValueAtTime(gain, now);
+    voice.level.setValueAtTime(gain, now + .09);
+    voice.end = now + .135;
+    voice.level.linearRampToValueAtTime(0, voice.end);
+    voice.src.stop(voice.end);
+  }
+
+  playShot(weaponId = 'rifle', volume = 0.52, pan = null, distance = 0, sourceId) {
     const ctx = this.activeContext;
     if (!ctx) return;
     if (weaponId === 'tank_cannon' || weaponId === 'howitzer') {
       this._heavyGun(volume, pan, distance);
       return;
     }
-    const clock = pan === null ? '_lastShotTime' : '_lastRemoteShotTime';
-    if (ctx.currentTime - this[clock] < 0.038) return;
-    this[clock] = ctx.currentTime;
+    if (weaponId === 'heli_minigun') {
+      this._rotaryShot(sourceId ?? (pan === null ? 'pilot' : 'remote'), volume, pan, distance);
+      return;
+    }
+    // One trimmed report per actual heavy MG round, including interleaved shooters.
+    if (weaponId !== 'heavy_mg') {
+      const clock = pan === null ? '_lastShotTime' : '_lastRemoteShotTime';
+      if (ctx.currentTime - this[clock] < .038) return;
+      this[clock] = ctx.currentTime;
+    }
     const now = ctx.currentTime + this._lag;
 
     const isRemote = pan !== null;
@@ -575,30 +633,19 @@ export class SoundFX {
       return;
     }
 
-    if (weaponId === 'heli_minigun') {
-      // Heavy rotary cannon burst audible from the ground underneath/nearby,
-      // fading out past ~235m so distant drone operators at base don't hear it.
-      const lpHeli = isRemote ? Math.max(700, 4800 / (1 + distance * 0.02)) : null;
-      const heliGain = Math.min(0.88, volume * 1.15);
-      const closeEnough = !isRemote || distance < 130;
-      const ok = this._playSample('minigun', { gain: heliGain, rate: 0.88, rateJitter: 0.06, lowpass: lpHeli, distort: closeEnough, reverb: isRemote ? 0.28 : 0.14, pan });
-      this._punch(ctx, { start: now, dur: 0.045, f0: 145, f1: 58, gain: heliGain * 0.28, type: 'sawtooth', distort: closeEnough, pan });
-      if (!ok) {
-        this._burst(ctx, this.pinkBuf, { start: now, dur: 0.055, gain: heliGain * 0.8, filterType: 'bandpass', f0: 1200, f1: 320, q: 1.1, pan });
-      }
-      return;
+    const sample = weaponId === 'anti_tank_rifle' ? 'sniper'
+      : ['smg', 'shotgun', 'sniper', 'minigun', 'heavy_mg'].includes(weaponId) ? weaponId : 'rifle';
+    const distant = sample + '_distant';
+    const far = this.samples[distant] ? Math.max(0, Math.min(1, (distance - 30) / 30)) : 0;
+    const level = v * 1.16;
+    const playedFar = far > 0 && this._playSample(distant, { gain: level * far,
+      pan, rateJitter: 0, reverb: 0 });
+    const played = far < 1 && this._playSample(sample, { gain: level * (1 - far),
+      rateJitter: far || sample === 'heavy_mg' || sample === 'sniper' ? 0 : .045,
+      lowpass: lpRemote, reverb: isRemote ? .18 : .09, pan });
+    if (!isRemote && sample === 'sniper') {
+      this._playSample('bolt', { gain: .26, delay: .28, reverb: 0, rateJitter: 0 });
     }
-
-    const heavy = weaponId === 'anti_tank_rifle' || weaponId === 'heavy_mg';
-    const sample = weaponId === 'anti_tank_rifle' ? 'sniper' : weaponId === 'heavy_mg' ? 'minigun'
-      : ['smg', 'shotgun', 'sniper', 'minigun'].includes(weaponId) ? weaponId : 'rifle';
-    const rifle = sample === 'rifle';
-    const far = rifle ? Math.max(0, Math.min(1, (distance - 30) / 30)) : 0;
-    const level = v * 1.16 / (rifle ? 1 + (distance / 70) ** 1.5 : 1);
-    const playedFar = far > 0 && this._playSample('rifle_far', { gain: level * far,
-      pan, rateJitter: 0, reverb: .05 });
-    const played = far < 1 && this._playSample(sample, { gain: level * (1 - far), rate: heavy ? .82 : 1,
-      rateJitter: rifle && far > 0 ? 0 : .045, lowpass: lpRemote, reverb: isRemote ? .18 : .09, pan });
     if (!played && !playedFar) {
       this._burst(ctx, this.pinkBuf, { start: now, dur: .09, gain: v, filterType: 'lowpass', f0: 4900, f1: 580, pan });
       this._punch(ctx, { start: now, dur: .12, f0: 155, f1: 46, gain: v * .45, pan });
@@ -618,13 +665,11 @@ export class SoundFX {
   }
 
   playSurfaceImpact(surface, volume, pan = null) {
-    if (surface === 'metal') {
-      this.playMetalClank(volume, pan);
-      return;
-    }
     const ctx = this.activeContext;
     if (!ctx || ctx.currentTime - this._lastImpactTime < 0.085) return;
     this._lastImpactTime = ctx.currentTime;
+    const material = surface === 'sand' || surface === 'snow' ? 'dirt' : surface;
+    if (this._playSample('hit_' + material, { gain: volume, pan, rateJitter: .025, reverb: 0 })) return;
     const profiles = {
       concrete: [2280, 750, 0.07], wood: [1460, 510, 0.085], water: [2650, 610, 0.10],
       snow: [1600, 680, 0.09], sand: [940, 300, 0.08], dirt: [680, 225, 0.065],
@@ -823,13 +868,8 @@ export class SoundFX {
     }
   }
 
-  playReload() {
-    if (!this._playSample('reload', { gain: 0.82, rate: 1.0, rateJitter: 0.04 })) {
-      const ctx = this.activeContext;
-      if (!ctx) return;
-      const now = ctx.currentTime;
-      this._burst(ctx, this.whiteBuf, { start: now, dur: 0.045, gain: 0.3, filterType: 'bandpass', f0: 2800, f1: 1300, q: 2.6 });
-    }
+  playReload(stage = 'magazine') {
+    this._playSample('handle_' + stage, { gain: .82, rateJitter: 0, reverb: 0 });
   }
 
   // TODO: Critical/headshot hit audio is intentionally removed for now;

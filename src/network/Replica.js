@@ -400,7 +400,8 @@ export class Replica {
           sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: s.manpadsRaised || (local && e.input.isMouseDown(2)),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
-          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, crawlBlend: s.crawlBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting, bayonet };
+          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, crawlBlend: s.crawlBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting,
+          rifle: s.activeWeaponId === 'rifle' && !s.manpadsRaised, bayonet };
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
       }

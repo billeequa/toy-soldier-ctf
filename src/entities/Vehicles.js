@@ -1752,10 +1752,10 @@ export class HelicopterVehicle extends BaseVehicle {
     if (this.minigunSoundCooldown <= 0) {
       this.minigunSoundCooldown = 0.06;
       if (pilot.isPlayer) {
-        engine.sound.playShot('minigun', 0.24);
+        engine.sound.playShot('heli_minigun', 0.24);
         engine.cameraRig.addShake(inFlir ? 0.01 : 0.022);
       } else {
-        engine.sound.playWorldShot('heli_minigun', 0.48, this.position, 235);
+        engine.sound.playWorldShot('heli_minigun', 0.48, this.position, 235, this.id);
       }
     }
   }

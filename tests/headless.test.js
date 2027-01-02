@@ -7,6 +7,7 @@ import { CHARACTER_MODELS } from '../src/registries/characterModels.js';
 import { EffectsManager } from '../src/world/Effects.js';
 import { statSync } from 'node:fs';
 import { FallenSoldiers } from '../src/world/FieldFigures.js';
+import { SoundFX } from '../src/audio/SoundFX.js';
 import { MusicPlayer, ROCK_PLAYLIST, MATCH_START_TRACKS, MENU_TRACKS, VICTORY_TRACKS, DEFEAT_TRACKS, ALL_TRACKS, NO_REPEAT_WINDOW, shufflePlaylist } from '../src/audio/MusicPlayer.js';
 import { computeMatchSummary } from '../src/ui/MatchSummary.js';
 import { buildWorld } from '../src/network/Snapshot.js';
@@ -4021,6 +4022,53 @@ test('a bayonet lunge reaches under two metres past the blade and needs real aim
   }
 });
 
+test('gunfire follows the firing weapon and heavy MG reports follow individual rounds', () => {
+  const sound = new SoundFX();
+  sound.ctx = { state: 'running', currentTime: 0 };
+  const calls = [];
+  sound._playSample = (key, options) => {
+    calls.push({ key, options, time: sound.ctx.currentTime });
+    return true;
+  };
+  for (const weapon of ['rifle', 'sniper', 'anti_tank_rifle', 'heavy_mg', 'smg', 'shotgun']) {
+    const sample = weapon === 'anti_tank_rifle' ? 'sniper' : weapon;
+    sound.samples[sample + '_distant'] = {};
+    sound.ctx.currentTime++;
+    sound.playShot(weapon, .3, .2, 90);
+    assert.deepEqual(calls.splice(0).map(c => c.key), [sample + '_distant']);
+    sound.playShot(weapon);
+    const near = calls.splice(0);
+    assert.equal(near[0].key, sample);
+    if (sample === 'sniper') assert.equal(near[1].key, 'bolt');
+  }
+  for (let round = 0; round < 10; round++) {
+    sound.ctx.currentTime = 10 + round / WEAPONS.heavy_mg.fireRate;
+    sound.playShot('heavy_mg');
+  }
+  assert.equal(calls.length, 10);
+  for (const [i, call] of calls.entries()) {
+    assert.equal(call.key, 'heavy_mg');
+    assert.equal(call.time, 10 + i / 10);
+    assert.equal(call.options.rateJitter, 0);
+  }
+  sound.playReload('charge');
+  assert.equal(calls.at(-1).options.reverb, 0);
+});
+
+test('rifle support hand follows the foregrip in carry, aim, fire, run and sprint', () => {
+  const model = CHARACTER_MODELS.soldier;
+  const rig = model.buildRig({ primary: 1, dark: 1, accent: 1 });
+  for (const pose of [{}, { aiming: true }, { firing: true }, { moveRatio: 1 }, { moveRatio: 1, sprinting: true }]) {
+    const state = { onGround: true, rifle: true, pitch: 0, moveRatio: 0, localForward: 1, animPhase: 0, ...pose };
+    for (let frame = 0; frame < 40; frame++) {
+      model.motionProfile.animate(rig, state, 1 / 60);
+      const hand = rig.leftElbow.localToWorld(new THREE.Vector3(0, -.36, 0));
+      rig.weaponMount.worldToLocal(hand);
+      assert.ok(hand.distanceTo(new THREE.Vector3(0, -.027, .45)) < .055, hand.toArray().join(','));
+    }
+  }
+});
+
 test('both hands stay on the rifle and the left boot leads through a bayonet thrust', t => {
   const sim = newMatch(t, { mapId: 'rolling_hills' });
   sim.bots = [];
@@ -4037,6 +4085,15 @@ test('both hands stay on the rifle and the left boot leads through a bayonet thr
     rig.weaponMount.localToWorld(grip);
     rig.rightElbow.localToWorld(hand.set(0, -.335, 0));
     assert.ok(hand.distanceTo(grip) < .03, `right hand leaves the grip by ${hand.distanceTo(grip)}`);
+    rig.leftElbow.localToWorld(hand.set(0, -.36, 0));
+    rig.weaponMount.worldToLocal(hand);
+    assert.ok(hand.distanceTo(grip.set(0, -.027, .45)) < .065, 'support hand stays on the foregrip');
+    if (i === 14) {
+      const straight = new THREE.Quaternion();
+      assert.ok(rig.leftElbow.quaternion.angleTo(straight) < .04, 'left arm fully extended');
+      const bend = rig.rightElbow.quaternion.angleTo(straight);
+      assert.ok(bend > .1 && bend < .55, 'right elbow slightly bent');
+    }
     lead = Math.max(lead, rig.gait.leftBoot.pos.z - rig.gait.rightBoot.pos.z);
   }
   assert.ok(lead > .7, `step of ${lead}`);

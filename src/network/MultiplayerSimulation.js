@@ -56,7 +56,13 @@ export class MultiplayerSimulation extends MatchSimulation {
       this.sound[method] = (...args) => {
         const ctx = this.activeContext;
         if (ctx) emit('sound', method, args, ctx.id);
-        if (ctx && method === 'playShot') emit('sound', 'playWorldShot', [args[0], args[1] ?? 0.3, ctx.state.player.position, 125], 'except:' + ctx.id);
+        if (ctx && method === 'playShot') {
+          const player = ctx.state.player;
+          const heli = args[0] === 'heli_minigun';
+          emit('sound', 'playWorldShot', heli
+            ? [args[0], .48, player.vehicle?.position ?? player.position, 235, player.vehicle?.id]
+            : [args[0], args[1] ?? .3, player.position, 125], 'except:' + ctx.id);
+        }
       };
     }
     this.presentInfantryShot = (soldier, weapon, muzzle, direction, pitch, yaw) => {
