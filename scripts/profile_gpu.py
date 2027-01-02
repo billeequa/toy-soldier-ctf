@@ -9,6 +9,7 @@ what a setting costs per 1440p frame. `--play` adds live matches per preset.
 import argparse
 import functools
 import http.server
+import itertools
 import json
 import threading
 from pathlib import Path
@@ -109,8 +110,10 @@ RIDE = """([ride, without]) => {
     for (const crew of [...tank.occupants]) if (crew) tank.removeOccupant(crew, e);
     tank.addOccupant(p, true);
   }
-  const isDown = e.input.isDown, step = e.step, puffs = e.effects._puffMesh, hud = document.getElementById('hud');
+  const isDown = e.input.isDown, isMouseDown = e.input.isMouseDown, step = e.step, puffs = e.effects._puffMesh, hud = document.getElementById('hud');
   e.input.isDown = key => ride.startsWith('drive') && (key === 'KeyW' || (key === 'KeyA' && performance.now() % 3000 < 900));
+  e.input.isMouseDown = () => ride.includes('fire');
+  if (ride.includes('fire')) e.cameraRig.pitch = -.05;
   e.step = function (...args) {
     p.hp = p.maxHp ?? 100;
     if (p.vehicle) p.vehicle.hp = p.vehicle.maxHp;
@@ -119,7 +122,7 @@ RIDE = """([ride, without]) => {
   };
   puffs.layers.set(without === 'smoke' ? 31 : 0);
   hud.style.display = without === 'hud' ? 'none' : '';
-  window.undoRide = () => { e.input.isDown = isDown; e.step = step; };
+  window.undoRide = () => { e.input.isDown = isDown; e.input.isMouseDown = isMouseDown; e.step = step; };
   return `${p.vehicle?.type ?? 'on foot'}, ${p.alive ? 'alive' : 'dead'}`;
 }"""
 
@@ -206,6 +209,26 @@ def stalls(trace, slow_ms=12):
             print(f"      at {r[0]['ts'] // 1000 % 100000} ms: " + " > ".join(f"{e['name']} {e['dur'] / 1000:.0f}" for e in r[:12]))
 
 
+def watch(browser, page, options):
+    """Start the requested tracing. The result stops it and prints what it saw."""
+    cdp = None
+    if options.stalls:
+        browser.start_tracing(page=page, categories=["toplevel", "gpu", "gpu.angle", "v8", "blink_gc", "disabled-by-default-gpu.service"])
+    if options.trace:
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Profiler.enable")
+        cdp.send("Profiler.setSamplingInterval", {"interval": 250})
+        cdp.send("Profiler.start")
+
+    def stop():
+        if cdp:
+            busiest(cdp.send("Profiler.stop")["profile"])
+            cdp.detach()
+        if options.stalls:
+            stalls(browser.stop_tracing())
+    return stop
+
+
 def run():
     args = argparse.ArgumentParser()
     args.add_argument("--maps", default="rolling_hills,petra")
@@ -219,7 +242,8 @@ def run():
     args.add_argument("--trace", action="store_true", help="Name the functions behind busy frames and hitches")
     args.add_argument("--stalls", action="store_true", help="Show what the browser's graphics process did during hitches")
     args.add_argument("--cap", type=int, default=0, help="Hold this frame rate, as players do, instead of running flat out")
-    args.add_argument("--rides", action="store_true", help="Compare walking with sitting in and driving a tank, in live play")
+    args.add_argument("--rides", nargs="?", const="foot,tank,drive,drive sight,drive fire,drive fire sight", help="Compare walking with using a tank, in live play")
+    args.add_argument("--without", default="nothing,smoke,hud", help="What to leave out of each ride in turn")
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
@@ -240,11 +264,12 @@ def run():
             gpu = page.evaluate(START, {"map": name, "team": options.team, "weather": options.weather, "time": options.time})
             print(f"\n{name} on {gpu}", flush=True)
             if options.rides:
-                for ride in ("foot", "tank", "drive", "drive sight"):
-                    for without in ("nothing", "smoke", "hud"):
-                        state = page.evaluate(RIDE, [ride, without])
-                        result = page.evaluate(MEASURE, {"settings": {"targetFps": options.cap}, "seconds": options.seconds, "play": True, "cap": options.cap})
-                        print(f"  {ride}, without {without} ({state})".ljust(52), result, flush=True)
+                for ride, without in itertools.product(options.rides.split(","), options.without.split(",")):
+                    state = page.evaluate(RIDE, [ride, without])
+                    stop = watch(browser, page, options)
+                    result = page.evaluate(MEASURE, {"settings": {"targetFps": options.cap, "dynamicResolution": bool(options.cap)}, "seconds": options.seconds, "play": True, "cap": options.cap})
+                    print(f"  {ride}, without {without} ({state})".ljust(52), result, flush=True)
+                    stop()
             for label, settings in [] if options.rides else configs:
                 print(f"  {label:28}", page.evaluate(MEASURE, {"settings": settings, "seconds": options.seconds}), flush=True)
             if options.capture:
@@ -256,19 +281,9 @@ def run():
                 for label in [name for name in wanted for _ in range(options.repeat)]:
                     settings = presets[label]
                     settings = {"dynamicResolution": True, **settings, "targetFps": options.cap}
-                    if options.stalls:
-                        browser.start_tracing(page=page, categories=["toplevel", "gpu", "gpu.angle", "v8", "blink_gc", "disabled-by-default-gpu.service"])
-                    if options.trace:
-                        cdp = page.context.new_cdp_session(page)
-                        cdp.send("Profiler.enable")
-                        cdp.send("Profiler.setSamplingInterval", {"interval": 250})
-                        cdp.send("Profiler.start")
+                    stop = watch(browser, page, options)
                     print(f"  play {label:23}", page.evaluate(MEASURE, {"settings": settings, "seconds": 12, "play": True, "cap": options.cap}), flush=True)
-                    if options.trace:
-                        busiest(cdp.send("Profiler.stop")["profile"])
-                        cdp.detach()
-                    if options.stalls:
-                        stalls(browser.stop_tracing())
+                    stop()
             page.close()
         browser.close()
     server.shutdown()
