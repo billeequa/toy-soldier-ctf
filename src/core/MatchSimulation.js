@@ -773,7 +773,7 @@ export class MatchSimulation {
       dr.inputStrafe = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
       dr.inputLift =
         (this.input.isDown('Space') ? 1 : 0) -
-        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
+        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') ? 1 : 0);
 
       // Settle into cover as the camera transfers to the aircraft.
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: !dr.throwTime }, this.terrain, this);
@@ -950,7 +950,7 @@ export class MatchSimulation {
       const strafe = (this.input.isDown('KeyD') ? 1 : 0) - (this.input.isDown('KeyA') ? 1 : 0);
       const lift =
         (this.input.isDown('Space') ? 1 : 0) -
-        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') || this.input.isDown('KeyC') ? 1 : 0);
+        (this.input.isDown('ControlLeft') || this.input.isDown('ControlRight') ? 1 : 0);
       heli.setFlightInput(fwd, strafe, lift);
 
       p.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, this.terrain, this);

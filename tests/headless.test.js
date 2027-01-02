@@ -4160,12 +4160,39 @@ test('a dead player watches living teammates and switches with Space or left cli
   assert.ok(sim.camera.position.distanceTo(p.position) < 7, 'the camera returns to the player');
 });
 
+test('holding crouch slides downhill from rest and releases on level ground', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills' });
+  const p = sim.player;
+  const terrain = Object.create(sim.terrain);
+  terrain.getHeight = terrain.getStandingHeight = (x, z) => 20 - .35 * Math.min(z, 10);
+  terrain.getWaterLevel = () => null;
+  terrain.resolveObstacleCollision = () => {};
+  terrain._structureAt = () => null;
+  const step = (count, crouch = true) => {
+    for (let i = 0; i < count; i++) p.update(DT, { crouch }, terrain, sim);
+  };
+  p.spawnAt(new THREE.Vector3(0, 20, 0), Math.PI);
+  step(8);
+  assert.equal(p.slideTimer, 0, 'facing uphill stays crouched');
+  p.yaw = 0;
+  step(30);
+  assert.ok(p.slideTimer > 0 && p.velocity.z > 7 && p.position.y < 19);
+  step(1, false);
+  assert.equal(p.slideTimer, 0, 'release cancels the slide');
+  step(40);
+  assert.ok(p.position.z > 10 && p.slideTimer === 0 && p.isCrouching);
+});
+
 test('crouch is a toggle with the heavy machine gun and held with everything else', t => {
   const sim = newMatch(t, { mapId: 'rolling_hills' });
   sim.bots = [];
   const p = sim.player;
   const tap = key => { advance(sim, 2, { keys: [key] }); advance(sim, 3); };
-  tap('ControlLeft');
+  advance(sim, 2, { keys: ['KeyC'] });
+  assert.ok(!p.isCrouching, 'C is unbound');
+  advance(sim, 2, { keys: ['ControlLeft'] });
+  assert.ok(p.isCrouching);
+  advance(sim, 3);
   assert.ok(!p.isCrouching, 'the rifle stands up on release');
   p.points = 9999;
   assert.ok(p.buyWeapon('heavy_mg'));
@@ -4174,12 +4201,14 @@ test('crouch is a toggle with the heavy machine gun and held with everything els
   tap('ControlLeft');
   assert.ok(p.isCrouching, 'stays down after a tap');
   tap('KeyC');
+  assert.ok(p.isCrouching, 'C does not toggle the heavy gun stance');
+  tap('ControlRight');
   assert.ok(!p.isCrouching, 'a second tap stands up');
-  tap('KeyC');
+  tap('ControlLeft');
   tap('Space');
   advance(sim, 40);
   assert.ok(p.onGround && !p.isCrouching, 'jumping stands up');
-  tap('KeyC');
+  tap('ControlRight');
   p.selectWeapon('rifle');
   advance(sim, 2);
   assert.ok(!p.isCrouching, 'another weapon goes back to holding');

@@ -577,6 +577,7 @@ export class Soldier {
     const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
     this.rig.root.visible = !hideForScope;
 
+    const crouchHeld = moveInput.crouch;
     // With the heavy machine gun, a tap of the crouch key stays down until the next one.
     if (this.activeWeaponId !== 'heavy_mg' || this.equippedGearId) this.crouchToggled = undefined;
     else if (moveInput.toggleCrouch !== undefined) {
@@ -616,7 +617,6 @@ export class Soldier {
       this.slideTimer = 0.72;
     }
     if (moveInput.jump || this.parachuting) this.slideTimer = 0;
-    const sliding = this.slideTimer > 0;
     this.isCrouching = Boolean(moveInput.crouch && this.onGround && !this.parachuting);
     const targetCrouch = this.isCrouching ? 1 : 0;
     this.crawlBlend = 0;
@@ -671,6 +671,28 @@ export class Soldier {
       this.slideGrace = 0;
     }
 
+    // Gravity can start a slide without a sprint. Only use the ground under
+    // the soldier, never a hillside underneath a deck, building or bridge.
+    let downhillX = 0, downhillZ = 0;
+    if (this.isPlayer && crouchHeld && this.isCrouching && !moveInput.noSlide && !moveInput.jump &&
+        !deployingGun && !this.activeDrone && !this.bayonetAnim && wishDot >= 0 &&
+        (speed < .1 || fwdDot > .15) && !terrain.isDeck?.(this.position.x, this.position.z) &&
+        !terrain._structureAt?.(this.position.x, this.position.z, 1.5) &&
+        Math.abs(curFloorY - terrain.getHeight(this.position.x, this.position.z)) < .12) {
+      const normal = terrain.getNormal(this.position.x, this.position.z);
+      const slope = Math.hypot(normal.x, normal.z);
+      const facing = normal.x * sinYaw + normal.z * cosYaw;
+      if (slope > .16 && facing > slope * .45) {
+        // Refresh while descending, then coast briefly on flatter ground.
+        this.slideTimer = Math.max(this.slideTimer, .22);
+        const downhillSpeed = Math.min(baseSpeed * 1.8, baseSpeed * (.55 + 2 * slope));
+        downhillX = downhillSpeed * normal.x / slope;
+        downhillZ = downhillSpeed * normal.z / slope;
+      }
+    }
+    const sliding = this.slideTimer > 0;
+    const downhill = downhillX !== 0 || downhillZ !== 0;
+
     // Integrate exponential steering analytically so the same input travels the same distance at 30 or 144 Hz.
     const speedMul = this.isSwimming
       ? (this.isSprinting ? 0.72 : 0.58)
@@ -701,8 +723,10 @@ export class Soldier {
     const onIce = this.onGround && terrain.seaIce?.supports(this.position.x, this.position.z);
     const damping = onIce ? 2.7 : this.isSwimming ? 5.2 : sliding ? 2.8 : this.parachuting ? 2.6 : this.onGround ? groundResponse : wishLen ? 8.2 : 0.65;
     const blend = -Math.expm1(-damping * dt);
-    const targetX = sliding ? this.velocity.x * 0.60 + nx * maxSpeed * 0.12 : nx * maxSpeed;
-    const targetZ = sliding ? this.velocity.z * 0.60 + nz * maxSpeed * 0.12 : nz * maxSpeed;
+    const slideX = downhill ? downhillX : this.velocity.x * .60;
+    const slideZ = downhill ? downhillZ : this.velocity.z * .60;
+    const targetX = sliding ? slideX + nx * maxSpeed * .12 : nx * maxSpeed;
+    const targetZ = sliding ? slideZ + nz * maxSpeed * .12 : nz * maxSpeed;
     let dx = targetX * dt + (this.velocity.x - targetX) * blend / damping;
     let dz = targetZ * dt + (this.velocity.z - targetZ) * blend / damping;
     this.velocity.x += (targetX - this.velocity.x) * blend;

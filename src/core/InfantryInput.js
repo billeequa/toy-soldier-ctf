@@ -8,7 +8,7 @@ export function infantryMoveInput(rig, input, parachuting, isAiming) {
     jump: !parachuting && input.wasPressed('Space'),
     aiming: isAiming,
     toggleSprint: !parachuting && (input.wasPressed('ShiftLeft') || input.wasPressed('ShiftRight')),
-    crouch: input.isDown('ControlLeft') || input.isDown('ControlRight') || input.isDown('KeyC'),
-    toggleCrouch: ['ControlLeft', 'ControlRight', 'KeyC'].some(key => input.wasPressed(key)),
+    crouch: input.isDown('ControlLeft') || input.isDown('ControlRight'),
+    toggleCrouch: ['ControlLeft', 'ControlRight'].some(key => input.wasPressed(key)),
   };
 }

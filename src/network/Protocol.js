@@ -13,7 +13,7 @@ export const SIM_HZ = 30;
 export const SNAPSHOT_HZ = 15;
 export const INPUT_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
-  'ControlLeft', 'ControlRight', 'KeyC', 'KeyE', 'KeyF', 'KeyQ', 'KeyR',
+  'ControlLeft', 'ControlRight', 'KeyE', 'KeyF', 'KeyQ', 'KeyR',
   'KeyG', 'KeyX', 'KeyY', 'KeyH', 'KeyV', 'KeyT', 'KeyB', 'KeyN',
   ...Array.from({ length: 10 }, (_, i) => `Digit${i}`),
 ]);

@@ -96,7 +96,8 @@ Serves both the web client and WebSocket server on `http://127.0.0.1:8080/` (con
 | `Middle Click` | Direct 2–3 nearby friendly soldiers to push the crosshair spot or target |
 | `V` | **Rifle bayonet thrust** on foot / Helicopter FLIR / Tank gun sight / Spotter overhead view |
 | `Space` | Jump / Vehicle brake / Ascend in helicopter or drone / Deploy or cut parachute |
-| `Ctrl` or `C` / `Shift` | Crouch or descend (a toggle with the heavy machine gun) / Sprint on foot / Helicopter AAM launch / Drone boost |
+| `Ctrl` | Crouch (toggle with the heavy machine gun). Hold while facing downhill to slide, or crouch out of a sprint. Descend in a helicopter or drone. |
+| `Shift` | Sprint on foot / Helicopter AAM launch / Drone boost |
 | `R` | Reload on foot / Helicopter flares |
 | `E` | Enter or exit vehicle / Operate artillery or Pilot Shack / Recall spotter drone |
 | `F` | Switch vehicle seat / Open hangar loadout outside a parked friendly helicopter |
