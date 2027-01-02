@@ -326,7 +326,9 @@ def interactive_controls(page):
     assert page.evaluate("""() => {
       const heli = window.__TOY_SOLDIER_ENGINE__.vehicles.find((v) => v.id === 'blue_heli');
       return heli.stores.mounts.length === 2 &&
-        heli.stores.mounts.every((mount) => mount.visible && mount.parent === heli.mesh && mount.children.length > 1);
+        heli.stores.mounts.every((mount) => mount.visible && mount.parent === heli.mesh &&
+          // Rack and weapons are baked into one mesh. A bare rack has far fewer corners.
+          mount.children.reduce((sum, part) => sum + part.geometry.attributes.position.count, 0) > 200);
     }""")
 
     page.keyboard.press("e")
