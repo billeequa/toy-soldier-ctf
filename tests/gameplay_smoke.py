@@ -163,6 +163,8 @@ def interactive_tank(page):
     }""")
     page.keyboard.press("b")
     expect(shop).to_be_visible()
+    # Tabs slide in from the side, which must not flash a horizontal scrollbar.
+    assert page.evaluate("getComputedStyle(document.querySelector('#shop-items')).overflowX") == "hidden"
     for name in ("Anti-Tank Rifle", "Bazooka", "Anti-Tank Sticky Grenades"):
         shop.get_by_role("tab", name="Ordnance" if "Sticky" in name else "Heavy").click()
         shop.locator(".shop-item").filter(has_text=name).get_by_role("button", name="BUY", exact=False).click()
