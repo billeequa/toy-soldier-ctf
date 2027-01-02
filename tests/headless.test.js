@@ -961,6 +961,7 @@ test('soldiers on both teams bring down missiles on helicopters, even on maps wi
     heli.addOccupant(crew.soldier, true);
     const bot = sim.bots.find(b => b.soldier.team === team && !b.soldier.vehicle);
     const s = bot.soldier;
+    s.parachuting = false;
     heli.position.copy(s.position).add(new THREE.Vector3(0, 60, 70));
     heli.altitudeAGL = 60;
     sim.terrain.hasLineOfSight = () => true;
@@ -979,7 +980,7 @@ test('soldiers on both teams bring down missiles on helicopters, even on maps wi
     }
     assert.equal(s.manpadsAmmo, 1);
     assert.equal(sim.projectiles.explosives.length, before + 1);
-    assert.equal(sim.projectiles.explosives.at(-1).homingTarget, heli);
+    assert.ok(sim.projectiles.explosives.at(-1).homingTarget === heli);
     heli.removeOccupant(crew.soldier);
     bot._engageAircraft(DT, sim);
     assert.equal(s.manpadsRaised, false, 'lowers the launcher when the aircraft is gone');
@@ -1006,17 +1007,25 @@ test('bots tire from the eighth kill of a life and recover after dying', t => {
 test('a bot flies the artillery spotter once, then hands the post over', t => {
   const sim = newMatch(t, { teamSize: 10 });
   const station = sim.artillery.forTeam('red');
-  const bot = sim.bots.find(b => b.soldier.team === 'red' && !b.soldier.vehicle);
-  bot.soldier.position.copy(station.computerPos);
-  const drone = sim.artillery.operate(bot.soldier, true);
+  const think = bot => {
+    station.droneCooldown = 0;
+    for (const b of sim.bots) b._headingToArtillery = false;
+    bot.soldier.position.copy(station.computerPos);
+    bot.soldier.parachuting = false;
+    bot.soldier.onGround = true;
+    bot.targetEnemy = bot.incoming = null;
+    bot._think(DT, sim);
+    return Boolean(station.operator);
+  };
+  // Squad roles keep some bots away from the post, so use the first that takes it.
+  const bot = sim.bots.find(b => b.soldier.team === 'red' && !b.soldier.vehicle && think(b));
+  assert.ok(bot, 'a bot takes the post');
+  const drone = bot.soldier.activeDrone;
   assert.ok(drone.battery <= 80);
-  sim.drones.recallDrone(drone, sim);
-  station.droneCooldown = 0;
-  station.operator = null;
-  bot.artilleryRest = sim.elapsed + 100;
-  bot.targetEnemy = null;
-  bot._think(DT, sim);
-  assert.equal(station.operator, null);
+  sim.artillery.recall(drone);
+  sim.artillery.update(DT);
+  assert.ok(!station.operator);
+  assert.ok(!think(bot), 'the same bot does not take it again');
 });
 
 test('the click that detonates a drone does not fire the rifle', t => {
