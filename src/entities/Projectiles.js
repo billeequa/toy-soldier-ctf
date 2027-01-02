@@ -531,13 +531,22 @@ export class ProjectileManager {
       const distance = travel.length();
       // Rockets and shells fly through chain-link. Thrown charges bounce off.
       const openMesh = e.explodeOnImpact;
-      const structure = distance > 0 && terrain.traceStructures(previous, travel.divideScalar(distance), distance, 0, openMesh);
-      if (structure) e.pos.copy(previous).addScaledVector(travel, Math.max(0, structure.distance - 0.04));
+      if (distance > 0) travel.divideScalar(distance);
+      if (distance > 0 && !e.pierced && (e.shape === 'shell' || e.shape === 'howitzer')) this._pierceRoof(e, previous, travel, distance, engine);
+      const roof = e.pierced?.roof ?? null;
+      const structure = distance > 0 && terrain.traceStructures(previous, travel, distance, 0, openMesh, roof);
+      let reached = structure ? Math.max(0, structure.distance - 0.04) : distance;
       let shouldExplode = e.fuse <= 0;
-      if (e.antiArmor && !shouldExplode) {
+      if (roof) {
+        // It bursts on whatever it meets inside, or just before it leaves again.
+        if (e.pierced.left <= reached) { reached = Math.max(0, e.pierced.left); shouldExplode = true; }
+        e.pierced.left -= distance;
+      }
+      if (reached < distance) e.pos.copy(previous).addScaledVector(travel, reached);
+      if (e.antiArmor && (!shouldExplode || roof)) {
         const contact = this._armorProjectileContact(e, previous, engine);
         if (contact === 'attached') continue;
-        shouldExplode = contact === 'impact';
+        shouldExplode ||= contact === 'impact';
       }
 
       if (!shouldExplode && structure && e.explodeOnImpact) shouldExplode = true;
@@ -595,7 +604,7 @@ export class ProjectileManager {
       }
 
       if (!shouldExplode) {
-        const hitOb = structure?.obstacle ?? terrain.findHitObstacle(e.pos, 0, openMesh);
+        const hitOb = structure?.obstacle ?? terrain.findHitObstacle(e.pos, 0, openMesh, roof);
         if (hitOb) {
           if (e.explodeOnImpact) {
             shouldExplode = true;
@@ -608,7 +617,7 @@ export class ProjectileManager {
         }
       }
 
-      const groundY = terrain.getStandingHeight(e.pos.x, e.pos.z, previous.y) + 0.2;
+      const groundY = terrain.getStandingHeight(e.pos.x, e.pos.z, roof ? Math.min(previous.y, roof.baseY - 1) : previous.y) + 0.2;
       if (!shouldExplode && e.pos.y <= groundY) {
         e.pos.y = groundY;
         if (e.explodeOnImpact) {
@@ -701,13 +710,47 @@ export class ProjectileManager {
     e.mesh?.position.copy(e.pos);
   }
 
+  /**
+   * A shell breaks through a thin roof and carries on to burst inside. Notes the
+   * roof and how far the shell can go, measured from `from`, before it is out again.
+   */
+  _pierceRoof(e, from, direction, distance, engine) {
+    const { terrain } = engine;
+    const hit = terrain.traceStructures(from, direction, distance, e.radius);
+    const roof = hit && (hit.obstacle.raisedOn ?? hit.obstacle);
+    if (!roof?.thin) return;
+    const entry = from.clone().addScaledVector(direction, hit.distance);
+    // From below it meets the ceiling and bursts there.
+    if (entry.y < roof.baseY - e.radius + .02) return;
+    if (e.antiArmor) {
+      // Leave the roof alone when something in front of it stops the shell.
+      const end = e.pos.clone();
+      e.pos.copy(from).addScaledVector(direction, Math.max(0, hit.distance - .05));
+      const stopped = this._armorProjectileContact(e, from, engine);
+      e.pos.copy(end);
+      e.directVehicle = null;
+      if (stopped) return;
+    }
+    const probe = new THREE.Vector3();
+    let inside = false, left = hit.distance;
+    for (let along = 0; along < 60; along += .25) {
+      probe.copy(entry).addScaledVector(direction, along);
+      if (probe.y < terrain.getStandingHeight(probe.x, probe.z, Infinity)) inside = true;
+      else if (inside || along > 1.5) break;
+      left = hit.distance + along;
+    }
+    e.pierced = { roof, left };
+    terrain.damageObstacle(roof, e.vehicleDamage ?? e.damage, entry, engine, e.owner);
+    engine.sound.playWorldImpact(roof.surface, entry, .9, 120);
+  }
+
   _armorProjectileContact(explosive, previous, engine) {
     const direction = explosive.pos.clone().sub(previous);
     const distance = direction.length();
     if (distance < 0.0001) return null;
     direction.divideScalar(distance);
     const cover = engine.terrain.traceCover(previous, direction, distance,
-      explosive.shape === 'shell' ? { step: .2, nearStep: .2, clearance: explosive.radius } : { openMesh: !explosive.sticky });
+      explosive.shape === 'shell' ? { step: .2, nearStep: .2, clearance: explosive.radius, without: explosive.pierced?.roof ?? null } : { openMesh: !explosive.sticky });
     let hitDistance = cover?.distance ?? distance;
     let hitVehicle = null;
 
@@ -820,6 +863,8 @@ export class ProjectileManager {
       /tank cannon|rocket|bazooka|strafing/i.test(e.weaponName || '')
     );
 
+    // The roof it came through no longer shields anyone from it.
+    const roof = e.pierced?.roof ?? null;
     for (const s of engine.soldiers) {
       if (!s.alive || (s.vehicle?.type === 'tank' && s.seatIndex === 0)) continue;
       const isSelf = s === e.owner;
@@ -828,7 +873,7 @@ export class ProjectileManager {
       const center = new THREE.Vector3(s.position.x, s.position.y + s.getCurrentHeight() * 0.5, s.position.z);
       const dist = center.distanceTo(e.pos);
       if (dist <= e.blastRadius) {
-        if (engine.terrain.structureBetween(e.pos, center)) continue;
+        if (engine.terrain.structureBetween(e.pos, center, 0, roof)) continue;
         const frag = e.shape === 'grenade' && !e.explodeOnImpact;
         if (frag && engine.terrain.traceCover(e.pos, center.clone().sub(e.pos).normalize(), dist)) continue;
         const falloff = frag ? 1 - THREE.MathUtils.smoothstep(dist, 1.25, e.blastRadius)
@@ -850,7 +895,7 @@ export class ProjectileManager {
       const center = v.getCenter();
       const dist = center.distanceTo(e.pos);
       if (v === e.directVehicle || dist <= e.blastRadius + v.hitRadius) {
-        if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center)) continue;
+        if (v !== e.directVehicle && engine.terrain.structureBetween(e.pos, center, 0, roof)) continue;
         const falloff = v === e.directVehicle ? 1 : Math.max(0.3, 1 - dist / (e.blastRadius + v.hitRadius));
         const lethal = e.shape === 'shell' && v.type === 'helicopter' &&
           (v === e.directVehicle || dist <= v.hitRadius + 2.4);

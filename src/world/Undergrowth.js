@@ -254,6 +254,10 @@ export class Undergrowth {
 
   _build() {
     const object = new THREE.Object3D(), white = new THREE.Color(1, 1, 1);
+    // A blast that moves the ground takes the plant with it.
+    const uproot = (y, item) => {
+      if (Math.abs(y - item.sink - item.y) > .3) { item.rank = 2; this.due = Object.values(this.kinds); }
+    };
     for (const [name, kind] of Object.entries(this.kinds)) {
       const { items, geometry, material } = kind, count = items.length;
       if (!count) { geometry.dispose(); delete this.kinds[name]; continue; }
@@ -266,10 +270,7 @@ export class Undergrowth {
         object.updateMatrix();
         object.matrix.toArray(kind.matrices, i * 16);
         (item.color ?? white).toArray(kind.colors, i * 3);
-        this.terrain.craters.anchor(item.x, item.z, y => {
-          // A blast that moves the ground takes the plant with it.
-          if (Math.abs(y - item.sink - item.y) > .3) { item.rank = 2; this.due = Object.values(this.kinds); }
-        });
+        this.terrain.craters.anchor(item.x, item.z, uproot, item);
       });
       const mesh = kind.mesh = new THREE.InstancedMesh(geometry, material, count);
       mesh.name = name;

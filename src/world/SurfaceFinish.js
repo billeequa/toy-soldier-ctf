@@ -217,8 +217,8 @@ function reliefField(kind, size) {
   return field;
 }
 
-function reliefCanvas(kind, size, shade, color) {
-  return finishCanvas(size, size, ctx => {
+function reliefCanvas(kind, size, shade, color, keep = false) {
+  const texture = finishCanvas(size, size, ctx => {
     const image = ctx.createImageData(size, size), { height, tone } = reliefField(kind, size);
     for (let i = 0; i < height.length; i++) {
       shade([height[i], tone[i]], image.data, i * 4);
@@ -226,6 +226,8 @@ function reliefCanvas(kind, size, shade, color) {
     }
     ctx.putImageData(image, 0, 0);
   }, color);
+  if (!keep) reliefs.delete(`${kind}/${size}`);
+  return texture;
 }
 
 /** Write a height field as slopes, which is how much each texel tilts the normal. */
@@ -266,6 +268,21 @@ export function surfaceNormal(kind) {
   return texture;
 }
 
+const normalUniforms = new Map();
+/**
+ * The normal map of a surface as a uniform. Low detail never samples it, so it is
+ * drawn when a shader that does is first compiled. All materials share the uniform,
+ * so programs compiled earlier see the map too.
+ */
+export function normalUniform(kind) {
+  if (!normalUniforms.has(kind)) normalUniforms.set(kind, { value: null });
+  const uniform = normalUniforms.get(kind);
+  if (surfaceQuality.level > 0) uniform.value ??= surfaceNormal(kind);
+  return uniform;
+}
+/** Let go of height fields that were kept for normal maps nobody will draw. */
+export const dropReliefs = () => reliefs.clear();
+
 /**
  * GLSL that projects along the strongest axis of a face. It sets uv, its
  * derivatives dx and dy, and the directions t and b that uv runs along.
@@ -294,7 +311,7 @@ export function surfaceFinish(kind) {
     data[i] = value * (1 - height * .035);
     data[i + 1] = value;
     data[i + 2] = value * (1 + height * .06) - 4;
-  }, true);
+  }, true, surfaceQuality.level > 0 && !normals.has(kind));
   texture.anisotropy = 8;
   surfaces.set(kind, texture);
   return texture;
@@ -328,9 +345,9 @@ export function worldFinish(color, finish, meters, roughness = 0.87, reflectedLi
   material.onBeforeCompile = (shader) => {
     shader.uniforms.finishTile = { value: meters };
     shader.uniforms.finishCap = { value: new THREE.Color(cap ?? 0) };
-    shader.uniforms.finishNormal = { value: surfaceNormal(finish) };
+    shader.uniforms.finishNormal = normalUniform(finish);
     shader.uniforms.finishSteel = { value: steel };
-    surfaceUniforms.surfaceDetail.value ??= detailTile.make?.();
+    if (surfaceQuality.level > 0) surfaceUniforms.surfaceDetail.value ??= detailTile.make?.();
     shader.uniforms.surfaceWet = surfaceUniforms.surfaceWet;
     shader.uniforms.surfaceDetail = surfaceUniforms.surfaceDetail;
     shader.uniforms.finishGrit = { value: GRIT[finish] ?? 3 };

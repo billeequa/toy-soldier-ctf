@@ -212,7 +212,7 @@ export class BotAI {
       this.pathTimer = 0;
       this.path.length = 0;
       // Soldiers own their respawn timer.
-      s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+      s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
       return;
     }
 
@@ -482,7 +482,7 @@ export class BotAI {
         if (s.seatIndex === 0) return this._updateInTank(dt, engine);
         if (!s.vehicle.occupants[0]) s.vehicle.switchSeat(s);
         else if (this.targetEnemy?.alive && Math.abs(s.vehicle.speed) < 3) s.vehicle.removeOccupant(s);
-        return s.update(dt, {}, engine.terrain, engine);
+        return s.update(this.frameDt ?? dt, {}, engine.terrain, engine);
       }
     }
 
@@ -946,7 +946,7 @@ export class BotAI {
   _updateInHelicopter(dt, engine) {
     const s = this.soldier;
     const heli = s.vehicle;
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     const hpFrac = heli.hp / Math.max(1, heli.maxHp);
     const recentHit = (engine.elapsed - (heli.lastDamagedAt ?? -999)) < 3.5;
@@ -1139,7 +1139,7 @@ export class BotAI {
       this._leaveVehicle(aa, engine);
       return;
     }
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Find any airborne enemy-occupied helicopter with direct LOS!
     let enemyAirPos = null;
@@ -1274,7 +1274,7 @@ export class BotAI {
   _updateInGunboat(dt, engine) {
     const s = this.soldier;
     const boat = s.vehicle;
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     if (s.seatIndex === 0) {
       // Patrol back and forth along the navigable river channel!
@@ -1331,7 +1331,7 @@ export class BotAI {
       this._leaveVehicle(jeep, engine);
       return;
     }
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     if (s.seatIndex === 0) {
       const damaged = jeep.hp < jeep.maxHp * .45;
@@ -1398,7 +1398,7 @@ export class BotAI {
       this._leaveVehicle(tank, engine);
       return;
     }
-    s.update(dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
+    s.update(this.frameDt ?? dt, { x: 0, z: 0, jump: false, sprint: false, crouch: false }, engine.terrain, engine);
 
     // Favor clear opposing rim shots while retaining close defense.
     const armorRange = 400;

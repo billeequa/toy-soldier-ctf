@@ -7,7 +7,7 @@ import { normalizeMatchOptions } from './core/MatchOptions.js';
 import { listGameModes } from './registries/gameModes.js';
 import { listMaps, getMap } from './registries/maps.js';
 import { renderMatchSummary } from './ui/MatchSummary.js';
-import { slideContent, slideIn, confirmChoice, cancelChoice, animateOverlays } from './ui/Transitions.js';
+import { slideContent, settleContent, slideIn, confirmChoice, cancelChoice, animateOverlays } from './ui/Transitions.js';
 
 const STORAGE_KEY = 'toy_soldier_settings_v2';
 const MATCH_STORAGE_KEY = 'toy_soldier_match_options';
@@ -147,6 +147,7 @@ function syncPauseChrome() {
 
 function showMenuView(view, step = 'mode') {
   cancelChoice();
+  settleContent();
   menuView = view;
   menuHome.classList.toggle('hidden', view !== 'home');
   playWizard.classList.toggle('hidden', view !== 'wizard');

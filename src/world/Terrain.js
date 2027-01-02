@@ -634,14 +634,14 @@ export class Terrain {
   }
 
   // `openMesh` lets the query pass through chain-link, as shots and sight do.
-  findHitObstacle(point, clearance = 0, openMesh = false) {
+  findHitObstacle(point, clearance = 0, openMesh = false, without = null) {
     const cx = Math.floor(point.x / this._cellSize);
     const cz = Math.floor(point.z / this._cellSize);
     const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
     if (!bucket) return null;
     for (let i = 0; i < bucket.length; i++) {
       const ob = bucket[i];
-      if (!ob.alive || (openMesh && ob.seeThrough)) continue;
+      if (!ob.alive || (openMesh && ob.seeThrough) || isPartOf(ob, without)) continue;
       if (point.y < ob.baseY - clearance || point.y > ob.baseY + ob.height + clearance) continue;
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
@@ -654,12 +654,13 @@ export class Terrain {
     return null;
   }
 
-  traceStructures(origin, direction, distance, clearance = 0, openMesh = true) {
+  // `without` leaves out a roof that a shell has already gone through.
+  traceStructures(origin, direction, distance, clearance = 0, openMesh = true, without = null) {
     const ray = this._structureRay.set(origin, direction);
     let nearest = distance;
     let hit = null;
     const test = (obstacle) => {
-      if (!obstacle.alive || (openMesh && obstacle.seeThrough)) return;
+      if (!obstacle.alive || (openMesh && obstacle.seeThrough) || isPartOf(obstacle, without)) return;
       const bounds = this._expandedBounds;
       if (obstacle.bounds) bounds.copy(obstacle.bounds);
       else {
@@ -687,10 +688,10 @@ export class Terrain {
     return hit ? { distance: nearest, obstacle: hit } : null;
   }
 
-  structureBetween(start, end, clearance = 0) {
+  structureBetween(start, end, clearance = 0, without = null) {
     const direction = this._structureDirection.subVectors(end, start);
     const distance = direction.length();
-    return distance > 0 ? this.traceStructures(start, direction.divideScalar(distance), distance, clearance) : null;
+    return distance > 0 ? this.traceStructures(start, direction.divideScalar(distance), distance, clearance, true, without) : null;
   }
 
   hasLineOfSight(start, end) {
@@ -699,8 +700,8 @@ export class Terrain {
     return distance === 0 || !this.traceCover(start, direction.divideScalar(distance), distance);
   }
 
-  traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0, openMesh = true } = {}) {
-    const structureHit = this.traceStructures(origin, direction, distance, clearance, openMesh);
+  traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0, openMesh = true, without = null } = {}) {
+    const structureHit = this.traceStructures(origin, direction, distance, clearance, openMesh, without);
     const roof = this.mapDef.underground && direction.y > 0
       ? Math.max(0, (MINE_CEILING - origin.y - clearance) / direction.y) : Infinity;
     const structure = roof <= (structureHit?.distance ?? distance)
@@ -708,7 +709,7 @@ export class Terrain {
     const limit = structure?.distance ?? distance;
     for (let along = 0; ;) {
       const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
-      const obstacle = this.findHitObstacle(p, clearance, openMesh);
+      const obstacle = this.findHitObstacle(p, clearance, openMesh, without);
       const gap = p.y - this.getHeight(p.x, p.z) - clearance;
       if (obstacle || gap <= 0) return { distance: along, obstacle };
       if (along >= limit) return structure;
@@ -732,6 +733,8 @@ export class Terrain {
    * Rocks have high HP (~450), crates/barrels break fast (~70), red fuel barrels explode!
    */
   damageObstacle(ob, damage, hitPos, engine, attacker = null) {
+    // The raised part of a roof is the roof: hits anywhere wear down the same health.
+    ob = ob?.raisedOn ?? ob;
     if (!ob || !ob.alive || ob.fixed) return;
     ob.hp = Math.max(0, ob.hp - damage);
 
@@ -772,7 +775,10 @@ export class Terrain {
         mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
         mesh.instanceMatrix.needsUpdate = true;
       }
-      for (const part of ob.dependents ?? []) this.damageObstacle(part, part.hp);
+      for (const part of ob.dependents ?? []) {
+        part.raisedOn = null;
+        this.damageObstacle(part, part.hp);
+      }
       const center = new THREE.Vector3(ob.x, ob.baseY + ob.height * 0.45, ob.z);
       if (ob.mesh) ob.mesh.visible = false;
 
@@ -1067,8 +1073,9 @@ export class Terrain {
     this.seaIce?.breakFromBlast(center, radius, damage, engine, shell);
     for (let i = 0; i < this.obstacles.length; i++) {
       const ob = this.obstacles[i];
-      if (!ob.alive) continue;
-      const dy = Math.max(0, ob.baseY - center.y, center.y - ob.baseY - ob.height);
+      // One blast hurts a roof once, at its nearest point.
+      if (!ob.alive || ob.raisedOn) continue;
+      const dy = Math.max(0, ob.baseY - center.y, center.y - ob.baseY - (ob.crown ?? ob.height));
       // The shell's destructive core uses distance to the actual wall face.
       // Outside it, preserve the normal blast falloff for nearby structures.
       if (shell && !ob.fixed && !ob.slab && ob.kind !== 'rock' && dy <= 1.55 &&
@@ -2177,8 +2184,11 @@ export class Terrain {
     }
     this.landscape?.heightMap.dispose();
     this.landscape?.tintMap?.dispose();
+    this.craters.mask?.dispose();
   }
 }
+
+const isPartOf = (ob, roof) => roof !== null && (ob === roof || ob.raisedOn === roof);
 
 function distanceToFootprint(ob, x, z) {
   const dx = Math.abs(ob.x - x), dz = Math.abs(ob.z - z);

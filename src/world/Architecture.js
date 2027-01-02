@@ -3,6 +3,8 @@ import { bevelBox } from './Shapes.js';
 import { finishCanvas, finishRandom, worldFinish } from './SurfaceFinish.js';
 import { styleOf } from './BuildingStyles.js';
 
+const SIGNS = 32;
+
 // What a building looks like, kept apart from what it is made of in the game.
 // Battlefields.js lays out the solid panels; this file clothes each of them in
 // real construction. Everything on a map that shares a finish is one draw call,
@@ -738,10 +740,11 @@ export class Architecture {
     this.owner = null;
   }
 
-  /** A painted board. All the lettering on a map shares one texture. */
+  /** A painted board. All the lettering on a map shares one texture, with room for SIGNS. */
   sign(f, along, y, title, detail, width = 2.9, out = .09) {
     const key = `${title}/${detail}`, height = width / 4;
     let cell = this.signs.findIndex(sign => sign.key === key);
+    if (cell < 0 && this.signs.length >= SIGNS) return;
     if (cell < 0) cell = this.signs.push({ key, title, detail, style: this.style.sign }) - 1;
     const owner = this.carrier(...f.at(along, Math.min(y, 3.4), -.2));
     f.box('boards', this.style.sign.frame, along, y, out - .03, width + .12, height + .12, .05, { owner });
@@ -852,7 +855,7 @@ export class Architecture {
       put('glass', 0x42525a, 5.5, .1, 1.2, .04);
       for (const y of [4.9, 6.1]) put('plate', trim, y, .05, .12, .4);
       for (const a of [-.25, 0, .25]) put('plate', frame, 5.5, .1, 1.2, .08, .05, a * long);
-      put('plate', trim, 5.5, .1, 1.2, .09, long, 0, {});
+      put('plate', trim, 5.5, .1, .05, .09);
       this.owner = ob;
       for (const y of [2.2, 3.6]) put('plate', frame, y, -.24, .12, .12);
       put('plate', frame, 3.7, -.24, 7.3, .2, .2, long / 2 - .1, { grain: 1 });

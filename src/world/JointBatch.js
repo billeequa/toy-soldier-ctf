@@ -59,7 +59,7 @@ export function batchJoints(root) {
   const sphere = new THREE.Sphere();
   let bone = 0;
   for (const [material, parts] of joined) {
-    const first = bone, skin = [];
+    const skin = [];
     const placed = parts.map(part => {
       const copy = new THREE.Mesh(part.geometry, part.material);
       copy.castShadow = part.castShadow;
