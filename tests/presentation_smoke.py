@@ -35,8 +35,16 @@ def audio_settings(page):
     assert len(scores) >= 7 and len(set(scores)) == len(scores)
     page.wait_for_function("peak(window.trackMeter) > .002")
     assert page.evaluate(f"{ENGINE}.music.audio.duration > 30")
+    # The next track is drawn at random, so check that it changed and is playing.
+    before = page.evaluate(f"({{ id: {ENGINE}.music.currentTrack.id, src: {ENGINE}.music.audio.src }})")
     page.locator("#btn-next-track").click()
-    page.wait_for_function(f"{ENGINE}.music.index === 1 && !{ENGINE}.music.loading && {ENGINE}.music.audio.currentTime > .1")
+    page.wait_for_function(f"""before => {{
+      const music = {ENGINE}.music;
+      return music.currentTrack.id !== before.id && music.audio.src !== before.src &&
+        !music.loading && !music.audio.paused && music.audio.currentTime > .1;
+    }}""", arg=before)
+    assert page.evaluate(f"{ENGINE}.music.playlist.includes({ENGINE}.music.currentTrack)")
+    page.wait_for_function("peak(window.trackMeter) > .002")
 
     page.locator("#slider-music").fill("0")
     page.wait_for_function("peak(window.outputMeter) < .02")
@@ -136,9 +144,12 @@ def modes_and_mixing(page):
     page.wait_for_function("meterPeak() > .002")
     page.evaluate(f"{ENGINE}.endMatch('blue')")
     expect(page.locator("#btn-back-menu")).to_be_visible()
-    assert page.evaluate(f"{ENGINE}.music.state") == "menu"
+    # Blue is the player's team, so the result screen plays a victory track.
+    assert page.evaluate(f"{ENGINE}.music.state") == "victory"
+    assert page.evaluate(f"!{ENGINE}.music.playlist.includes({ENGINE}.music.currentTrack)")
     page.locator("#btn-back-menu").click()
     expect(page.locator("#menu-overlay")).to_be_visible()
+    assert page.evaluate(f"{ENGINE}.music.state") == "menu"
     assert page.evaluate(f"!{ENGINE}.running && !{ENGINE}.player")
     print("PASS all twelve map/mode starts, per-map audio, stereo falloff, shelter detection, pooled smoke, automatic track rotation and menu return")
 
