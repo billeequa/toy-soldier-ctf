@@ -8,6 +8,8 @@ export const ARTILLERY = {
   damage: 240, vehicleDamage: 920, blast: 22,
   relaunch: 16, recall: 3, elevation: THREE.MathUtils.degToRad(61), gravity: 26,
 };
+/** Seconds a bot may fly the spotter before the post changes hands. */
+export const BOT_SPOTTER_FLIGHT = 80;
 const MUZZLE = 5.4;
 const STATUS = { ready: 'READY TO FIRE', loading: 'LOADING', near: 'TOO CLOSE', far: 'OUT OF RANGE', none: 'NO GROUND IN VIEW' };
 const TEAMS = ['blue', 'red'];
@@ -92,6 +94,7 @@ export class ArtilleryBatteries {
     if (isBotControlled) {
       drone.overhead = true;
       drone.gimbal = -0.95;
+      drone.battery = drone.maxBattery = BOT_SPOTTER_FLIGHT;
     }
     station.operator = soldier;
     if (!isBotControlled) {
@@ -133,7 +136,8 @@ export class ArtilleryBatteries {
     return { from, velocity, time, yaw };
   }
 
-  fire(drone) {
+  /** `error` is how many metres a tired crew can add to the miss. */
+  fire(drone, error = 0) {
     const { sim } = this, station = this.forTeam(drone.team), owner = drone.operator;
     if (!station || station.operator !== owner || !owner?.alive || station.computerPos.distanceTo(owner.position) > 4.5) return false;
     const solution = this.solution(drone, station);
@@ -141,14 +145,14 @@ export class ArtilleryBatteries {
       if (owner.isPlayer) sim.hud.showBanner(ArtilleryBatteries.describe(solution, station), 1.1);
       return false;
     }
-    const shot = this._launch(station, solution.point, solution.range, owner);
+    const shot = this._launch(station, solution.point, solution.range, owner, error);
     if (owner.isPlayer) sim.hud.showBanner(`SHOT OUT · SPLASH IN ${shot.time.toFixed(0)}s`, 1.6);
     return true;
   }
 
-  _launch(station, point, range, owner) {
+  _launch(station, point, range, owner, error = 0) {
     const { sim } = this;
-    const target = this.scatter(point, range);
+    const target = this.scatter(point, range, error);
     const shot = this.trajectory(station, target);
     station.yaw = shot.yaw;
     station.cooldown = ARTILLERY.reload;
@@ -167,8 +171,8 @@ export class ArtilleryBatteries {
   }
 
   // Longer shots land less precisely.
-  scatter(point, range) {
-    const angle = Math.random() * Math.PI * 2, off = Math.sqrt(Math.random()) * (1.5 + range * .004);
+  scatter(point, range, error = 0) {
+    const angle = Math.random() * Math.PI * 2, off = Math.sqrt(Math.random()) * (1.5 + range * .004 + error);
     const target = point.clone();
     target.x += Math.cos(angle) * off;
     target.z += Math.sin(angle) * off;
@@ -359,8 +363,9 @@ export class ArtilleryBatteries {
       const err = this.aimCamera(drone, target, dt, 3.0);
       drone.inputForward = flatDist > 135 ? 0.55 : flatDist < 65 ? -0.25 : 0.05;
       drone.inputStrafe = 0.42;
-      if (err < 0.16 && station.cooldown <= 0) {
-        this.fire(drone);
+      if (err < 0.16 && station.cooldown <= 0 && !(drone.nextCall > sim.elapsed)) {
+        const fatigue = sim.bots.find(b => b.soldier === drone.operator)?.fatigue ?? 0;
+        if (this.fire(drone, fatigue * 20)) drone.nextCall = sim.elapsed + ARTILLERY.reload + fatigue * 9;
       }
     } else {
       // Fly out toward the battlefield / target area

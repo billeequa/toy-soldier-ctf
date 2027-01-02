@@ -1126,9 +1126,11 @@ export class Soldier {
       this.manpadsCooldown = MANPADS.cooldown;
       this.lowerManpads();
     }
-    engine.sound.playShot('rocket', 0.42);
-    engine.cameraRig.addShotRecoil(0.035);
-    engine.hud.showBanner('MANPADS · MISSILE AWAY', 1.2);
+    if (this.isPlayer) {
+      engine.sound.playShot('rocket', 0.42);
+      engine.cameraRig.addShotRecoil(0.035);
+      engine.hud.showBanner('MANPADS · MISSILE AWAY', 1.2);
+    } else engine.sound.playWorldShot('rocket', .29, origin, 160);
     return true;
   }
 
