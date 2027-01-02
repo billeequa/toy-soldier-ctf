@@ -20,7 +20,8 @@ def use_light_graphics(page):
     # Software rendering draws about one default-quality frame a second. Set this
     # before the match starts, or its first frames block the page past the timeout.
     page.evaluate(f"""() => {ENGINE}.applySettings({{ renderScale: 0.55, shadowQuality: 'off',
-      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced' }})""")
+      foliageDensity: 'off', drawDistance: 'short', effectQuality: 'reduced',
+      materialDetail: 'low', volumetrics: 'off', ambientOcclusion: false, antialias: 0 }})""")
 
 
 def start_from_menu(page, mode=None, team_size=None):
