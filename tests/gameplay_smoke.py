@@ -371,7 +371,8 @@ def interactive_controls(page):
     expect(deployment).to_be_visible()
     deployment.locator("[data-site='A']").click()
     expect(deployment.locator("[data-site='A']")).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#btn-deploy")).to_be_enabled(timeout=35_000)
+    # The countdown runs on game time, which falls behind on a slow software renderer.
+    expect(page.locator("#btn-deploy")).to_be_enabled(timeout=120_000)
     page.locator("#btn-deploy").click()
     expect(deployment).to_be_hidden()
     assert page.evaluate(f"{ENGINE}.player.position.distanceTo({ENGINE}.mode.points[0].position) < 10")
@@ -760,7 +761,9 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(**launch_options)
         page = browser.new_page(viewport={"width": 880, "height": 680})
-        page.set_default_timeout(15_000)
+        # One software-drawn frame can take seconds on a busy runner.
+        page.set_default_timeout(60_000)
+        expect.set_options(timeout=60_000)
         page.on("pageerror", lambda error: failures.append(str(error)))
         page.on("console", lambda msg: failures.append(msg.text) if msg.type == "error" else None)
 

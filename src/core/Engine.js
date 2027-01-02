@@ -834,6 +834,7 @@ export class GameEngine extends MatchSimulation {
     if (this.terrain) {
       this.terrain.update(dt);
       this.terrain.grass?.update(dt, this.camera);
+      this.terrain.undergrowth?.update(this.camera);
     }
     this._updateStormLightning(dt, this.running && !this.paused && !this.matchEnded);
 

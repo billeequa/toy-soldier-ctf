@@ -4,6 +4,7 @@ import { flatten } from './RigidParts.js';
 import { buildVents, SeaIce } from './GlacierOutpost.js';
 import { buildSaltMine, MINE_CEILING, saltFinish } from './SaltMine.js';
 import { buildBackdrop } from './Backdrop.js';
+import { Undergrowth } from './Undergrowth.js';
 import { dressMap } from './Dressings.js';
 import { CraterField } from './CraterField.js';
 import { blastDamageFactor } from '../entities/Blast.js';
@@ -18,7 +19,7 @@ import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefiel
 import { InfantryNavigation } from './InfantryNavigation.js';
 import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish, worldFinish } from './SurfaceFinish.js';
 import { airTime, detailGround, GrassField, landscapeMaps, skyMaterial, waterMaterial } from './Landscape.js';
-import { bambooCanopy, bambooCulms, boulderShape, CROWNS, crownCanopy, foliageMaterial, groundTuft, limb, palmCrown, pineCanopy } from './FoliageGeometry.js';
+import { bambooCanopy, bambooCulms, boulderShape, CROWNS, crownCanopy, foliageMaterial, limb, palmCrown, pineCanopy } from './FoliageGeometry.js';
 import {
   getWoodCrateTexture,
   getConcreteTexture,
@@ -220,6 +221,11 @@ export class Terrain {
         bucket.push(ob);
       }
     }
+  }
+
+  // Soldiers may now walk where this stood, or have to go around it.
+  _forgetRoutes({ x, z, radius = 0, halfWidth = radius, halfDepth = radius }) {
+    this.navigation?.clearCache(x, z, Math.max(halfWidth, halfDepth) + 2);
   }
 
   _rebuildObstacleGrid() {
@@ -754,7 +760,7 @@ export class Terrain {
 
     if (ob.hp <= 0) {
       ob.alive = false;
-      this.navigation?.clearCache();
+      this._forgetRoutes(ob);
       if (ob.treeParts) this._updateTreeInstances(ob);
       if (ob.structureInstance) {
         const { mesh, index } = ob.structureInstance;
@@ -898,7 +904,7 @@ export class Terrain {
     this.obstacles.push(ob);
     this.hulks.push(ob);
     this._indexObstacle(ob);
-    this.navigation?.clearCache();
+    this._forgetRoutes(ob);
     return ob;
   }
 
@@ -1013,7 +1019,7 @@ export class Terrain {
     ob.mesh?.children[0]?.geometry.dispose();
     const idx = this.hulks.indexOf(ob);
     if (idx !== -1) this.hulks.splice(idx, 1);
-    this.navigation?.clearCache();
+    this._forgetRoutes(ob);
   }
 
   clearHulksNear(pos, radius = 5.5) {
@@ -2037,8 +2043,7 @@ export class Terrain {
   }
 
   /**
-   * Adds 500+ grass/bush clumps & 180 scattered stones in just 2 InstancedMesh draw calls
-   * so hillsides & riverbanks look rich and grounded with zero FPS cost!
+   * Scatters composed undergrowth and loose stones. Each kind is one draw call.
    */
   _buildInstancedFoliage() {
     let seed = 8821 + this.mapDef.id.length * 41;
@@ -2051,45 +2056,16 @@ export class Terrain {
     const waterY = this.getWaterLevel();
     const bz = this.mapDef.baseZ || 146;
 
-    // 1. Grass tufts / desert shrubs / shoreline reeds (1 draw call!)
-    const bushCount = Math.round(1650 * (this.mapDef.scale ?? 1) ** 2);
-    const style = this.mapDef.propStyle;
-    const growth = style === 'desert' || style === 'snow_pine' ? 'agave' : 'shrub';
-    const bushGeo = groundTuft(growth);
-    const bushMat = foliageMaterial(this.mapDef.colors.leafAlt || this.mapDef.colors.leaf, { spray: growth === 'needle' ? 'needle' : 'leaf', snow: growth === 'needle' ? .8 : 0, sway: .8 });
-if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
-    else bushMat.color.multiplyScalar(style === 'desert' ? .85 : .6);
-    const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
-    let placed = 0;
-    const tuftShade = new THREE.Color();
-    for (let attempt = 0; attempt < bushCount * 2 && placed < bushCount; attempt++) {
-      const x = (rand() * 2 - 1) * (this.halfSize - 18);
-      const z = (rand() * 2 - 1) * (this.halfSize - 18);
-      if (this._inTrench(x, z) || this._inAirfield(x, z) || this._nearConquestPoint(x, z) || this._structureAt(x, z, 4)) continue;
-      if (Math.hypot(x, z + bz) < 28 || Math.hypot(x, z - bz) < 28) continue;
-      const y = this.getHeight(x, z);
-      if (waterY !== null && y < waterY + 0.15) continue;
-
-      dummy.position.set(x, y - 0.025, z);
-      dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
-      const s = 0.65 + rand() * 1.15;
-      dummy.scale.set(s * 1.25, s * (0.7 + rand() * 0.6), s * 1.25);
-      dummy.updateMatrix();
-      const shade = .84 + (Math.sin(x * .6 + z * .38) + 1) * .13;
-      bushes.setColorAt(placed, tuftShade.setRGB(shade, shade * 1.03, shade * .89));
-      bushes.setMatrixAt(placed++, dummy.matrix);
+    // Clumps of plants, stones and snow. Only the browser draws them.
+    if (typeof document !== 'undefined') {
+      this.undergrowth = new Undergrowth(this);
+      this.group.add(this.undergrowth.group);
     }
-    bushes.count = placed;
-    bushes.instanceMatrix.needsUpdate = true;
-    if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
-    this._bushMesh = bushes;
-    this._maxBushes = placed;
-    this.group.add(bushes);
 
-    // 2. Small ground stones & riverbank rocks (1 draw call!)
+    // Small ground stones & riverbank rocks (1 draw call!)
     const stoneCount = Math.round(320 * (this.mapDef.scale ?? 1) ** 2);
     const stoneGeo = boulderShape(6).scale(.55, .55, .55);
-    const stoneMat = worldFinish(this.mapDef.colors.rock, 'stone', 2.4, .92, 0, style === 'snow_pine' ? 0xeef5fc : null);
+    const stoneMat = worldFinish(this.mapDef.colors.rock, 'stone', 2.4, .92, 0, this.mapDef.propStyle === 'snow_pine' ? 0xeef5fc : null);
     stoneMat.flatShading = true;
     const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
     let sPlaced = 0;
@@ -2114,9 +2090,8 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
     this._maxStones = sPlaced;
     this.group.add(stones);
     this._buildLitter(rand, dummy, waterY);
-    for (const mesh of [bushes, stones]) {
-      const matrix = mesh.instanceMatrix;
-      const offset = mesh === bushes ? -.025 : .12;
+    for (const mesh of [stones]) {
+      const matrix = mesh.instanceMatrix, offset = .12;
       for (let i = 0; i < mesh.count; i++) {
         const n = i * 16;
         this.craters.anchor(matrix.array[n + 12], matrix.array[n + 14], y => {
@@ -2165,7 +2140,7 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
 
   setFoliageDensity(level = 'high') {
     // Hidden batches can miss partial uploads while the terrain changes.
-    for (const mesh of [this._bushMesh, this._stoneMesh]) {
+    for (const mesh of [this._stoneMesh]) {
       if (mesh && !mesh.visible && level !== 'off') {
         mesh.instanceMatrix.clearUpdateRanges();
         mesh.instanceMatrix.addUpdateRange(0, mesh.instanceMatrix.array.length);
@@ -2174,10 +2149,7 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
     }
     const mult = level === 'off' ? 0 : level === 'low' ? 0.25 : level === 'medium' ? 0.6 : 1.0;
     this.grass?.setDensity(mult);
-    if (this._bushMesh) {
-      this._bushMesh.count = Math.round(this._maxBushes * mult);
-      this._bushMesh.visible = this._bushMesh.count > 0;
-    }
+    this.undergrowth?.setDensity(mult);
     if (this._stoneMesh) {
       this._stoneMesh.count = Math.round(this._maxStones * mult);
       this._stoneMesh.visible = this._stoneMesh.count > 0;

@@ -2027,7 +2027,7 @@ export class BotAI {
     }
 
     const goalMoved = Math.hypot(target.x - this.pathGoal.x, target.z - this.pathGoal.z);
-    if (this.pathTimer <= 0 && (!waypoint || goalMoved > 4 || this.pathStall > 0.8)) {
+    if (this.pathTimer <= 0 && !(navigation.allowance <= 0) && (!waypoint || goalMoved > 4 || this.pathStall > 0.8)) {
       this.path = navigation.findPath(s.position, target, true);
       waypoint = this.path[0];
       this.pathGoal.copy(target);
