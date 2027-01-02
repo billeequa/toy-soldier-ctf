@@ -953,6 +953,87 @@ test('flares beat about half of the missiles and each missile is tested once', t
   assert.ok(left > 150 && left < 250, `${left} of 400 still tracking`);
 });
 
+test('soldiers on both teams bring down missiles on helicopters, even on maps without SAM trucks', t => {
+  const sim = newMatch(t, { teamSize: 10, modeId: 'tdm', mapId: 'helicopter_carrier' });
+  assert.ok(!sim.vehicles.some(v => v.type === 'aa_truck'));
+  for (const team of ['blue', 'red']) {
+    const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== team);
+    const crew = sim.bots.find(b => b.soldier.team !== team && !b.soldier.vehicle);
+    heli.addOccupant(crew.soldier, true);
+    const bot = sim.bots.findLast(b => b.soldier.team === team && !b.soldier.vehicle);
+    const s = bot.soldier;
+    s.parachuting = false;
+    const post = s.position.clone();
+    heli.position.copy(s.position).add(new THREE.Vector3(0, 60, 70));
+    heli.altitudeAGL = 60;
+    sim.terrain.hasLineOfSight = () => true;
+    sim.terrain.traceCover = () => null;
+    for (const b of sim.bots) b.targetEnemy = null;
+    s.points = 2000;
+    bot.shopTimer = 0;
+    bot._think(DT, sim);
+    assert.equal(s.manpadsAmmo, 2, `${team} bot buys missiles`);
+    const before = sim.projectiles.explosives.length;
+    for (let i = 0; i < 90 && s.manpadsAmmo === 2; i++) {
+      // Some bots start the match in the air; keep this one standing.
+      bot.targetEnemy = null;
+      s.onGround = true;
+      s.parachuting = false;
+      s.isSwimming = false;
+      s.position.copy(post);
+      sim.elapsed += DT;
+      bot._engageAircraft(DT, sim);
+    }
+    assert.equal(s.manpadsAmmo, 1);
+    assert.equal(sim.projectiles.explosives.length, before + 1);
+    assert.ok(sim.projectiles.explosives.at(-1).homingTarget === heli);
+    heli.removeOccupant(crew.soldier);
+    bot._engageAircraft(DT, sim);
+    assert.equal(s.manpadsRaised, false, 'lowers the launcher when the aircraft is gone');
+  }
+});
+
+test('bots tire from the eighth kill of a life and recover after dying', t => {
+  const sim = newMatch(t, { teamSize: 4 });
+  for (const team of ['blue', 'red']) {
+    const bot = sim.bots.find(b => b.soldier.team === team), s = bot.soldier;
+    s.currentStreak = 7;
+    assert.equal(bot.fatigue, 0);
+    s.currentStreak = 8;
+    const first = bot.fatigue;
+    s.currentStreak = 11;
+    assert.ok(first > 0 && bot.fatigue > first);
+    s.currentStreak = 40;
+    assert.equal(bot.fatigue, 1);
+    s.die(null, 'Test', sim);
+    assert.equal(bot.fatigue, 0);
+  }
+});
+
+test('a bot flies the artillery spotter once, then hands the post over', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const station = sim.artillery.forTeam('red');
+  const think = bot => {
+    station.droneCooldown = 0;
+    for (const b of sim.bots) b._headingToArtillery = false;
+    bot.soldier.position.copy(station.computerPos);
+    bot.soldier.parachuting = false;
+    bot.soldier.onGround = true;
+    bot.targetEnemy = bot.incoming = null;
+    bot._think(DT, sim);
+    return Boolean(station.operator);
+  };
+  // Squad roles keep some bots away from the post, so use the first that takes it.
+  const bot = sim.bots.find(b => b.soldier.team === 'red' && !b.soldier.vehicle && think(b));
+  assert.ok(bot, 'a bot takes the post');
+  const drone = bot.soldier.activeDrone;
+  assert.ok(drone.battery <= 80);
+  sim.artillery.recall(drone);
+  sim.artillery.update(DT);
+  assert.ok(!station.operator);
+  assert.ok(!think(bot), 'the same bot does not take it again');
+});
+
 test('the click that detonates a drone does not fire the rifle', t => {
   const sim = newMatch(t);
   const p = sim.player;
