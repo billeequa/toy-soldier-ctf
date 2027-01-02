@@ -58,16 +58,11 @@ def map_group(page, group):
     draw(page, [{"mapId": name, "preset": "performance"} for name in maps[group::MAP_GROUPS]])
 
 
-def full_detail(page):
-    draw(page, [
-        {"mapId": "rolling_hills", "preset": "balanced"},
-        {"mapId": "salt_mine", "preset": "high"},
-        {"mapId": "lagoon_islands", "preset": "ultra", "timeOfDay": "night", "weather": "rain"},
-    ])
-
-
 SECTIONS = {
-    "full_detail": full_detail,
+    "balanced": lambda page: draw(page, [{"mapId": "rolling_hills", "preset": "balanced"}]),
+    "high": lambda page: draw(page, [{"mapId": "salt_mine", "preset": "high"}]),
+    "ultra": lambda page: draw(page, [
+        {"mapId": "lagoon_islands", "preset": "ultra", "timeOfDay": "night", "weather": "rain"}]),
     **{f"maps_{group + 1}": partial(map_group, group=group) for group in range(MAP_GROUPS)},
 }
 

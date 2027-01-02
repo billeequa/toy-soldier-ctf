@@ -2,7 +2,7 @@
 
     python tests/run_browser.py                  everything
     python tests/run_browser.py drawing tank     only sections whose name contains a word
-    python tests/run_browser.py --share 1/6      one of six shares, for separate machines
+    python tests/run_browser.py --share 1/10     one of ten shares, for separate machines
 
 Starts the local servers it needs on free ports. Set TOY_SOLDIER_CHROMIUM to use an
 installed browser, and TOY_SOLDIER_WORKERS to change how many sections run at once.
@@ -19,29 +19,32 @@ from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parent.parent
-# Longest first. Each share takes every nth section, so this also spreads the
-# drawing sections, which keep a whole processor busy, over different machines.
+# GitHub runs these as ten shares, each taking every tenth section. The first ten
+# are the heaviest: drawing and the two-player tests slow each other down, so each
+# gets its own machine, next to one of the lighter sections that follow.
 JOBS = [
-    ("drawing_smoke", "full_detail"),
+    ("drawing_smoke", "balanced"),
+    ("drawing_smoke", "high"),
+    ("drawing_smoke", "ultra"),
     ("drawing_smoke", "maps_1"),
     ("drawing_smoke", "maps_2"),
     ("drawing_smoke", "maps_3"),
     ("drawing_smoke", "maps_4"),
-    ("gameplay_smoke", "flight_and_modes"),
     ("multiplayer_browser", "dedicated_server"),
-    ("presentation_smoke", "audio_and_modes"),
     ("multiplayer_browser", "quick_host_file"),
     ("multiplayer_browser", "quick_host_web"),
-    ("gameplay_smoke", "regressions_first_maps"),
+    ("gameplay_smoke", "flight_and_modes"),
+    ("presentation_smoke", "audio_and_modes"),
     ("gameplay_smoke", "map_and_display"),
-    ("gameplay_smoke", "fleet_and_fpv"),
     ("milestone_two", "match_and_squad"),
     ("gameplay_smoke", "tank"),
-    ("gameplay_smoke", "infantry"),
-    ("milestone_two", "layouts_and_interiors"),
+    ("gameplay_smoke", "regressions_first_maps"),
     ("gameplay_smoke", "regressions_last_maps"),
+    ("gameplay_smoke", "fleet_and_fpv"),
     ("gameplay_smoke", "tank_combat"),
     ("milestone_two", "balance_and_large_match"),
+    ("gameplay_smoke", "infantry"),
+    ("milestone_two", "layouts_and_interiors"),
 ]
 SECTION_TIMEOUT = 240
 
@@ -91,11 +94,11 @@ def run(job, env):
 def main():
     parser = argparse.ArgumentParser(description="Run the Chromium suites")
     parser.add_argument("words", nargs="*", help="only sections whose name contains one of these")
-    parser.add_argument("--share", default="1/1", help="run part of the list, such as 2/6")
+    parser.add_argument("--share", default="1/1", help="run part of the list, such as 2/10")
     options = parser.parse_args()
     share, shares = map(int, options.share.split("/"))
     if not 1 <= share <= shares:
-        parser.error("--share must look like 2/6")
+        parser.error("--share must look like 2/10")
     check_jobs_complete()
     jobs = [job for job in JOBS if not options.words or any(word in ".".join(job) for word in options.words)]
     jobs = jobs[share - 1::shares]
