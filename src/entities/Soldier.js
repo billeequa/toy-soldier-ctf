@@ -19,6 +19,8 @@ function dampAngle(current, target, lambda, dt) {
 
 const RECOVERY_DELAY = 6;
 const RECOVERY_RATE = 11;
+const FAR_POSE_RANGE = 35;
+const FAR_POSE_STEP = .02;
 
 export class Soldier {
   constructor({ id, name, team, isPlayer = false, modelId = 'soldier', rank = null, scene }) {
@@ -106,6 +108,7 @@ export class Soldier {
     this.carryingFlag = null;
 
     this.animPhase = Math.random() * Math.PI * 2;
+    this.poseWait = 0;
     this.smoothMove = 0;
     this.moveRatio = 0;
     this.hitFlash = 0;
@@ -647,8 +650,9 @@ export class Soldier {
       : this.parachuting ? 1.12 : this.isCrouching ? .58 - .19 * this.crawlBlend : this.isSprinting ? 1.48 : 1.0;
     let slopeSpeed = 1;
     if (this.onGround && !this.isSwimming && !sliding && wishLen > .05 &&
-        !terrain._structureAt?.(this.position.x, this.position.z, 1.5)) {
-      const grade = terrain.getWalkGrade(this.position.x, this.position.z, nx, nz);
+        !terrain._structureAt?.(this.position.x, this.position.z, 1.5) &&
+        !terrain.isDeck?.(this.position.x, this.position.z) && !terrain.isDeck?.(this.position.x + nx, this.position.z + nz)) {
+      const grade = terrain.getHeight(this.position.x + nx, this.position.z + nz) - terrain.getHeight(this.position.x, this.position.z);
       // Ignore small mesh irregularities. Legs cover the length of the slope,
       // not its shadow, and climbing costs effort, so a bank is a scramble.
       if (Math.abs(grade) > .04) {
@@ -816,12 +820,17 @@ export class Soldier {
       pitch: this.pitch,
       parachuting: this.parachuting,
     };
-    const tookStep = this.modelDef.motionProfile.animate(this.rig, animState, dt);
+    // Past this range a body only needs a new pose about fifty times a second.
+    this.poseWait += dt;
+    const posed = this.isPlayer || engine.headless !== false || this.poseWait >= FAR_POSE_STEP ||
+      engine.camera.position.distanceToSquared(this.position) < FAR_POSE_RANGE ** 2;
+    const tookStep = posed && this.modelDef.motionProfile.animate(this.rig, animState, this.poseWait);
+    if (posed) this.poseWait = 0;
     if (this.activeDrone?.throwTime && this.rig.rightArm) {
       const lift = Math.sin(Math.PI * (1 - this.activeDrone.throwTime / .42));
       this.rig.rightArm.rotation.x = -lift * (this.activeDrone.underRoof ? 1.55 : 2.55);
     }
-    if (this.bayonetAnim > 0 && this.rig.rightArm && this.rig.weaponMount) {
+    if (posed && this.bayonetAnim > 0 && this.rig.rightArm && this.rig.weaponMount) {
       const t = 1 - this.bayonetAnim / 0.28;
       const thrust = Math.sin(Math.PI * Math.min(1, t));
       this.rig.rightArm.rotation.x -= thrust * 0.65;

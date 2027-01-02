@@ -60,13 +60,13 @@ function assaultTrench(bot, dt, engine, slot, assigned, distance) {
   }
   const contact = raid.until > elapsed && raid.contact;
   if (raid.waitUntil > elapsed && distance > 8) {
-    s.update(dt, { x: 0, z: 0, crouch: true, noSlide: true }, terrain, engine);
+    bot._move(dt, { x: 0, z: 0, crouch: true, noSlide: true }, engine);
     return true;
   }
   if (contact && (!enemy || defender)) {
     const range = s.position.distanceTo(contact);
     if (range > 11 && range <= 34 && tryFrag(bot, engine, contact)) {
-      s.update(dt, { x: 0, z: 0, crouch: true, noSlide: true }, terrain, engine);
+      bot._move(dt, { x: 0, z: 0, crouch: true, noSlide: true }, engine);
       return true;
     }
     if (range < 9 && defender && terrain.navigation.canWalk(s.position, contact)) {

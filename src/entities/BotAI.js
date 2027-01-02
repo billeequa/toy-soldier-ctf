@@ -98,9 +98,14 @@ const SKILL_PROFILES = Object.freeze({
   }),
 });
 
+// Slightly under 1/30 s, so a 30 Hz server or test still decides on every step.
+const THINK_STEP = .0325;
+
 export class BotAI {
   constructor(soldier) {
     this.soldier = soldier;
+    this.thinkWait = soldier.id % 5 / 5 * THINK_STEP;
+    this.lastInput = null;
     this.peers = [];
     this.incoming = null;
     this.nextDuck = 0;
@@ -174,7 +179,32 @@ export class BotAI {
     return 'infantry';
   }
 
+  // Decisions run about thirty times a second, spread across the squad so they
+  // never land on one frame. Legs, gravity and timers still move every frame.
   update(dt, engine) {
+    const waited = this.thinkWait + dt;
+    const limit = engine.restBots ? THINK_STEP * 1.5 : THINK_STEP;
+    if (waited < limit && this._coast(dt, engine)) {
+      this.thinkWait = waited;
+      return;
+    }
+    this.frameDt = dt;
+    const coasted = this.lastInput;
+    this.thinkWait = 0;
+    this.lastInput = null;
+    this._think(coasted ? waited : dt, engine);
+  }
+
+  /** Carry on with the last order. False when this bot needs a fresh one. */
+  _coast(dt, engine) {
+    const s = this.soldier;
+    if (!this.lastInput || !s.alive || s.vehicle || s.parachuting || s.activeDrone?.alive ||
+        this.lastInputLife !== s.spawnGeneration) return false;
+    s.update(dt, this.lastInput, engine.terrain, engine);
+    return true;
+  }
+
+  _think(dt, engine) {
     const s = this.soldier;
     if (!s.alive) {
       this.pathTimer = 0;
@@ -686,7 +716,10 @@ export class BotAI {
   /** Every order to a soldier on foot goes through here. */
   _move(dt, input, engine) {
     if (input.sprint && !this._maySprint(engine)) input = { ...input, sprint: false };
-    this.soldier.update(dt, input, engine.terrain, engine);
+    // The decision covers several frames, but the body has only to move one.
+    this.lastInput = { ...input, jump: false };
+    this.lastInputLife = this.soldier.spawnGeneration;
+    this.soldier.update(this.frameDt ?? dt, input, engine.terrain, engine);
   }
 
   // Maps can ration sprinting: short bursts for a reason, then a rest that
