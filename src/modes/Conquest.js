@@ -168,8 +168,8 @@ export class ConquestMode extends BaseMode {
   getBotObjective(soldier) {
     // One small garrison per point and team; everyone else keeps attacking.
     // Without that limit whole squads settled on captured points for good.
-    const count = this.points.length, assignment = soldier.id % count;
-    const garrison = !soldier.vehicle && this.engine.teamSize > 5 && Math.floor(soldier.id / count) % 5 === 0;
+    const count = this.points.length, assignment = soldier.slot % count;
+    const garrison = !soldier.vehicle && this.engine.teamSize > 5 && Math.floor(soldier.slot / count) % 5 === 0;
     const now = this.botClock ?? 0;
     let target = null;
     let best = Infinity;
@@ -185,7 +185,7 @@ export class ConquestMode extends BaseMode {
       }
     }
     // Nothing left to take: keep moving between the points to meet the counterattack.
-    target ??= this.points[(soldier.id + Math.floor((now + soldier.id * 3.1) / 24)) % count];
+    target ??= this.points[(soldier.slot + Math.floor((now + soldier.slot * 3.1) / 24)) % count];
     if (soldier.vehicle) {
       const { terrain } = this.engine;
       const offsets = [0, -6, 6, -10, 10];
@@ -204,7 +204,7 @@ export class ConquestMode extends BaseMode {
     const offset = [
       [0, 0], [5, 5], [-5, 5], [7, -4], [-7, -4],
       [9, 1], [-9, 1], [2, 8], [-2, -8],
-    ][(soldier.id + Math.floor((now + soldier.id * 1.7) / 6) * 4) % 9];
+    ][(soldier.slot + Math.floor((now + soldier.slot * 1.7) / 6) * 4) % 9];
     const { terrain } = this.engine;
     const x = target.x + offset[0];
     const z = target.z + offset[1];

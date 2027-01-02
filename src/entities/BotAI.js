@@ -104,7 +104,7 @@ const THINK_STEP = .0325;
 export class BotAI {
   constructor(soldier) {
     this.soldier = soldier;
-    this.thinkWait = soldier.id % 5 / 5 * THINK_STEP;
+    this.thinkWait = soldier.slot % 5 / 5 * THINK_STEP;
     this.lastInput = null;
     this.peers = [];
     this.incoming = null;
@@ -129,18 +129,18 @@ export class BotAI {
     this._headingToArtillery = false;
     this.heliOrbitPhase = Math.random() * Math.PI * 2;
     this.boatDir = soldier.team === 'blue' ? 1 : -1;
-    this.vehicleRole = this._pickRole(soldier.id);
+    this.vehicleRole = this._pickRole(soldier.slot);
     // Independent tactical archetypes & flanking lanes weighted toward aggressive frontline pushers!
     const tactics = ['assault', 'flanker', 'raider', 'assault', 'flanker', 'raider', 'antitank', 'marksman'];
-    this.tactic = tactics[soldier.id % tactics.length];
-    this.flankSign = soldier.id % 3 === 0 ? -1 : soldier.id % 3 === 1 ? 1 : 0;
-    this.flankWidth = 12 + (soldier.id % 4) * 6;
+    this.tactic = tactics[soldier.slot % tactics.length];
+    this.flankSign = soldier.slot % 3 === 0 ? -1 : soldier.slot % 3 === 1 ? 1 : 0;
+    this.flankWidth = 12 + (soldier.slot % 4) * 6;
     this.creativityTimer = 8 + Math.random() * 10;
     this.preferredStandOff = this.tactic === 'marksman' ? 24 : this.tactic === 'antitank' ? 17 : this.tactic === 'assault' ? 11 : this.tactic === 'flanker' ? 9 : 6;
     this.nextCoverTime = 0;
     this.lastCoverObstacle = null;
     this.escortTank = null;
-    this.strafeSign = soldier.id % 2 ? 1 : -1;
+    this.strafeSign = soldier.slot % 2 ? 1 : -1;
     this.strafeTimer = 0;
     this.trackTime = 0;
     this.trackedEnemy = null;
@@ -370,7 +370,7 @@ export class BotAI {
         this.deltaPersonalCooldown <= 0 &&
         (s.points ?? 0) >= DELTA_DRONE_COST
       );
-      if (deltaReady && (s.team === 'red' || (engine.teamSize >= 3 && Math.random() < 0.35))) {
+      if (deltaReady) {
         if (airfield.isAtPilotControlStation(s)) {
           this._headingToPilotShack = false;
           this.droneLaunchCooldown = 28 + Math.random() * 20;
@@ -393,16 +393,12 @@ export class BotAI {
         }
       }
       this._headingToPilotShack = false;
-      if (s.team === 'red' || Math.random() < 0.45) {
-        if (this._stageAndLaunchQuadDrone(dt, engine, null, 52)) {
-          this.droneLaunchCooldown = 24 + Math.random() * 20;
-          return;
-        }
-        if (this._droneCover) return;
-        this.droneLaunchCooldown = 10;
-      } else {
-        this.droneLaunchCooldown = 20 + Math.random() * 18;
+      if (this._stageAndLaunchQuadDrone(dt, engine, null, 52)) {
+        this.droneLaunchCooldown = 24 + Math.random() * 20;
+        return;
       }
+      if (this._droneCover) return;
+      this.droneLaunchCooldown = 10;
     }
 
     if (this.shopTimer <= 0 && !this.sharpshooter) {
@@ -745,12 +741,12 @@ export class BotAI {
     const s = this.soldier;
     if (!(this.scanUntil > engine.elapsed)) {
       this.scanStep = ((this.scanStep ?? s.id) + 1) % 6;
-      this.scanUntil = engine.elapsed + .85 + (s.id % 4) * .16;
+      this.scanUntil = engine.elapsed + .85 + (s.slot % 4) * .16;
       const moving = Math.hypot(movement.x, movement.z) > .1;
       const forward = moving ? Math.atan2(movement.x, movement.z) :
         Math.atan2(this.objectivePos.x - s.position.x, this.objectivePos.z - s.position.z);
       const offsets = [0, 1.15, -.7, 2.55, -1.45, .35];
-      this.scanYaw = forward + offsets[this.scanStep] * (s.id % 2 ? 1 : -1);
+      this.scanYaw = forward + offsets[this.scanStep] * (s.slot % 2 ? 1 : -1);
       this.scanPitch = 0;
       if (this.scanStep === 2 || this.scanStep === 5) {
         let nearest = 28 ** 2;
@@ -1036,7 +1032,7 @@ export class BotAI {
 
     const standoffMin = combatTarget?.vehicle?.type === 'tank' ? 88 : 74;
     const standoffMax = combatTarget?.vehicle?.type === 'tank' ? 128 : 112;
-    const strafeDir = (s.id % 2 ? 1 : -1) * (Math.sin(this.heliOrbitPhase * 0.45) >= -0.35 ? 1 : -1);
+    const strafeDir = (s.slot % 2 ? 1 : -1) * (Math.sin(this.heliOrbitPhase * 0.45) >= -0.35 ? 1 : -1);
 
     let fwdInput = 0.72;
     let strafeInput = 0;
@@ -1411,7 +1407,7 @@ export class BotAI {
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
-    const side = s.id % 2 === 0 ? 1 : -1;
+    const side = s.slot % 2 === 0 ? 1 : -1;
     let steer = 0;
     let throttle = 0;
 
@@ -1518,7 +1514,7 @@ export class BotAI {
     const p = vehicle.position;
     if (this._driveRecovery?.vehicle !== vehicle) {
       this._driveRecovery = { vehicle, x: p.x, z: p.z, window: 0, time: 0, stalls: 0,
-        turn: this.soldier.id % 2 ? -1 : 1, throttle: 0 };
+        turn: this.soldier.slot % 2 ? -1 : 1, throttle: 0 };
     }
     const state = this._driveRecovery;
     if (state.time > 0) {
@@ -1635,10 +1631,14 @@ export class BotAI {
   _considerVehicles(engine) {
     const s = this.soldier;
     const conquest = engine.selectedModeId === 'conquest';
-    if (s.team === 'red' && engine.teamSize >= 3 && s.id === engine.teamSize + 2) {
+    // The only team difference: bots leave vehicles free for a human on their own side.
+    const human = engine.player?.team === s.team ? engine.player : null;
+    const savedForHuman = v => Boolean(human) && !engine.remote && engine.elapsed < 10 && v.team === s.team &&
+      (v.padSlot ?? 0) === 0 && (v.type === 'tank' || v.type === 'helicopter');
+    if (engine.teamSize >= 3 && s.slot === 2) {
       const tank = engine.vehicles.find((vehicle) =>
         vehicle.type === 'tank' && vehicle.team === s.team && vehicle.alive && !vehicle.occupants[0] &&
-        s.position.distanceTo(vehicle.position) < 48
+        !savedForHuman(vehicle) && s.position.distanceTo(vehicle.position) < 48
       );
       if (tank) return { veh: tank, preferDriver: true };
     }
@@ -1663,7 +1663,7 @@ export class BotAI {
       if (engine.loadoutHelicopter === v) continue;
 
       if (v.type === 'tank' && v.occupants[0]?.team === s.team && v.hasOpenRearSeat() &&
-          (s.id % 5 === 0) && s.position.distanceTo(this.objectivePos) > 75 &&
+          (s.slot % 5 === 0) && s.position.distanceTo(this.objectivePos) > 75 &&
           Math.abs(v.speed) < 3 && s.position.distanceTo(v.position) < 7 && !this.targetEnemy?.alive) {
         return { veh: v, preferDriver: false };
       }
@@ -1686,15 +1686,12 @@ export class BotAI {
       const distToVeh = s.position.distanceTo(v.position);
       if (!isHomeSide && (v.occupants.some(Boolean) || distToVeh > 42)) continue;
 
-      const playerOnFoot = Boolean(engine.player && engine.player.alive && !engine.player.vehicle);
-      const isSoloBlue = !engine.remote && s.team === 'blue' && Boolean(engine.player);
+      const humanOnFoot = Boolean(human?.alive && !human.vehicle);
       // In solo play, friendly NPCs avoid Tank #1 and Helicopter #1 for the first 10s so the player can jump in!
-      if (isSoloBlue && engine.elapsed < 10 && isHomeSide && (v.padSlot ?? 0) === 0 && (v.type === 'tank' || v.type === 'helicopter')) {
-        continue;
-      }
+      if (savedForHuman(v)) continue;
       if (v.type === 'tank' && !v.occupants[0] && engine.teamSize >= 2 && distToVeh < (isHomeSide ? 88 : 42)) {
         // Leave a tank open only if the player is standing right beside it (< 18m)
-        const playerClaiming = s.team === 'blue' && playerOnFoot && engine.player.position.distanceTo(v.position) < 18;
+        const playerClaiming = humanOnFoot && human.position.distanceTo(v.position) < 18;
         if (!playerClaiming && isClosestCrewCandidate(v, 1)) return { veh: v, preferDriver: true };
       }
 
@@ -1704,9 +1701,9 @@ export class BotAI {
       }
 
       // Leave close-by non-tank/non-heli vehicles open when player is standing right near them
-      if (s.team === 'blue' && playerOnFoot && isHomeSide && engine.player.position.distanceTo(v.position) < 18) {
+      if (humanOnFoot && isHomeSide && human.position.distanceTo(v.position) < 18) {
         if (v.type === 'aa_truck' && !v.occupants[1] && distToVeh < 28 && this.vehicleRole === 'aa' && isClosestCrewCandidate(v, 1)) {
-          const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() === 'red' && h.altitudeAGL > 6);
+          const enemyHeliUp = engine.vehicles.some((h) => h.type === 'helicopter' && h.alive && h.getOccupiedTeam() && h.getOccupiedTeam() !== s.team && h.altitudeAGL > 6);
           if (enemyHeliUp) return { veh: v, preferDriver: false };
         }
         continue;
@@ -2031,7 +2028,7 @@ export class BotAI {
       this.path = navigation.findPath(s.position, target, true);
       waypoint = this.path[0];
       this.pathGoal.copy(target);
-      this.pathTimer = 0.45 + (s.id % 7) * 0.065;
+      this.pathTimer = 0.45 + (s.slot % 7) * 0.065;
       this.pathDistance = Infinity;
       this.pathStall = 0;
     }
@@ -2146,7 +2143,7 @@ export class BotAI {
       const toHold = target.sub(eye);
       const distance = toHold.length();
       if (terrain.traceCover(eye, toHold.divideScalar(distance), distance)?.obstacle !== obstacle) continue;
-      const side = new THREE.Vector3(-away.z, 0, away.x).multiplyScalar(soldier.id % 2 === 0 ? 1 : -1);
+      const side = new THREE.Vector3(-away.z, 0, away.x).multiplyScalar(soldier.slot % 2 === 0 ? 1 : -1);
       for (const sign of [1, -1]) {
         const peek = hold.clone().addScaledVector(side, sign * (obstacle.radius + 0.7));
         peek.y = terrain.getHeight(peek.x, peek.z);
