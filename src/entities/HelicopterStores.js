@@ -76,6 +76,7 @@ export class HelicopterStores {
       const finR2 = new THREE.Mesh(bevelBox(0.028, 0.38, 0.3), rack);
       finR2.position.z = -0.74;
       m.add(rail, tube, dome, band, finF1, finF2, finR1, finR2);
+      batchRigidParts(m);
       this.helicopter.mesh.add(m);
       this.wingtipAamMeshes.push(m);
     }

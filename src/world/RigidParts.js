@@ -30,6 +30,31 @@ export function batchRigidParts(group, moving = new Set(), paint = new Set()) {
   }
 }
 
+// Join the vertex-coloured bakes of separate groups that never move apart.
+export function joinBaked(root) {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert(), batches = new Map();
+  root.traverse(mesh => {
+    if (!mesh.userData.baked || !mesh.material.vertexColors || !mesh.material.isMeshStandardMaterial) return;
+    const key = [mesh.material.roughness, mesh.material.metalness, mesh.castShadow, mesh.receiveShadow].join('/');
+    if (!batches.has(key)) batches.set(key, []);
+    batches.get(key).push(mesh);
+  });
+  for (const meshes of batches.values()) {
+    if (meshes.length < 2) continue;
+    const parts = meshes.map(mesh => {
+      const part = new THREE.Mesh(mesh.geometry, mesh.material);
+      part.castShadow = mesh.castShadow;
+      part.receiveShadow = mesh.receiveShadow;
+      mesh.geometry.userData.tinted = true;
+      inverse.clone().multiply(mesh.matrixWorld).decompose(part.position, part.quaternion, part.scale);
+      return part;
+    });
+    root.add(combine(parts, meshes[0].material));
+    for (const mesh of meshes) { mesh.removeFromParent(); mesh.geometry.dispose(); }
+  }
+}
+
 // Bake a whole hierarchy that never moves again into one mesh.
 export function flatten(root, material) {
   root.updateMatrixWorld(true);
@@ -83,4 +108,45 @@ export function combine(parts, material) {
   mesh.matrixAutoUpdate = false;
   mesh.userData.baked = true;
   return mesh;
+}
+
+/**
+ * Draw every instanced batch under `root` that shares a shape, a material and
+ * shadow flags in one call. World transforms are baked in, so only merge
+ * batches whose parents never move. Returns where each old batch now starts.
+ */
+export function mergeInstances(root, keep = new Set()) {
+  root.updateMatrixWorld(true);
+  const batches = new Map(), moved = new Map(), matrix = new THREE.Matrix4();
+  const toRoot = root.matrixWorld.clone().invert();
+  root.traverse(mesh => {
+    if (!mesh.isInstancedMesh || keep.has(mesh) || mesh.instanceColor || mesh.children.length || !mesh.visible) return;
+    const { type, parameters, id } = mesh.geometry;
+    // Separate builders make their own copies of the same plain box.
+    const shape = type === 'BoxGeometry' ? type + Object.values(parameters) : id;
+    const key = [shape, mesh.material.id, mesh.castShadow, mesh.receiveShadow].join('/');
+    if (!batches.has(key)) batches.set(key, []);
+    batches.get(key).push(mesh);
+  });
+  for (const parts of batches.values()) {
+    if (parts.length < 2) continue;
+    const [first] = parts;
+    const merged = new THREE.InstancedMesh(first.geometry, first.material, parts.reduce((n, part) => n + part.count, 0));
+    merged.castShadow = first.castShadow;
+    merged.receiveShadow = first.receiveShadow;
+    let next = 0;
+    for (const part of parts) {
+      moved.set(part, { mesh: merged, offset: next });
+      for (let i = 0; i < part.count; i++) {
+        part.getMatrixAt(i, matrix);
+        merged.setMatrixAt(next++, matrix.premultiply(part.matrixWorld).premultiply(toRoot));
+      }
+      part.removeFromParent();
+      part.dispose();
+      if (part.geometry !== first.geometry) part.geometry.dispose();
+    }
+    merged.computeBoundingSphere();
+    root.add(merged);
+  }
+  return moved;
 }

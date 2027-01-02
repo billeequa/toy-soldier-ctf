@@ -10,7 +10,7 @@ import { blastDamageFactor } from '../entities/Blast.js';
 import * as THREE from '#three';
 import { getMap, noise2D } from '../registries/maps.js';
 import { resolveAtmosphere } from './Atmosphere.js';
-import { batchRigidParts, combine } from './RigidParts.js';
+import { batchRigidParts, combine, mergeInstances } from './RigidParts.js';
 import { galleryHeight } from './Landmarks.js';
 import { Airfield } from './Airfield.js';
 import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
@@ -177,6 +177,7 @@ export class Terrain {
     dressMap(this);
     if (!headless) {
       this._batchTrees();
+      this._mergeStructures();
       if (!this.mapDef.underground) this._buildInstancedFoliage();
     }
     for (const ob of [...this.obstacles, ...(this.scenery ?? [])]) {
@@ -283,12 +284,9 @@ export class Terrain {
     }
   }
 
-  /** Rise of the natural ground over one metre of travel. Decks are flat,
-   *  whatever the height of the hull or seabed underneath them. */
-  getWalkGrade(x, z, dirX, dirZ) {
-    const { onDeck } = this.mapDef;
-    if (onDeck?.(x, z) || onDeck?.(x + dirX, z + dirZ)) return 0;
-    return this.getHeight(x + dirX, z + dirZ) - this.getHeight(x, z);
+  /** Decks are flat, whatever the height of the hull or seabed beneath them. */
+  isDeck(x, z) {
+    return Boolean(this.mapDef.onDeck?.(x, z));
   }
 
   getVehicleHeight(x, z) {
@@ -1904,32 +1902,40 @@ export class Terrain {
 
   _batchTrees() {
     const batches = new Map();
-    const identity = new THREE.Matrix4();
+    const unitBox = new THREE.BoxGeometry();
     this._treeMatrix = new THREE.Matrix4();
     this._hiddenTreeMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+    const add = (obstacle, part, local) => {
+      let { geometry } = part;
+      const { width, height, depth, widthSegments, heightSegments, depthSegments } = geometry.parameters ?? {};
+      if (geometry.type === 'BoxGeometry' && widthSegments * heightSegments * depthSegments === 1) {
+        // Crates and walls of every size are one scaled box to the GPU.
+        geometry = unitBox;
+        local = local.clone().scale(this._treeScale.set(width, height, depth));
+      }
+      const key = [geometry.id, part.material.id, part.castShadow, part.receiveShadow].join('/');
+      if (!batches.has(key)) batches.set(key, []);
+      batches.get(key).push({ obstacle, part, geometry, local });
+    };
+    this._treeScale = new THREE.Vector3();
     for (const obstacle of [...this.obstacles, ...(this.scenery ?? [])]) {
       if (obstacle.fixed || !obstacle.mesh) continue;
       const root = obstacle.mesh;
       obstacle.treeParts = [];
       root.updateMatrix();
-      if (root.isMesh) {
-        const key = [root.geometry.id, root.material.id, root.castShadow, root.receiveShadow].join('/');
-        if (!batches.has(key)) batches.set(key, []);
-        batches.get(key).push({ obstacle, part: root, local: identity });
-      } else {
+      if (root.isMesh) add(obstacle, root, new THREE.Matrix4());
+      else {
         for (const part of root.children) {
           if (!part.isMesh) continue;
           if (part.matrixAutoUpdate) part.updateMatrix();
-          const key = [part.geometry.id, part.material.id, part.castShadow, part.receiveShadow].join('/');
-          if (!batches.has(key)) batches.set(key, []);
-          batches.get(key).push({ obstacle, part, local: part.matrix });
+          add(obstacle, part, part.matrix);
         }
       }
       this.group.remove(root);
     }
     for (const batch of batches.values()) {
-      const { part: first } = batch[0];
-      const mesh = new THREE.InstancedMesh(first.geometry, first.material, batch.length);
+      const { part: first, geometry } = batch[0];
+      const mesh = new THREE.InstancedMesh(geometry, first.material, batch.length);
       mesh.castShadow = first.castShadow;
       mesh.receiveShadow = first.receiveShadow;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1941,6 +1947,23 @@ export class Terrain {
       // Damage can tilt a prop slightly beyond its original bounds.
       mesh.boundingSphere.radius += 2.5;
       this.group.add(mesh);
+    }
+  }
+
+  // Every building brings its own batch of wall, trim and floor boxes in the
+  // same few finishes. Draw each finish once for the whole map.
+  _mergeStructures() {
+    const obstacles = [...this.obstacles, ...(this.scenery ?? [])];
+    const keep = new Set(obstacles.flatMap(obstacle => (obstacle.treeParts ?? []).map(part => part.mesh)));
+    if (this.seaIce?.mesh) keep.add(this.seaIce.mesh);
+    const moved = mergeInstances(this.group, keep);
+    for (const { structureInstance, trimInstances } of obstacles) {
+      for (const part of [structureInstance, ...(trimInstances ?? [])]) {
+        const batch = part && moved.get(part.mesh);
+        if (!batch) continue;
+        part.mesh = batch.mesh;
+        part.index += batch.offset;
+      }
     }
   }
 

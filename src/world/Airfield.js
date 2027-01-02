@@ -1,4 +1,4 @@
-import { batchRigidParts } from './RigidParts.js';
+import { batchRigidParts, joinBaked } from './RigidParts.js';
 import * as THREE from '#three';
 import { getWornApronTexture } from './Textures.js';
 import { CrewFigure, spanner, tablet } from './CrewFigures.js';
@@ -222,6 +222,7 @@ export class Airfield {
 
     this._buildAccess(terrain, asphalt, paint);
     batchRigidParts(group, destructible);
+    joinBaked(group);
     this._batchPanels(group, terrain, destructible);
     this._buildDronePrepBay(group, blue, trim, insignia, paint);
   }
