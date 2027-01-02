@@ -835,9 +835,12 @@ kbd {
 /* Live Tank Barrel Aim Reticle (slews at 45 deg/s toward white crosshair) */
 #tank-barrel-reticle {
   position: fixed;
+  left: 0;
+  top: 0;
   width: 28px;
   height: 28px;
   transform: translate(-50%, -50%);
+  will-change: transform;
   border: 2px solid rgba(251, 191, 36, 0.92);
   border-radius: 50%;
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.45), inset 0 0 6px rgba(0, 0, 0, 0.45);
@@ -914,7 +917,7 @@ kbd {
   background: linear-gradient(180deg, rgba(8, 22, 18, 0.88), rgba(6, 15, 13, 0.94));
   border: 1.5px solid rgba(74, 222, 128, 0.42);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(134, 255, 152, 0.14);
-  backdrop-filter: blur(8px);
+  /* No backdrop-filter: blurring the live game behind this panel makes the browser draw the whole screen twice. */
   color: #86ff98;
   font: 700 clamp(12px, 1vw, 13.5px)/1.25 Consolas, monospace;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);

@@ -125,6 +125,25 @@ def interactive_tank(page):
     expect(page.locator("#heli-hud")).to_contain_text("READY")
     assert page.evaluate(f"{ENGINE}.camera.position.distanceTo({ENGINE}.player.vehicle.getCenter()) > 3")
 
+    # Jack lost most of their frame rate in tanks: the panel blurred the live game, so the
+    # browser drew the screen twice, and it repainted unchanged text in every frame.
+    costs = page.evaluate("""async () => {
+      const hud = document.getElementById('hud');
+      const blurred = [...hud.querySelectorAll('*')].filter((el) => el.checkVisibility() && getComputedStyle(el).backdropFilter !== 'none').map((el) => el.id || el.className);
+      const frame = () => new Promise(requestAnimationFrame);
+      const writes = {};
+      const watch = new MutationObserver((list) => list.forEach((r) => {
+        const el = r.target.nodeType === Node.TEXT_NODE ? r.target.parentElement : r.target;
+        const name = el.id || el.getAttribute('class'); writes[name] = (writes[name] || 0) + 1;
+      }));
+      watch.observe(hud, { subtree: true, childList: true, characterData: true });
+      const start = window.__TOY_SOLDIER_ENGINE__.time; let frames = 0;
+      while (frames < 20 || window.__TOY_SOLDIER_ENGINE__.time - start < 0.3) { await frame(); frames++; }
+      watch.disconnect();
+      return { blurred, repainted: Object.entries(writes).filter(([, n]) => n > frames / 2).map(([name]) => name) };
+    }""")
+    assert costs == {"blurred": [], "repainted": []}, costs
+
     page.keyboard.down("w")
     try:
         page.wait_for_function(f"() => {ENGINE}.player.vehicle.speed > 5")
