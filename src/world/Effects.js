@@ -3,7 +3,7 @@ import { MAX_TEAM_SIZE } from '../core/MatchOptions.js';
 import * as THREE from '#three';
 
 const MAX_TRACERS = 256;
-const MAX_PARTICLES = 640;
+const MAX_PARTICLES = 704;
 const MAX_GLOWS = 96;
 const FLASH = 0, FIRE = 1;
 const LIGHTS = 2;
@@ -15,6 +15,8 @@ const MAX_PUFFS = 288;
 const MAX_HAZE = 224;
 // How much longer blast smoke hangs than it takes to billow out.
 const LINGER = { full: 5, reduced: 2.6 };
+// How much larger a blast looks than it reaches. Damage never depends on this.
+const GLORY = 1.1;
 const MAX_PRECIP = 520;
 const SURFACE_DUST = {
   concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
@@ -265,7 +267,7 @@ export class EffectsManager {
             float body = smoothstep(.0, .42, n + .52 - r * .85 - age * .85);
             float heat = clamp(n * 1.3 + .55 - r * .65 - age * .95, 0., 1.);
             cover = body * (1. - age * age);
-            color = mix(vTint * vec3(.9, .55, .5), vec3(1., .66, .26) * 2.6, heat * heat) * cover;
+            color = mix(vTint * vec3(.9, .55, .5), vec3(1., .66, .26) * 2.9, heat * heat) * cover;
           }
           gl_FragColor = vec4(color, cover) * smoothstep(1., .82, r);
           #include <tonemapping_fragment>
@@ -909,11 +911,11 @@ export class EffectsManager {
 
   spawnExplosion(pos, radius = 7, color = 0xff7b29, vehicle = '') {
     const isHuge = vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter' || vehicle === 'drone_kill';
-    const full = this._quality === 'full', visR = radius;
-    if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank', 1.2);
+    const full = this._quality === 'full', visR = radius * GLORY;
+    if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank', 1.2 * GLORY);
     this._blasting = true;
-    if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < visR * .45) {
-      if (vehicle === 'howitzer' && this._quality !== 'off') this._earthColumn(pos, radius);
+    if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < radius * .45) {
+      if (vehicle === 'howitzer' && this._quality !== 'off') this._earthColumn(pos, visR);
       if ((vehicle === 'shell' || vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter') && this._quality !== 'off') {
         const count = full && (!this.eye || this.eye.distanceToSquared(pos) < 160 ** 2) ? (isHuge ? 14 : 10) : 5;
         const ground = this.terrain.getHeight(pos.x, pos.z);
@@ -925,7 +927,7 @@ export class EffectsManager {
         }
       }
       for (let i = 0; i < (isHuge ? 16 : 9); i++) {
-        const a = i * 2.4, r = visR * (.04 + Math.random() * .25);
+        const a = i * 2.4, r = radius * (.04 + Math.random() * .25);
         this._scar(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, a, isHuge ? .48 : .32, (isHuge ? .55 : .35) + Math.random() * .9);
       }
     }
@@ -933,16 +935,16 @@ export class EffectsManager {
     if (isFlak) this._spawnGlow(pos, 0xffc27a, visR * .16, .08, FLASH, .4);
     else {
       // Large blasts grow in smoke and earth. The flash stays short and soft.
-      this._spawnGlow(pos, 0xffd391, Math.min(visR, 16) * .34, .08, FLASH, .5);
+      this._spawnGlow(pos, 0xffd391, Math.min(visR, 16 * GLORY) * .34, .09, FLASH, .5);
       // A shell that bursts in the ground throws soil, so little of it is fire.
-      const flames = vehicle === 'howitzer' ? 4 : full ? (isHuge ? 9 : 6) : (isHuge ? 5 : 3), fire = Math.min(visR, 14);
+      const flames = vehicle === 'howitzer' ? 4 : full ? (isHuge ? 9 : 6) : (isHuge ? 5 : 3), fire = Math.min(visR, 14 * GLORY);
       for (let i = 0; i < flames; i++) {
         const angle = i * 2.4 + Math.random(), offset = i ? fire * .24 : 0;
         this._spawnGlow({
           x: pos.x + Math.sin(angle) * offset, y: pos.y + fire * (.1 + i * (isHuge ? .06 : .035)), z: pos.z + Math.cos(angle) * offset,
-        }, color, fire * (.23 + Math.random() * .13), (isHuge ? .4 : .3) + Math.random() * .28, FIRE, 1.15, fire * (isHuge ? .4 : .32));
+        }, color, fire * (.23 + Math.random() * .13), (isHuge ? .46 : .34) + Math.random() * .32, FIRE, 1.15, fire * (isHuge ? .4 : .32));
       }
-      this._spawnLight(pos, 0xffa552, 22 + Math.min(visR, 16) * 11, visR * 4.6, .34);
+      this._spawnLight(pos, 0xffa552, (22 + Math.min(visR, 16 * GLORY) * 11) * GLORY, visR * 4.6, .42);
     }
 
     // Towering multi-layer smoke & fireball plume
@@ -960,6 +962,13 @@ export class EffectsManager {
       }
     }
     this._blasting = false;
+
+    // Embers ride the heat up and drift down after the flames are gone.
+    for (let k = 0; full && !isFlak && k < (isHuge ? 10 : 5); k++) {
+      const a = Math.random() * Math.PI * 2, out = (.3 + Math.random() * .7) * visR * .9;
+      this._spawnParticle(pos.x, pos.y + .4, pos.z, Math.cos(a) * out, 8 + Math.random() * 7, Math.sin(a) * out,
+        .16 + Math.random() * .16, 1.3 + Math.random() * 1.1, 9, k % 2 ? 0xffd166 : 0xff7b1c);
+    }
 
     // Violent burst of hot sparks, fiery chunks & flying shrapnel/dirt debris
     const count = this._quality === 'reduced' ? (isHuge ? 26 : 16) : (isHuge ? 44 : 26);
