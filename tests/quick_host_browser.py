@@ -39,6 +39,13 @@ def run_clients(port):
                     }
                   };
                 """ % port)
+            # Chromium occasionally reports one channel opening twice. Make it happen every time.
+            page.add_init_script("""
+                const onopen = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'onopen');
+                Object.defineProperty(RTCDataChannel.prototype, 'onopen', { ...onopen, set(fn) {
+                    onopen.set.call(this, fn && (event => { fn(event); fn(event); }));
+                } });
+            """)
             page.on("pageerror", lambda e: (errors.append(str(e)), print("ERROR", e)))
             page.on("console", lambda m: print(m.text[:300]) if m.type == "error" else None)
             page.add_init_script("""

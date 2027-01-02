@@ -131,7 +131,9 @@ export class QuickMatch extends EventTarget {
       const forget = () => { clearTimeout(timer); this.connections.delete(conn); };
       conn.on('error', forget);
       conn.on('close', forget);
-      conn.on('open', () => {
+      // A channel can report opening twice. A second seat would repeat the login
+      // and drop the player as already connected.
+      conn.once('open', () => {
         clearTimeout(timer);
         if (this.room) attachSeat(this.room, conn);
         else conn.close();
@@ -167,7 +169,7 @@ export class QuickMatch extends EventTarget {
         const conn = this.connection = peer.connect(roomId, {
           label: 'toy-soldier-3', serialization: 'raw', reliable: true,
         });
-        conn.on('open', () => {
+        conn.once('open', () => {
           this.lastPacket = performance.now();
           this.watchdog = setInterval(() => {
             if (performance.now() - this.lastPacket > 20000) this.stop('The host stopped responding.');

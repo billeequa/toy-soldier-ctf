@@ -3541,6 +3541,10 @@ tr.is-player {
   .overlay, .overlay > * { animation: none !important; }
 }
 
+/* These only ever scroll down. Without this, a tab sliding in from the right
+   flashes a horizontal scrollbar. */
+.menu-card, .shop-card, .shop-sections, .settings-pane { overflow-x: hidden; }
+
 /* Layout pass */
 .mode-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pause-music-bar { margin-top: 12px; }
