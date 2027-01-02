@@ -142,6 +142,18 @@ export function crownCanopy(lumps, seed, cards = 24) {
   }
   return canopy.build();
 }
+
+/** A leafy bush, or the crown of a young tree when `trunk` lifts it up. */
+export function bushCanopy(lumps, seed, trunk = 0) {
+  const canopy = new Canopy();
+  if (trunk) canopy.solid(new THREE.CylinderGeometry(.025, .05, trunk + .3, 5, 1, true).translate(0, trunk / 2 + .1, 0));
+  for (const [i, [x, y, z, rx, ry, rz]] of lumps.entries()) {
+    // A small dark heart closes the gaps. The leaves make the outline.
+    canopy.solid(new THREE.IcosahedronGeometry(1, 0), at(x, y + trunk, z, rx * .55, ry * .55, rz * .55));
+    canopy.shell(new THREE.Vector3(x, y + trunk, z), new THREE.Vector3(rx, ry, rz).multiplyScalar(.72), 17, (rx + rz) * .62, seed + i * 17);
+  }
+  return canopy.build();
+}
 export const CROWNS = {
   broadleaf: [
     [[0, 4.7, 0, 2.1, 1.6, 2], [1.4, 3.9, .7, 1.4, 1.05, 1.4], [-1.3, 4, -.6, 1.5, 1.1, 1.4], [.2, 3.8, -1.4, 1.3, .95, 1.2]],

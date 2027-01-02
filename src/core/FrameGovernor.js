@@ -63,7 +63,7 @@ export class FrameGovernor {
     if (this.scale >= 1) {
       this._fullMs = this.gpuMs;
       if (this._hold-- > 0) return 1;
-    } else if (this.scale <= .8 && this.gpuMs > this._fullMs * (1 - (1 - this.scale ** 2) * .3)) {
+    } else if (this.scale <= .8 && this.gpuMs > this._fullMs * (1 - (1 - this.scale ** 2) * .5)) {
       this._hold = PATIENCE;
       return 1;
     }

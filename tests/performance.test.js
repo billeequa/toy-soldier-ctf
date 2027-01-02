@@ -9,6 +9,7 @@ import { batchJoints } from '../src/world/JointBatch.js';
 import { batchRigidParts, mergeInstances } from '../src/world/RigidParts.js';
 import { FrameGovernor } from '../src/core/FrameGovernor.js';
 import { Terrain } from '../src/world/Terrain.js';
+import { Undergrowth } from '../src/world/Undergrowth.js';
 
 function match(t) {
   const sim = new MatchSimulation();
@@ -194,7 +195,7 @@ test('parts of different metals and paints share one draw and keep their own fin
 });
 
 test('distant scenery faces the player', () => {
-  const terrain = new Terrain(new THREE.Scene(), { mapId: 'alpine_peaks' });
+  const terrain = new Terrain(new THREE.Scene(), 'alpine_peaks');
   const { normal } = terrain.group.getObjectByName('backdrop').geometry.attributes;
   let up = 0;
   for (let i = 0; i < normal.count; i++) up += normal.getY(i) > 0;
@@ -225,4 +226,55 @@ test('a jointed vehicle is drawn in one piece that follows its turret and hides 
   skin.skeleton.update();
   assert.equal(skin.skeleton.boneMatrices[16], 0);
   assert.ok(!hull.layers.isEnabled(0) || hull.layers.mask === 0);
+});
+
+test('undergrowth keeps clear of water, buildings and roads, and only draws what is near', () => {
+  for (const id of ['rolling_hills', 'alpine_peaks', 'petra']) {
+    const terrain = new Terrain(new THREE.Scene(), id), growth = new Undergrowth(terrain), water = terrain.getWaterLevel();
+    const camera = new THREE.PerspectiveCamera(70);
+    const plants = Object.entries(growth.kinds).flatMap(([name, { items }]) => items.map(item => ({ name, ...item })));
+    assert.ok(plants.length > 3000, `${id} grows ${plants.length} plants`);
+    for (const { name, x, y, z } of plants) {
+      assert.ok(!terrain._structureAt(x, z, .7), `${name} inside a building on ${id}`);
+      assert.ok(terrain._travelWear(x, z) <= .62, `${name} on a road on ${id}`);
+      if (water !== null && name !== 'reeds') assert.ok(y > water, `${name} under water on ${id}`);
+    }
+    camera.position.set(0, terrain.getHeight(0, 0) + 2, 0);
+    growth.update(camera);
+    const drawn = Object.values(growth.kinds).reduce((sum, { mesh }) => sum + mesh.count, 0);
+    assert.ok(drawn > 0 && drawn < plants.length / 3, `${drawn} of ${plants.length} drawn on ${id}`);
+    growth.setDensity(0);
+    growth.update(camera);
+    assert.ok(Object.values(growth.kinds).every(({ mesh }) => mesh.count === 0), 'foliage off hides it');
+  }
+});
+
+test('routes stay correct when only the ground around a change is checked again', () => {
+  const terrain = new Terrain(new THREE.Scene(), 'petra'), { navigation } = terrain;
+  const from = terrain.blueBase, to = terrain.redBase;
+  const route = () => navigation.findPath(from, to, true).map(p => p.toArray());
+  const before = route(), middle = before[before.length >> 1];
+  // Wreck the way in one place and dig it up in another.
+  const wall = { x: middle[0], z: middle[2], radius: 5, height: 6, baseY: middle[1] - 1, kind: 'rock', alive: true, hp: 9, maxHp: 9 };
+  terrain.obstacles.push(wall);
+  terrain._indexObstacle(wall);
+  terrain._forgetRoutes(wall);
+  const around = route();
+  navigation.clearCache();
+  assert.deepEqual(around, route());
+  assert.notDeepEqual(around, before);
+  terrain.damageObstacle(wall, 99);
+  const [x, y, z] = before[2];
+  terrain.craters.dig(new THREE.Vector3(x, y, z), 12);
+  const dug = route();
+  navigation.clearCache();
+  assert.deepEqual(dug, route());
+});
+
+test('bots take turns when many need a route at once', t => {
+  const sim = match(t), { navigation } = sim.terrain, search = navigation.findPath.bind(navigation);
+  let searches = 0;
+  navigation.findPath = (...args) => { searches++; const path = search(...args); navigation.allowance = -1; return path; };
+  for (let i = 0; i < 60; i++) { searches = 0; sim.step(1 / 60); assert.ok(searches <= 1, `${searches} searches in one step`); }
+  assert.equal(navigation.allowance, Infinity);
 });
