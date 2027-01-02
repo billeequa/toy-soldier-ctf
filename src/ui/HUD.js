@@ -450,6 +450,7 @@ export class HUD {
     this.elHeliHud.classList.toggle('in-cockpit', inHeli && !heliScoped);
     this.elHeliHud.classList.toggle('ground', groundPanel);
     this.elHeliHud.classList.toggle('tank-hud', inTank);
+    this.elHeliHud.classList.toggle('sighted', inTank && sniperScoped);
     this.elHeliHud.classList.toggle('technical', gunning);
     if (inHeli || groundPanel) {
       const v = player.vehicle;

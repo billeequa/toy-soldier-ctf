@@ -7,6 +7,7 @@ import { normalizeMatchOptions } from './core/MatchOptions.js';
 import { listGameModes } from './registries/gameModes.js';
 import { listMaps, getMap } from './registries/maps.js';
 import { renderMatchSummary } from './ui/MatchSummary.js';
+import { slideContent, slideIn, confirmChoice, cancelChoice, animateOverlays } from './ui/Transitions.js';
 
 const STORAGE_KEY = 'toy_soldier_settings_v2';
 const MATCH_STORAGE_KEY = 'toy_soldier_match_options';
@@ -137,6 +138,7 @@ function syncPauseChrome() {
 }
 
 function showMenuView(view, step = 'mode') {
+  cancelChoice();
   menuView = view;
   menuHome.classList.toggle('hidden', view !== 'home');
   playWizard.classList.toggle('hidden', view !== 'wizard');
@@ -153,6 +155,7 @@ function showMenuView(view, step = 'mode') {
 
 const STEP_ORDER = ['mode', 'multiplayer', 'map'];
 function setWizardStep(step) {
+  cancelChoice();
   wizardStep = step;
   const activeIdx = STEP_ORDER.indexOf(step);
   for (const [key, pane] of Object.entries(wizardPanes)) {
@@ -164,6 +167,19 @@ function setWizardStep(step) {
     btn.classList.toggle('completed', idx >= 0 && idx < activeIdx);
   }
   updateLaunchLabel();
+}
+
+// The same changes as above, with the old and new screens sliding past each other.
+const VIEW_ORDER = ['home', 'wizard', 'controls'];
+function goToView(view, step) {
+  const parts = [profileRow, document.getElementById('network-menu-controls'), menuHome, playWizard, controlsPanel];
+  const direction = Math.sign(VIEW_ORDER.indexOf(view) - VIEW_ORDER.indexOf(menuView)) || 1;
+  slideContent(menuCard, parts, direction, () => showMenuView(view, step), document.getElementById('menu-brand'));
+}
+function goToStep(step) {
+  if (step === wizardStep) return;
+  const direction = Math.sign(STEP_ORDER.indexOf(step) - STEP_ORDER.indexOf(wizardStep));
+  slideContent(menuCard, Object.values(wizardPanes), direction, () => setWizardStep(step));
 }
 
 const settingsOverlay = document.getElementById('settings-overlay');
@@ -279,6 +295,7 @@ const engine = new GameEngine(canvas, {
 });
 
 window.__TOY_SOLDIER_ENGINE__ = engine;
+animateOverlays([...document.querySelectorAll('.overlay')], menuOverlay);
 
 const unlockAudio = () => { void engine.unlockAudio(); };
 document.addEventListener('pointerup', unlockAudio, { capture: true, passive: true });
@@ -382,10 +399,10 @@ window.addEventListener('keydown', (e) => {
     backFromConnection();
   } else if (e.code === 'Escape' && !menuOverlay.classList.contains('hidden') && menuView !== 'home') {
     e.preventDefault();
-    if (menuView === 'controls') showMenuView('home');
-    else if (wizardStep === 'map') setWizardStep(engine.remote ? 'mode' : 'multiplayer');
-    else if (wizardStep === 'multiplayer') setWizardStep('mode');
-    else showMenuView('home');
+    if (menuView === 'controls') goToView('home');
+    else if (wizardStep === 'map') goToStep(engine.remote ? 'mode' : 'multiplayer');
+    else if (wizardStep === 'multiplayer') goToStep('mode');
+    else goToView('home');
   } else if (e.code === 'Escape' && !menuOverlay.classList.contains('hidden') && menuView === 'home' && engine.running && engine.paused && !engine.remote) {
     e.preventDefault();
     if (!e.repeat) engine.setPaused(false);
@@ -395,12 +412,16 @@ window.addEventListener('keydown', (e) => {
 // Tab navigation inside Settings screen
 settingsTabs.querySelectorAll('.settings-tab').forEach((tabBtn) => {
   tabBtn.addEventListener('click', () => {
-    settingsTabs.querySelectorAll('.settings-tab').forEach((b) => b.classList.remove('active'));
+    const tabs = [...settingsTabs.querySelectorAll('.settings-tab')];
+    const previous = tabs.findIndex((b) => b.classList.contains('active'));
+    const direction = Math.sign(tabs.indexOf(tabBtn) - previous);
+    tabs.forEach((b) => b.classList.remove('active'));
     tabBtn.classList.add('active');
     const target = tabBtn.dataset.tab;
     document.querySelectorAll('.settings-pane').forEach((pane) => {
       pane.classList.toggle('hidden', pane.id !== `tab-${target}`);
     });
+    if (direction) slideIn(document.getElementById(`tab-${target}`), direction);
   });
 });
 
@@ -763,30 +784,33 @@ for (const mode of listGameModes()) {
     gameModePills.querySelectorAll('.mode-card').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     selectedModeId = mode.id;
-    setWizardStep(engine.remote ? 'map' : 'multiplayer');
+    confirmChoice(btn, () => goToStep(engine.remote ? 'map' : 'multiplayer'));
   });
   gameModePills.appendChild(btn);
 }
 
-btnOpenPlay.addEventListener('click', () => showMenuView('wizard', 'mode'));
-btnWizardHome.addEventListener('click', () => showMenuView('home'));
-btnOpenControls.addEventListener('click', () => showMenuView('controls'));
-btnControlsBack.addEventListener('click', () => showMenuView('home'));
-btnStepModeNext.addEventListener('click', () => setWizardStep(engine.remote ? 'map' : 'multiplayer'));
-btnStepMpBack.addEventListener('click', () => setWizardStep('mode'));
-btnStepMpNext.addEventListener('click', () => setWizardStep('map'));
-btnStepMapBack.addEventListener('click', () => setWizardStep(engine.remote ? 'mode' : 'multiplayer'));
+btnOpenPlay.addEventListener('click', () => goToView('wizard', 'mode'));
+btnWizardHome.addEventListener('click', () => goToView('home'));
+btnOpenControls.addEventListener('click', () => goToView('controls'));
+btnControlsBack.addEventListener('click', () => goToView('home'));
+btnStepModeNext.addEventListener('click', () => goToStep(engine.remote ? 'map' : 'multiplayer'));
+btnStepMpBack.addEventListener('click', () => goToStep('mode'));
+btnStepMpNext.addEventListener('click', () => goToStep('map'));
+btnStepMapBack.addEventListener('click', () => goToStep(engine.remote ? 'mode' : 'multiplayer'));
 btnPlaySolo.addEventListener('click', () => {
   selectedMultiplayer = 'solo';
-  setWizardStep('map');
+  updateLaunchLabel();
+  confirmChoice(btnPlaySolo, () => goToStep('map'));
 });
 for (const btn of wizardStepBtns) {
-  btn.addEventListener('click', () => setWizardStep(btn.dataset.step));
+  btn.addEventListener('click', () => goToStep(btn.dataset.step));
 }
 btnToggleOptions.addEventListener('click', () => {
   const open = optionsPanel.classList.toggle('hidden');
   btnToggleOptions.setAttribute('aria-expanded', String(!open));
   btnToggleOptions.textContent = open ? 'Match options ▾' : 'Match options ▴';
+  // Bring the drawer into view: the launch button stays pinned below it.
+  if (!open) btnToggleOptions.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
 
 btnPlay.addEventListener('click', () => {
@@ -1105,9 +1129,11 @@ serverButton.addEventListener('click', () => openConnection());
 btnQuickHost.addEventListener('click', () => {
   if (engine.remote) return;
   selectedMultiplayer = 'host';
-  setWizardStep('map');
+  updateLaunchLabel();
+  confirmChoice(btnQuickHost, () => goToStep('map'));
 });
-document.getElementById('quick-join').addEventListener('click', () => openConnection('join'));
+const quickJoin = document.getElementById('quick-join');
+quickJoin.addEventListener('click', () => confirmChoice(quickJoin, () => openConnection('join')));
 document.getElementById('btn-server-back').addEventListener('click', backFromConnection);
 connectionForm.addEventListener('submit', event => {
   event.preventDefault();

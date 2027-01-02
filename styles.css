@@ -58,11 +58,6 @@ html, body, #game-root {
 }
 
 /* Overlays */
-@keyframes uiCardIn {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
 .overlay {
   position: fixed;
   inset: 0;
@@ -75,16 +70,14 @@ html, body, #game-root {
 }
 
 .menu-card {
-  width: min(760px, 94vw);
-  max-height: 92vh;
+  width: min(760px, calc(94 * var(--vw)));
+  max-height: calc(92 * var(--vh));
   overflow-y: auto;
   background: linear-gradient(180deg, rgba(17, 26, 39, 0.96), rgba(11, 18, 28, 0.97));
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 22px;
   padding: 28px 32px;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: width 0.2s ease, padding 0.2s ease;
-  animation: uiCardIn 0.16s ease-out;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
@@ -98,7 +91,7 @@ html, body, #game-root {
 }
 
 .menu-card.menu-card-home {
-  width: min(440px, 92vw);
+  width: min(440px, calc(92 * var(--vw)));
   padding: 34px 32px 24px;
   text-align: center;
 }
@@ -151,13 +144,13 @@ html, body, #game-root {
   transform: translateY(0);
 }
 
-.btn-hero-play {
+.btn-hero.btn-hero-play {
   padding: 22px 32px;
   font-size: 26px;
   box-shadow: 0 12px 34px rgba(234, 88, 12, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-.btn-hero-resume {
+.btn-hero.btn-hero-resume {
   padding: 20px 28px;
   font-size: 22px;
   background: linear-gradient(135deg, #22c55e, #15803d);
@@ -165,7 +158,7 @@ html, body, #game-root {
   box-shadow: 0 12px 30px rgba(22, 163, 74, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
-.btn-hero-settings {
+.btn-hero.btn-hero-settings {
   padding: 16px 26px;
   font-size: 16px;
   background: rgba(255, 255, 255, 0.08);
@@ -178,7 +171,7 @@ html, body, #game-root {
   border-color: rgba(255, 255, 255, 0.3);
 }
 
-.btn-hero-secondary {
+.btn-hero.btn-hero-secondary {
   padding: 14px 24px;
   font-size: 14px;
   letter-spacing: 1.2px;
@@ -247,7 +240,6 @@ html, body, #game-root {
 .play-wizard {
   margin-top: 8px;
   text-align: left;
-  animation: uiCardIn 0.14s ease-out;
 }
 
 .wizard-topbar {
@@ -320,7 +312,6 @@ html, body, #game-root {
 }
 
 .wizard-pane {
-  animation: uiCardIn 0.14s ease-out;
 }
 
 .wizard-heading {
@@ -418,7 +409,6 @@ html, body, #game-root {
 /* Categorized Controls View */
 .controls-view {
   text-align: left;
-  animation: uiCardIn 0.14s ease-out;
 }
 
 .controls-groups {
@@ -2331,17 +2321,16 @@ kbd {
 
 /* Shop Modal */
 #shop-overlay { align-items: center; }
-#shop-overlay .shop-card { height: min(650px, 78vh); }
+#shop-overlay .shop-card { height: min(650px, calc(78 * var(--vh))); }
 .shop-card {
-  width: min(840px, 94vw);
-  max-height: 88vh;
+  width: min(840px, calc(94 * var(--vw)));
+  max-height: calc(88 * var(--vh));
   overflow-y: auto;
   background: linear-gradient(180deg, rgba(17, 26, 39, 0.97), rgba(11, 18, 28, 0.98));
   border: 1.5px solid rgba(251, 191, 36, 0.35);
   border-radius: 20px;
   padding: 22px 26px;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
-  animation: uiCardIn 0.15s ease-out;
 }
 
 .shop-header {
@@ -2568,8 +2557,8 @@ tr.is-player {
 }
 
 .settings-card {
-  width: min(860px, 95vw);
-  max-height: 92vh;
+  width: min(860px, calc(95 * var(--vw)));
+  max-height: calc(92 * var(--vh));
   padding: 20px 26px;
   display: flex;
   flex-direction: column;
@@ -2731,7 +2720,7 @@ tr.is-player {
 
 /* Conquest deployment and in-match objective status */
 .deployment-card {
-  width: min(600px, 95vw);
+  width: min(600px, calc(95 * var(--vw)));
   padding: 18px;
 }
 
@@ -2755,7 +2744,7 @@ tr.is-player {
 
 #deployment-map {
   position: relative;
-  width: min(100%, 58vh);
+  width: min(100%, calc(58 * var(--vh)));
   aspect-ratio: 1;
   background: #1f3a44;
   border: 1px solid #617882;
@@ -2838,7 +2827,7 @@ tr.is-player {
 }
 
 /* Hangar fit-out and FLIR stores */
-.hangar-card { width: min(600px, 94vw); }
+.hangar-card { width: min(600px, calc(94 * var(--vw))); }
 .hangar-card header p, .hangar-option small, #hangar-count {
   color: #c3d1df;
   font-size: 0.88rem;
@@ -2906,8 +2895,8 @@ tr.is-player {
 }
 
 .battlefield-map-card {
-  width: min(96vw, 800px);
-  max-height: 96vh;
+  width: min(calc(96 * var(--vw)), 800px);
+  max-height: calc(96 * var(--vh));
   overflow: auto;
   display: grid;
   justify-items: center;
@@ -2938,7 +2927,7 @@ tr.is-player {
 }
 
 .battlefield-map-plot {
-  width: min(100%, max(190px, calc(100dvh - 126px)), 660px);
+  width: min(100%, max(190px, calc(100 * var(--vh) - 126px)), 660px);
   aspect-ratio: 1;
   position: relative;
   border: 1px solid #78909a;
@@ -3042,7 +3031,7 @@ tr.is-player {
 }
 
 /* Multiplayer connection and match administration use the existing game palette. */
-.connection-card { max-width: min(540px, 94vw); }
+.connection-card { max-width: min(540px, calc(94 * var(--vw))); }
 .connection-form { display: flex; flex-direction: column; gap: 9px; margin-top: 22px; text-align: left; }
 .connection-form > label { font-size: .82rem; font-weight: 700; color: #c5d4e5; letter-spacing: .04em; }
 .connection-form > input { width: 100%; min-height: 42px; box-sizing: border-box; padding: 8px 12px; }
@@ -3287,8 +3276,8 @@ tr.is-player {
 
 /* End-of-Match Awards & Final Leaderboard */
 .victory-card {
-  width: min(980px, 95vw);
-  max-height: 92vh;
+  width: min(980px, calc(95 * var(--vw)));
+  max-height: calc(92 * var(--vh));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3513,3 +3502,83 @@ tr.is-player {
   font-size: 14px;
   line-height: 1.1;
 }
+
+/* Menus grow with the display like the HUD. --vw and --vh undo that growth, so
+   a card sized against the window still fits it. */
+:root {
+  --vw: calc(1vw / var(--menu-scale, 1));
+  --vh: calc(1vh / var(--menu-scale, 1));
+}
+.menu-card, .shop-card, .battlefield-map-card { zoom: var(--menu-scale, 1); }
+
+/* Menu motion, driven by src/ui/Transitions.js */
+.menu-card { position: relative; }
+.menu-card.is-moving { overflow: hidden; pointer-events: none; }
+.hidden.leaving { display: var(--leaving-display, flex) !important; pointer-events: none; }
+#menu-brand { width: fit-content; }
+.menu-card-home #menu-brand { margin-inline: auto; }
+
+@keyframes overlayIn { from { opacity: 0; } }
+@keyframes overlayOut { to { opacity: 0; } }
+@keyframes cardIn { from { opacity: 0; transform: translateY(18px) scale(.975); } }
+@keyframes cardOut { to { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes cardSwapIn { from { opacity: 0; transform: translateX(var(--from)); } }
+@keyframes cardSwapOut { to { opacity: 0; transform: translateX(calc(-1 * var(--from))); } }
+
+.overlay { --from: 80px; }
+.overlay.opening { animation: overlayIn .22s ease-out; }
+.overlay.opening > * { animation: cardIn .3s cubic-bezier(.22, .8, .3, 1); }
+.overlay.leaving { animation: overlayOut .18s ease-in forwards; }
+.overlay.leaving > * { animation: cardOut .18s ease-in forwards; }
+.overlay-back { --from: -80px; }
+.overlay.overlay-swap { animation: none; }
+.overlay.overlay-swap > * { animation: cardSwapIn .34s cubic-bezier(.22, .8, .3, 1) backwards; }
+.overlay.overlay-swap.leaving > * { animation: cardSwapOut .2s ease-in forwards; }
+/* The screen being left keeps its backdrop until the new one has settled. */
+.overlay.overlay-swap:not(.leaving) { z-index: 51 !important; background: none; backdrop-filter: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay, .overlay > * { animation: none !important; }
+}
+
+/* Layout pass */
+.mode-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pause-music-bar { margin-top: 12px; }
+.menu-actions { justify-content: space-between; }
+.settings-card { height: min(700px, calc(92 * var(--vh))); }
+.settings-card .settings-pane { flex: 1 1 auto; }
+.hangar-option:last-child:nth-child(odd) { grid-column: 1 / -1; }
+#play-step-map .wizard-nav {
+  position: sticky;
+  bottom: 0;
+  background: #0c131d;
+  box-shadow: 0 28px 0 #0c131d;
+}
+#btn-toggle-options { scroll-margin-top: 24px; }
+
+/* The gun sight needs the whole circle, so the tank panel moves out to the corner. */
+.tank-hud.sighted .heli-panel {
+  left: 16px;
+  bottom: 16px;
+  transform: none;
+  width: min(340px, calc(100vw - 28px));
+}
+.tank-hud.sighted .heli-weapons { grid-template-columns: 1fr; }
+
+/* Drone key lists share one small panel in the corner, clear of the picture. */
+.fpv-bottom.strike-controls {
+  left: 18px; bottom: 16px; transform: none; text-align: left;
+  font-size: 13px; line-height: 1.75; background: rgba(8, 17, 26, .66);
+}
+.fpv-header, .fpv-bottom, #spotter-solution { zoom: var(--hud-scale, 1); }
+#banner-toast { width: max-content; max-width: calc(94vw / var(--hud-scale, 1)); }
+.piloting-drone #banner-toast { top: 112px; }
+
+@media (min-width: 1081px) {
+  #vehicle-banner { bottom: 40px; }
+}
+@media (max-width: 640px) {
+  .mode-card-grid { grid-template-columns: 1fr; }
+}
+
+.controls-list kbd { white-space: nowrap; }

@@ -231,6 +231,32 @@ export function drawMinimap(canvas, engine) {
   ctx.restore();
 }
 
+// Names go on the outer side of their building, or the nearest free spot around it.
+function labelPlacer(ctx, size) {
+  const taken = [];
+  return (text, x, y, side, gap) => {
+    const width = ctx.measureText(text).width, height = 13;
+    const beside = s => s * (gap + width / 2);
+    const spots = [[beside(side), 0], [beside(-side), 0]];
+    for (const step of [1, 2, 3]) {
+      for (const dy of [-height * step, height * step]) {
+        spots.push([beside(side), dy], [0, dy], [beside(-side), dy]);
+      }
+    }
+    const boxes = spots.map(([dx, dy]) => ({
+      x: Math.min(size - 4 - width / 2, Math.max(4 + width / 2, x + dx)), y: y + dy,
+    }));
+    const free = box => box.y > height && box.y < size - height && !taken.some(other =>
+      Math.abs(other.x - box.x) < (other.width + width) / 2 + 3 && Math.abs(other.y - box.y) < height);
+    const box = boxes.find(free) ?? boxes[0];
+    taken.push({ ...box, width });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeText(text, box.x, box.y);
+    ctx.fillText(text, box.x, box.y);
+  };
+}
+
 export class BattlefieldMap {
   constructor(engine) {
     this.engine = engine;
@@ -248,31 +274,29 @@ export class BattlefieldMap {
     if (terrain !== this.terrain) {
       this.terrain = terrain;
       this.title.textContent = terrain.mapDef.name;
+      // Laid out on a 600 unit square and drawn at twice that, to stay sharp on large displays.
+      const size = 600;
+      this.canvas.width = this.canvas.height = size * 2;
       drawTerrainMap(this.canvas, terrain);
       const ctx = this.canvas.getContext('2d');
-      const unit = this.canvas.width / (2 * terrain.halfSize);
-      drawGrid(ctx, this.canvas.width, terrain.halfSize);
+      const unit = size / (2 * terrain.halfSize);
+      const placeLabel = labelPlacer(ctx, size);
       ctx.save();
+      ctx.scale(2, 2);
+      drawGrid(ctx, size, terrain.halfSize);
       ctx.font = 'bold 12px system-ui';
       ctx.lineWidth = 3.5;
       ctx.lineJoin = 'round';
       if (terrain.mapDef.carrier) {
-        ctx.textAlign = 'center';
         ctx.fillStyle = '#ffdb73';
         for (const [label, x, z] of [['Island gun', terrain.artillerySites.neutral.x, -28], ['Well deck', -53, -104], ['Well deck', -53, 104]]) {
-          const u = this.canvas.width/2 + unit*x, v = this.canvas.height/2 + unit*z;
-          ctx.strokeText(label, u, v);
-          ctx.fillText(label, u, v);
+          placeLabel(label, size / 2 + unit * x, size / 2 + unit * z, 0, 0);
         }
       }
       for (const site of terrain.structureSites) {
-        const side = Math.sign(site.x) || 1;
-        const x = this.canvas.width / 2 + unit * (site.x + side * site.w / 2) + side * 5;
-        const y = this.canvas.height / 2 + unit * site.z;
-        ctx.textAlign = side < 0 ? 'right' : 'left';
         ctx.fillStyle = site.plan === 'gallery' ? '#ffdb73' : '#fff4d9';
-        ctx.strokeText(site.name, x, y);
-        ctx.fillText(site.name, x, y);
+        placeLabel(site.name, size / 2 + unit * site.x, size / 2 + unit * site.z,
+          Math.sign(site.x) || 1, unit * site.w / 2 + 5);
       }
       ctx.restore();
     }

@@ -515,6 +515,9 @@ export class GameEngine extends MatchSimulation {
   _onResize() {
     // Keep the HUD the same relative size on 1440p and 4K displays.
     document.documentElement.style.setProperty('--hud-scale', Math.min(2.4, Math.max(1, window.innerHeight / 900)).toFixed(3));
+    // Menus grow the same way, unless the window is too narrow for them.
+    document.documentElement.style.setProperty('--menu-scale',
+      Math.min(2.4, Math.max(1, Math.min(window.innerHeight / 900, window.innerWidth / 1100))).toFixed(3));
     this._nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
