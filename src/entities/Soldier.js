@@ -147,6 +147,7 @@ export class Soldier {
     this.hp = Math.max(1, Math.round(this.maxHp * prevHpRatio));
 
     this.rig = def.buildRig(TEAM_COLORS[this.team]);
+    this._attachPackBadge();
     this.rig.root.position.copy(this.position);
     this.rig.root.rotation.y = this.visualYaw;
     this.scene.add(this.rig.root);
@@ -172,6 +173,7 @@ export class Soldier {
 
   setRank(rank) {
     this.rank = rank;
+    this._attachPackBadge();
     if (this.hpBarGroup) this._rebuildRankBadge();
   }
 
@@ -181,8 +183,25 @@ export class Soldier {
       disposeModel(this.rankBadge);
       this.rankBadge = null;
     }
+    this.rankBadge = this._makeRankBadge();
+    this.rankBadge.position.set(0, .16, .015);
+    this.hpBarGroup.add(this.rankBadge);
+  }
+
+  _attachPackBadge() {
+    if (this.modelDef.id !== 'soldier') return;
+    if (this.rig.packBadge) disposeModel(this.rig.packBadge);
+    const badge = this._makeRankBadge();
+    badge.position.set(0, .334, -.338);
+    badge.rotation.y = Math.PI;
+    badge.scale.setScalar(this.rank === 'major' ? .39 : .55);
+    this.rig.upperBody.add(badge);
+    this.rig.packBadge = badge;
+  }
+
+  _makeRankBadge() {
     const badge = new THREE.Group();
-    badge.position.set(0, 0.16, 0.015);
+
     const bar = (w, h, color, x = 0, y = 0, rz = 0) => {
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(w, h),
@@ -195,7 +214,9 @@ export class Soldier {
     if (this.rank === 'major') {
       // Gold oak-leaf / diamond star for Majors (players)
       badge.add(bar(0.16, 0.16, 0xfbbf24, 0, 0.02, Math.PI / 4));
-      badge.add(bar(0.08, 0.08, 0xfef08a, 0, 0.02, 0));
+      const center = bar(0.08, 0.08, 0xfef08a, 0, 0.02, 0);
+      center.position.z = .002;
+      badge.add(center);
     } else if (this.rank === 'captain') {
       // Classic double gold Captain bars (Lions!)
       badge.add(bar(0.055, 0.16, 0xfacc15, -0.055, 0.02, 0));
@@ -213,8 +234,7 @@ export class Soldier {
       badge.add(bar(0.085, 0.022, col, -0.034, 0, 0.45));
       badge.add(bar(0.085, 0.022, col, 0.034, 0, -0.45));
     }
-    this.rankBadge = badge;
-    this.hpBarGroup.add(badge);
+    return badge;
   }
 
   _attachOverheadBar() {
@@ -997,12 +1017,7 @@ export class Soldier {
     return true;
   }
 
-  throwGrenade(aimDir, engine) {
-    if (!this.alive || this.grenades <= 0 || this.grenadeCooldown > 0) return false;
-    if (this.vehicle && this.seatIndex === 0) return false;
-    this.grenades--;
-    this.grenadeCooldown = 0.75;
-
+  fragLaunch(aimDir, engine) {
     const origin = this.getEyeWorldPosition(new THREE.Vector3());
     const wall = engine.terrain.traceCover(origin, aimDir, 0.63, { clearance: 0.13 });
     origin.addScaledVector(aimDir, wall ? Math.max(0, wall.distance - 0.03) : 0.63);
@@ -1010,7 +1025,7 @@ export class Soldier {
     vel.y += 5.1;
     vel.addScaledVector(this.vehicle?.velocity ?? this.velocity, 0.76);
 
-    engine.projectiles.spawnExplosive({
+    return {
       origin,
       velocity: vel,
       owner: this,
@@ -1023,8 +1038,16 @@ export class Soldier {
       explodeOnImpact: false,
       color: 0x566338,
       radius: 0.125,
-    });
+    };
+  }
 
+  throwGrenade(aimDir, engine) {
+    if (!this.alive || this.grenades <= 0 || this.grenadeCooldown > 0) return false;
+    if (this.vehicle && this.seatIndex === 0) return false;
+    this.grenades--;
+    this.grenadeCooldown = 0.75;
+
+    engine.projectiles.spawnExplosive(this.fragLaunch(aimDir, engine));
     if (this.isPlayer) engine.sound.playGrenadeThrow();
     return true;
   }

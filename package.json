@@ -6,7 +6,7 @@
     "#three": "./vendor/three.module.min.js"
   },
   "scripts": {
-    "test": "node --test --test-reporter=spec tests/headless.test.js && node --test --test-reporter=spec tests/multiplayer.test.js",
+    "test": "node --test --test-reporter=spec tests/headless.test.js tests/flanders.test.js && node --test --test-reporter=spec tests/multiplayer.test.js",
     "simulate": "node scripts/simulate.js",
     "server": "node server/server.js",
     "build": "node scripts/build-local.js"

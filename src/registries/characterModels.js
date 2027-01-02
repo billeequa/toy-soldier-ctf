@@ -278,7 +278,7 @@ function buildSoldierRig(teamColors) {
   const teamPatch = new THREE.Mesh(bevelBox(0.184, 0.096, 0.02), accentMat);
   teamPatch.position.set(0, 0.34, -0.325);
   upperBody.add(teamPatch);
-  // Webbing, cinch straps and an enamel rank chevron on the field pack.
+  // Leave the patch clear for the soldier’s current rank.
   const web = (group, mat, x, y, z, w, h, d, roll = 0) => {
     const part = new THREE.Mesh(bevelBox(w, h, d), mat);
     part.position.set(x, y, z);
@@ -288,7 +288,6 @@ function buildSoldierRig(teamColors) {
   for (const side of [-1, 1]) {
     web(upperBody, bootMat, side * 0.103, 0.32, -0.32, 0.031, 0.4, 0.022);
     web(upperBody, gunmetalMat, side * 0.103, 0.25, -0.333, 0.046, 0.04, 0.018);
-    web(upperBody, plateMat, side * 0.031, 0.34, -0.338, 0.076, 0.016, 0.009, -side * 0.43);
     const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.059, 0.059, 0.033, 12).rotateZ(Math.PI / 2), bootMat);
     tie.position.set(side * 0.103, 0.51, -0.25);
     upperBody.add(tie);

@@ -66,9 +66,10 @@ export class Replica {
     for (const data of world.soldiers) {
       let s = soldierMap.get(data.id);
       if (!s) {
-        s = new Soldier({ id: data.id, name: data.name, team: data.team, modelId: data.model, scene: e.scene });
+        s = new Soldier({ id: data.id, name: data.name, rank: data.rank, team: data.team, modelId: data.model, scene: e.scene });
         e.soldiers.push(s); soldierMap.set(s.id, s);
       }
+      if (data.rank && data.rank !== s.rank) s.setRank(data.rank);
       const local = data.id === self.id;
       const changed = s.isPlayer !== local;
       s.isPlayer = local; s.isHuman = data.human;

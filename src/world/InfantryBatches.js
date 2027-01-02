@@ -27,6 +27,9 @@ export class InfantryBatches {
       this.bind(s, rig.visual, 'near');
       if (s.hpBarGroup) this.bind(s, s.hpBarGroup, 'bars');
     }
+    // Dynamic insignia have different part counts and materials for each rank.
+    if (rig.packBadge && !this.bindings.has(rig.packBadge)) this.bind(s, rig.packBadge, 'pack/' + s.rank + '/');
+    if (s.rankBadge && !this.bindings.has(s.rankBadge)) this.bind(s, s.rankBadge, 'badge/' + s.rank + '/');
     if (s.weaponMesh && !this.bindings.has(s.weaponMesh)) this.bind(s, s.weaponMesh, 'weapon/' + s.weaponMesh.name + '/');
     if (rig.distant && !this.bindings.has(rig.distant.model)) this.bind(s, rig.distant.model, 'far');
   }
@@ -34,25 +37,27 @@ export class InfantryBatches {
   bind(s, branch, label) {
     const rig = s.rig;
     const weapon = label.startsWith('weapon');
+    const owned = weapon || label.startsWith('pack/') || label.startsWith('badge/');
     const parts = [];
     const visit = node => {
+      if (node !== branch && (node === rig.packBadge || node === s.rankBadge)) return;
       if (node === rig.weaponMount || node === rig.flagMount || node === rig.parachuteGroup ||
           node === rig.reloadMag || (node === s.hpBarGroup && label !== 'bars')) return;
       if (node.isMesh && !node.material.transparent) {
         const key = (weapon ? '' : s.team) + label + parts.length;
         let batch = this.groups.get(key);
         if (!batch) {
-          const mesh = weapon
-            // Each soldier disposes its own weapon, so the batch keeps a copy.
+          const mesh = owned
+            // Weapons and rank badges can be replaced, so the batch keeps a copy.
             ? new THREE.InstancedMesh(node.geometry.clone(), node.material.clone(), CAPACITY * 2)
             : new THREE.InstancedMesh(node.geometry, node.material, CAPACITY);
-          mesh.userData.owned = weapon;
+          mesh.userData.owned = owned;
           mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           mesh.castShadow = node.castShadow;
           mesh.receiveShadow = node.receiveShadow;
           mesh.frustumCulled = false;
           mesh.count = 0;
-          batch = { mesh, material: mesh.material, bars: label === 'bars' };
+          batch = { mesh, material: mesh.material, bars: label === 'bars' || label.startsWith('badge/') };
           this.groups.set(key, batch);
           this.scene.add(mesh);
         }
@@ -89,9 +94,13 @@ export class InfantryBatches {
       const castsNearby = shadows === true || (shadows && this.bounds.center.distanceToSquared(shadows) < 245 ** 2);
       if (seen || castsNearby) {
         this.append(rig.visual.visible ? rig.visual : rig.distant?.model);
+        if (rig.visual.visible && rig.packBadge) this.append(rig.packBadge);
         if (rig.visual.visible && s.weaponMesh?.visible) this.append(s.weaponMesh);
       }
-      if (seen && s.hpBarGroup?.visible) this.append(s.hpBarGroup);
+      if (seen && s.hpBarGroup?.visible) {
+        this.append(s.hpBarGroup);
+        if (s.rankBadge?.visible) this.append(s.rankBadge);
+      }
     }
     for (const { mesh, material, bars } of this.groups.values()) {
       mesh.visible = mesh.count > 0;

@@ -626,6 +626,13 @@ export class ProjectileManager {
     }
   }
 
+  // Run the same bounce and drag calculation without spawning a mesh or sound.
+  predictFrag(launch, terrain) {
+    const preview = { ...launch, pos: launch.origin.clone(), vel: launch.velocity.clone() };
+    this._advanceFrag(preview, launch.fuse, { terrain });
+    return preview.pos;
+  }
+
   _advanceFrag(e, dt, engine) {
     const { terrain } = engine;
     const steps = Math.max(1, Math.ceil(dt * 120));
@@ -670,11 +677,12 @@ export class ProjectileManager {
         }
       }
       e.pos.copy(next);
+      if (!e.mesh) continue;
       const spin = Math.min(18, e.vel.length() * 2.3);
       e.mesh.rotation.x += spin * h;
       e.mesh.rotation.z += spin * h * 0.62;
     }
-    e.mesh.position.copy(e.pos);
+    e.mesh?.position.copy(e.pos);
   }
 
   _armorProjectileContact(explosive, previous, engine) {

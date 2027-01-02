@@ -7,7 +7,29 @@ const smooth = THREE.MathUtils.smoothstep;
 const rim = side => [[35,-157,6],[52,-145,6],[52,-110,22],[52,-75,38],
   [52,75,38],[52,110,22],[52,145,6],[35,157,6]].map(([x,z,y])=>[side*x,z,y]);
 
+const petraTactics = {
+  tankTargetScore(tank, enemy, range) {
+    const across = tank.position.y > 34 && enemy.position.y > 34 && enemy.position.x * tank.position.x < 0;
+    return across ? range * .35 : range;
+  },
+  tankDriveVector(tank, terrain) {
+    // Opposing lead crews take opposite rims. Second crews cover the other
+    // side so they keep a clear cross-canyon firing lane.
+    const home = tank.team === 'blue' ? -1 : 1;
+    const side = tank.padSlot ? -home : home;
+    const { x,z,y } = tank.position;
+    const rim = side * 52 * terrain.mapDef.scale;
+    if (home*z < 260 && y < 18 && Math.abs(x) < 60) return null;
+    // Stagger both firing lines to see past the Treasury and gallery roofs.
+    const goalZ = side < 0 ? 104 : 47;
+    const approach = Math.max(goalZ, home*z - 26);
+    const goalX = rim * THREE.MathUtils.clamp((337-approach)/62,0,1);
+    return { x:goalX-x, z:home*approach-z };
+  }
+};
+
 export const petra = {
+  npcPackage: petraTactics,
   id: 'petra', name: 'Petra, Jordan', halfSize: 245, baseZ: 184, airbaseX: -33,
   waterLevel: null, disabledVehicles: ['boat'], clearWeather: true, riverCenterX: () => 340,
   groundStyle: 'sand', propStyle: 'desert', scatterCount: 0, grassHeight: .05,

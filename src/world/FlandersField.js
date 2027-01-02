@@ -1,3 +1,4 @@
+import { trenchAssault } from '../entities/TrenchAssault.js';
 import * as THREE from '#three';
 
 // The Western Front, 1917: two trench systems facing each other across a mile
@@ -68,6 +69,7 @@ function shelling(x, z) {
 
 export const flandersField = {
   id: 'flanders_field',
+  npcPackage: trenchAssault({ lanes: [-18, 26, -46, 49], lines: [23, 46, 66] }),
   name: 'Flanders Field',
   halfSize: 200, baseZ: 146, airbaseX: -33,
   // A low sun burning through smoke over wet clay.

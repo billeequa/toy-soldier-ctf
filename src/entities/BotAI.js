@@ -210,6 +210,7 @@ export class BotAI {
       this.droneReport = null;
       this._droneCover = null;
       this._droneCoverTimer = 0;
+      this.mapState = {};
       this.nextTrenchCheck = 0;
       this.nextCoverTime = 0;
       this.lastCoverObstacle = null;
@@ -254,6 +255,10 @@ export class BotAI {
       }
     }
 
+    const tactics = engine.terrain.mapDef.npcPackage;
+    const reserved = !ordered && !s.carryingFlag && !s.vehicle && !fieldOperator &&
+      !engine.mode?.isRunner?.(s) && tactics?.reserveInfantry?.(this, teamIdx, engine);
+
     // The first shots at a new target go wide, then the bot settles its aim.
     if (this.targetEnemy !== this.trackedEnemy) {
       this.trackedEnemy = this.targetEnemy;
@@ -275,7 +280,7 @@ export class BotAI {
       engine.player.position.distanceTo(artyStation.computerPos) < 14
     );
     if (
-      artyStation &&
+      !reserved && artyStation &&
       !artyStation.operator &&
       artyStation.droneCooldown <= 0 &&
       !playerNearArty &&
@@ -312,7 +317,7 @@ export class BotAI {
     // Bots occasionally buy & launch a Fixed-Wing Delta Kamikaze (from Pilot Shack only, 1 bot at a time, no lining up!)
     // OR launch a Quad FPV Strike Drone from cover.
     if (
-      engine.selectedModeId !== 'hardcore' && !fieldOperator && !ordered && !this.sharpshooter && !this.targetEnemy && !(this.incoming?.until > engine.elapsed) &&
+      engine.selectedModeId !== 'hardcore' && !reserved && !fieldOperator && !ordered && !this.sharpshooter && !this.targetEnemy && !(this.incoming?.until > engine.elapsed) &&
       this.droneLaunchCooldown <= 0 &&
       !s.vehicle &&
       !s.parachuting &&
@@ -463,7 +468,7 @@ export class BotAI {
     }
 
     // Consider boarding a friendly vehicle (only the closest 1-2 bots per vehicle — never swamp or stall!)
-    if (!fieldOperator && !s.carryingFlag && !ordered && !this.sharpshooter && !this.targetEnemy && !(this.incoming?.until > engine.elapsed) && this.vehicleSkipTimer <= 0) {
+    if (!reserved && !fieldOperator && !s.carryingFlag && !ordered && !this.sharpshooter && !this.targetEnemy && !(this.incoming?.until > engine.elapsed) && this.vehicleSkipTimer <= 0) {
       const action = this._considerVehicles(engine);
       if (action) {
         const targetPos = action.veh.position;
@@ -502,6 +507,8 @@ export class BotAI {
     const now = engine.elapsed;
     const free = !ordered && !s.carryingFlag && !engine.mode?.isRunner?.(s);
     const alarm = this.incoming?.until > now ? this.incoming : null;
+    if (!ordered && !s.carryingFlag && !s.isSwimming &&
+        tactics?.updateInfantry?.(this, dt, engine, teamIdx, reserved, enemyDist)) return;
     // Keep the hold/peek cycle running while the parapet hides the target.
     if (engine.terrain.mapDef.trenchProfile && !s.carryingFlag && !s.isSwimming &&
         !ordered && enemyDist > 9 && (alarm || free)) {
@@ -1316,13 +1323,12 @@ export class BotAI {
     let enemyTank = null, tankRange = armorRange;
     const sight = tank.getCenter();
     sight.y += .9;
-    const onRim = engine.terrain.mapDef.id === 'petra' && tank.position.y > 34;
+    const tactics = engine.terrain.mapDef.npcPackage;
     let bestScore = Infinity;
     for (const v of engine.vehicles) {
       if (v.type !== 'tank' || !v.alive || !v.occupants[0]?.alive || v.occupants[0].team === s.team) continue;
       const range = tank.position.distanceTo(v.position);
-      const across = onRim && v.position.y > 34 && v.position.x*tank.position.x < 0;
-      const score = across ? range*.35 : range;
+      const score = tactics?.tankTargetScore?.(tank, v, range) ?? range;
       if (range >= armorRange || score >= bestScore || !engine.terrain.hasLineOfSight(sight,v.getCenter())) continue;
       enemyTank = v;
       tankRange = range;
@@ -1334,8 +1340,8 @@ export class BotAI {
         ? this.targetEnemy.position
         : this.objectivePos;
 
-    const ridge = this._ridgeGoal(tank, engine.terrain);
-    const { x: dx, z: dz } = ridge ?? this._groundDriveVector(tank, goal, engine.terrain);
+    const route = tactics?.tankDriveVector?.(tank, engine.terrain);
+    const { x: dx, z: dz } = route ?? this._groundDriveVector(tank, goal, engine.terrain);
     const distance = Math.hypot(dx, dz);
     const targetHeading = Math.atan2(dx, dz);
     const water = engine.terrain.getWaterLevel() ?? -Infinity;
@@ -1345,7 +1351,7 @@ export class BotAI {
 
     const damaged = tank.hp < tank.maxHp * .55;
     const infantryRange = this.targetEnemy?.alive ? tank.position.distanceTo(this.targetEnemy.position) : Infinity;
-    const hold = ridge ? distance <= 12 : tankRange < (damaged ? 125 : 96) || infantryRange < (damaged ? 100 : 70);
+    const hold = route ? distance <= 12 : tankRange < (damaged ? 125 : 96) || infantryRange < (damaged ? 100 : 70);
 
     const vehicleBlocked = (px, pz) => engine.vehicles.some((v) => {
       if (v === tank || !v.alive || Math.abs(v.position.y - tank.position.y) > 4) return false;
@@ -1471,22 +1477,6 @@ export class BotAI {
       if (moved >= .85) state.stalls = 0;
     }
     vehicle.setDriveInput(blocked ? 0 : throttle, steer, blocked);
-  }
-
-  _ridgeGoal(tank, terrain) {
-    if (terrain.mapDef.id !== 'petra') return null;
-    // Opposing lead crews take opposite rims. Second crews cover the other
-    // side so they keep a clear cross-canyon firing lane.
-    const home = tank.team === 'blue' ? -1 : 1;
-    const side = tank.padSlot ? -home : home;
-    const { x,z,y } = tank.position;
-    const rim = side * 52 * terrain.mapDef.scale;
-    if (home*z < 260 && y < 18 && Math.abs(x) < 60) return null;
-    // Stagger both firing lines to see past the Treasury and gallery roofs.
-    const goalZ = side < 0 ? 104 : 47;
-    const approach = Math.max(goalZ, home*z - 26);
-    const goalX = rim * THREE.MathUtils.clamp((337-approach)/62,0,1);
-    return { x:goalX-x, z:home*approach-z };
   }
 
   _groundDriveVector(vehicle, goal, terrain) {
