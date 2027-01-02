@@ -232,7 +232,7 @@ export class Airfield {
     const accentMat = new THREE.MeshStandardMaterial({ color: blue ? 0x2563eb : 0xdc2626, roughness: 0.42, metalness: 0.25 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.56, metalness: 0.45 });
     const matRubber = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.90 });
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x565c42, roughness: 0.82 });
+    const crateMat = new THREE.MeshStandardMaterial({ userData: { surface: 'wood' }, color: 0x565c42, roughness: 0.82 });
 
     const placeFloorDelta = (lx, lz, yawOffset) => {
       const holder = new THREE.Group();

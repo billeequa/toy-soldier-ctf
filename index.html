@@ -300,6 +300,7 @@
               <button class="pill" data-preset="high">High</button>
               <button class="pill" data-preset="ultra">Ultra</button>
             </div>
+            <div class="hint" id="graphics-load" aria-live="off"></div>
           </div>
 
           <div class="setting-group">
@@ -371,7 +372,41 @@
             </div>
 
             <div class="setting-group">
-              <label>POST PROCESSING <span class="hint">(Bloom, ambient occlusion, anti-aliasing)</span></label>
+              <label>VOLUMETRIC LIGHT <span class="hint">(Sunbeams and lit haze)</span></label>
+              <div class="pill-row" id="air-pills">
+                <button class="pill" data-air="off">Off</button>
+                <button class="pill" data-air="low">Low</button>
+                <button class="pill active" data-air="medium">Medium</button>
+                <button class="pill" data-air="high">High</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <label>MATERIAL DETAIL <span class="hint">(Scratches, wear, surface relief)</span></label>
+              <div class="pill-row" id="material-pills">
+                <button class="pill" data-material="low">Low</button>
+                <button class="pill" data-material="medium">Medium</button>
+                <button class="pill active" data-material="high">High</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <label>ANTI-ALIASING <span class="hint">(Smoother edges)</span></label>
+              <div class="pill-row" id="edge-pills">
+                <button class="pill" data-edges="0">Off</button>
+                <button class="pill" data-edges="1">Fast</button>
+                <button class="pill active" data-edges="2">2x</button>
+                <button class="pill" data-edges="4">4x</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <label>AMBIENT OCCLUSION <span class="hint">(Soft shade where surfaces meet)</span></label>
+              <button class="toggle-btn active" id="toggle-occlusion">CONTACT SHADING: ON</button>
+            </div>
+
+            <div class="setting-group">
+              <label>POST PROCESSING <span class="hint">(Needed for bloom, beams, shading and edges)</span></label>
               <button class="toggle-btn active" id="toggle-post">POST PROCESSING: ON</button>
             </div>
 

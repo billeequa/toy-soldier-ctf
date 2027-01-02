@@ -198,7 +198,7 @@ const GUNS = {
 const baked = new Map();
 const FINISH = {
   metal: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .36, metalness: .72, envMapIntensity: 1.3 }),
-  matte: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: .08 }),
+  matte: () => new THREE.MeshStandardMaterial({ userData: { surface: 'polymer' }, vertexColors: true, roughness: .7, metalness: .08 }),
   lens: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .08, metalness: .6, emissive: 0x0b3a55, emissiveIntensity: .5 }),
 };
 

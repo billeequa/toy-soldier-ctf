@@ -1,8 +1,10 @@
 """Measure what each graphics setting costs the graphics card at native 1440p.
 
 Chrome runs headless, so it never opens a window or takes the mouse. Every
-line freezes the same scene at full resolution and reads the GPU's own timer;
-`--play` adds live 20v20 matches with each preset as a player would run them.
+line freezes the same view and reads the GPU's own timer. That timer also
+counts waiting for draw calls, so "x4" lines draw four times the pixels: there
+the card is the limit, and a quarter of the difference between two lines is
+what a setting costs per 1440p frame. `--play` adds live matches per preset.
 """
 import argparse
 import functools
@@ -38,12 +40,20 @@ MEASURE = """async cfg => {
   const e = window.__TOY_SOLDIER_ENGINE__, g = e.governor;
   e.applySettings({ ...window.baseSettings ??= { ...e.settings }, ...cfg.settings });
   const step = e.step;
-  if (!cfg.play) e.step = () => true;
+  if (!cfg.play) {
+    const b = e.terrain.blueBase;
+    e.step = () => {
+      e.camera.position.set(b.x + 14, b.y + 3.2, b.z - 4);
+      e.camera.lookAt(b.x - 10, b.y + 1, b.z - 40);
+      return true;
+    };
+  }
   const frame = () => new Promise(done => requestAnimationFrame(done));
   try {
     for (let i = 0; i < (cfg.play ? 300 : 90); i++) await frame();
     g._samples.length = 0;
     const gpu = [], times = [], scales = [];
+    let calls = 0, tris = 0;
     const start = performance.now();
     let last = start, seen = g.gpuMs;
     while (last - start < cfg.seconds * 1000) {
@@ -53,6 +63,8 @@ MEASURE = """async cfg => {
       const now = performance.now();
       times.push(now - last);
       scales.push(g.scale);
+      calls += e.renderer.info.render.calls;
+      tris += e.renderer.info.render.triangles;
       last = now;
       if (g.gpuMs !== seen) gpu.push(seen = g.gpuMs);
     }
@@ -60,26 +72,32 @@ MEASURE = """async cfg => {
     gpu.sort((a, b) => a - b);
     const at = (list, q) => +(list[Math.floor(list.length * q)] ?? 0).toFixed(2);
     return { gpuMs: at(gpu, .5), fps: Math.round(times.length * 1000 / (last - start)), p95: at(times, .95), p99: at(times, .99),
-      scale: +(scales.reduce((a, b) => a + b, 0) / scales.length).toFixed(2), calls: e.renderer.info.render.calls,
-      ktris: Math.round(e.renderer.info.render.triangles / 1000) };
+      scale: +(scales.reduce((a, b) => a + b, 0) / scales.length).toFixed(2), calls: Math.round(calls / times.length),
+      ktris: Math.round(tris / times.length / 1000) };
   } finally { e.step = step; }
 }"""
 
+X4 = {"renderScale": 2}
 CONFIGS = [
-    ("balanced, full resolution", {}),
-    ("shadows off", {"shadowQuality": "off"}),
-    ("no anti-aliasing", {"antialias": 0}),
-    ("post processing off", {"postProcessing": False}),
-    ("foliage off", {"foliageDensity": "off"}),
-    ("short draw distance", {"drawDistance": "short"}),
-    ("half resolution", {"renderScale": .5}),
-    ("balanced again", {}),
+    ("balanced", {}),
+    ("x4 balanced", X4),
+    ("x4 volumetrics off", {**X4, "volumetrics": "off"}),
+    ("x4 volumetrics high", {**X4, "volumetrics": "high"}),
+    ("x4 material detail low", {**X4, "materialDetail": "low"}),
+    ("x4 material detail medium", {**X4, "materialDetail": "medium"}),
+    ("x4 ambient occlusion off", {**X4, "ambientOcclusion": False}),
+    ("x4 no anti-aliasing", {**X4, "antialias": 0}),
+    ("x4 fast anti-aliasing", {**X4, "antialias": 1}),
+    ("x4 anti-aliasing 4x", {**X4, "antialias": 4}),
+    ("x4 shadows off", {**X4, "shadowQuality": "off"}),
+    ("x4 foliage off", {**X4, "foliageDensity": "off"}),
+    ("x4 balanced again", X4),
 ]
 
 
 def run():
     args = argparse.ArgumentParser()
-    args.add_argument("--maps", default="rolling_hills,petra,flanders_field")
+    args.add_argument("--maps", default="rolling_hills,petra")
     args.add_argument("--weather", default="clear")
     args.add_argument("--time", default="day")
     args.add_argument("--team", type=int, default=20)
@@ -88,9 +106,10 @@ def run():
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
+    args.add_argument("--root", default=str(Path(__file__).resolve().parents[1]), help="Another checkout to measure")
     options = args.parse_args()
     configs = json.loads(options.configs) if options.configs else CONFIGS
-    handler = functools.partial(Handler, directory=Path(__file__).resolve().parents[1])
+    handler = functools.partial(Handler, directory=options.root)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as pw:

@@ -14,7 +14,13 @@ import { HangarLoadout } from '../ui/HangarLoadout.js';
 import { mineLampLight } from '../world/MineLights.js';
 import { PilotShackUI } from '../ui/PilotShackUI.js';
 import { PostPipeline } from '../world/PostPipeline.js';
+import { installSurfaceDetail, setSurfaceQuality } from '../world/SurfaceDetail.js';
+import { surfaceUniforms } from '../world/SurfaceFinish.js';
+import { useDepthShadows } from '../world/SunShadows.js';
+import { cloudDepth } from '../world/Landscape.js';
 import { MatchSimulation } from './MatchSimulation.js';
+
+installSurfaceDetail();
 
 const FPV_RENDER_SCALE = 0.5;
 const FLIR_RENDER_SCALE = 0.88;
@@ -255,6 +261,9 @@ export class GameEngine extends MatchSimulation {
     // Resolution / Render Scale
     this._updateRenderScale();
 
+    setSurfaceQuality({ low: 0, medium: 1, high: 2 }[s.materialDetail] ?? 2,
+      [this.scene, ...[...this._previewCache.values()].map(terrain => terrain.group)]);
+
     // Shadow Quality (Huge GPU FPS lever!)
     this._applyShadowQuality(s.shadowQuality);
 
@@ -287,10 +296,6 @@ export class GameEngine extends MatchSimulation {
 
     if (this.sunLight.shadow.mapSize.width !== size) {
       this.sunLight.shadow.mapSize.set(size, size);
-      if (this.sunLight.shadow.map) {
-        this.sunLight.shadow.map.dispose();
-        this.sunLight.shadow.map = null;
-      }
     }
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -330,6 +335,8 @@ export class GameEngine extends MatchSimulation {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight, this.sunLight.target);
     this._sunOffset = new THREE.Vector3();
+    this.sunLight.shadow.radius = 1.6;
+    useDepthShadows(this.renderer, this.sunLight);
 
     // Soft opposing light keeps uniforms readable on the shaded side of a ridge.
     this.fillLight = new THREE.DirectionalLight(0xc1cdd1, 0.38);
@@ -383,6 +390,8 @@ export class GameEngine extends MatchSimulation {
     const atmo = this.terrain.atmosphere;
 
     this._baseFogColor.setHex(atmo.fogColor);
+    surfaceUniforms.surfaceWet.value = atmo.weatherKind === 'rain' && !def.underground ? Math.min(1, atmo.weatherIntensity * .62) : 0;
+    surfaceUniforms.surfaceDust.value.set(def.colors?.low ?? 0x7d6a4c);
     this.scene.background = new THREE.Color(atmo.fogColor);
     this.scene.fog = new THREE.Fog(atmo.fogColor, atmo.fogNear, atmo.fogFar);
     this.hemiLight.color.setHex(atmo.hemiSky);
@@ -683,8 +692,29 @@ export class GameEngine extends MatchSimulation {
       sun: outdoors ? this._sunOffset : null, sunColor: this.sunLight.color,
       haze: this.terrain?.atmosphere.isNight ? .1 : .55, exposure: this.renderer.toneMappingExposure,
       look: this.terrain?.mapDef.look, mist: this.scene.fog?.color,
-      scale: this.governor.scale, samples: this.settings.antialias,
+      scale: this.governor.scale, samples: this.settings.antialias, occlusion: this.settings.ambientOcclusion, air: this._litAir(),
     });
+  }
+
+  /** Light in the air, or null. Sensors see through haze, so their views stay as they were. */
+  _litAir() {
+    const quality = this.settings.volumetrics, atmo = this.terrain?.atmosphere;
+    const mine = Boolean(this.terrain?.mapDef.underground);
+    if (!atmo || quality === 'off' || this._thermalView || this._usingFlirRender || this._usingFpvRender) return null;
+    const { shadow } = this.sunLight;
+    if (!mine && (!this.sunLight.castShadow || !shadow.map?.depthTexture)) return null;
+    const air = this._air ??= { color: new THREE.Color(), flashColor: new THREE.Color(), shadow };
+    const low = atmo.timeOfDay === 'dawn' || atmo.timeOfDay === 'dusk';
+    air.quality = quality;
+    air.mine = mine;
+    // Low sun crosses more air, and storms leave it heavy.
+    air.density = mine ? .0042 : (low ? .0080 : atmo.isNight ? .0050 : .0048) * (1 + atmo.weatherIntensity * .35);
+    air.clouds = mine ? 0 : cloudDepth(atmo) * 2.6;
+    air.color.copy(mine ? this.mineLamps.color : this.sunLight.color).multiplyScalar(mine ? 1.5 : this.sunLight.intensity * 2.4);
+    const blast = this.effects?.blastLight;
+    air.flash = blast?.visible && blast.intensity > .1 ? blast.getWorldPosition(this._flashAt ??= new THREE.Vector3()) : null;
+    if (air.flash) air.flashColor.copy(blast.color).multiplyScalar(Math.min(4, blast.intensity * .006));
+    return air;
   }
 
   _renderScene() {

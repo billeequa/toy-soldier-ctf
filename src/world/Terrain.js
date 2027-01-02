@@ -1300,7 +1300,8 @@ export class Terrain {
     const groundMap = surfaceFinish(style);
     groundMap.repeat.set(44, 44);
     groundMap.anisotropy = 8;
-    const mat = detailGround(new THREE.MeshLambertMaterial({
+    const mat = detailGround(new THREE.MeshStandardMaterial({
+      roughness: this.mapDef.groundStyle === 'snow' ? .78 : .96,
       vertexColors: true,
       map: groundMap,
     }), this);
@@ -1344,7 +1345,7 @@ export class Terrain {
       roughness: 0.88,
     });
     const teamMat = new THREE.MeshStandardMaterial({ color: mainHex, roughness: 0.5 });
-    const padMat = new THREE.MeshStandardMaterial({ color: 0x3b4552, roughness: 0.88 });
+    const padMat = worldFinish(0x465160, 'concrete', 3.4, .88);
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
 
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.3, 0.12, 32), padMat);
@@ -1503,11 +1504,11 @@ export class Terrain {
       color: 0x4f4742, map: getMilitaryMetalTextures().map, bumpMap: getMilitaryMetalTextures().bump, bumpScale: 0.14, roughness: 0.72, metalness: 0.58,
     });
     const concreteMat = new THREE.MeshStandardMaterial({
-      color: 0x9fa3a0, map: getConcreteTexture(), bumpMap: surfaceBump('stone'), bumpScale: 0.25, roughness: 0.92,
+      userData: { surface: 'polymer' }, color: 0x9fa3a0, map: getConcreteTexture(), bumpMap: surfaceBump('stone'), bumpScale: 0.25, roughness: 0.92,
     });
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0xd6b896, map: getWoodCrateTexture(), roughness: 0.84 });
-    const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x5c3c1e, roughness: 0.86 });
-    const sandbagMat = new THREE.MeshStandardMaterial({ color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
+    const crateMat = new THREE.MeshStandardMaterial({ userData: { surface: 'wood' }, color: 0xd6b896, map: getWoodCrateTexture(), roughness: 0.84 });
+    const crateTrimMat = new THREE.MeshStandardMaterial({ userData: { surface: 'wood' }, color: 0x5c3c1e, roughness: 0.86 });
+    const sandbagMat = new THREE.MeshStandardMaterial({ userData: { surface: 'cloth' }, color: 0xd8cba8, map: getSandbagTexture(), roughness: 0.94 });
     const barrelMat = new THREE.MeshStandardMaterial({ color: 0xc55732, map: getMilitaryMetalTextures().map, roughness: 0.66, metalness: 0.20 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: this.mapDef.propStyle === 'flanders' ? 0x6d6156 : 0xbca080, map: getBarkTexture(), roughness: 0.94 });
     const needles = { spray: 'needle', snow: snowy ? 1 : 0 };
@@ -1544,11 +1545,7 @@ export class Terrain {
         ...[0, 2.1, 4.2].map(a => new THREE.SphereGeometry(.15, 7, 5).translate(.55 + Math.cos(a) * .2, 5.45, Math.sin(a) * .2))]), trunkMat,
         treeShape(`palm ${i % 3}`, () => palmCrown(i % 3 + 1)), i % 2 ? leafMat : leafAltMat],
     };
-    const cactusMat = new THREE.MeshStandardMaterial({ color: pal.leaf, roughness: .85 });
-    cactusMat.onBeforeCompile = shader => {
-      // Ribs run up the stem; the tube's u coordinate circles it.
-      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normal * 0.;');
-    };
+    const cactusMat = new THREE.MeshStandardMaterial({ userData: { surface: 'leather' }, color: pal.leaf, roughness: .85 });
     const birchMat = new THREE.MeshStandardMaterial({ color: 0xe9e4d8, map: getBarkTexture(), roughness: .85 });
     const bambooMat = new THREE.MeshStandardMaterial({ color: 0x8ea653, roughness: .7 });
     const plant = (prop, kind, i, scale, leaves) => {

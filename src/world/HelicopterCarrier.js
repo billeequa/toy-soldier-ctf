@@ -1,7 +1,7 @@
 import * as THREE from '#three';
 import { carrierAssault } from '../entities/CarrierAssault.js';
 import { howitzer } from './ArtillerySite.js';
-import { worldFinish } from './SurfaceFinish.js';
+import { surfaceQuality, worldFinish } from './SurfaceFinish.js';
 import { chainLink } from './ChainLink.js';
 
 const ISLAND_X = -360;
@@ -513,7 +513,7 @@ function buildIsland(t, box, paint, sign) {
 // Add panel seams and the pools of light under the two rows of overhead lamps.
 // World-space shading keeps these details continuous across instanced deck cuts.
 function navalFinish() {
-  const mat = worldFinish(0xffffff, 'concrete', 3, .78);
+  const mat = worldFinish(0xffffff, 'plate', 3, .6);
   const finish = mat.onBeforeCompile;
   mat.onBeforeCompile = shader => {
     finish(shader);
@@ -530,7 +530,7 @@ function navalFinish() {
       }
     `);
   };
-  mat.customProgramCacheKey = () => 'naval-finish';
+  mat.customProgramCacheKey = () => `naval ${surfaceQuality.level}`;
   return mat;
 }
 

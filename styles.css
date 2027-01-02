@@ -3586,3 +3586,7 @@ tr.is-player {
 }
 
 .controls-list kbd { white-space: nowrap; }
+
+/* Graphics settings that need post processing while it is off. */
+#tab-graphics .inactive { opacity: .4; }
+#graphics-load { min-height: 1.3em; margin-top: 8px; }

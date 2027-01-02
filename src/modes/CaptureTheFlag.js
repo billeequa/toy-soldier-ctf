@@ -22,6 +22,7 @@ export class CaptureTheFlagMode extends BaseMode {
     group.add(pole);
 
     const clothMat = new THREE.MeshStandardMaterial({
+      userData: { surface: 'cloth' },
       color: hexColor,
       emissive: hexColor,
       emissiveIntensity: 0.22,

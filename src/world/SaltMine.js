@@ -1,5 +1,5 @@
 import * as THREE from '#three';
-import { surfaceFinish, worldFinish } from './SurfaceFinish.js';
+import { surfaceFinish, surfaceQuality, worldFinish } from './SurfaceFinish.js';
 import { waterMaterial } from './Landscape.js';
 import { mineLamps } from './MineLights.js';
 
@@ -96,7 +96,7 @@ export const MINE_CEILING = 20;
 export function saltFinish(color, glow = .03) {
   const material = worldFinish(color, 'salt', 7, .34, glow);
   const base = material.onBeforeCompile;
-  material.customProgramCacheKey = () => 'salt';
+  material.customProgramCacheKey = () => `salt ${surfaceQuality.level}`;
   material.onBeforeCompile = shader => {
     base(shader);
     shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>

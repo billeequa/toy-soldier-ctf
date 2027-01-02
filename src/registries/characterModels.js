@@ -25,16 +25,16 @@ function buildSoldierRig(teamColors) {
   root.add(visual);
 
   const camoTex = getCamoUniformTexture();
-  const shirtMat = new THREE.MeshStandardMaterial({ color: teamColors.primary, map: camoTex, roughness: 0.78, metalness: 0.06 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0x53574a, map: camoTex, roughness: 0.82, metalness: 0.14 });
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x282c2a, roughness: 0.62, metalness: 0.32 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: teamColors.accent, roughness: 0.45, metalness: 0.25 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: teamColors.dark, map: camoTex, roughness: 0.82 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0ac84, roughness: 0.54 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x231b15, roughness: 0.82 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.72, metalness: 0.15 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: teamColors.primary, map: camoTex, roughness: 0.78, metalness: 0.06, userData: { surface: 'cloth' } });
+  const vestMat = new THREE.MeshStandardMaterial({ color: 0x53574a, map: camoTex, roughness: 0.82, metalness: 0.14, userData: { surface: 'cloth' } });
+  const plateMat = new THREE.MeshStandardMaterial({ color: 0x282c2a, roughness: 0.62, metalness: 0.32, userData: { surface: 'polymer' } });
+  const accentMat = new THREE.MeshStandardMaterial({ color: teamColors.accent, roughness: 0.45, metalness: 0.25, userData: { surface: 'polymer' } });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: teamColors.dark, map: camoTex, roughness: 0.82, userData: { surface: 'cloth' } });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0ac84, roughness: 0.54, userData: { surface: 'none' } });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x231b15, roughness: 0.82, userData: { surface: 'cloth' } });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.72, metalness: 0.15, userData: { surface: 'leather' } });
   const gunmetalMat = new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.38, metalness: 0.72 });
-  const pouchMat = new THREE.MeshStandardMaterial({ color: 0x72644c, map: camoTex, roughness: 0.84 });
+  const pouchMat = new THREE.MeshStandardMaterial({ color: 0x72644c, map: camoTex, roughness: 0.84, userData: { surface: 'cloth' } });
 
   // Leg lengths match the two-link solver in locomotion.js.
   const makeLeg = (side) => {
@@ -197,7 +197,7 @@ function buildSoldierRig(teamColors) {
   head.position.set(0, 0.761, 0.036);
   head.scale.set(0.92, 0.99, 0.98);
 
-  const faceMat = new THREE.MeshStandardMaterial({ map: getSoldierFaceTexture(), roughness: 0.62, metalness: 0.04 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: getSoldierFaceTexture(), roughness: 0.62, metalness: 0.04, userData: { surface: 'none' } });
   const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.155, 22, 18), faceMat);
   cranium.scale.set(0.91, 1.12, 0.98);
   cranium.castShadow = true;
@@ -379,11 +379,13 @@ function buildSoldierRig(teamColors) {
   parachuteGroup.visible = false;
 
   const canopyMat = new THREE.MeshStandardMaterial({
+    userData: { surface: 'cloth' },
     color: teamColors.primary,
     roughness: 0.72,
     side: THREE.DoubleSide,
   });
   const canopyStripeMat = new THREE.MeshStandardMaterial({
+    userData: { surface: 'cloth' },
     color: 0xf8fafc,
     roughness: 0.72,
     side: THREE.DoubleSide,

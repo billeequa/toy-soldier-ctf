@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { surfaceOf } from './SurfaceDetail.js';
 
 // Bake only sibling meshes fixed to the same joint. Animated pivots, team
 // colors, transparent panels and textures keep their original semantics.
@@ -13,16 +14,15 @@ export function batchRigidParts(group, moving = new Set(), paint = new Set()) {
     const unlit = mat.isMeshBasicMaterial && mat.toneMapped;
     if (!(mat.isMeshStandardMaterial || unlit) || mat.transparent || mat.vertexColors ||
         mat.side !== THREE.FrontSide || !child.geometry.attributes.normal) continue;
-    const key = unlit || mat.map || paint.has(mat) || mat.emissive.getHex() ? mat :
-      mat.metalness > 0.45 ? 'metal' : 'matte';
+    const key = unlit || mat.map || paint.has(mat) || mat.emissive.getHex() ? mat : 'baked';
     if (!batches.has(key)) batches.set(key, []);
     batches.get(key).push(child);
   }
   for (const [key, parts] of batches) {
     if (parts.length < 2) continue;
+    // Each vertex carries its own color, roughness, metalness and wear.
     const material = key.isMaterial ? key : new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: key === 'metal' ? 0.42 : 0.74,
-      metalness: key === 'metal' ? 0.66 : 0.12,
+      vertexColors: true, roughness: .6, metalness: .3, userData: { bakedSurface: true },
     });
     const baked = combine(parts, material);
     group.remove(...parts);
@@ -73,12 +73,14 @@ export function flatten(root, material) {
 }
 
 export function combine(parts, material) {
-  const positions = [], normals = [], colors = [], uvs = [], indices = [];
+  const positions = [], normals = [], colors = [], uvs = [], indices = [], surfaces = [];
+  const baked = material.userData?.bakedSurface;
   const v = new THREE.Vector3(), normalMatrix = new THREE.Matrix3();
   for (const part of parts) {
     part.updateMatrix();
     normalMatrix.getNormalMatrix(part.matrix);
-    const { index, attributes: { position, normal, uv, color: tint } } = part.geometry;
+    const { index, attributes: { position, normal, uv, color: tint, surface } } = part.geometry;
+    const look = baked && !surface ? surfaceOf(part.material) : null;
     const offset = positions.length / 3;
     for (let i = 0; i < position.count; i++) {
       v.fromBufferAttribute(position, i).applyMatrix4(part.matrix);
@@ -90,6 +92,8 @@ export function combine(parts, material) {
         if (tint && part.geometry.userData.tinted) colors.push(r * tint.getX(i), g * tint.getY(i), b * tint.getZ(i));
         else colors.push(r, g, b);
       }
+      if (look) surfaces.push(look[0] * 255, look[1] * 255, look[2] * 255, look[3]);
+      else if (baked) for (let k = 0; k < 4; k++) surfaces.push(surface.array[i * 4 + k]);
       if (material.map) uvs.push(uv.getX(i), uv.getY(i));
     }
     for (let i = 0; i < (index?.count ?? position.count); i++) {
@@ -100,6 +104,7 @@ export function combine(parts, material) {
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   if (colors.length) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  if (baked) geometry.setAttribute('surface', new THREE.BufferAttribute(new Uint8Array(surfaces), 4, true));
   if (uvs.length) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   const mesh = new THREE.Mesh(geometry, material);

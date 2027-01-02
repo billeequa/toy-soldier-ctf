@@ -219,7 +219,7 @@ export class TankVehicle extends BaseVehicle {
     }
     mesh(turret, new THREE.SphereGeometry(0.45, 16, 10), paint, -0.53, 1.44, -0.46).scale.y = 0.46;
     // Working clutter: tow cable, tools, smoke launchers, stowage and spare track.
-    const canvas = new THREE.MeshStandardMaterial({ color: 0x6f6a4a, roughness: .93 }), wood = new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: .8 });
+    const canvas = new THREE.MeshStandardMaterial({ userData: { surface: 'cloth' }, color: 0x6f6a4a, roughness: .93 }), wood = new THREE.MeshStandardMaterial({ userData: { surface: 'wood' }, color: 0x7a5a38, roughness: .8 });
     const deck = builder(hull), top = builder(turret);
     for (const side of [-1, 1]) {
       const cable = [[1.24, 1.92, 1.4], [1.33, 1.93, .4], [1.33, 1.93, -.9], [1.2, 1.93, -1.5]];

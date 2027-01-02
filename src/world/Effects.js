@@ -777,6 +777,11 @@ export class EffectsManager {
     }
   }
 
+  /** The brightest blast or muzzle light burning now. */
+  get blastLight() {
+    return this._lights.reduce((a, b) => a.intensity >= b.intensity ? a : b);
+  }
+
   updateContactShadows(soldiers, terrain) {
     let count = 0;
     const water = terrain.getWaterLevel() ?? -Infinity;

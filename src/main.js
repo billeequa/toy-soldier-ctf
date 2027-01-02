@@ -20,6 +20,12 @@ const DEFAULT_SETTINGS = {
   drawDistance: 'far',
   foliageDensity: 'high',
   effectQuality: 'full',
+  postProcessing: true,
+  antialias: 2, // 0 off, 1 fast edge smoothing, 2 or 4 samples
+  ambientOcclusion: true,
+  volumetrics: 'medium',
+  materialDetail: 'high',
+  dynamicResolution: true,
   fov: 70,
   shakeScale: 0.15,
   showFps: true,
@@ -36,12 +42,14 @@ const DEFAULT_SETTINGS = {
   muted: false,
 };
 
+// Tuned at 1440p on a GTX 1080 Ti: Balanced is the one that should hold 144 there.
 const GRAPHICS_PRESETS = {
-  performance: { targetFps: 144, renderScale: 1, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced', postProcessing: false, antialias: 0, dynamicResolution: true },
-  balanced: { renderScale: 1, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 2, dynamicResolution: true },
-  high: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, dynamicResolution: true },
-  ultra: { renderScale: 1.0, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, dynamicResolution: false },
+  performance: { targetFps: 144, renderScale: 1, shadowQuality: 'off', drawDistance: 'short', foliageDensity: 'low', effectQuality: 'reduced', postProcessing: false, antialias: 0, ambientOcclusion: false, volumetrics: 'off', materialDetail: 'low', dynamicResolution: true },
+  balanced: { renderScale: 1, shadowQuality: 'medium', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 2, ambientOcclusion: true, volumetrics: 'medium', materialDetail: 'high', dynamicResolution: true },
+  high: { renderScale: 1, shadowQuality: 'high', drawDistance: 'far', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, ambientOcclusion: true, volumetrics: 'high', materialDetail: 'high', dynamicResolution: true },
+  ultra: { renderScale: 1, shadowQuality: 'high', drawDistance: 'ultra', foliageDensity: 'high', effectQuality: 'full', postProcessing: true, antialias: 4, ambientOcclusion: true, volumetrics: 'high', materialDetail: 'high', dynamicResolution: false },
 };
+window.__TOY_SOLDIER_PRESETS__ = GRAPHICS_PRESETS;
 
 const canvas = document.getElementById('game-canvas');
 const gameRoot = document.getElementById('game-root');
@@ -220,6 +228,11 @@ const weatherPills = document.getElementById('weather-pills');
 
 // Settings controls
 const settingsTabs = document.getElementById('settings-tabs');
+const airPills = document.getElementById('air-pills');
+const materialPills = document.getElementById('material-pills');
+const edgePills = document.getElementById('edge-pills');
+const toggleOcclusion = document.getElementById('toggle-occlusion');
+const graphicsLoad = document.getElementById('graphics-load');
 const presetPills = document.getElementById('preset-pills');
 const fpsPills = document.getElementById('fps-pills');
 const shadowPills = document.getElementById('shadow-pills');
@@ -432,19 +445,8 @@ function setActivePill(container, attr, value) {
 }
 
 function detectMatchingPreset(s) {
-  for (const [name, cfg] of Object.entries(GRAPHICS_PRESETS)) {
-    if (
-      (cfg.targetFps === undefined || s.targetFps === cfg.targetFps) &&
-      Math.abs(s.renderScale - cfg.renderScale) < 0.01 &&
-      s.shadowQuality === cfg.shadowQuality &&
-      s.drawDistance === cfg.drawDistance &&
-      s.foliageDensity === cfg.foliageDensity && s.effectQuality === cfg.effectQuality &&
-      s.postProcessing === cfg.postProcessing
-    ) {
-      return name;
-    }
-  }
-  return '';
+  const match = ([, cfg]) => Object.entries(cfg).every(([key, value]) => s[key] === value);
+  return Object.entries(GRAPHICS_PRESETS).find(match)?.[0] ?? '';
 }
 
 function renderSettingsUI() {
@@ -457,6 +459,13 @@ function renderSettingsUI() {
   setActivePill(drawPills, 'draw', s.drawDistance);
   setActivePill(foliagePills, 'foliage', s.foliageDensity);
   setActivePill(effectPills, 'effects', s.effectQuality);
+  setActivePill(airPills, 'air', s.volumetrics);
+  setActivePill(materialPills, 'material', s.materialDetail);
+  setActivePill(edgePills, 'edges', s.antialias);
+  // These are drawn by the post-processing passes and do nothing without them.
+  for (const row of [airPills, edgePills, toggleOcclusion]) row.classList.toggle('inactive', !s.postProcessing);
+  toggleOcclusion.classList.toggle('active', s.ambientOcclusion);
+  toggleOcclusion.textContent = `CONTACT SHADING: ${s.ambientOcclusion ? 'ON' : 'OFF'}`;
 
   sliderRenderScale.value = String(Math.round(s.renderScale * 100));
   valRenderScale.textContent = `${Math.round(s.renderScale * 100)}%`;
@@ -568,6 +577,27 @@ crosshairSizePills.querySelectorAll('.pill').forEach((btn) => {
   btn.addEventListener('click', () => commitSettings({ crosshairScale: Number(btn.dataset.chsize) }));
 });
 
+airPills.querySelectorAll('.pill').forEach((btn) => {
+  btn.addEventListener('click', () => commitSettings({ volumetrics: btn.dataset.air }));
+});
+
+materialPills.querySelectorAll('.pill').forEach((btn) => {
+  btn.addEventListener('click', () => commitSettings({ materialDetail: btn.dataset.material }));
+});
+
+edgePills.querySelectorAll('.pill').forEach((btn) => {
+  btn.addEventListener('click', () => commitSettings({ antialias: Number(btn.dataset.edges) }));
+});
+
+// Show what a change costs while the settings are open.
+setInterval(() => {
+  if (!graphicsLoad.offsetParent) return;
+  const { gpuMs, scale } = engine.governor, budget = 1000 / (currentSettings.targetFps || 144);
+  graphicsLoad.textContent = gpuMs
+    ? `Graphics card: ${gpuMs.toFixed(1)} ms of the ${budget.toFixed(1)} ms each frame has. Picture drawn at ${Math.round(scale * currentSettings.renderScale * 100)}%.`
+    : 'This browser does not report graphics card time.';
+}, 500);
+
 // Wire sliders
 sliderRenderScale.addEventListener('input', () => commitSettings({ renderScale: Number(sliderRenderScale.value) / 100 }));
 sliderFov.addEventListener('input', () => commitSettings({ fov: Number(sliderFov.value) }));
@@ -579,6 +609,7 @@ sliderMusic.addEventListener('input', () => commitSettings({ musicVolume: Number
 
 // Wire toggles
 togglePost.addEventListener('click', () => commitSettings({ postProcessing: !currentSettings.postProcessing }));
+toggleOcclusion.addEventListener('click', () => commitSettings({ ambientOcclusion: !currentSettings.ambientOcclusion }));
 toggleDynamic.addEventListener('click', () => commitSettings({ dynamicResolution: !currentSettings.dynamicResolution }));
 toggleFps.addEventListener('click', () => commitSettings({ showFps: !currentSettings.showFps }));
 toggleInvertY.addEventListener('click', () => commitSettings({ invertY: !currentSettings.invertY }));
