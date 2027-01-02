@@ -515,7 +515,9 @@ export class ProjectileManager {
 
       travel.subVectors(e.pos, previous);
       const distance = travel.length();
-      const structure = distance > 0 && terrain.traceStructures(previous, travel.divideScalar(distance), distance);
+      // Rockets and shells fly through chain-link. Thrown charges bounce off.
+      const openMesh = e.explodeOnImpact;
+      const structure = distance > 0 && terrain.traceStructures(previous, travel.divideScalar(distance), distance, 0, openMesh);
       if (structure) e.pos.copy(previous).addScaledVector(travel, Math.max(0, structure.distance - 0.04));
       let shouldExplode = e.fuse <= 0;
       if (e.antiArmor && !shouldExplode) {
@@ -579,7 +581,7 @@ export class ProjectileManager {
       }
 
       if (!shouldExplode) {
-        const hitOb = structure?.obstacle ?? terrain.findHitObstacle(e.pos);
+        const hitOb = structure?.obstacle ?? terrain.findHitObstacle(e.pos, 0, openMesh);
         if (hitOb) {
           if (e.explodeOnImpact) {
             shouldExplode = true;
@@ -691,7 +693,7 @@ export class ProjectileManager {
     if (distance < 0.0001) return null;
     direction.divideScalar(distance);
     const cover = engine.terrain.traceCover(previous, direction, distance,
-      explosive.shape === 'shell' ? { step: .2, nearStep: .2, clearance: explosive.radius } : undefined);
+      explosive.shape === 'shell' ? { step: .2, nearStep: .2, clearance: explosive.radius } : { openMesh: !explosive.sticky });
     let hitDistance = cover?.distance ?? distance;
     let hitVehicle = null;
 

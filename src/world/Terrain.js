@@ -617,14 +617,15 @@ export class Terrain {
     else pos.z += (Math.sign(dz) || 1) * overlapZ;
   }
 
-  findHitObstacle(point, clearance = 0) {
+  // `openMesh` lets the query pass through chain-link, as shots and sight do.
+  findHitObstacle(point, clearance = 0, openMesh = false) {
     const cx = Math.floor(point.x / this._cellSize);
     const cz = Math.floor(point.z / this._cellSize);
     const bucket = this._obstacleGrid.get(this._gridKey(cx, cz));
     if (!bucket) return null;
     for (let i = 0; i < bucket.length; i++) {
       const ob = bucket[i];
-      if (!ob.alive) continue;
+      if (!ob.alive || (openMesh && ob.seeThrough)) continue;
       if (point.y < ob.baseY - clearance || point.y > ob.baseY + ob.height + clearance) continue;
       const dx = point.x - ob.x;
       const dz = point.z - ob.z;
@@ -637,12 +638,12 @@ export class Terrain {
     return null;
   }
 
-  traceStructures(origin, direction, distance, clearance = 0) {
+  traceStructures(origin, direction, distance, clearance = 0, openMesh = true) {
     const ray = this._structureRay.set(origin, direction);
     let nearest = distance;
     let hit = null;
     const test = (obstacle) => {
-      if (!obstacle.alive) return;
+      if (!obstacle.alive || (openMesh && obstacle.seeThrough)) return;
       const bounds = this._expandedBounds;
       if (obstacle.bounds) bounds.copy(obstacle.bounds);
       else {
@@ -682,8 +683,8 @@ export class Terrain {
     return distance === 0 || !this.traceCover(start, direction.divideScalar(distance), distance);
   }
 
-  traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0 } = {}) {
-    const structureHit = this.traceStructures(origin, direction, distance, clearance);
+  traceCover(origin, direction, distance, { step = 1.5, nearStep = 0.25, clearance = 0, openMesh = true } = {}) {
+    const structureHit = this.traceStructures(origin, direction, distance, clearance, openMesh);
     const roof = this.mapDef.underground && direction.y > 0
       ? Math.max(0, (MINE_CEILING - origin.y - clearance) / direction.y) : Infinity;
     const structure = roof <= (structureHit?.distance ?? distance)
@@ -691,7 +692,7 @@ export class Terrain {
     const limit = structure?.distance ?? distance;
     for (let along = 0; ;) {
       const p = this._tracePoint.copy(origin).addScaledVector(direction, along);
-      const obstacle = this.findHitObstacle(p, clearance);
+      const obstacle = this.findHitObstacle(p, clearance, openMesh);
       const gap = p.y - this.getHeight(p.x, p.z) - clearance;
       if (obstacle || gap <= 0) return { distance: along, obstacle };
       if (along >= limit) return structure;

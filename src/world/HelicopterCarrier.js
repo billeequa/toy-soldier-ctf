@@ -2,6 +2,7 @@ import * as THREE from '#three';
 import { carrierAssault } from '../entities/CarrierAssault.js';
 import { howitzer } from './ArtillerySite.js';
 import { worldFinish } from './SurfaceFinish.js';
+import { chainLink } from './ChainLink.js';
 
 const ISLAND_X = -360;
 
@@ -99,7 +100,7 @@ export function buildCarrier(t, conquest) {
     batches.get(key).parts.push([dummy.matrix.clone(), color]);
   }
   function box(color, x, y, z, w, h, d, slab = false) {
-    paint(color, x, y, z, w, h, d);
+    if (color !== null) paint(color, x, y, z, w, h, d);
     const bounds = new THREE.Box3(new THREE.Vector3(x-w/2, y, z-d/2), new THREE.Vector3(x+w/2, y+h, z+d/2));
     const o = { kind: 'wall', surface: 'metal', fixed: true, alive: true, halfWidth: w/2,
       halfDepth: d/2, x, baseY: y, z, height: h, bounds, slab };
@@ -109,6 +110,23 @@ export function buildCarrier(t, conquest) {
     const group = groups.get(key);
     group.bounds.union(bounds);
     group.boxes.push(o);
+    return o;
+  }
+  // Waist-high chain-link: solid to bodies and thrown grenades, open to shots
+  // and sight. `seeThrough` is read by the terrain's trace functions.
+  const meshPanels = [];
+  function railing(x, y, z, w, h, d) {
+    box(null, x, y, z, w, h, d).seeThrough = true;
+    if (t.headless) return;
+    const alongX = w > d, length = Math.max(w, d);
+    meshPanels.push({ x, y, z, length, height: h, alongX });
+    const top = [Math.max(w, .1), .07, Math.max(d, .1)];
+    paint(gold, x, y+h, z, ...top);
+    const posts = Math.max(1, Math.round(length / 2.8));
+    for (let i=0; i<=posts; i++) {
+      const at = (i/posts-.5) * (length-.07);
+      paint(dark, alongX ? x+at : x, y, alongX ? z : z+at, .07, h, .07);
+    }
   }
   function sign(text, x, y, z, face, color = '#152f44', width = 4) {
     if (t.headless) return;
@@ -153,8 +171,8 @@ export function buildCarrier(t, conquest) {
       paint(gold, x, y+.003, z-run*.39, 3.9, .015, .07);
     }
     for (const s of sides) {
-      box(dark, x+s*2, low, (a+b)/2, .16, high-low+1, Math.abs(b-a));
-      paint(gold, x+s*2, high+1, (a+b)/2, .22, .07, Math.abs(b-a));
+      box(dark, x+s*2, low, (a+b)/2, .16, high-low, Math.abs(b-a));
+      railing(x+s*2, high, (a+b)/2, .16, 1, Math.abs(b-a));
     }
   }
   floor(9, 0x657681, 12, [[12,24],[70,82]]);
@@ -172,17 +190,15 @@ export function buildCarrier(t, conquest) {
     }
     box(steel, s*16, 12.65, 0, 4, .35, 88, true);
     for (const x of [14,18]) {
-      box(dark, s*x, 13, 0, .12, .88, 88);
-      paint(gold, s*x, 13.88, 0, .15, .06, 88);
+      railing(s*x, 13, 0, .12, .88, 88);
     }
     if (s>0) box(steel, 27.8, 4, 0, .4, 5, 280);
     else for (const [z,d] of [[0,180],[-127,26],[127,26]]) box(steel, -27.8, 4, z, .4, 5, d);
     box(steel, 0, 4, s*139.8, 56, 14, .4);
     for (const y of [9,18]) {
-      box(dark, s*27.85, y, 0, .23, .92, 280);
-      paint(gold, s*27.85, y+.92, 0, .25, .08, 280);
+      railing(s*27.85, y, 0, .23, .92, 280);
     }
-    box(dark, 0, 18, s*139.8, 56, .94, .32);
+    railing(0, 18, s*139.8, 56, .94, .32);
     for (let z=-132; z<=132; z+=12) {
       paint(steel, s*27.9, 9, z, .4, 9, .4);
       if (s>0 || !inWell(-28,z)) paint(0x203b50, s*28.02, 6, z, .12, .7, 2.5);
@@ -249,13 +265,13 @@ export function buildCarrier(t, conquest) {
         paint(white, s*7.02, 10.83, e*(124+i*.75), .05, .12, .35);
       }
       for (const z of [20,94]) {
-        box(dark, s*20, 18, e*z, 4, 1, .2);
+        railing(s*20, 18, e*z, 4, 1, .2);
         paint(dark, s*20, 13.2, e*z, 4, 4.4, .28);
         sign('01   FLIGHT', s*20, 13.8, e*(z-.16), face);
         sign('02   HANGAR', s*20, 18.5, e*(z+.12), face+Math.PI);
       }
       for (const z of [12,70]) {
-        box(dark, s*12, 9, e*z, 4, 1, .2);
+        railing(s*12, 9, e*z, 4, 1, .2);
         sign('03   BELOW', s*12, 9.5, e*(z+.12), face+Math.PI);
         if (s<0 && z===70) {
           paint(dark, -12, 12.3, e*70, 5, 5.3, .3);
@@ -388,12 +404,12 @@ export function buildCarrier(t, conquest) {
   for (const s of sides) {
     box(steel, 16+s*8, 18, 0, .4, 6.1, 28);
     box(steel, 16+s*8, 25.6, 0, .4, 2, 28);
-    box(dark, 16+s*8, 28, 0, .25, .9, 28);
+    railing(16+s*8, 28, 0, .25, .9, 28);
     for (let z=-14; z<=14; z+=3.5) paint(dark, 16+s*8, 24, z, .38, 2, .22);
     for (const side of sides) box(steel, 16+side*5, 18, s*14, 6, 5, .4);
     box(steel, 16, 23, s*14, 16, 1.1, .4);
     box(steel, 16, 25.6, s*14, 16, 2, .4);
-    box(dark, 16, 28, s*14, 16, .9, .25);
+    railing(16, 28, s*14, 16, .9, .25);
     sign('LHD  07', 16, 22, s*14.25, s===1?0:Math.PI, '#334960', 7);
     box(dark, 10, 23, s*10, 2, 1.2, 4);
     paint(0x54fbeb, 10, 24.2, s*10, 1.7, .04, 3.6, 0, true);
@@ -413,6 +429,11 @@ export function buildCarrier(t, conquest) {
   if (!t.headless) detailShip(t, paint, sign);
   buildIsland(t, box, paint, sign);
   t.traceGroups = [...groups.values()];
+  if (!t.headless) {
+    t.group.add(chainLink(meshPanels));
+    // Lay the sea down first, so it never paints over the wire in front of it.
+    t._waterMesh.renderOrder = -1;
+  }
   for (const { lit, parts } of batches.values()) {
     const material = lit ? new THREE.MeshBasicMaterial() : navalFinish();
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, parts.length);

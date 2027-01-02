@@ -3702,3 +3702,46 @@ test('carrier decks keep a steady walking speed over hidden hull seams', t => {
   const beach = walk(-322, terrain.getHeight(-322, 0), 0, -1, 0, 40);
   assert.ok(beach.low < full * .9, 'beach climb ' + beach.low.toFixed(2));
 });
+
+test('carrier chain-link stops bodies and thrown grenades but not shots or sight', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier' });
+  const { player, terrain, projectiles } = sim;
+  const enemy = sim.soldiers.find(s => s !== player);
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  const shoot = (origin, target) => projectiles.traceShot({ origin, direction: target.clone().sub(origin).normalize(),
+    maxRange: 60, owner: player, infantryShot: true, rewind: false, engine: sim });
+
+  // Across the flight deck's edge at railing height, from outside the hull.
+  const outside = v(36, 18.5, 60), inside = v(22, 18.5, 60);
+  assert.ok(terrain.findHitObstacle(v(27.85, 18.5, 60))?.seeThrough);
+  assert.ok(terrain.hasLineOfSight(outside, inside));
+  enemy.spawnAt(v(22, 18, 60));
+  assert.equal(shoot(outside, enemy.position.clone().setY(18.6)).hitSoldier, enemy);
+
+  // A rocket carries on through; a thrown grenade does not.
+  const rocket = { origin: inside.clone(), velocity: v(60, 0, 0), owner: player, weaponName: 'Test', damage: 1,
+    blastRadius: 1, fuse: 9, gravity: 0, shape: 'missile', explodeOnImpact: true };
+  projectiles.spawnExplosive(rocket);
+  for (let i = 0; i < 8; i++) projectiles.update(DT, sim);
+  assert.ok(projectiles.explosives[0]?.pos.x > 34, 'rocket clears the railing');
+  projectiles.clear();
+  projectiles.spawnExplosive({ ...rocket, origin: v(26, 18.5, 60), velocity: v(14, 1, 0), gravity: 20, shape: 'grenade', explodeOnImpact: false });
+  for (let i = 0; i < 40; i++) projectiles.update(DT, sim);
+  assert.ok(projectiles.explosives[0].pos.x < 27.9, 'grenade stays on deck');
+  projectiles.clear();
+
+  // Bodies still stop at it.
+  player.spawnAt(v(25, 18, 60));
+  for (let i = 0; i < 60; i++) player.update(DT, { x: 1, z: 0 }, terrain, sim);
+  assert.ok(player.position.x < 27.8 && player.position.y === 18);
+
+  // Hull plating below the same railing, and the stair walls up to deck level, stay solid.
+  assert.ok(!terrain.hasLineOfSight(v(36, 6, 60), v(22, 6, 60)));
+  enemy.spawnAt(v(22, 4, 60));
+  assert.ok(shoot(v(36, 5, 60), enemy.position.clone().setY(5)).hitObstacle);
+  assert.ok(!terrain.hasLineOfSight(v(24, 17, 30), v(20, 17, 30)));
+  assert.ok(terrain.hasLineOfSight(v(24, 18.5, 30), v(20, 18.5, 30)));
+
+  // Nothing with holes in it is offered as cover.
+  for (const o of terrain.obstacles) if (o.seeThrough) assert.ok(o.fixed && o.height <= 1);
+});
