@@ -94,7 +94,7 @@ def run():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=options.chrome, headless=True, args=[
+        browser = pw.chromium.launch(**({"executable_path": options.chrome} if "/" in options.chrome else {"channel": options.chrome}), headless=True, args=[
             "--enable-gpu", "--disable-frame-rate-limit", "--disable-gpu-vsync", "--mute-audio"])
         for name in options.maps.split(","):
             page = browser.new_page(viewport={"width": 2560, "height": 1440})
