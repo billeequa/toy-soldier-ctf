@@ -476,6 +476,7 @@ function expandMap(map, scale) {
     fogNear: map.fogNear * scale, fogFar: map.fogFar * scale,
     riverCenterX: z => map.riverCenterX(z / scale) * scale,
     getHeight: (x, z) => map.getHeight(x / scale, z / scale),
+    ...(map.trenchProfile && { trenchProfile: (x, z) => map.trenchProfile(x / scale, z / scale) }),
     ...(map.inTrench && { inTrench: (x, z) => map.inTrench(x / scale, z / scale), churn: (x, z) => map.churn(x / scale, z / scale) }),
     battlefield: {
       ...design,

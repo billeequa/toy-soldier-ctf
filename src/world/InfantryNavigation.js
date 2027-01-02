@@ -49,6 +49,7 @@ export class InfantryNavigation {
     const size = this.width ** 2;
     this.heights = new Float32Array(size);
     this.walkable = new Int8Array(size);
+    this.trenchCost = terrain.mapDef.trenchProfile ? new Float32Array(size) : null;
     this.water = terrain.getWaterLevel() ?? -Infinity;
   }
 
@@ -85,6 +86,11 @@ export class InfantryNavigation {
       const wz = this._world(z);
       const y = this.terrain.getStandingHeight(wx, wz);
       this.heights[id] = y;
+      if (this.trenchCost) {
+        // Follow communication trenches through their shallow tank crossings.
+        const { depth, communication } = this.terrain.mapDef.trenchProfile(wx, wz);
+        this.trenchCost[id] = 3.8 - Math.max(2.8 * communication, 2.35 * depth);
+      }
       this.walkable[id] = this.isClear(wx, wz, y) ? 1 : -1;
     }
     return this.walkable[id] === 1;
@@ -124,8 +130,45 @@ export class InfantryNavigation {
     return nearest;
   }
 
-  findPath(from, to) {
-    if (this.canWalk(from, to)) return [to.clone()];
+  // Search the same grid used for movement. A trench painted over by a road
+  // only counts as shelter if the actual terrain blocks the crouched sightline.
+  trenchCover(soldier, threat) {
+    const origin = soldier.position;
+    const { eyeHeight, scale } = soldier.modelDef;
+    const eye = new THREE.Vector3();
+    const candidates = [];
+    const cx = this._index(origin.x), cz = this._index(origin.z);
+    for (let z = cz - 6; z <= cz + 6; z++) for (let x = cx - 6; x <= cx + 6; x++) {
+      const wx = this._world(x), wz = this._world(z);
+      const distance = Math.hypot(wx - origin.x, wz - origin.z);
+      if (distance > 12) continue;
+      const { depth } = this.terrain.mapDef.trenchProfile(wx, wz);
+      if (depth < .45 || !this._cellIsClear(x, z)) continue;
+      const hold = new THREE.Vector3(wx, this.heights[this._id(x, z)], wz);
+      candidates.push({ hold, score: distance - depth * 2 });
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    let fallback = null;
+    for (const {hold} of candidates) {
+      eye.copy(hold).y += eyeHeight - .46 * scale;
+      if (this.terrain.hasLineOfSight(threat, eye) || !this.canWalk(origin, hold)) continue;
+      fallback ??= hold;
+      // Stand in the trench or step just up the bank to return fire.
+      const heading = Math.atan2(threat.x - hold.x, threat.z - hold.z);
+      for (const turn of [0, .8, -.8]) for (const step of [0, 1.2, 2.4]) {
+        const x = hold.x + step * Math.sin(heading + turn);
+        const z = hold.z + step * Math.cos(heading + turn);
+        const peek = new THREE.Vector3(x, this.terrain.getStandingHeight(x, z), z);
+        eye.copy(peek).y += eyeHeight;
+        if (this.canWalk(hold, peek) && this.terrain.hasLineOfSight(eye, threat)) return { hold, peek };
+      }
+    }
+    return fallback && { hold: fallback, peek: null };
+  }
+
+  findPath(from, to, useTrenches = false) {
+    const costs = useTrenches && this.trenchCost;
+    if ((!costs || from.distanceToSquared(to) < 10 ** 2) && this.canWalk(from, to)) return [to.clone()];
     const start = this._reachableCell(from, true);
     const goal = this._reachableCell(to, false);
     if (start === -1 || goal === -1) return [];
@@ -163,13 +206,13 @@ export class InfantryNavigation {
         const rise = Math.abs(this.heights[next] - this.heights[id]);
         const step = diagonal ? Math.SQRT2 : 1;
         if (rise > STEP_HEIGHT * CELL * step) continue;
-        const nextCost = cost + step + rise * 0.45;
+        const nextCost = cost + step * (costs ? costs[next] : 1) + rise * 0.45;
         if (nextCost >= (scores.get(next) ?? Infinity)) continue;
         // Wall pieces can be thinner than a cell.
         if (!this.isClear(this._world(x + dx / 2), this._world(z + dz / 2))) continue;
         scores.set(next, nextCost);
         parents.set(next, id);
-        pending.push({ id: next, cost: nextCost, priority: nextCost + estimate(nx, nz) * 1.3 });
+        pending.push({ id: next, cost: nextCost, priority: nextCost + estimate(nx, nz) * (costs ? 2.25 : 1.3) });
       }
     }
 
@@ -183,7 +226,8 @@ export class InfantryNavigation {
     const waypoints = [];
     let point = from;
     for (let i = 0; i < path.length;) {
-      let next = Math.min(i + 8, path.length - 1);
+      // Long straight shortcuts would erase the bends that keep troops below the parapet.
+      let next = Math.min(i + (costs ? 2 : 8), path.length - 1);
       while (next > i && !this.canWalk(point, path[next])) next--;
       point = path[next];
       waypoints.push(point);

@@ -33,7 +33,7 @@ const alongAt = (line, z) => line.x + traverse(z, line.x) * .7;
 const fallen = (t, seed) => smooth(Math.abs(((t + seed * 1.7 + 600) % 34) - 17), 2.4, 6);
 
 function trenchAt(x, z) {
-  let depth = 0, bank = 0;
+  let depth = 0, bank = 0, communication = 0;
   for (const line of ACROSS) {
     if (Math.abs(z - line.z) > 9 || x < line.from - 4 || x > line.to + 4) continue;
     const off = z - acrossAt(line, x), reach = smooth(x, line.from - 4, line.from + 2) * (1 - smooth(x, line.to - 2, line.to + 4));
@@ -44,9 +44,11 @@ function trenchAt(x, z) {
   }
   for (const line of ALONG) {
     if (Math.abs(x - line.x) > 6 || z < line.from - 2 || z > line.to + 2) continue;
-    depth = Math.max(depth, (1 - smooth(Math.abs(x - alongAt(line, z)), .75, 2.3)) * (.3 + fallen(z, line.x) * .7));
+    const width = 1 - smooth(Math.abs(x - alongAt(line, z)), .75, 2.3);
+    communication = Math.max(communication, width);
+    depth = Math.max(depth, width * (.3 + fallen(z, line.x) * .7));
   }
-  return { depth, bank };
+  return { depth, bank, communication };
 }
 
 /** Overlapping shell holes: a crater depth and a thrown-up rim, in metres. */
@@ -90,6 +92,7 @@ export const flandersField = {
     const shells = shelling(x, z), { depth, bank } = trenchAt(x, z);
     return clamp(Math.max(depth * 1.2, bank * 1.3, -shells * .62, shells * 1.1, (1 - smooth(Math.abs(z), 26, 52)) * .5), 0, 1);
   },
+  trenchProfile: trenchAt,
   inTrench(x, z) { return trenchAt(x, z).depth > .06; },
   getHeight(x, z) {
     // Reserve lines on slightly higher ground, a low ridge in the middle and

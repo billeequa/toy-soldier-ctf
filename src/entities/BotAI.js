@@ -210,6 +210,7 @@ export class BotAI {
       this.droneReport = null;
       this._droneCover = null;
       this._droneCoverTimer = 0;
+      this.nextTrenchCheck = 0;
       this.nextCoverTime = 0;
       this.lastCoverObstacle = null;
       this.escortTank = null;
@@ -501,6 +502,22 @@ export class BotAI {
     const now = engine.elapsed;
     const free = !ordered && !s.carryingFlag && !engine.mode?.isRunner?.(s);
     const alarm = this.incoming?.until > now ? this.incoming : null;
+    // Keep the hold/peek cycle running while the parapet hides the target.
+    if (engine.terrain.mapDef.trenchProfile && !s.carryingFlag && !s.isSwimming &&
+        !ordered && enemyDist > 9 && (alarm || free)) {
+      if (!this.cover && (alarm || enemyDist < 95) && now >= this.nextTrenchCheck && now >= this.nextCoverTime) {
+        this.nextTrenchCheck = now + .7;
+        const threat = hasEnemy ? this.targetEnemy.getEyeWorldPosition() : alarm.point;
+        const position = engine.terrain.navigation.trenchCover(s, threat);
+        if (position) {
+          this.cover = { ...position, trench: true, threat: threat.clone(), phase: 'approach',
+            timer: 3, life: position.peek ? 5.5 : 3.5, preferForward: true };
+          this.path.length = 0;
+          this.pathTimer = 0;
+        }
+      }
+      if (this.cover?.trench && this._updateCover(dt, engine, enemyDist)) return;
+    }
     if (alarm && now >= this.nextDuck && !s.isSwimming && !s.carryingFlag) {
       this.duckPoint = this._findThreatShelter(alarm, engine.terrain);
       this.duckUntil = now + (hasEnemy ? .45 : 1.15);
@@ -1658,7 +1675,7 @@ export class BotAI {
 
   _applyFlankOffset(goal, terrain) {
     const s = this.soldier;
-    if (!this.flankSign) return goal;
+    if (!this.flankSign || terrain.mapDef.trenchProfile) return goal;
     const dx = goal.x - s.position.x;
     const dz = goal.z - s.position.z;
     const dist = Math.hypot(dx, dz);
@@ -1954,7 +1971,7 @@ export class BotAI {
 
     const goalMoved = Math.hypot(target.x - this.pathGoal.x, target.z - this.pathGoal.z);
     if (this.pathTimer <= 0 && (!waypoint || goalMoved > 4 || this.pathStall > 0.8)) {
-      this.path = navigation.findPath(s.position, target);
+      this.path = navigation.findPath(s.position, target, true);
       waypoint = this.path[0];
       this.pathGoal.copy(target);
       this.pathTimer = 0.45 + (s.id % 7) * 0.065;
@@ -2005,8 +2022,9 @@ export class BotAI {
         }
       }
       if (neighbors > 0) {
-        mx += sepX * 0.42;
-        mz += sepZ * 0.42;
+        const separation = engine.terrain.mapDef.inTrench?.(s.position.x, s.position.z) ? .16 : .42;
+        mx += sepX * separation;
+        mz += sepZ * separation;
         const mag = Math.hypot(mx, mz);
         if (mag > 1) { mx /= mag; mz /= mag; }
       }
@@ -2114,7 +2132,7 @@ export class BotAI {
         this.cover = null;
         return false;
       }
-    } else if (cover.phase === 'hold' && cover.timer <= 0 && soldier.hp >= soldier.maxHp * .4) {
+    } else if (cover.phase === 'hold' && cover.peek && cover.timer <= 0 && soldier.hp >= soldier.maxHp * .4) {
       cover.phase = 'peek';
       cover.timer = 1.15;
       this.pauseBurstTimer = 0;
@@ -2130,6 +2148,10 @@ export class BotAI {
     else travel.set(0, 0, 0);
     soldier.update(dt, { x: travel.x, z: travel.z, crouch: cover.phase === 'hold', jump: false, sprint: cover.phase === 'approach' && soldier.position.distanceToSquared(goal) > 25, noSlide: true },
       engine.terrain, engine);
+    if (cover.trench && !this.targetEnemy) {
+      this._facePoint(dt, cover.threat);
+      return true;
+    }
     const aim = this.targetEnemy.getEyeWorldPosition().addScaledVector(this.aimNoise, 0.65 * this._aimSettle());
     aim.y -= 0.35;
     if (peeking && at(goal)) this._lookAndFire(dt, aim, enemyDist, engine);

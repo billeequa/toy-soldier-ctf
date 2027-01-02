@@ -3512,3 +3512,48 @@ test('a flank needs a sighting or incoming fire and elevated fire takes time to 
   b._pickEnemy(sim);
   assert.equal(b.targetEnemy,p);
 });
+
+test('Flanders infantry advance along communication trenches from both sides', t => {
+  const sim = newMatch(t, { mapId: 'flanders_field' });
+  const bot = sim.bots[0], s = bot.soldier;
+  const { terrain } = sim;
+  const at = z => new THREE.Vector3(0, terrain.getStandingHeight(0, z), z);
+  for (const side of [-1, 1]) {
+    s.spawnAt(at(side * 225));
+    bot.path.length = 0;
+    bot.pathTimer = 0;
+    const goal = at(side * 30);
+    const previous = s.position.clone();
+    let covered = 0;
+    for (let frame = 0; frame < 1800 && s.position.distanceTo(goal) > 2.4; frame++) {
+      bot.pathTimer -= DT;
+      bot._moveToward(DT, goal, sim, true);
+      const { x, z } = s.position;
+      if (terrain.mapDef.trenchProfile(x, z).communication > .3) {
+        covered += previous.distanceTo(s.position);
+      }
+      previous.copy(s.position);
+    }
+    assert.ok(s.position.distanceTo(goal) <= 2.4, 'reaches the front');
+    assert.ok(covered > 90, 'travelled ' + covered + ' m in communication trenches');
+  }
+});
+
+test('Flanders bot ducks out of sight in a trench and peeks over the bank', t => {
+  const sim = newMatch(t, { mapId: 'flanders_field' });
+  const bot = sim.bots[0], s = bot.soldier, { terrain } = sim;
+  s.spawnAt(new THREE.Vector3(-16, terrain.getStandingHeight(-16, 80), 80));
+  const threat = s.position.clone().add(new THREE.Vector3(0, 1.4, -18));
+  assert.ok(terrain.hasLineOfSight(threat, s.getEyeWorldPosition()));
+  bot.incoming = { point: threat, until: 4 };
+  let hidden = false, peeked = false;
+  for (let frame = 0; frame < 90; frame++) {
+    sim.elapsed += DT;
+    bot.update(DT, sim);
+    const inside = terrain.mapDef.inTrench(s.position.x, s.position.z);
+    const visible = terrain.hasLineOfSight(threat, s.getEyeWorldPosition());
+    if (inside && s.isCrouching && !visible) hidden = true;
+    if (hidden && bot.cover?.phase === 'peek' && visible) peeked = true;
+  }
+  assert.ok(hidden && peeked);
+});
