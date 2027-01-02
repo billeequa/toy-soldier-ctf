@@ -136,9 +136,12 @@ const GROUND_UV = `
   // Texel centres line up with the terrain vertices.
   vec2 groundUv(vec2 xz) { return ((xz / (2. * halfSize) + .5) * (gridStride - 1.) + .5) / gridStride; }`;
 
+const dryMask = new THREE.DataTexture(new Uint8Array(1), 1, 1, THREE.RedFormat);
+dryMask.needsUpdate = true;
+
 export function waterMaterial(terrain, maps) {
   const { mapDef, atmosphere: atmo } = terrain;
-  return new THREE.ShaderMaterial({
+  const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     fog: true,
@@ -159,12 +162,21 @@ export function waterMaterial(terrain, maps) {
       sunStrength: { value: Math.max(.12, 1 - atmo.weatherIntensity * .5) },
       clarity: { value: mapDef.waterClarity ?? 1 },
       surf: { value: mapDef.surf ?? .62 },
+      craters: { value: dryMask },
     },
     vertexShader: `
       #include <fog_pars_vertex>
       varying vec3 vWorld;
+      #ifdef CRATER
+        varying float vDepth;
+        uniform float waterLevel;
+      #endif
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.);
+        #ifdef CRATER
+          vDepth = waterLevel - world.y;
+          world.y = waterLevel;
+        #endif
         vWorld = world.xyz;
         vec4 mvPosition = viewMatrix * world;
         gl_Position = projectionMatrix * mvPosition;
@@ -173,6 +185,11 @@ export function waterMaterial(terrain, maps) {
     fragmentShader: `
       #include <fog_pars_fragment>
       varying vec3 vWorld;
+      #ifdef CRATER
+        varying float vDepth;
+      #else
+        uniform sampler2D craters;
+      #endif
       uniform sampler2D heightMap;
       uniform vec3 deep, shallow, zenith, horizon, sunDirection, sunColor;
       uniform float time, halfSize, gridStride, waterLevel, daylight, sunStrength, clarity, surf;
@@ -184,7 +201,13 @@ export function waterMaterial(terrain, maps) {
       }
       void main() {
         vec2 p = vWorld.xz;
-        float depth = waterLevel - texture2D(heightMap, groundUv(p / max(1., max(abs(p.x), abs(p.y)) / halfSize))).r;
+        #ifdef CRATER
+          float depth = vDepth;
+        #else
+          vec2 cell = p / (2. * halfSize) + .5;
+          if (all(lessThan(abs(cell - .5), vec2(.5))) && texture2D(craters, cell).r > .5) discard;
+          float depth = waterLevel - texture2D(heightMap, groundUv(p / max(1., max(abs(p.x), abs(p.y)) / halfSize))).r;
+        #endif
         vec3 eye = cameraPosition - vWorld;
         float range = length(eye);
         eye /= range;
@@ -215,6 +238,11 @@ export function waterMaterial(terrain, maps) {
         #include <fog_fragment>
       }`,
   });
+  // The same water over craters, where the ground is no longer the height map's.
+  const crater = material.craterMaterial = material.clone();
+  crater.uniforms = material.uniforms;
+  crater.defines = { CRATER: 1 };
+  return material;
 }
 
 /**

@@ -111,7 +111,25 @@ export class CraterField {
       if (anchors) for (const a of anchors) a.move(this.terrain.getHeight(a.x, a.z));
     }
     this.terrain.navigation?.clearCache();
-    if (this.geo) this.geo.setDrawRange(0, this.used * SUB * SUB * 6);
+    this.geo?.setDrawRange(0, this.used * SUB * SUB * 6);
+    if (this.mask) this.mask.needsUpdate = true;
+  }
+
+  /**
+   * Water over blasted ground. The lake shader reads the shoreline from the
+   * original ground, so it leaves these cells out and they are drawn here,
+   * from the same triangles as the crater, with the depth of the new hole.
+   */
+  flood(water) {
+    const n = this.segments;
+    this.mask = new THREE.DataTexture(new Uint8Array(n * n), n, n, THREE.RedFormat);
+    this.mask.needsUpdate = true;
+    water.material.uniforms.craters.value = this.mask;
+    const mesh = new THREE.Mesh(this.geo, water.material.craterMaterial);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = water.renderOrder;
+    mesh.name = 'crater water';
+    this.terrain.group.add(mesh);
   }
 
   height(slot, u, v) {
@@ -205,6 +223,7 @@ export class CraterField {
 
   toggleBase(key, visible) {
     const index = this.terrain.groundMesh.geometry.index;
+    if (this.mask) this.mask.image.data[key] = visible ? 0 : 255;
     const a = key + Math.floor(key / this.segments), b = a + this.segments + 1;
     if (visible) index.array.set([a, b, a + 1, b, b + 1, a + 1], key * 6);
     else index.array.fill(a, key * 6, key * 6 + 6);
