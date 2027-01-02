@@ -257,7 +257,9 @@ export class BotAI {
 
     const tactics = engine.terrain.mapDef.npcPackage;
     const reserved = !ordered && !s.carryingFlag && !s.vehicle && !fieldOperator &&
-      !engine.mode?.isRunner?.(s) && tactics?.reserveInfantry?.(this, teamIdx, engine);
+      (tactics?.reserveRunners || !engine.mode?.isRunner?.(s)) && tactics?.reserveInfantry?.(this, teamIdx, engine);
+
+    this.reservedInfantry = reserved;
 
     // The first shots at a new target go wide, then the bot settles its aim.
     if (this.targetEnemy !== this.trackedEnemy) {
@@ -472,12 +474,14 @@ export class BotAI {
       const action = this._considerVehicles(engine);
       if (action) {
         const targetPos = action.veh.position;
-        const dist = Math.hypot(targetPos.x - s.position.x, targetPos.z - s.position.z);
+        const dist = engine.terrain.mapDef.carrier ? s.position.distanceTo(targetPos) :
+          Math.hypot(targetPos.x - s.position.x, targetPos.z - s.position.z);
         if (dist < 6.0) {
           action.veh.addOccupant(s, action.preferDriver);
           return;
         }
-        this._moveToward(dt, targetPos, engine, true, action.veh.type === 'gunboat');
+        const approach = tactics?.boardingApproach?.(s, action.veh);
+        this._moveToward(dt, approach ?? targetPos, engine, true, !approach && action.veh.type === 'gunboat');
         return;
       }
     }
@@ -1206,8 +1210,9 @@ export class BotAI {
       const riverFn = engine.terrain.mapDef.riverCenterX;
       const targetX = typeof riverFn === 'function' ? riverFn(lookAheadZ) : boat.position.x;
 
-      const dx = targetX - boat.position.x;
-      const dz = lookAheadZ - boat.position.z;
+      const waypoint = engine.terrain.mapDef.npcPackage?.gunboatWaypoint?.(boat, lookAheadZ);
+      const dx = (waypoint?.x ?? targetX) - boat.position.x;
+      const dz = (waypoint?.z ?? lookAheadZ) - boat.position.z;
       let diff = Math.atan2(dx, dz) - boat.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
@@ -1272,7 +1277,7 @@ export class BotAI {
       const clearance = heading => {
         for (const d of [3, 6, 9, 12]) {
           const x = jeep.position.x + Math.sin(heading) * d, z = jeep.position.z + Math.cos(heading) * d;
-          const y = terrain.getHeight(x, z);
+          const y = terrain.getVehicleHeight(x, z);
           if (terrain.isInfantryBlocked(x, y + .4, z, 1.6) || y < (terrain.getWaterLevel() ?? -Infinity)) return d;
         }
         return 15;
@@ -1554,6 +1559,7 @@ export class BotAI {
       const s = bot.soldier;
       if (isFieldOperator(s, engine) || teamSlot(s, engine) % 12 === 2 || s.team !== heli.team || !s.alive || s.vehicle || s.activeDrone || s.carryingFlag || s.isSwimming ||
           bot.vehicleSkipTimer > 0 || engine.getSquadForBot(bot)) continue;
+      if (bot.reservedInfantry) continue;
       // Whoever has set out keeps the job unless someone is much closer.
       const distance = s.position.distanceTo(heli.position) - (heli.pilotBot === bot ? 40 : 0);
       if (distance < best && !engine.vehicles.some(v => v !== heli && v.type === 'helicopter' && v.pilotBot === bot && !v.occupants[0] && v.alive)) {
@@ -1582,7 +1588,7 @@ export class BotAI {
       const myDistSq = s.position.distanceToSquared(veh.position);
       let closer = 0;
       for (const b of engine.bots) {
-        if (b === this || !b.soldier.alive || b.soldier.team !== s.team || b.soldier.vehicle ||
+        if (b === this || b.reservedInfantry || !b.soldier.alive || b.soldier.team !== s.team || b.soldier.vehicle ||
             isFieldOperator(b.soldier, engine) || teamSlot(b.soldier, engine) % 12 === 2) continue;
         if (b.soldier.position.distanceToSquared(veh.position) < myDistSq) {
           if (++closer >= maxCandidates) return false;
@@ -2002,6 +2008,7 @@ export class BotAI {
         if (ally === s || !ally.alive || ally.team !== s.team || ally.vehicle) continue;
         const ax = s.position.x - ally.position.x;
         const az = s.position.z - ally.position.z;
+        if (engine.terrain.mapDef.carrier && Math.abs(ally.position.y - s.position.y) > 2.5) continue;
         const dSq = ax * ax + az * az;
         if (dSq > 0.04 && dSq < 25) {
           const d = Math.sqrt(dSq);

@@ -1,4 +1,5 @@
 import * as THREE from '#three';
+import { carrierAssault } from '../entities/CarrierAssault.js';
 import { howitzer } from './ArtillerySite.js';
 import { worldFinish } from './SurfaceFinish.js';
 
@@ -15,7 +16,7 @@ const inWell = (x,z) => x < -16 && Math.abs(Math.abs(z)-102) < 12;
 
 const onShip = (x, z) => Math.abs(x) <= 28 && Math.abs(z) <= 140;
 export const helicopterCarrier = {
-  id: 'helicopter_carrier', name: 'Helicopter Carrier', carrier: true,
+  id: 'helicopter_carrier', name: 'Helicopter Carrier', carrier: true, npcPackage: carrierAssault,
   description: 'Iron Tide | Storm the hangar flags via the flight deck, side galleries or lower compartments. Take a gunboat from the port well deck to the neutral island howitzer.',
   halfSize: 436, baseZ: 108, airbaseX: -14, scale: 1,
   fleet: { heli: 2, jeep: 2, tank: 0, sam: 0, boat: 1 },

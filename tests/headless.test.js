@@ -3628,3 +3628,40 @@ test('carrier well decks launch out to sea and either team can take the single i
   assert.ok(artillery.operate(rival,true));
   assert.equal(gun.operator,rival);
 });
+
+test('carrier assault squads cross both ways and rejoin hangar objectives', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier', teamSize: 16, modeId: 'tdm' });
+  const slots = [1, 2, 4, 6, 7, 9];
+  const bots = sim.bots.filter(b => slots.includes((b.soldier.id - 1) % sim.teamSize));
+  assert.equal(bots.length, 12);
+  for (const bot of bots) bot._pickEnemy = () => {};
+  for (let i = 0; i < 1650; i++) {
+    sim.elapsed += DT;
+    for (const bot of bots) bot.update(DT, sim);
+  }
+  for (const bot of bots) {
+    const { advance } = bot.mapState;
+    assert.equal(advance.index, advance.route.length, advance.lane);
+    const { position, team } = bot.soldier;
+    assert.ok(position.z * (team === 'blue' ? 1 : -1) > 75, advance.lane);
+    assert.equal(position.y, 9);
+  }
+});
+
+test('carrier boat crew boards from below and clears the port well', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier', teamSize: 8, modeId: 'tdm' });
+  const boat = sim.vehicles.find(v => v.type === 'gunboat' && v.team === 'blue');
+  const bot = sim.bots.find(b => b.soldier.id === 6);
+  bot._pickEnemy = () => {};
+  bot._considerVehicles = () => ({ veh: boat, preferDriver: true });
+  let descended = false;
+  for (let i = 0; i < 900; i++) {
+    sim.elapsed += DT;
+    bot.update(DT, sim);
+    if (!bot.soldier.vehicle && bot.soldier.position.y < 5) descended = true;
+    boat.update(DT, sim.terrain, sim);
+  }
+  assert.ok(descended);
+  assert.equal(boat.occupants[0]?.id, bot.soldier.id);
+  assert.ok(boat.position.x < -60 && boat.position.z > -80);
+});
