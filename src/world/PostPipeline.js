@@ -298,7 +298,7 @@ export class PostPipeline {
           color *= 1. - air.y * .35 * ground;
           vec3 glow = airLight * air.x * phase;
           // Facing the sun brightens the haze, but never hides who is standing in it.
-          color += glow / (1. + 2.8 * dot(glow, vec3(.3, .6, .1))) + flashColor * air.w;
+          color += glow / (1. + 1.5 * dot(glow, vec3(.3, .6, .1))) + flashColor * air.w;
           beyond = max(0., distance - ${AIR_RANGE.toFixed(1)});
         #endif
         color += sunColor * ground * haze * (1. - exp(-beyond / 260.)) * (.05 + .42 * pow(facing, 7.));
