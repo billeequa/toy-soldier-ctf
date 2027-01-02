@@ -117,6 +117,21 @@ function makeTestEffects(t, scene) {
   return new EffectsManager(scene);
 }
 
+test('blast smoke hangs in the air, and weather puffs cannot cut it short', t => {
+  const sim = newMatch(t), effects = makeTestEffects(t, sim.scene);
+  effects.setQuality('full');
+  effects.setAtmosphere(sim.terrain);
+  effects.eye = new THREE.Vector3(200, 50, 200);
+  effects.spawnExplosion(new THREE.Vector3(0, sim.terrain.getHeight(0, 0), 0), 9, 0xff7b29, 'shell');
+  const clouds = effects._puffs.filter(puff => puff.hangs).length;
+  assert.ok(clouds > 8);
+  for (let i = 0; i < 400; i++) effects._spawnPuff({ x: 0, y: 0, z: 0 }, 0xffffff, 1, .5, .3, 1);
+  for (let i = 0; i < 5 / DT; i++) effects.update(DT);
+  assert.ok(effects._puffMesh.count > clouds / 2, 'most of it is still there after five seconds');
+  for (let i = 0; i < 30 / DT; i++) effects.update(DT);
+  assert.equal(effects._puffMesh.count, 0);
+});
+
 test('Mekong draws heavy rain outside a sheltered spawn on reduced effects', t => {
   const sim = newMatch(t), terrain = sim.terrain;
   const effects = makeTestEffects(t, sim.scene);

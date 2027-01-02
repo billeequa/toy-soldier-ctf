@@ -194,7 +194,8 @@ const FRAGMENT = `
         tone = mix(tone, tone * wide.a * 2., .6 * near);
         micro.b *= smoothstep(.25, .62, wide.a + look.z * .25);
       #endif
-      wear = micro.b * look.z * near;
+      // Around a cockpit camera a chip would be as big as the window frame.
+      wear = micro.b * look.z * near * smoothstep(.7, 2.4, range);
       vec2 tilt = (micro.rg * 2. - 1.) * near;
       normal = normalize(normal + (t * tilt.x + b * tilt.y) * (layer == 2 ? .75 : .55));
     }
