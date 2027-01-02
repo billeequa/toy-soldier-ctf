@@ -74,6 +74,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 def main():
     os.chdir(DIRECTORY)
     socketserver.ThreadingTCPServer.allow_reuse_address = True
+    # The page asks for about a hundred modules at once. The default queue of
+    # five makes Windows refuse some of them, and the game never starts.
+    socketserver.ThreadingTCPServer.request_queue_size = 128
     with socketserver.ThreadingTCPServer(("127.0.0.1", PORT), QuietHandler) as httpd:
         page = "Toy-Soldier-CTF.html" if os.path.isfile("Toy-Soldier-CTF.html") else ""
         url = f"http://127.0.0.1:{PORT}/{page}?localLog=1"
