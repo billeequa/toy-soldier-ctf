@@ -3776,3 +3776,16 @@ test('bots ration sprinting on the carrier only, and keep their top speed', t =>
   const hills = sprinting('rolling_hills');
   assert.ok(hills.share > .15, 'other maps still sprint freely: ' + hills.share.toFixed(3));
 });
+
+test('a bot beside its empty tank boards it instead of leaving for the artillery', t => {
+  for (const mapId of ['rolling_hills', 'desert_dunes']) {
+    const sim = newMatch(t, { mapId, modeId: 'conquest', teamSize: 3 });
+    const tank = sim.vehicles.find(v => v.type === 'tank' && v.team === 'red');
+    const bot = sim.bots.find(b => b.soldier.id === sim.teamSize + 2);
+    bot.thinkTimer = 1;
+    bot.soldier.position.copy(tank.position).x += 4;
+    assert.ok(bot.soldier.position.distanceTo(sim.artillery.forTeam('red').computerPos) < 85);
+    bot.update(DT, sim);
+    assert.equal(tank.occupants[0], bot.soldier, mapId);
+  }
+});

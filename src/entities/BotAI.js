@@ -300,6 +300,9 @@ export class BotAI {
       engine.teamSize >= 3 &&
       (this._headingToArtillery || (
         s.position.distanceTo(artyStation.computerPos) < 85 &&
+        // Never walk away from an empty tank to go and sit at a computer.
+        !engine.vehicles.some(v => v.type === 'tank' && v.team === s.team && v.alive && !v.stalled &&
+          !v.occupants[0] && v.position.distanceToSquared(s.position) < 10 ** 2) &&
         !engine.bots.some(b => b !== this && b.soldier.team === s.team && b._headingToArtillery)
       ))
     ) {
