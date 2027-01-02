@@ -371,7 +371,8 @@ def interactive_controls(page):
     expect(deployment).to_be_visible()
     deployment.locator("[data-site='A']").click()
     expect(deployment.locator("[data-site='A']")).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#btn-deploy")).to_be_enabled(timeout=35_000)
+    # The countdown runs on game time, which falls behind on a slow software renderer.
+    expect(page.locator("#btn-deploy")).to_be_enabled(timeout=120_000)
     page.locator("#btn-deploy").click()
     expect(deployment).to_be_hidden()
     assert page.evaluate(f"{ENGINE}.player.position.distanceTo({ENGINE}.mode.points[0].position) < 10")

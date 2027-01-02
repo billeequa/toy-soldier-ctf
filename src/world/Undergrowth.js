@@ -126,6 +126,7 @@ export class Undergrowth {
     this.group.name = 'undergrowth';
     this.density = 1;
     this.at = new THREE.Vector3(Infinity, 0, 0);
+    this.due = [];
     this.country = mapDef.groundStyle === 'snow' ? 'snow' : mapDef.groundStyle === 'sand' ? 'sand' : 'green';
     const snow = this.country === 'snow', sand = this.country === 'sand';
     const leaf = new THREE.Color(colors.leaf), light = new THREE.Color(colors.leafAlt ?? colors.leaf);
@@ -267,7 +268,7 @@ export class Undergrowth {
         (item.color ?? white).toArray(kind.colors, i * 3);
         this.terrain.craters.anchor(item.x, item.z, y => {
           // A blast that moves the ground takes the plant with it.
-          if (Math.abs(y - item.sink - item.y) > .3) { item.rank = 2; this.at.x = Infinity; }
+          if (Math.abs(y - item.sink - item.y) > .3) { item.rank = 2; this.due = Object.values(this.kinds); }
         });
       });
       const mesh = kind.mesh = new THREE.InstancedMesh(geometry, material, count);
@@ -292,11 +293,15 @@ export class Undergrowth {
   update(camera) {
     const { x, y, z } = camera.position;
     // A scope or the gunner's camera sees further.
-    const zoom = THREE.MathUtils.clamp(70 / camera.fov, 1, 2.4);
-    if (Math.hypot(x - this.at.x, z - this.at.z) < SETTLE && Math.abs(y - this.at.y) < 12 && Math.abs(zoom - this.zoom) < .15) return;
-    this.at.copy(camera.position);
-    this.zoom = zoom;
-    for (const { mesh, items, matrices, colors, reach } of Object.values(this.kinds)) {
+    const zoom = THREE.MathUtils.clamp(70 / camera.fov, 1, 2.4), jump = Math.hypot(x - this.at.x, z - this.at.z);
+    const moved = jump > SETTLE * 4;
+    if (moved || !this.due.length && (jump >= SETTLE || Math.abs(y - this.at.y) >= 12 || Math.abs(zoom - this.zoom) >= .15)) {
+      this.at.copy(camera.position);
+      this.zoom = zoom;
+      this.due = Object.values(this.kinds);
+    }
+    // Walking refills one kind per frame. A new view needs them all at once.
+    for (const { mesh, items, matrices, colors, reach } of this.due.splice(0, moved ? this.due.length : 1)) {
       const to = mesh.instanceMatrix.array, tint = mesh.instanceColor.array, far = reach * zoom;
       let n = 0;
       for (let i = 0; i < items.length; i++) {
