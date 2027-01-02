@@ -1,3 +1,4 @@
+import { bayonetAim } from '../registries/bayonet.js';
 import { resolveVehicleContacts } from '../entities/VehicleContacts.js';
 // Match lifecycle, player commands and gameplay tick shared by browser and Node.
 import * as THREE from '#three';
@@ -1163,7 +1164,7 @@ export class MatchSimulation {
     }
     if (this.input.wasPressed('KeyY') && !p.manpadsAmmo) this.hud.showBanner('MANPADS · BUY MISSILES IN ORDNANCE [B]', 1.5);
     if (this.input.wasPressed('KeyV') && !p.equippedGearId && p.activeWeaponId === 'rifle') {
-      p.bayonetAttack(this, this.cameraRig.getForwardVector());
+      p.bayonetAttack(this, bayonetAim(p, this.soldiers, this.camera.position, this.cameraRig.getForwardVector()));
     }
     if (!p.equippedGearId && clicked) p.fireBuffer = 0.12;
     if (!triggerLive || p.equippedGearId) p.fireBuffer = 0;

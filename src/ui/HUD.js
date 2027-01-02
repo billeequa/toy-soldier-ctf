@@ -87,6 +87,7 @@ export class HUD {
     this.elDamageFlash = document.getElementById('damage-flash');
     this.elRespawn = document.getElementById('respawn-banner');
     this.elRespawnTimer = document.getElementById('respawn-timer');
+    this.elRespawnWatch = document.getElementById('respawn-watch');
     this.elPoints = document.getElementById('player-points');
     this.elShieldFill = document.getElementById('shield-fill');
     this.elShieldText = document.getElementById('shield-text');
@@ -369,9 +370,14 @@ export class HUD {
       this.elSprintText.textContent = player.sprintToggled ? 'SPRINT [SHIFT] ON' : spPct >= 99 ? 'SPRINT [SHIFT] OFF' : `RECHARGING (${spPct}%)`;
     }
 
-    if (!player.alive && !engine.deployment) {
+    const watching = engine.spectator?.active ? engine.spectator.target : null;
+    this.elHud.classList.toggle('spectating', Boolean(watching));
+    this.elRespawnWatch.classList.toggle('hidden', !watching);
+    if (watching && this.elRespawnWatch.children[0].textContent !== watching.name) this.elRespawnWatch.children[0].textContent = watching.name;
+    if (!player.alive && (!engine.deployment || watching)) {
       this.elRespawn.classList.remove('hidden');
-      this.elRespawnTimer.textContent = player.eliminated ? 'No lives remaining. Your team is still fighting.' : `Respawning in ${Math.max(1, Math.ceil(player.respawnTimer))}...`;
+      const ready = engine.deployment?.remaining <= 0;
+      this.elRespawnTimer.textContent = engine.deployment ? (ready ? 'Ready to deploy. Press Enter for the map.' : `Deploy in ${Math.ceil(engine.deployment.remaining)}. Press Enter for the map.`) : player.eliminated ? 'No lives remaining. Your team is still fighting.' : `Respawning in ${Math.max(1, Math.ceil(player.respawnTimer))}...`;
     } else {
       this.elRespawn.classList.add('hidden');
     }

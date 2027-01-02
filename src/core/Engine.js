@@ -20,6 +20,7 @@ import { surfaceUniforms } from '../world/SurfaceFinish.js';
 import { useDepthShadows } from '../world/SunShadows.js';
 import { cloudDepth } from '../world/Landscape.js';
 import { MatchSimulation } from './MatchSimulation.js';
+import { Spectator } from './Spectator.js';
 
 installSurfaceDetail();
 
@@ -71,6 +72,7 @@ export class GameEngine extends MatchSimulation {
     this.battlefieldMap = new BattlefieldMap(this);
     this.battlefieldMapOpen = false;
     this.deploymentUI = new TacticalDeployment(this);
+    this.spectator = new Spectator(this);
     this.hangarUI = new HangarLoadout(this);
     this.pilotShackUI = new PilotShackUI(this);
 
@@ -127,6 +129,7 @@ export class GameEngine extends MatchSimulation {
     window.addEventListener('resize', () => this._onResize());
     this._onResize();
     document.addEventListener('pointerlockchange', () => {
+      if (!this.input.isPointerLocked && this.spectator.leftMap) this.spectator.returnToMap();
       if (!this.input.isPointerLocked && this.running && !this.paused && !this.shopOpen && !this.deployment && !this.loadoutHelicopter && !this.pilotShackOpen && !this.battlefieldMapOpen && !this.matchEnded) {
         this.setPaused(true);
       }
@@ -160,9 +163,11 @@ export class GameEngine extends MatchSimulation {
     const wasDeployment = Boolean(this.deployment);
     this.deployment = state.deployment;
     if (this.deployment && !this.paused) {
-      if (!wasDeployment || this.deploymentUI.overlay.classList.contains('hidden')) this.deploymentUI.open(this.mode.getDeploymentState(this.player.team));
-      this.input.pointerLockEnabled = false;
-      this.input.exitPointerLock();
+      if (!this.spectator.leftMap) {
+        if (!wasDeployment || this.deploymentUI.overlay.classList.contains('hidden')) this.deploymentUI.open(this.mode.getDeploymentState(this.player.team));
+        this.input.pointerLockEnabled = false;
+        this.input.exitPointerLock();
+      }
     } else if (wasDeployment && !this.deployment) {
       this.deploymentUI.close();
       if (!this.paused) { this.input.pointerLockEnabled = true; this.input.requestPointerLock(); }
@@ -229,6 +234,7 @@ export class GameEngine extends MatchSimulation {
   }
   _clearMatch() {
     this.infantryBatches?.clear();
+    this.spectator?.reset();
     super._clearMatch();
   }
 
@@ -237,8 +243,12 @@ export class GameEngine extends MatchSimulation {
     super.returnToMenu();
   }
   step(dt) {
-    if (this.remote) { this.remote.frame(dt); return true; }
-    return super.step(dt);
+    this.spectator.readInput(dt);
+    let stepped = true;
+    if (this.remote) this.remote.frame(dt);
+    else stepped = super.step(dt);
+    this.spectator.update(dt);
+    return stepped;
   }
 
   applySettings(partial = {}) {
@@ -786,6 +796,7 @@ export class GameEngine extends MatchSimulation {
     const p = this.player;
     this.sound.inCockpit = Boolean(this.running && p?.alive && p.vehicle?.type === 'helicopter' && !p.activeDrone);
     this.sound.inSpotter = Boolean(this.running && p?.alive && p.activeDrone?.alive && p.activeDrone.kind === 'spotter');
+    this.sound.earsCovered = Boolean(p?.alive && !p.activeDrone && ['helicopter', 'tank'].includes(p.vehicle?.type));
     this.sound.playerEars = this.running && p?.alive ? p.getEyeWorldPosition(this._audioListener.position) : null;
     if (this.sound.playerEars && p.activeDrone?.alive) {
       this._audioListener.rotation.set(0, p.yaw + Math.PI, 0, 'YXZ');

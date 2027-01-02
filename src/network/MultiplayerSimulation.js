@@ -50,6 +50,8 @@ export class MultiplayerSimulation extends MatchSimulation {
     for (const method of ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt']) {
       this.sound[method] = (...args) => emit('sound', method, args);
     }
+    // Everyone hears a bayonet from where it happens, its owner included.
+    for (const method of ['playBayonetThrust','playBayonetHit']) this.sound[method] = pos => emit('sound', method, [pos]);
     for (const method of ['playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank']) {
       this.sound[method] = (...args) => {
         const ctx = this.activeContext;

@@ -2319,6 +2319,13 @@ kbd {
   color: #fde68a;
 }
 
+/* While watching a teammate, keep the middle of the screen clear. */
+.respawn-watch { margin-top: 6px; font-size: 15px; }
+.respawn-watch span { display: block; margin-top: 4px; font-size: 12px; color: #c3d1df; }
+.spectating #respawn-banner { top: auto; bottom: 24px; transform: translateX(-50%); padding: 10px 24px; border-color: #5b7590; }
+.spectating .respawn-title, .spectating #crosshair, .spectating .hud-bottom-left, .spectating .hud-bottom-right { display: none; }
+.spectating .respawn-sub { margin-top: 0; }
+
 /* Shop Modal */
 #shop-overlay { align-items: center; }
 #shop-overlay .shop-card { height: min(650px, calc(78 * var(--vh))); }

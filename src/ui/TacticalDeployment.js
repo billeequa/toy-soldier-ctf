@@ -23,6 +23,7 @@ export class TacticalDeployment {
     this.deploy.addEventListener('click', () => engine.deployPlayer());
     this.shopBtn = document.getElementById('btn-deploy-shop');
     if (this.shopBtn) this.shopBtn.addEventListener('click', () => engine.toggleShop(true));
+    document.getElementById('btn-deploy-watch').addEventListener('click', () => engine.spectator.watchFromMap());
     this.markers = new Map();
   }
 

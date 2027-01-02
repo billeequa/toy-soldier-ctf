@@ -68,7 +68,9 @@ Serves both the web client and WebSocket server on `http://127.0.0.1:8080/` (con
 
 ### Infantry, Ranks & Squad Tactics
 - **Real names & Army ranks**: Blue team fields 1940s American surnames, Red team fields Russian surnames, and human players carry the rank of **Maj.** Bots spawn across three skill tiers — **Pvt.** (rookies), **Cpl.** (regulars), and a few standout **Capt.** (lions) per team — with in-world overhead rank insignia.
-- **Rifle bayonet (`V`)**: Standard rifles carry a fixed bayonet for close-quarters lunges (`V`); bots also charge and bayonet in close range.
+- **Rifle bayonet (`V`)**: Standard rifles carry a fixed bayonet. `V` commits you to a lunge that reaches just under two metres past the blade. It only wounds while the blade is driven forward, so aim and timing matter. Bots follow the same rules.
+- **Spectating**: After you die, watch living teammates. `Space` or left click moves to the next one. In Conquest, choose Watch battle on the map; `Enter` brings the map back.
+- **Blast deafness**: A close explosion dulls and quiets the battle and makes your ears ring for a few seconds. Tank and helicopter crews are better protected.
 - **Squad orders**: **Middle-click (scroll wheel click)** directs 2–3 nearby friendly soldiers to aggressively push the marked spot or enemy target with a 3D tactical beacon. Keys `8` / `9` / `0` issue Follow, Defend, and Capture/Advance orders.
 - **Weapons & Point Shop (`B`)**: Finite magazines with shared ammo pools and field resupply pickups. Includes Assault Rifle, Service Pistol, SMG, Pump Shotgun, Longshot Sniper (hitscan), Heavy MG (deployable bipod), Thumper Grenade Launcher, Anti-Tank Rifle, Bazooka, MANPADS (`Y`), frag/sticky grenades (`G`/`X`), shields, medkits, thermal goggles (`N` at night), and FPV quad/hex drones (`Q`).
 - **Combined-arms bots**: Infantry push cover-to-cover, react to incoming fire, spot and shoot enemy drones (with realistic low accuracy against agile drones), and crew tanks, helicopters, gunboats, technicals, and SAM pickups.
@@ -94,7 +96,7 @@ Serves both the web client and WebSocket server on `http://127.0.0.1:8080/` (con
 | `Middle Click` | Direct 2–3 nearby friendly soldiers to push the crosshair spot or target |
 | `V` | **Rifle bayonet thrust** on foot / Helicopter FLIR / Tank gun sight / Spotter overhead view |
 | `Space` | Jump / Vehicle brake / Ascend in helicopter or drone / Deploy or cut parachute |
-| `Ctrl` or `C` / `Shift` | Crouch or descend / Sprint on foot / Helicopter AAM launch / Drone boost |
+| `Ctrl` or `C` / `Shift` | Crouch or descend (a toggle with the heavy machine gun) / Sprint on foot / Helicopter AAM launch / Drone boost |
 | `R` | Reload on foot / Helicopter flares |
 | `E` | Enter or exit vehicle / Operate artillery or Pilot Shack / Recall spotter drone |
 | `F` | Switch vehicle seat / Open hangar loadout outside a parked friendly helicopter |

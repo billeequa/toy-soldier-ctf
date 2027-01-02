@@ -15,6 +15,7 @@ import test from './parts.js';
 import { MatchSimulation } from '../src/core/MatchSimulation.js';
 import { SimulationInput } from '../src/core/SimulationInput.js';
 import { listMaps } from '../src/registries/maps.js';
+import { Spectator } from '../src/core/Spectator.js';
 import { WEAPONS } from '../src/registries/weapons.js';
 
 const DT = 1 / 30;
@@ -3220,8 +3221,13 @@ test('rifle bayonet on V works for players and bots, near-miss bullets trigger w
   sim.sound.playBayonetThrust = (...args) => thrustSounds.push(args);
   sim.sound.playBayonetHit = (...args) => hitSounds.push(args);
   const beforeHp = enemy.hp + enemy.shield;
+  const bots = sim.bots;
+  sim.bots = [];
   assert.equal(p.bayonetAttack(sim, new THREE.Vector3(0, 0, 1)), true, 'Player bayonet executes with standard rifle');
   assert.equal(thrustSounds.length, 1);
+  assert.equal(enemy.hp + enemy.shield, beforeHp, 'Nobody is hurt before the blade gets there');
+  advance(sim, 12);
+  sim.bots = bots;
   assert.equal(hitSounds.length, 1);
   assert.ok((enemy.hp + enemy.shield) < beforeHp - 100 || !enemy.alive, 'Bayonet deals heavy close-quarters damage');
   assert.equal(p.bayonetAttack(sim, new THREE.Vector3(0, 0, 1)), false, 'Bayonet respects cooldown');
@@ -3235,6 +3241,7 @@ test('rifle bayonet on V works for players and bots, near-miss bullets trigger w
   enemyBot.targetEnemy = p;
   const pBefore = p.hp + p.shield;
   enemyBot._lookAndFire(DT, p.getEyeWorldPosition(), 2.3, sim);
+  for (let i = 0; i < 12; i++) enemy.update(DT, {}, sim.terrain, sim);
   assert.ok(enemy.bayonetCooldown > 0 && (p.hp + p.shield) < pBefore, 'Bot uses rifle bayonet in close quarters');
 
   // 3. Enemy near-miss bullet triggers playBulletWhizz for the player
@@ -3906,4 +3913,135 @@ test('bots of both teams follow the same rules', t => {
     helicopter.addOccupant(sim.bots.find(b => b.soldier.team === team && b.soldier.slot === 4).soldier);
     assert.ok(helicopter.botOutfitted, `${team} helicopter weapons`);
   }
+});
+
+test('a bayonet lunge reaches under two metres past the blade and needs real aim', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills' });
+  sim.bots = [];
+  const p = sim.player, enemy = sim.soldiers.find(s => s !== p), field = sim.terrain.airfields.blue;
+  const at = (x, z) => new THREE.Vector3(field.x + x, sim.terrain.getHeight(field.x + x, field.z + z), field.z + z);
+  // The crosshair looks past the right shoulder, so an enemy under it stands 1.02 m to that side.
+  const lunge = (distance, offAim, dt) => {
+    p.spawnAt(at(0, 0), 0);
+    enemy.spawnAt(at(-1.02 + offAim, distance), Math.PI);
+    enemy.hp = 1000;
+    sim.cameraRig.yaw = sim.cameraRig.pitch = 0;
+    for (let i = 0; i < 10; i++) sim.step(dt);
+    sim.input.setFrame({ keys: ['KeyV'] });
+    sim.step(dt);
+    sim.input.setFrame();
+    for (let time = 0; time < .6; time += dt) sim.step(dt);
+    return enemy.hp < 1000;
+  };
+  for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
+    assert.ok(lunge(1, 0, dt) && lunge(2.5, 0, dt) && lunge(3.3, 0, dt), `hits under the crosshair at ${dt}`);
+    assert.ok(!lunge(3.7, 0, dt), `falls short at 3.7 m at ${dt}`);
+    assert.ok(!lunge(2.5, 1, dt) && !lunge(2.5, -1, dt), `misses a metre off the crosshair at ${dt}`);
+  }
+});
+
+test('both hands stay on the rifle and the left boot leads through a bayonet thrust', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills' });
+  sim.bots = [];
+  const p = sim.player, { rig } = p, grip = new THREE.Vector3(), hand = new THREE.Vector3();
+  if (!rig.leftFoot) return;
+  p.bayonetAttack(sim);
+  assert.ok(buildWorld(sim).soldiers.find(s => s.id === p.id).bayonet[1] > 0, 'other players get to see the thrust');
+  let lead = 0;
+  for (let i = 0; i < 30; i++) {
+    sim.step(1 / 60);
+    rig.root.updateMatrixWorld(true);
+    grip.set(0, -.059, .02);
+    rig.weaponMount.localToWorld(grip);
+    rig.rightElbow.localToWorld(hand.set(0, -.335, 0));
+    assert.ok(hand.distanceTo(grip) < .03, `right hand leaves the grip by ${hand.distanceTo(grip)}`);
+    lead = Math.max(lead, rig.gait.leftBoot.pos.z - rig.gait.rightBoot.pos.z);
+  }
+  assert.ok(lead > .7, `step of ${lead}`);
+});
+
+test('an anti-tank rifle downs a helicopter in as many hits as it takes a tank from the side', t => {
+  const sim = newMatch(t, { teamSize: 20, mapId: 'rolling_hills' });
+  sim.bots = [];
+  sim.soldiers = [sim.player];
+  const w = WEAPONS.anti_tank_rifle;
+  assert.ok(w.scoped);
+  const hits = type => {
+    const v = sim.vehicles.find(v => v.type === type && v.team === 'red');
+    v.position.y += 40;
+    v.mesh.position.copy(v.position);
+    v.mesh.updateMatrixWorld(true);
+    const target = v.getCenter(), angle = v.yaw + Math.PI / 2;
+    const origin = target.clone().add(new THREE.Vector3(Math.sin(angle) * 14, .1, Math.cos(angle) * 14));
+    let count = 0;
+    while (v.alive && count < 20) {
+      count++;
+      sim.projectiles.fireHitscan({ origin: origin.clone(), direction: target.clone().sub(origin).normalize(), maxRange: 80,
+        damage: w.damage, vehicleDamage: w.vehicleDamage, antiArmor: true, infantryShot: true, owner: sim.player, weaponName: w.name, engine: sim });
+    }
+    return count;
+  };
+  const tank = hits('tank');
+  assert.equal(tank, 5);
+  assert.equal(hits('helicopter'), tank);
+});
+
+test('a dead player watches living teammates and switches with Space or left click', t => {
+  const sim = newMatch(t, { teamSize: 4, modeId: 'hardcore', mapId: 'rolling_hills', hardcoreLives: 1 });
+  sim.bots = [];
+  const watch = new Spectator(sim), p = sim.player;
+  const mates = sim.soldiers.filter(s => s !== p && s.team === p.team);
+  const frame = (input = {}) => {
+    sim.input.setFrame(input);
+    watch.readInput(DT);
+    sim.step(DT);
+    watch.update(DT);
+  };
+  frame({ keys: ['Space'] });
+  assert.equal(watch.target, null, 'not while alive');
+  p.die(null, 'Test', sim);
+  assert.ok(p.eliminated);
+  frame();
+  assert.equal(watch.target, null, 'stays on the body for a moment');
+  for (let i = 0; i < 45; i++) frame();
+  assert.ok(mates.includes(watch.target));
+  assert.ok(sim.camera.position.distanceTo(watch.target.position) < 7);
+  const seen = new Set([watch.target]);
+  sim.input.isPointerLocked = true;
+  for (const press of [{ keys: ['Space'] }, { buttons: [0] }]) { frame(press); frame(); seen.add(watch.target); }
+  assert.equal(seen.size, 3, 'every teammate is reached');
+  const fallen = watch.target;
+  fallen.die(null, 'Test', sim);
+  for (let i = 0; i < 45; i++) frame();
+  assert.ok(watch.target.alive && watch.target !== fallen && watch.target.team === p.team);
+  p.eliminated = false;
+  sim.respawnSoldier(p);
+  frame();
+  assert.equal(watch.target, null);
+  assert.ok(sim.camera.position.distanceTo(p.position) < 7, 'the camera returns to the player');
+});
+
+test('crouch is a toggle with the heavy machine gun and held with everything else', t => {
+  const sim = newMatch(t, { mapId: 'rolling_hills' });
+  sim.bots = [];
+  const p = sim.player;
+  const tap = key => { advance(sim, 2, { keys: [key] }); advance(sim, 3); };
+  tap('ControlLeft');
+  assert.ok(!p.isCrouching, 'the rifle stands up on release');
+  p.points = 9999;
+  assert.ok(p.buyWeapon('heavy_mg'));
+  p.selectWeapon('heavy_mg');
+  advance(sim, 2);
+  tap('ControlLeft');
+  assert.ok(p.isCrouching, 'stays down after a tap');
+  tap('KeyC');
+  assert.ok(!p.isCrouching, 'a second tap stands up');
+  tap('KeyC');
+  tap('Space');
+  advance(sim, 40);
+  assert.ok(p.onGround && !p.isCrouching, 'jumping stands up');
+  tap('KeyC');
+  p.selectWeapon('rifle');
+  advance(sim, 2);
+  assert.ok(!p.isCrouching, 'another weapon goes back to holding');
 });

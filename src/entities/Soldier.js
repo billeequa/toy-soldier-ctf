@@ -2,6 +2,7 @@ import { grenadeModel } from './GrenadeModel.js';
 import * as THREE from '#three';
 import { DroneTrigger } from '../core/DroneTrigger.js';
 import { disposeModel } from '../world/disposeModel.js';
+import { BAYONET, bayonetPose, bayonetStepTime } from '../registries/bayonet.js';
 import { getCharacterModel } from '../registries/characterModels.js';
 import { WEAPONS, WEAPON_LIST, EQUIPMENT, SHOP_CONSUMABLES, MANPADS, buildWeaponMesh, getShotSpread, shotRecoil } from '../registries/weapons.js';
 
@@ -106,6 +107,8 @@ export class Soldier {
     this.grenadeCooldown = 0;
     this.bayonetCooldown = 0;
     this.bayonetAnim = 0;
+    this.bayonetTurn = 0;
+    this.bayonetHit = false;
 
     this.vehicle = null;
     this.seatIndex = -1;
@@ -436,6 +439,7 @@ export class Soldier {
     this.canOpenChute = false;
     this.machineGunDeploy = 0;
     this.sprintToggled = false;
+    this.crouchToggled = undefined;
     this.sprintStamina = 1.0;
     this.sprintCooldown = 0;
     this.sprintRegenDelay = 0;
@@ -449,6 +453,8 @@ export class Soldier {
     this.reloadTimer = 0;
     this.bayonetCooldown = 0;
     this.bayonetAnim = 0;
+    this.bayonetTurn = 0;
+    this.bayonetHit = false;
     this.smoothMove = 0;
     this.grenades = Math.max(this.grenades, 2);
     if (this.isPlayer) this.stickyGrenades = Math.max(this.stickyGrenades, 1);
@@ -490,7 +496,7 @@ export class Soldier {
     this.fireBuffer = Math.max(0, this.fireBuffer - dt);
     this.grenadeCooldown = Math.max(0, this.grenadeCooldown - dt);
     this.bayonetCooldown = Math.max(0, this.bayonetCooldown - dt);
-    this.bayonetAnim = Math.max(0, this.bayonetAnim - dt);
+    this.bayonetAnim = this.activeWeaponId === 'rifle' ? Math.max(0, this.bayonetAnim - dt) : 0;
     this.manpadsCooldown = Math.max(0, this.manpadsCooldown - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt);
 
@@ -562,6 +568,15 @@ export class Soldier {
 
     const hideForScope = this.isPlayer && engine.cameraRig && engine.cameraRig.isSniperScoped;
     this.rig.root.visible = !hideForScope;
+
+    // With the heavy machine gun, a tap of the crouch key stays down until the next one.
+    if (this.activeWeaponId !== 'heavy_mg' || this.equippedGearId) this.crouchToggled = undefined;
+    else if (moveInput.toggleCrouch !== undefined) {
+      if (this.crouchToggled === undefined) this.crouchToggled = Boolean(moveInput.crouch);
+      else if (moveInput.toggleCrouch) this.crouchToggled = !this.crouchToggled;
+      if (moveInput.jump || moveInput.toggleSprint || this.parachuting || this.isSwimming) this.crouchToggled = false;
+      moveInput = { ...moveInput, crouch: this.crouchToggled };
+    }
 
     const deployingGun = this.activeWeaponId === 'heavy_mg' && !this.equippedGearId &&
       this.onGround && !this.isSwimming && moveInput.aiming && !moveInput.jump;
@@ -680,10 +695,21 @@ export class Soldier {
     const blend = -Math.expm1(-damping * dt);
     const targetX = sliding ? this.velocity.x * 0.60 + nx * maxSpeed * 0.12 : nx * maxSpeed;
     const targetZ = sliding ? this.velocity.z * 0.60 + nz * maxSpeed * 0.12 : nz * maxSpeed;
-    const dx = targetX * dt + (this.velocity.x - targetX) * blend / damping;
-    const dz = targetZ * dt + (this.velocity.z - targetZ) * blend / damping;
+    let dx = targetX * dt + (this.velocity.x - targetX) * blend / damping;
+    let dz = targetZ * dt + (this.velocity.z - targetZ) * blend / damping;
     this.velocity.x += (targetX - this.velocity.x) * blend;
     this.velocity.z += (targetZ - this.velocity.z) * blend;
+    const lunge = this.bayonetAnim > 0 && !this.bayonetHit && this.onGround && !this.isSwimming
+      ? bayonetStepTime(this.bayonetAnim, dt) : 0;
+    if (lunge > 0) {
+      // A lunge is a commitment: the same step whether standing or sprinting.
+      const lungeX = Math.sin(this.yaw + this.bayonetTurn) * BAYONET.stepSpeed * Math.min(1, slopeSpeed);
+      const lungeZ = Math.cos(this.yaw + this.bayonetTurn) * BAYONET.stepSpeed * Math.min(1, slopeSpeed);
+      dx = dx * (1 - lunge / dt) + lungeX * lunge;
+      dz = dz * (1 - lunge / dt) + lungeZ * lunge;
+      this.velocity.x = lungeX;
+      this.velocity.z = lungeZ;
+    }
 
     const wasOnGround = this.onGround;
     let jumpedThisFrame = false;
@@ -797,6 +823,7 @@ export class Soldier {
     // Prediction can replay several inputs per packet. Only the displayed
     // frame should advance a network player's gait, bob or foot contacts.
     if (engine.predictMovementOnly) return;
+    this._strikeWithBayonet(engine, dt);
     const fwdX = Math.sin(this.visualYaw);
     const fwdZ = Math.cos(this.visualYaw);
     const rightX = -fwdZ;
@@ -823,6 +850,7 @@ export class Soldier {
       reloadProgress,
       pitch: this.pitch,
       parachuting: this.parachuting,
+      bayonet: bayonetPose(this.bayonetAnim),
     };
     // Past this range a body only needs a new pose about fifty times a second.
     this.poseWait += dt;
@@ -833,13 +861,6 @@ export class Soldier {
     if (this.activeDrone?.throwTime && this.rig.rightArm) {
       const lift = Math.sin(Math.PI * (1 - this.activeDrone.throwTime / .42));
       this.rig.rightArm.rotation.x = -lift * (this.activeDrone.underRoof ? 1.55 : 2.55);
-    }
-    if (posed && this.bayonetAnim > 0 && this.rig.rightArm && this.rig.weaponMount) {
-      const t = 1 - this.bayonetAnim / 0.28;
-      const thrust = Math.sin(Math.PI * Math.min(1, t));
-      this.rig.rightArm.rotation.x -= thrust * 0.65;
-      if (this.rig.leftArm) this.rig.leftArm.rotation.x -= thrust * 0.55;
-      this.rig.weaponMount.position.z += thrust * 0.36;
     }
     this.animPhase = animState.animPhase;
     this.smoothMove = animState.smoothMove;
@@ -853,7 +874,7 @@ export class Soldier {
     }
 
     this.rig.root.position.copy(this.position);
-    this.rig.root.rotation.y = this.visualYaw;
+    this.rig.root.rotation.y = this.visualYaw + (animState.bayonet?.guard ?? 0) * this.bayonetTurn;
 
     this._updateOverheadBar(engine.camera, engine.player);
   }
@@ -985,49 +1006,43 @@ export class Soldier {
   bayonetAttack(engine, aimDir = null) {
     if (!this.alive || this.vehicle || this.parachuting || this.activeDrone || this.equippedGearId) return false;
     if (this.activeWeaponId !== 'rifle' || this.bayonetCooldown > 0) return false;
-    this.bayonetCooldown = 0.65;
-    this.bayonetAnim = 0.28;
-    this.fireCooldown = Math.max(this.fireCooldown, 0.28);
+    this.bayonetCooldown = BAYONET.cooldown;
+    this.bayonetAnim = BAYONET.duration;
+    this.bayonetHit = false;
+    this.fireCooldown = Math.max(this.fireCooldown, BAYONET.duration - .05);
     this.reloadTimer = 0;
-
-    const dir = aimDir
-      ? aimDir.clone().normalize()
-      : new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)).normalize();
-    const horizLen = Math.hypot(dir.x, dir.z) || 1;
-    const fx = dir.x / horizLen, fz = dir.z / horizLen;
-    if (this.onGround && !this.isSwimming) {
-      this.velocity.x += fx * 4.8;
-      this.velocity.z += fz * 4.8;
-    }
+    // The lunge keeps turning with the soldier, so aim can be corrected on the way in.
+    const turn = aimDir && Math.hypot(aimDir.x, aimDir.z) > 1e-4 ? Math.atan2(aimDir.x, aimDir.z) - this.yaw : 0;
+    this.bayonetTurn = Math.atan2(Math.sin(turn), Math.cos(turn));
     engine.sound.playBayonetThrust?.(this.position, this.isPlayer);
+    return true;
+  }
 
+  /** Where the blade is during the drive forward decides the hit, for players and bots alike. */
+  _strikeWithBayonet(engine, dt) {
+    const time = BAYONET.duration - this.bayonetAnim;
+    if (this.bayonetAnim <= 0 || this.bayonetHit || this.isSwimming || time < BAYONET.strikeFrom || time - dt > BAYONET.strikeTo) return;
+    const fx = Math.sin(this.yaw + this.bayonetTurn), fz = Math.cos(this.yaw + this.bayonetTurn);
     const eye = this.getEyeWorldPosition();
-    const reach = 3.25;
-    let bestTarget = null;
-    let bestDist = reach;
+    let target = null, nearest = BAYONET.bladeReach;
     for (const other of engine.soldiers || []) {
       if (!other.alive || other.team === this.team || other.vehicle) continue;
-      const to = other.position.clone().sub(this.position);
-      if (Math.abs(to.y) > 1.85) continue;
-      const dist = Math.hypot(to.x, to.z);
-      if (dist > bestDist) continue;
-      const dot = dist < 0.05 ? 1 : (to.x * fx + to.z * fz) / dist;
-      if (dot < 0.45) continue;
+      const x = other.position.x - this.position.x, z = other.position.z - this.position.z;
+      const along = x * fx + z * fz;
+      if (along < -.2 || along > nearest || Math.abs(x * fz - z * fx) > BAYONET.halfWidth) continue;
+      if (Math.abs(other.position.y - this.position.y) > BAYONET.height) continue;
       if (!engine.terrain.hasLineOfSight(eye, other.getEyeWorldPosition())) continue;
-      bestDist = dist;
-      bestTarget = other;
+      nearest = along;
+      target = other;
     }
-
-    if (bestTarget) {
-      const impactPos = bestTarget.position.clone();
-      impactPos.y += bestTarget.getCurrentHeight() * 0.62;
-      const kb = new THREE.Vector3(fx * 5.2, 1.8, fz * 5.2);
-      bestTarget.takeDamage(125, this, 'Bayonet', kb, engine, impactPos, false);
-      engine.effects?.spawnImpact?.(impactPos, 0xef4444, 5);
-      engine.sound.playBayonetHit?.(impactPos, this.isPlayer || bestTarget.isPlayer);
-      if (this.isPlayer) engine.cameraRig?.addShake?.(0.14);
-    }
-    return true;
+    if (!target) return;
+    this.bayonetHit = true;
+    const impactPos = target.position.clone();
+    impactPos.y += target.getCurrentHeight() * 0.62;
+    target.takeDamage(BAYONET.damage, this, 'Bayonet', new THREE.Vector3(fx * 5.2, 1.8, fz * 5.2), engine, impactPos, false);
+    engine.effects?.spawnImpact?.(impactPos, 0xef4444, 5);
+    engine.sound.playBayonetHit?.(impactPos, this.isPlayer || target.isPlayer);
+    if (this.isPlayer) engine.cameraRig?.addShake?.(0.14);
   }
 
   fragLaunch(aimDir, engine) {

@@ -97,9 +97,9 @@ function maxHeight(hip, boot, sway, sitBack) {
   return boot.pos.y + Math.sqrt(Math.max(0, (thigh + shin - 0.009) ** 2 - dx * dx - dz * dz)) - hip.position.y;
 }
 
-function reachGrip(rig, side, shoulder, elbow, reload) {
+function reachGrip(rig, side, shoulder, elbow, reload, slideHand = 0) {
   const gun = rig.weaponMount;
-  target.set(0, side < 0 ? -0.059 : -0.027, side < 0 ? 0.02 : 0.30);
+  target.set(0, side < 0 ? -0.059 : -0.027, side < 0 ? 0.02 : 0.30 - slideHand);
   target.applyQuaternion(gun.quaternion).add(gun.position);
   if (side > 0) {
     const grab = Math.sin(reload * Math.PI);
@@ -141,10 +141,21 @@ export function animateRealisticSoldier(rig, state, dt) {
   g.breath += dt * 2.6;
   stride(g, state, 1, g.leftBoot);
   stride(g, state, -1, g.rightBoot);
+  // A bayonet thrust plants the left boot ahead and drives off the right one.
+  const { guard = 0, draw = 0, thrust = 0 } = state.bayonet || {};
+  if (thrust > 0) {
+    const planted = thrust * (1 - g.airborne);
+    g.leftBoot.pos.z = mix(g.leftBoot.pos.z, 0.46, planted);
+    g.rightBoot.pos.z = mix(g.rightBoot.pos.z, -0.44, planted);
+    g.leftBoot.pos.y = mix(g.leftBoot.pos.y, Math.min(g.leftBoot.pos.y, sole + 0.02), planted);
+    g.rightBoot.pos.y = mix(g.rightBoot.pos.y, Math.min(g.rightBoot.pos.y, sole + 0.07), planted);
+    g.leftBoot.pitch *= 1 - planted;
+    g.rightBoot.pitch = mix(g.rightBoot.pitch, 0.42, planted);
+  }
   const cycle = Math.cos(state.animPhase + 0.42) * active * forward;
   const support = Math.cos(state.animPhase - 0.56) * active;
   const sway = -support * mix(0.034, 0.016, run);
-  const sitBack = -0.117 * crouch;
+  const sitBack = -0.117 * crouch + 0.1 * thrust - 0.05 * draw;
   const yaw = cycle * (0.063 + 0.11 * run);
   rig.belt.rotation.y = yaw;
   rig.leftLeg.position.x = 0.109 * Math.cos(yaw);
@@ -153,16 +164,16 @@ export function animateRealisticSoldier(rig, state, dt) {
   rig.rightLeg.position.z = -rig.leftLeg.position.z;
   // A soft knee at rest, compression under load, highest in flight.
   const bounce = -Math.cos(2 * state.animPhase - 0.74) * active * (0.012 + 0.017 * run);
-  const height = 0.029 - 0.385 * crouch + 0.005 * run + bounce - g.land;
+  const height = 0.029 - 0.07 * thrust - 0.385 * crouch + 0.005 * run + bounce - g.land;
   rig.visual.position.set(sway, Math.min(height,
     maxHeight(rig.leftLeg, g.leftBoot, sway, sitBack),
     maxHeight(rig.rightLeg, g.rightBoot, sway, sitBack)), sitBack);
   leg(rig, 1, rig.leftLeg, rig.leftKnee, rig.leftFoot, g.leftBoot);
   leg(rig, -1, rig.rightLeg, rig.rightKnee, rig.rightFoot, g.rightBoot);
 
-  const lean = 0.035 + 0.28 * crouch + (forward < 0 ? .22 : .09) * forward * run + .075 * sprint * Math.max(0, forward) - 0.42 * slide + g.land;
-  const swing = cycle * (1 - 0.81 * ready);
-  const twist = mix(-0.16, -0.34, ready) - (0.12 + 0.07 * sprint) * swing + 0.09 * right * move;
+  const lean = 0.035 + 0.28 * crouch + (forward < 0 ? .22 : .09) * forward * run + .075 * sprint * Math.max(0, forward) - 0.42 * slide + g.land + 0.3 * thrust;
+  const swing = cycle * (1 - 0.81 * ready) * (1 - guard);
+  const twist = mix(-0.16, -0.34, ready) - (0.12 + 0.07 * sprint) * swing + 0.09 * right * move - 0.3 * draw + 0.2 * thrust;
   const chest = rig.upperBody;
   chest.position.y = 0.98 + Math.sin(g.breath) * 0.005;
   chest.rotation.set(lean - state.pitch * 0.26, twist, 0.19 * right * move + 0.045 * support, 'YXZ');
@@ -170,15 +181,22 @@ export function animateRealisticSoldier(rig, state, dt) {
   rig.parachuteGroup.visible = Boolean(state.parachuting);
   const reload = state.reloadProgress || 0;
   const cant = Math.sin(reload * Math.PI);
-  const carry = (1 - ready) * (0.36 + 0.36 * sprint + 0.09 * air);
+  const carry = (1 - ready) * (1 - guard) * (0.36 + 0.36 * sprint + 0.09 * air);
   const gun = rig.weaponMount;
   gun.position.set(-0.128 - 0.062 * (1 - ready) + 0.045 * cant + swing * 0.035, 0.432 + ready * 0.098 - carry * 0.125
     - bounce * 0.44 + 0.035 * swing, 0.255 + 0.046 * swing);
   gun.rotation.set(-lean - state.pitch * 0.74 + carry * 0.34 - cant * 0.25 + 0.07 * swing,
     -twist - carry * 0.62 + swing * 0.12, -0.09 - cant * 0.75 + swing * 0.1, 'YXZ');
+  if (guard > 0) {
+    // Level the rifle on the body's centre line, draw it back, then drive it out.
+    gun.position.x = mix(gun.position.x, -0.1, guard);
+    gun.position.y = mix(gun.position.y, 0.4, guard);
+    gun.position.z += 0.3 * thrust - 0.15 * draw;
+    gun.rotation.y += 0.05 * guard;
+  }
   rig.reloadMag.visible = reload > 0.15 && reload < 0.85;
   reachGrip(rig, -1, rig.rightArm, rig.rightElbow, reload);
-  reachGrip(rig, 1, rig.leftArm, rig.leftElbow, reload);
+  reachGrip(rig, 1, rig.leftArm, rig.leftElbow, reload, 0.25 * thrust);
   rig.visual.rotation.x = 0;
   return stepped;
 }

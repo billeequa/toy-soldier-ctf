@@ -10,11 +10,12 @@ import { SimulationInput } from '../core/SimulationInput.js';
 import { createSilentPresentation } from '../core/SimulationPresentation.js';
 import { infantryMoveInput } from '../core/InfantryInput.js';
 import { SIM_HZ } from './Protocol.js';
+import { bayonetAim, bayonetPose } from '../registries/bayonet.js';
 import { shotRecoil } from '../registries/weapons.js';
 
 const VEHICLES = { jeep: JeepVehicle, helicopter: HelicopterVehicle, tank: TankVehicle, aa_truck: AATruckVehicle, gunboat: GunboatVehicle };
 const V_FIELDS = 'alive falling yaw pitch roll hp maxHp armor maxArmor speed smoothSteer turretYaw turretPitch gunPitch sightRange sightLimited machineGunYaw machineGunPitch recoil altitudeAGL visualPitch visualRoll flightState gunnerModePref rotorSpeed minigunAmmo rearmTime flareCooldown flaresActiveTimer incomingMissile isBeingLocked samLockProgress samLockRemaining stalled drownTime cannonCooldown cannonAmmo machineGunAmmo machineGunCooldown lockTimer lockRequired samAmmo samReloadTimer losBlocked aaCooldown'.split(' ');
-const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend crawlBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
+const S_FIELDS = 'name yaw pitch visualYaw alive hp maxHp shield maxShield kills deaths points equippedGearId moveRatio smoothMove onGround crouchBlend crawlBlend isCrouching isSprinting isSwimming parachuting canOpenChute eliminated reloadTimer reloadDuration respawnTimer sprintToggled crouchToggled sprintStamina sprintCooldown sprintRegenDelay slideGrace jumpBuffer groundGrace slideTimer rifleBloom machineGunDeploy shotSerial hasThermalGoggles thermalActive spawnGeneration seatIndex'.split(' ');
 const copyFields = (dest, src, keys) => { for (const k of keys) if (src[k] !== undefined) dest[k] = src[k]; };
 const matrix = values => new THREE.Vector3().fromArray(values);
 const quat = values => new THREE.Quaternion().fromArray(values).normalize();
@@ -88,6 +89,7 @@ export class Replica {
         s.equippedGearId = data.equippedGearId ?? null;
       }
       s.machineGunDeploy = data.machineGunDeploy ?? 0;
+      [s.bayonetCooldown, s.bayonetAnim, s.bayonetTurn, s.bayonetHit] = data.bayonet ?? [0, 0, 0, false];
       if (s.weaponBipod) s.weaponBipod.rotation.x = s.machineGunDeploy >= .4 ? 0 : -Math.PI / 2;
       s.position.fromArray(data.position); s.velocity.fromArray(data.velocity);
       if (killed) e.effects.spawnBody(s.position, s.visualYaw, s.team, e.terrain);
@@ -240,6 +242,7 @@ export class Replica {
     const combat = { reloadTimer: p.reloadTimer, fireCooldown: p.fireCooldown, fireBuffer: p.fireBuffer, grenadeCooldown: p.grenadeCooldown, manpadsCooldown: p.manpadsCooldown };
     p.update(1 / SIM_HZ, infantryMoveInput(rig, input, p.parachuting, p.manpadsRaised || input.isMouseDown(2)), e.terrain,
       { ...this.silent, predictMovementOnly: true, cameraRig: rig, camera: e.camera });
+    if (input.wasPressed('KeyV') && !p.equippedGearId) p.bayonetAttack({ sound: this.silent.sound }, bayonetAim(p, e.soldiers, e.camera.position, rig.getForwardVector()));
     Object.assign(p, combat); p.ammo = ammo; p.reserveAmmo = reserve;
     input.endFrame();
   }
@@ -329,7 +332,7 @@ export class Replica {
     }
     const allowed = {
       effects: ['spawnTracer','spawnExplosion','spawnMuzzleFlash','spawnImpact','spawnSurfaceEffect'],
-      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank'],
+      sound: ['playWorldShot','playWorldExplosion','playWorldImpact','playWorldBreak','playWorldPainGrunt','playShot','playChime','playHit','playReload','playVehicleToggle','playShieldHit','playGrenadeThrow','playLootPickup','playMetalClank','playBayonetThrust','playBayonetHit'],
       hud: ['addKillFeed','showBanner','showHitmarker','flashDamage','spawnDamageNumber','showDamageDirection'],
     };
     if (!allowed[event.group]?.includes(event.method)) return;
@@ -381,8 +384,9 @@ export class Replica {
       s.rig.root.visible = visible;
       if (local && this.predictable) s.rig.root.position.copy(s.position);
       else s.rig.root.position.lerp(s.position, interpolate);
-      const a = s.rig.root.rotation.y;
-      s.rig.root.rotation.y += Math.atan2(Math.sin(s.visualYaw - a), Math.cos(s.visualYaw - a)) * interpolate;
+      const bayonet = bayonetPose(s.bayonetAnim);
+      const a = s.rig.root.rotation.y, facing = s.visualYaw + (bayonet?.guard ?? 0) * s.bayonetTurn;
+      s.rig.root.rotation.y += Math.atan2(Math.sin(facing - a), Math.cos(facing - a)) * interpolate;
       if (visible) {
         const sin = Math.sin(s.rig.root.rotation.y), cos = Math.cos(s.rig.root.rotation.y);
         const bedGunner = s.seatIndex === 1 && (s.vehicle?.type === 'jeep' || s.vehicle?.type === 'aa_truck');
@@ -396,7 +400,7 @@ export class Replica {
           sprinting: s.isSprinting, sliding: s.slideTimer > 0, aiming: s.manpadsRaised || (local && e.input.isMouseDown(2)),
           localForward: (sin * s.velocity.x + cos * s.velocity.z) / 7.45,
           localRight: (sin * s.velocity.z - cos * s.velocity.x) / 7.45, moveRatio: s.moveRatio, smoothMove: s.smoothMove, onGround: s.onGround || bedGunner, inVehicle: Boolean(s.vehicle) && !bedGunner,
-          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, crawlBlend: s.crawlBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting };
+          animPhase: s.animPhase, velY: s.velocity.y, crouchBlend: s.crouchBlend, crawlBlend: s.crawlBlend, reloadProgress: s.getReloadProgress(), pitch: s.pitch, parachuting: s.parachuting, bayonet };
         s.modelDef.motionProfile.animate(s.rig, state, dt); s.animPhase = state.animPhase; s.smoothMove = state.smoothMove;
         if (!local && s.rig.head) s.rig.head.visible = true;
       }
