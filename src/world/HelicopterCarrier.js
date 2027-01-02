@@ -28,6 +28,7 @@ export const helicopterCarrier = {
   riverCenterX: () => 70,
   seabed: islandHeight,
   getHeight: (x, z) => onBow(x,z) ? 17.8 : onShip(x, z) && !inWell(x,z) ? 4 : islandHeight(x,z),
+  onDeck: (x, z) => onShip(x, z) || onBow(x, z),
   vehicleHeight: (x, z) => onShip(x, z) || onBow(x,z) ? 18 : islandHeight(x,z),
 };
 

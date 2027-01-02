@@ -3665,3 +3665,40 @@ test('carrier boat crew boards from below and clears the port well', t => {
   assert.equal(boat.occupants[0]?.id, bot.soldier.id);
   assert.ok(boat.position.x < -60 && boat.position.z > -80);
 });
+
+test('carrier decks keep a steady walking speed over hidden hull seams', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier' });
+  const { player, terrain } = sim;
+  // Slowest and fastest speed once the soldier is up to pace.
+  const walk = (x, y, z, dx, dz, steps) => {
+    player.spawnAt(new THREE.Vector3(x, y, z));
+    let low = Infinity, high = 0;
+    for (let i = 0; i < steps; i++) {
+      player.update(DT, { x: dx, z: dz }, terrain, sim);
+      if (i < 15) continue;
+      const speed = Math.hypot(player.velocity.x, player.velocity.z);
+      low = Math.min(low, speed);
+      high = Math.max(high, speed);
+    }
+    return { low, high };
+  };
+  const full = 7.45;
+  // The forecastle beyond the end rail, then the flight deck beside and across a boat well.
+  const end = terrain.obstacles.filter(o => o.baseY === 18 && Math.abs(Math.abs(o.z) - 139.8) < .01 && o.halfWidth > 20);
+  assert.equal(end.length, 2);
+  for (const rail of end) rail.alive = false;
+  for (const [name, ...path] of [
+    ['bow outbound', 0, 18, -130, 0, -1, 75],
+    ['bow inbound', 0, 17.8, -152, 0, 1, 75],
+    ['along the well', -16.5, 18, -84, 0, -1, 130],
+    ['out over the well', -6, 18, -102, -1, 0, 70],
+    ['back from the well', -25, 18, -102, 1, 0, 70],
+  ]) {
+    const { low, high } = walk(...path);
+    assert.ok(low > full * .97 && high < full * 1.03, name + ': ' + low.toFixed(2) + ' to ' + high.toFixed(2));
+    assert.ok(player.position.y > 17.7, name + ' stays on the flight deck');
+  }
+  // The island is real ground, so its beach still slows a climb.
+  const beach = walk(-322, terrain.getHeight(-322, 0), 0, -1, 0, 40);
+  assert.ok(beach.low < full * .9, 'beach climb ' + beach.low.toFixed(2));
+});

@@ -283,6 +283,14 @@ export class Terrain {
     }
   }
 
+  /** Rise of the natural ground over one metre of travel. Decks are flat,
+   *  whatever the height of the hull or seabed underneath them. */
+  getWalkGrade(x, z, dirX, dirZ) {
+    const { onDeck } = this.mapDef;
+    if (onDeck?.(x, z) || onDeck?.(x + dirX, z + dirZ)) return 0;
+    return this.getHeight(x + dirX, z + dirZ) - this.getHeight(x, z);
+  }
+
   getVehicleHeight(x, z) {
     return this.mapDef.vehicleHeight?.(x, z) ?? this.getHeight(x, z);
   }

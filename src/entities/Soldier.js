@@ -648,7 +648,7 @@ export class Soldier {
     let slopeSpeed = 1;
     if (this.onGround && !this.isSwimming && !sliding && wishLen > .05 &&
         !terrain._structureAt?.(this.position.x, this.position.z, 1.5)) {
-      const grade = terrain.getHeight(this.position.x + nx, this.position.z + nz) - terrain.getHeight(this.position.x, this.position.z);
+      const grade = terrain.getWalkGrade(this.position.x, this.position.z, nx, nz);
       // Ignore small mesh irregularities. Legs cover the length of the slope,
       // not its shadow, and climbing costs effort, so a bank is a scramble.
       if (Math.abs(grade) > .04) {
