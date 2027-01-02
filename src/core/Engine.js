@@ -708,12 +708,12 @@ export class GameEngine extends MatchSimulation {
     air.quality = quality;
     air.mine = mine;
     // Low sun crosses more air, and storms leave it heavy.
-    air.density = mine ? .0042 : (low ? .0080 : atmo.isNight ? .0050 : .0048) * (1 + atmo.weatherIntensity * .35);
+    air.density = mine ? .0042 : (low ? .0080 : atmo.isNight ? .0036 : .0048) * (1 + atmo.weatherIntensity * .35);
     air.clouds = mine ? 0 : cloudDepth(atmo) * 2.6;
     air.color.copy(mine ? this.mineLamps.color : this.sunLight.color).multiplyScalar(mine ? 1.5 : this.sunLight.intensity * 2.4);
     const blast = this.effects?.blastLight;
     air.flash = blast?.visible && blast.intensity > .1 ? blast.getWorldPosition(this._flashAt ??= new THREE.Vector3()) : null;
-    if (air.flash) air.flashColor.copy(blast.color).multiplyScalar(Math.min(4, blast.intensity * .006));
+    if (air.flash) air.flashColor.copy(blast.color).multiplyScalar(Math.min(1.1, blast.intensity * .0022));
     return air;
   }
 

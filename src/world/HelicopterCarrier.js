@@ -513,7 +513,7 @@ function buildIsland(t, box, paint, sign) {
 // Add panel seams and the pools of light under the two rows of overhead lamps.
 // World-space shading keeps these details continuous across instanced deck cuts.
 function navalFinish() {
-  const mat = worldFinish(0xffffff, 'plate', 3, .6);
+  const mat = worldFinish(0xffffff, 'naval', 3, .6);
   const finish = mat.onBeforeCompile;
   mat.onBeforeCompile = shader => {
     finish(shader);

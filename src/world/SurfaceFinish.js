@@ -142,6 +142,11 @@ const RELIEF = {
     const rust = ease(.14, .3, fractal(u, v, 7, 4, 83)), run = fractal(u, v * .25, 16, 2, 29);
     return [fractal(u, v, 5, 2, 13) * .22 - rust * .1 + (tileNoise(u, v, 150, 4) - .5) * .05, run * .16 - rust * .2 + fractal(u, v, 3, 2, 39) * .12];
   },
+  // Kept-up ship plate: soft dents and faint streaks under fresh paint, no rust.
+  naval(u, v) {
+    const dent = fractal(u, v, 4, 2, 13), run = fractal(u, v * .25, 16, 2, 29);
+    return [dent * .24 + (tileNoise(u, v, 150, 4) - .5) * .04, run * .07 + fractal(u, v, 3, 2, 39) * .09];
+  },
   bark(u, v) {
     const ridge = Math.abs(fractal(u, v * .5, 9, 2, 61) + fractal(u, v, 6, 2, 3) * .4);
     return [ease(0, .2, ridge) * .5 - .3 + (tileNoise(u, v, 60, 2) - .5) * .12, fractal(u, v, 3, 2, 7) * .15];
@@ -183,7 +188,7 @@ export function packRelief(height, size, gain, out, start, rest) {
 }
 
 // Steep joints and soft drifts need different gains to read at the same depth.
-const DEPTH = { boards: 3.2, masonry: 3.6, corrugated: 5, apron: 3, concrete: 4, plate: 5, stone: 4.6, bark: 3.4, sand: 4, snow: 5, salt: 4, loam: 3.6, coral: 3.6, leaf: 2 };
+const DEPTH = { boards: 3.2, masonry: 3.6, corrugated: 5, apron: 3, concrete: 4, plate: 5, naval: 5, stone: 4.6, bark: 3.4, sand: 4, snow: 5, salt: 4, loam: 3.6, coral: 3.6, leaf: 2 };
 const normals = new Map();
 /** The normal map of a surface: (slope x, slope y, roughness change, hollows). */
 export function surfaceNormal(kind) {
@@ -255,7 +260,7 @@ export function surfaceBump(kind) {
 
 // Corrugated sheet and plate are painted steel; rust and scuffs show through.
 // The wear tile that carries each surface up close, by layer.
-const GRIT = { plate: 0, corrugated: 0, boards: 4, bark: 4 };
+const GRIT = { plate: 0, naval: 3, corrugated: 0, boards: 4, bark: 4 };
 /** The detail tiles are drawn by SurfaceDetail.js, which builds on this file. */
 export const detailTile = { make: null };
 const STEEL = new Set(['plate', 'corrugated']);

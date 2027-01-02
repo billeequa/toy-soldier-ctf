@@ -1344,8 +1344,8 @@ export class Terrain {
       map: getConcreteTexture(),
       roughness: 0.88,
     });
-    const teamMat = new THREE.MeshStandardMaterial({ color: mainHex, roughness: 0.5 });
-    const padMat = worldFinish(0x465160, 'concrete', 3.4, .88);
+    const teamMat = new THREE.MeshStandardMaterial({ color: mainHex, roughness: 0.5, userData: { surface: 'polymer' } });
+    const padMat = worldFinish(0x545a60, 'concrete', 3.4, .88);
     const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
 
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.3, 0.12, 32), padMat);

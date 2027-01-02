@@ -11,6 +11,10 @@ const LIGHTS = 2;
 const HOT = new Set([0xfff099, 0xff6b1a, 0xffd166, 0xffe082, 0xff7b1c, 0xfef08a]);
 const MAX_CONTACT_SHADOWS = MAX_TEAM_SIZE * 2;
 const MAX_PUFFS = 288;
+// Blast smoke and dust keep their own pool, so tyres and weather never cut them short.
+const MAX_HAZE = 224;
+// How much longer blast smoke hangs than it takes to billow out.
+const LINGER = { full: 5, reduced: 2.6 };
 const MAX_PRECIP = 520;
 const SURFACE_DUST = {
   concrete: 0xc6beb0, wood: 0xc39c71, snow: 0xe3f2fc, sand: 0xe0b988, water: 0xbdebf4,
@@ -301,12 +305,12 @@ export class EffectsManager {
     scene.add(this._contactShadows);
 
     const puffGeometry = new THREE.PlaneGeometry(1, 1);
-    this._puffAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS), 1);
-    this._puffColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
+    this._puffAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS + MAX_HAZE), 1);
+    this._puffColor = new THREE.InstancedBufferAttribute(new Float32Array((MAX_PUFFS + MAX_HAZE) * 3), 3);
     puffGeometry.setAttribute('puffAlpha', this._puffAlpha.setUsage(THREE.DynamicDrawUsage));
     puffGeometry.setAttribute('puffColor', this._puffColor.setUsage(THREE.DynamicDrawUsage));
     const puffMaterial = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, fog: true, uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      transparent: true, depthWrite: false, fog: true, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), daylight: { value: new THREE.Color(1, 1, 1) } },
       vertexShader: `
         #include <fog_pars_vertex>
         attribute float puffAlpha;
@@ -326,28 +330,31 @@ export class EffectsManager {
         }`,
       fragmentShader: `
         #include <fog_pars_fragment>
+        uniform vec3 daylight;
         varying vec2 vPuff;
         varying vec4 vColor;
         varying float vSeed;
         ${PUFF_NOISE}
         void main() {
           float r = length(vPuff);
+          if (r >= 1.) discard;
           float n = puffNoise(vPuff * 1.9 + vSeed * 31.) * .6 + puffNoise(vPuff * 4.3 - vSeed * 17.) * .4;
           float silhouette = smoothstep(.0, .55, n * .9 + .55 - r * 1.05) * smoothstep(1., .7, r);
           // Billows catch the sky above and darken underneath.
           float light = .72 + .34 * vPuff.y * (1. - r * .4) + (n - .5) * .5;
-          gl_FragColor = vec4(vColor.rgb * light, vColor.a * silhouette);
+          gl_FragColor = vec4(vColor.rgb * daylight * light, vColor.a * silhouette);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           #include <fog_fragment>
         }`,
     });
-    this._puffMesh = new THREE.InstancedMesh(puffGeometry, puffMaterial, MAX_PUFFS);
+    this._puffMesh = new THREE.InstancedMesh(puffGeometry, puffMaterial, MAX_PUFFS + MAX_HAZE);
     this._puffMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this._puffMesh.frustumCulled = false;
     this._puffMesh.count = 0;
-    this._puffs = Array.from({ length: MAX_PUFFS }, () => ({ life: 0 }));
-    this._puffCursor = 0;
+    this._puffs = Array.from({ length: MAX_PUFFS + MAX_HAZE }, () => ({ life: 0 }));
+    this._puffCursor = this._hazeCursor = 0;
+    this._blasting = false;
     this._quality = 'full';
     this._air = AIR.loam;
     this._weatherClock = 0;
@@ -407,7 +414,7 @@ export class EffectsManager {
     if (this._quality === quality) return;
     this._quality = quality;
     this.treads.visible = this.scars.visible = quality !== 'off';
-    this._puffCursor = 0;
+    this._puffCursor = this._hazeCursor = 0;
     if (quality === 'off') {
       for (const puff of this._puffs) puff.life = 0;
       this._puffMesh.count = 0;
@@ -419,6 +426,9 @@ export class EffectsManager {
     this.terrain = terrain;
     this._air = AIR[terrain.mapDef.groundStyle] ?? AIR.loam;
     const atmo = terrain.atmosphere;
+    // Smoke is not lit by the scene, so a dark night has to dim it here.
+    const low = atmo?.timeOfDay === 'dawn' || atmo?.timeOfDay === 'dusk';
+    this._puffMesh.material.uniforms.daylight.value.setRGB(...(atmo?.isNight ? [.13, .17, .26] : low ? [.92, .76, .68] : [1, 1, 1]));
     this._weatherKind = atmo?.weatherKind ?? 'rain';
     this._weatherIntensity = atmo?.weatherIntensity ?? 0.8;
     this._dynamicWeather = Boolean(atmo?.dynamicPulse);
@@ -435,14 +445,24 @@ export class EffectsManager {
 
   _spawnPuff(pos, color, size, time, opacity, lift, drift = 1, pushX = 0, pushZ = 0) {
     if (this._quality === 'off') return;
-    const puff = this._puffs[this._puffCursor];
-    this._puffCursor = (this._puffCursor + 1) % (this._quality === 'reduced' ? 40 : MAX_PUFFS);
+    const reduced = this._quality === 'reduced';
+    let puff;
+    if (this._blasting) {
+      puff = this._puffs[MAX_PUFFS + this._hazeCursor];
+      this._hazeCursor = (this._hazeCursor + 1) % (reduced ? 64 : MAX_HAZE);
+    } else {
+      puff = this._puffs[this._puffCursor];
+      this._puffCursor = (this._puffCursor + 1) % (reduced ? 40 : MAX_PUFFS);
+    }
     puff.x = pos.x;
     puff.y = pos.y + .16;
     puff.z = pos.z;
     puff.color = color;
     puff.size = size;
-    puff.life = puff.duration = time;
+    // A cloud thins out as its puffs leave one by one.
+    puff.billow = time;
+    puff.life = puff.duration = this._blasting ? time * LINGER[this._quality] * (.55 + Math.random() * .6) : time;
+    puff.hangs = this._blasting;
     puff.opacity = opacity;
     puff.lift = lift;
     puff.drift = drift;
@@ -712,6 +732,7 @@ export class EffectsManager {
 
   _wreckCloud(pos, dusty, scale = 1.0) {
     if (this._quality === 'off') return;
+    this._blasting = true;
     const count = this._quality === 'full' ? 18 : 8;
     for (let i = 0; i < count; i++) {
       const angle = i * 2.4, r = Math.sqrt(i / count) * (dusty ? 6.5 : 4.2) * scale;
@@ -720,6 +741,7 @@ export class EffectsManager {
         y: pos.y + (smoke ? i * .32 * scale : 0) }, smoke ? 0x1f2226 : this._air.dust,
         (6.8 + Math.random() * 6.8) * scale, smoke ? 6.4 : 3.4, .74, (smoke ? 3.4 : .95) * scale, 1.85 * scale);
     }
+    this._blasting = false;
   }
 
   spawnSurfaceEffect(pos, surface, bullet = false) {
@@ -755,18 +777,31 @@ export class EffectsManager {
       puff.life -= dt;
       if (puff.life <= 0) continue;
       const age = 1 - puff.life / puff.duration;
-      const t = puff.duration - puff.life;
-      const spread = 1 - (1 - age) ** 4;
+      let t = puff.duration - puff.life, rise = t, grown = age, alpha = (1 - age) * Math.min(1, age * 10 + .1);
+      let spread = 1 - (1 - age) ** 4;
+      if (puff.hangs) {
+        // The blast throws it out at the old pace. Then it slows, hangs and drifts.
+        const thrown = Math.min(1, t / puff.billow);
+        spread = 1 - (1 - thrown) ** 4;
+        rise = puff.billow * (1 - Math.exp(-t / puff.billow)) + t * .06;
+        grown = thrown * .8 + age * .55;
+        alpha = Math.min(1, thrown * 10 + .1) * (1 - thrown * .35) * (1 - age) ** 1.25;
+        t = puff.billow * (1 - Math.exp(-t / puff.billow)) + t * .35;
+        // Smoke right at the eye would fill the screen many times over.
+        const size = puff.size * (.52 + grown * 1.35);
+        if (this.eye) alpha *= THREE.MathUtils.smoothstep(Math.hypot(puff.x - this.eye.x, puff.y - this.eye.y, puff.z - this.eye.z), size * .25, size * .8);
+        if (alpha < .015) continue;
+      }
       this._dummy.position.set(puff.x + t * this._air.wind * puff.drift + spread * puff.pushX,
-        puff.y + t * puff.lift, puff.z + t * .30 + spread * puff.pushZ);
+        puff.y + rise * puff.lift, puff.z + t * .30 + spread * puff.pushZ);
       this._dummy.rotation.set(0, 0, 0);
-      this._dummy.scale.setScalar(puff.size * (.52 + age * 1.35));
+      this._dummy.scale.setScalar(puff.size * (.52 + grown * 1.35));
       this._dummy.updateMatrix();
       this._dummy.matrix.elements[4] = puff.seed;
       this._puffMesh.setMatrixAt(count, this._dummy.matrix);
       const color = this._tmpColor.setHex(puff.color);
       this._puffColor.setXYZ(count, color.r, color.g, color.b);
-      this._puffAlpha.setX(count, puff.opacity * (1 - age) * Math.min(1, age * 10 + .1));
+      this._puffAlpha.setX(count, puff.opacity * alpha);
       count++;
     }
     this._puffMesh.count = count;
@@ -876,6 +911,7 @@ export class EffectsManager {
     const isHuge = vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter' || vehicle === 'drone_kill';
     const full = this._quality === 'full', visR = radius;
     if (vehicle === 'tank' || vehicle === 'helicopter') this._wreckCloud(pos, vehicle === 'tank', 1.2);
+    this._blasting = true;
     if (this.terrain?.getNormal && pos.y - this.terrain.getHeight(pos.x, pos.z) < visR * .45) {
       if (vehicle === 'howitzer' && this._quality !== 'off') this._earthColumn(pos, radius);
       if ((vehicle === 'shell' || vehicle === 'howitzer' || vehicle === 'tank' || vehicle === 'helicopter') && this._quality !== 'off') {
@@ -919,9 +955,11 @@ export class EffectsManager {
       if (isHuge) {
         // A dark crown on top, and a last roll of fire inside it.
         this._spawnPuff({ x: pos.x, y: pos.y + visR * 0.45, z: pos.z }, 0x1c1f24, visR * 0.92, 4.4, 0.66, 4.6, 2.0);
+        this._blasting = false;
         this._spawnPuff({ x: pos.x, y: pos.y + visR * 0.22, z: pos.z }, 0xff6b1a, Math.min(visR, 14) * 0.4, 0.6, 0.5, 3.4, 1.4);
       }
     }
+    this._blasting = false;
 
     // Violent burst of hot sparks, fiery chunks & flying shrapnel/dirt debris
     const count = this._quality === 'reduced' ? (isHuge ? 26 : 16) : (isHuge ? 44 : 26);

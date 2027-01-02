@@ -48,11 +48,19 @@ MEASURE = """async cfg => {
       return true;
     };
   }
+  // Time the game's own work in each frame, and note which ones redraw shadows.
+  const loop = e._loop, work = { js: 0, shadow: false };
+  e._loop = now => {
+    const from = performance.now(), before = e.renderer.shadowMap.render;
+    work.shadow = false;
+    e.renderer.shadowMap.render = function (...args) { work.shadow ||= this.autoUpdate || this.needsUpdate; return before.apply(this, args); };
+    try { loop(now); } finally { e.renderer.shadowMap.render = before; work.js = performance.now() - from; }
+  };
   const frame = () => new Promise(done => requestAnimationFrame(done));
   try {
     for (let i = 0; i < (cfg.play ? 300 : 90); i++) await frame();
     g._samples.length = 0;
-    const gpu = [], times = [], scales = [];
+    const gpu = [], times = [], scales = [], frames = [];
     let calls = 0, tris = 0;
     const start = performance.now();
     let last = start, seen = g.gpuMs;
@@ -62,19 +70,29 @@ MEASURE = """async cfg => {
       if (cfg.play) e.cameraRig.yaw += Math.sin((last - start) / 1350) * .006;
       const now = performance.now();
       times.push(now - last);
+      frames.push({ ms: now - last, ...work });
       scales.push(g.scale);
       calls += e.renderer.info.render.calls;
       tris += e.renderer.info.render.triangles;
       last = now;
       if (g.gpuMs !== seen) gpu.push(seen = g.gpuMs);
     }
+    const mid = list => list.sort((a, b) => a - b)[list.length >> 1] ?? 0, tidy = n => +n.toFixed(1);
+    const slow = [...frames].sort((a, b) => b.ms - a.ms).slice(0, Math.ceil(frames.length / 20));
+    const detail = {
+      js: [.5, .95, .99].map(q => tidy([...frames].sort((a, b) => a.js - b.js)[Math.floor(frames.length * q)].js)),
+      shadowFrame: tidy(mid(frames.filter(f => f.shadow).map(f => f.ms))), plainFrame: tidy(mid(frames.filter(f => !f.shadow).map(f => f.ms))),
+      slow: { shadows: tidy(slow.filter(f => f.shadow).length / slow.length), js: tidy(mid(slow.map(f => f.js))) },
+      worst: slow.slice(0, 6).map(f => `${tidy(f.ms)}/${tidy(f.js)}${f.shadow ? 's' : ''}`).join(' '),
+      over7: +(frames.filter(f => f.ms > 6.95).length / frames.length * 100).toFixed(1),
+    };
     times.sort((a, b) => a - b);
     gpu.sort((a, b) => a - b);
     const at = (list, q) => +(list[Math.floor(list.length * q)] ?? 0).toFixed(2);
     return { gpuMs: at(gpu, .5), fps: Math.round(times.length * 1000 / (last - start)), p95: at(times, .95), p99: at(times, .99),
       scale: +(scales.reduce((a, b) => a + b, 0) / scales.length).toFixed(2), calls: Math.round(calls / times.length),
-      ktris: Math.round(tris / times.length / 1000) };
-  } finally { e.step = step; }
+      ktris: Math.round(tris / times.length / 1000), ...(cfg.play ? detail : {}) };
+  } finally { e.step = step; e._loop = loop; }
 }"""
 
 X4 = {"renderScale": 2}
@@ -103,6 +121,8 @@ def run():
     args.add_argument("--team", type=int, default=20)
     args.add_argument("--seconds", type=float, default=3)
     args.add_argument("--play", action="store_true", help="Also play live with each preset")
+    args.add_argument("--presets", help="Comma separated presets to play; all by default")
+    args.add_argument("--repeat", type=int, default=1, help="Play each preset this many times")
     args.add_argument("--configs", help="JSON list of [name, settings] to measure instead")
     args.add_argument("--capture", help="Folder for one picture per map")
     args.add_argument("--chrome", default="chrome")
@@ -129,7 +149,9 @@ def run():
                 page.screenshot(path=str(Path(options.capture) / f"{name}.png"))
             if options.play:
                 presets = page.evaluate("window.__TOY_SOLDIER_PRESETS__ ?? null") or {"balanced": {}}
-                for label, settings in presets.items():
+                wanted = options.presets.split(",") if options.presets else presets
+                for label in [name for name in wanted for _ in range(options.repeat)]:
+                    settings = presets[label]
                     settings = {"dynamicResolution": True, **settings, "targetFps": 0}
                     print(f"  play {label:23}", page.evaluate(MEASURE, {"settings": settings, "seconds": 12, "play": True}), flush=True)
             page.close()
