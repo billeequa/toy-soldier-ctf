@@ -88,14 +88,13 @@ export class GameEngine extends MatchSimulation {
     this._fpsLastReport = performance.now();
     this._lastRenderTime = performance.now();
     this._nextRenderTime = null;
+    this._tickGap = 0;
     this._setupLighting();
 
     this.loadMap(this.selectedMapId);
     this.infantryBatches = new InfantryBatches(this.scene);
     this.scene.onBeforeRender = (renderer, scene, camera) => {
-      const shadows = renderer.shadowMap;
-      this.infantryBatches.update(this.soldiers, camera, shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate) ? this.sunLight.target.position : null,
-        this._thermalView && this._thermalMaterial);
+      this.infantryBatches.update(this.soldiers, camera, this._shadowCentre(), this._thermalView && this._thermalMaterial);
     };
     this.effects = new EffectsManager(this.scene);
     this.effects.setAtmosphere(this.terrain);
@@ -530,7 +529,9 @@ export class GameEngine extends MatchSimulation {
 
   _viewPixelRatio(fpv = this._isFpvView()) {
     if (this.matchEnded) return this._nativePixelRatio;
-    const normal = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (this.settings.renderScale || 1)));
+    // The HDR pipeline scales its own buffers. Without it, scale the canvas.
+    const held = this._usesPost() ? 1 : this.governor.scale;
+    const normal = Math.max(0.45, Math.min(2.0, this._nativePixelRatio * (this.settings.renderScale || 1) * held));
     if (fpv) return normal * FPV_RENDER_SCALE;
     return this._isFlirView() ? normal * FLIR_RENDER_SCALE : normal;
   }
@@ -588,6 +589,15 @@ export class GameEngine extends MatchSimulation {
   _shouldRender(now, cap) {
     if (cap <= 0) return true;
     const interval = 1000 / cap;
+    // Learn how often the display calls. A cap at its own refresh rate must
+    // show every refresh: a deadline a hair late would drop a whole one.
+    const gap = now - (this._lastTick ?? -Infinity);
+    this._lastTick = now;
+    if (gap < interval * 1.5) this._tickGap += (gap - this._tickGap) * .05;
+    if (Math.abs(this._tickGap / interval - 1) < .03) {
+      this._nextRenderTime = now + interval;
+      return true;
+    }
     this._nextRenderTime ??= now;
     if (now + 0.2 < this._nextRenderTime) return false;
     // Keep the deadline on the target cadence across display refresh rates.
@@ -614,6 +624,12 @@ export class GameEngine extends MatchSimulation {
       this.sunLight.position.copy(target).add(this._sunOffset);
       this.renderer.shadowMap.needsUpdate = true;
     }
+  }
+
+  /** Where shadows will be redrawn this frame, or null when they are kept. */
+  _shadowCentre() {
+    const shadows = this.renderer.shadowMap;
+    return shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate) ? this.sunLight.target.position : null;
   }
 
   _updateWaterTint() {
@@ -648,10 +664,14 @@ export class GameEngine extends MatchSimulation {
     if (!overlay.hidden) overlay.style.clipPath = 'polygon(' + polygon.join(',') + ')';
   }
 
+  _usesPost() {
+    return Boolean(this.settings.postProcessing && this._canPostProcess);
+  }
+
   // Every view takes the same route. Materials compile per output format, so
   // mixing canvas and HDR drawing would stall the first switch between views.
   _drawFrame() {
-    if (!this.settings.postProcessing || !this._canPostProcess) {
+    if (!this._usesPost()) {
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -682,6 +702,7 @@ export class GameEngine extends MatchSimulation {
       this._thermalView = thermal;
     }
     this.renderer.info.reset();
+    this.infantryBatches.cull(this.soldiers, this.camera, this._shadowCentre());
     if (!thermal) {
       this._drawFrame();
       return;
@@ -755,6 +776,8 @@ export class GameEngine extends MatchSimulation {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
+    // Redrawing the shadows is this frame's big job. Let the bots think on the next.
+    this.restBots = this.renderer.shadowMap.enabled && this.renderer.shadowMap.needsUpdate && this._shadowFrameSkip > 1;
 
     if (this.terrain) {
       this.terrain.update(dt);
