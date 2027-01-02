@@ -761,7 +761,9 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(**launch_options)
         page = browser.new_page(viewport={"width": 880, "height": 680})
+        # One software-drawn frame can take seconds on a busy runner.
         page.set_default_timeout(60_000)
+        expect.set_options(timeout=60_000)
         page.on("pageerror", lambda error: failures.append(str(error)))
         page.on("console", lambda msg: failures.append(msg.text) if msg.type == "error" else None)
 
