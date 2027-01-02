@@ -144,7 +144,14 @@ const breastwork = k => { for (let row = 0; row < 3; row++) for (let i = 0; i < 
 const WALL = { length: 4.1, height: 2.4, depth: 2.3, fall: .5 };
 const boards = k => {
   const front = WALL.depth / 2;
-  k.hull(0x6a5740, [[front - .06, -.1], [front - .06, WALL.height - .03], [-front, WALL.height - WALL.fall], [-front, -.1]], WALL.length);
+  k.hull(0x604c36, [[front - .06, -.1], [front - .06, WALL.height - .03], [-front, WALL.height - WALL.fall], [-front, -.1]], WALL.length);
+  // Turf and spoil thrown on top, overlapping the next length of wall.
+  for (let i = 0; i < 21; i++) {
+    const row = Math.floor(i / 7), x = (i % 7 - 3) * .66 + (row % 2 - .5) * .3, z = front - .3 - row * .8 - (i * 5 % 3) * .1;
+    const sod = k.mesh(pick([0x6b5735, 0x6f5a40, 0x604e30, 0x75613a], i * 3 + row), new THREE.SphereGeometry(1, 7, 4), x, WALL.height - .05 - WALL.fall * (front - z) / WALL.depth, z);
+    sod.scale.set(.62 + (i * 7 % 4) * .06, .09 + (i * 3 % 4) * .02, .5 + (i * 5 % 3) * .08);
+    sod.rotation.y = i * 1.3;
+  }
   const before = k.layer.length;
  for (let y = 0; y < 5; y++) k.box(pick(PLANK, y * 2), 0, .24 + y * .46, (y % 2) * .03, 4.3, .42, .07, 0, (y % 3 - 1) * .008); for (const x of [-1.9, 0, 1.9]) k.box(0x4a3827, x, 1.2, .08, .13, 2.7, .12);
   for (const part of k.layer.slice(before)) part.position.z += front;
