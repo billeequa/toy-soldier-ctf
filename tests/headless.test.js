@@ -3946,6 +3946,7 @@ test('both hands stay on the rifle and the left boot leads through a bayonet thr
   const p = sim.player, { rig } = p, grip = new THREE.Vector3(), hand = new THREE.Vector3();
   if (!rig.leftFoot) return;
   p.bayonetAttack(sim);
+  sim.replicaId = () => 1;
   assert.ok(buildWorld(sim).soldiers.find(s => s.id === p.id).bayonet[1] > 0, 'other players get to see the thrust');
   let lead = 0;
   for (let i = 0; i < 30; i++) {
