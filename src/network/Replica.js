@@ -336,10 +336,12 @@ export class Replica {
     e[event.group][event.method](...event.args.map(a => a?.v ? matrix(a.v) : a));
   }
 
-  predictShotFeedback(active) {
+  predictShotFeedback(active, dt) {
     const e = this.e, p = e.player, input = e.input;
     const now = performance.now();
-    if (!active || !this.predictable || !p?.alive || p.vehicle || p.manpadsRaised ||
+    if (p?.activeDrone) p.droneTrigger.flying();
+    const blocked = Boolean(p && !p.activeDrone && p.droneTrigger.blocks(dt, input));
+    if (blocked || !active || !this.predictable || !p?.alive || p.vehicle || p.manpadsRaised ||
         input.isDown('KeyY') || p.activeDrone || e.shopOpen || e.loadoutHelicopter || !input.isPointerLocked) {
       this.localFireBuffer = 0;
       return;
@@ -440,7 +442,7 @@ export class Replica {
       e.camera.fov += (camera.fov - e.camera.fov) * interpolate;
       e.camera.updateProjectionMatrix();
     }
-    this.predictShotFeedback(active);
+    this.predictShotFeedback(active, dt);
     e._presentEffects(dt);
     e.hud.update(dt, e);
     if (e.deployment && !e.paused) e.deploymentUI.update(e.mode.getDeploymentState(p.team));

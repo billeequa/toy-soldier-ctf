@@ -8,7 +8,7 @@ import { getMilitaryMetalTextures } from '../world/Textures.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const MIN_ELEVATION = -0.43;
-const MAX_ELEVATION = 0.33;
+export const MAX_ELEVATION = 0.33;
 export const TANK_TURRET_SLEW_RATE = (Math.PI / 4) * 1.5; // 67.5 deg/s responsive turret traverse rate (1.5x faster)
 const GUN_PITCH_SLEW_RATE = THREE.MathUtils.degToRad(51);
 const MAX_CLIMB_GRADE = Math.tan(THREE.MathUtils.degToRad(55));

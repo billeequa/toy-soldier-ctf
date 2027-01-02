@@ -914,7 +914,9 @@ test('MANPADS needs continuous aim, launches a physical missile and reacts to fl
   const missile = sim.projectiles.explosives.at(-1);
   assert.equal(missile.shape, 'missile');
   assert.equal(missile.homingTarget, heli);
+  const random = t.mock.method(Math, 'random', () => 0);
   sim.projectiles.decoyMissilesTargeting(heli, heli.position);
+  random.mock.restore();
   assert.ok(missile.decoyPos && !missile.homingTarget);
   p.lowerManpads();
   p.manpadsCooldown = 0;
@@ -923,6 +925,54 @@ test('MANPADS needs continuous aim, launches a physical missile and reacts to fl
   for (let i = 0; i < 45; i++) sim.projectiles.update(DT, sim);
   assert.ok(heli.armor < armor);
   assert.equal(p.manpadsAmmo, 0);
+});
+
+test('flares beat about half of the missiles and each missile is tested once', t => {
+  const sim = newMatch(t, { teamSize: 10 });
+  const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team === 'red');
+  const launch = () => sim.projectiles.spawnExplosive({
+    origin: heli.position.clone().setY(heli.position.y + 150), velocity: heli.position.clone().set(0, 1, 0),
+    homingTarget: heli, turnRate: 3, shape: 'missile', fuse: 8, weaponName: 'SAM Missile', damage: 1, blastRadius: 1, gravity: 0,
+  });
+  for (let i = 0; i < 400; i++) launch();
+  const { decoyed, tracking } = sim.projectiles.decoyMissilesTargeting(heli, heli.position);
+  assert.equal(decoyed + tracking, 400);
+  assert.ok(decoyed > 150 && decoyed < 250, `decoyed ${decoyed} of 400`);
+  // Missiles that saw through the flares stay on target, even while flares still burn.
+  assert.deepEqual(sim.projectiles.decoyMissilesTargeting(heli, heli.position), { decoyed: 0, tracking });
+  heli.flaresActiveTimer = 3;
+  heli.activeFlarePos.copy(heli.position);
+  sim.projectiles.update(DT, sim);
+  assert.equal(sim.projectiles.explosives.filter(e => e.homingTarget === heli).length, tracking);
+  // A missile launched into burning flares gets the same single chance.
+  sim.projectiles.clear();
+  for (let i = 0; i < 400; i++) launch();
+  for (let i = 0; i < 5; i++) sim.projectiles.update(DT, sim);
+  const left = sim.projectiles.explosives.filter(e => e.homingTarget === heli).length;
+  assert.ok(left > 150 && left < 250, `${left} of 400 still tracking`);
+});
+
+test('the click that detonates a drone does not fire the rifle', t => {
+  const sim = newMatch(t);
+  const p = sim.player;
+  const rounds = () => p.ammo[p.activeWeaponId];
+  for (const quickTap of [false, true]) {
+    p.fpvDrones = 1;
+    advance(sim, 1, { keys: ['KeyQ'] });
+    advance(sim, 20, {});
+    assert.ok(p.activeDrone?.alive);
+    const before = rounds();
+    advance(sim, quickTap ? 1 : 30, { buttons: [0] });
+    assert.equal(p.activeDrone, null);
+    // A second click right after the blast is meant for the drone too.
+    advance(sim, 1, {});
+    advance(sim, 1, quickTap ? { buttons: [0] } : {});
+    advance(sim, 15, {});
+    assert.equal(rounds(), before);
+    advance(sim, 3, { buttons: [0] });
+    assert.ok(rounds() < before, 'a fresh click fires again');
+    advance(sim, 15, {});
+  }
 });
 
 test('hex inventory, flight and direct vs splash armor damage', t => {
@@ -3079,6 +3129,21 @@ test('middle-click squad push, armor ricochet feedback, <35% HP sputtering smoke
   heliPilot.targetEnemy = p;
   heliPilot._updateInHelicopter(DT, sim);
   assert.equal(redHeli.inputLift, 1, 'Heli at 32m AGL near enemy tank climbs to evade tank sights');
+  // A tank standing nose-up on a slope reaches higher, so the pilot keeps climbing.
+  const settle = altitude => {
+    redHeli.position.y = sim.terrain.getHeight(0, 95) + altitude;
+    redHeli.altitudeAGL = altitude;
+    heliPilot._updateInHelicopter(DT, sim);
+    return redHeli.inputLift;
+  };
+  const level = blueTank.mesh.quaternion.clone().identity();
+  blueTank.mesh.quaternion.copy(level);
+  blueTank.turretYaw = Math.PI;
+  const safe = blueTank.position.y - sim.terrain.getHeight(0, 95) + 72;
+  assert.equal(settle(Math.max(safe, 80)), 0, 'Heli above a level tank holds its height');
+  blueTank.mesh.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -.25);
+  assert.equal(settle(Math.max(safe, 80)), 1, 'Heli climbs over a tank on a slope');
+  blueTank.mesh.quaternion.copy(level);
 
   // When damaged below 48% HP, heli enters retreat back toward home airfield
   redHeli.hp = redHeli.maxHp * 0.32;

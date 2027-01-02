@@ -11,6 +11,9 @@ import * as THREE from '#three';
  * - Accelerating 3D Helicopter Rockets, Heat-Seeking SAM Missiles (decoyed by Flares!),
  *   Proximity-Airburst Flak Shells, and bouncing Frag/Launcher Grenades.
  */
+/** Chance that flares beat one homing missile. */
+export const FLARE_DECOY_CHANCE = .5;
+
 export class ProjectileManager {
   constructor(scene) {
     this.scene = scene;
@@ -380,19 +383,30 @@ export class ProjectileManager {
     });
   }
 
+  /** A missile is tested against flares once. A missile that sees through them keeps tracking. */
+  _fooledByFlares(e) {
+    if (e.flareTested) return false;
+    e.flareTested = true;
+    return Math.random() < FLARE_DECOY_CHANCE;
+  }
+
   /**
-   * Decoys any active Heat-Seeking SAM Missiles tracking `heli` toward its deployed Flares!
+   * Gives each missile tracking `heli` a chance to turn toward its flares.
+   * Returns how many were decoyed and how many still track it.
    */
   decoyMissilesTargeting(heli, flarePos) {
+    let decoyed = 0, tracking = 0;
     for (const e of this.explosives) {
-      if (e.homingTarget === heli) {
-        e.homingTarget = null;
-        e.decoyPos = flarePos.clone().add(
-          new THREE.Vector3((Math.random() - 0.5) * 18, -6 - Math.random() * 8, (Math.random() - 0.5) * 18)
-        );
-        e.fuse = Math.min(e.fuse, 1.4);
-      }
+      if (e.homingTarget !== heli) continue;
+      if (!this._fooledByFlares(e)) { tracking++; continue; }
+      decoyed++;
+      e.homingTarget = null;
+      e.decoyPos = flarePos.clone().add(
+        new THREE.Vector3((Math.random() - 0.5) * 18, -6 - Math.random() * 8, (Math.random() - 0.5) * 18)
+      );
+      e.fuse = Math.min(e.fuse, 1.4);
     }
+    return { decoyed, tracking };
   }
 
   update(dt, engine) {
@@ -445,7 +459,7 @@ export class ProjectileManager {
         if (e.homingTarget.type === 'helicopter') {
           e.homingTarget.incomingMissile = true;
         }
-        if ((e.homingTarget.flaresActiveTimer || 0) > 0) {
+        if ((e.homingTarget.flaresActiveTimer || 0) > 0 && this._fooledByFlares(e)) {
           e.decoyPos = e.homingTarget.activeFlarePos.clone();
           e.homingTarget = null;
           e.fuse = Math.min(e.fuse, 1.2);
