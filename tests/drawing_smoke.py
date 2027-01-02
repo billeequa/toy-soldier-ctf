@@ -48,6 +48,40 @@ DRAW = """async scenes => {
 }"""
 
 
+# Continues in a night match that DRAW started.
+SENSORS = """async () => {
+  const e = window.__TOY_SOLDIER_ENGINE__, p = e.player;
+  const check = (value, message) => { if (!value) throw new Error(message); };
+  const gl = e.renderer.getContext();
+  const view = (name, active) => {
+    e.step(1 / 60);
+    e._updateRenderScale();
+    e._renderScene();
+    check(active(), name + ' view is on');
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+    const pixels = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    check(gl.getError() === gl.NO_ERROR, name + ': graphics error');
+    check(new Set(pixels).size > 20, name + ': the picture is blank');
+  };
+  const shown = name => e.canvas.classList.contains(name);
+  e.bots = [];
+  p.thermalActive = true;
+  view('night thermal', () => shown('thermal-view'));
+  p.thermalActive = false;
+  e.drones.launchDrone(p, 0, 0, false);
+  view('drone', () => shown('fpv-render') && !shown('thermal-view'));
+  e.drones.clear();
+  const heli = e.vehicles.find(v => v.type === 'helicopter' && v.team === p.team);
+  p.position.copy(heli.position);
+  check(heli.addOccupant(p), 'boards the helicopter');
+  heli.position.y += 30;
+  heli.flightState = 'hover';
+  view('helicopter FLIR', () => shown('flir-render') && !shown('fpv-render'));
+  return ['night thermal', 'drone', 'helicopter FLIR'];
+}"""
+
+
 def draw(page, scenes):
     print("PASS drew " + ", ".join(page.evaluate(DRAW, scenes)))
 
@@ -58,11 +92,15 @@ def map_group(page, group):
     draw(page, [{"mapId": name, "preset": "performance"} for name in maps[group::MAP_GROUPS]])
 
 
+def night_and_sensors(page):
+    draw(page, [{"mapId": "lagoon_islands", "preset": "ultra", "timeOfDay": "night", "weather": "rain"}])
+    print("PASS drew the sensor views: " + ", ".join(page.evaluate(SENSORS)))
+
+
 SECTIONS = {
     "balanced": lambda page: draw(page, [{"mapId": "rolling_hills", "preset": "balanced"}]),
     "high": lambda page: draw(page, [{"mapId": "salt_mine", "preset": "high"}]),
-    "ultra": lambda page: draw(page, [
-        {"mapId": "lagoon_islands", "preset": "ultra", "timeOfDay": "night", "weather": "rain"}]),
+    "ultra_and_sensors": night_and_sensors,
     **{f"maps_{group + 1}": partial(map_group, group=group) for group in range(MAP_GROUPS)},
 }
 

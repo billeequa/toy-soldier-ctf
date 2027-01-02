@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 JOBS = [
     ("drawing_smoke", "balanced"),
     ("drawing_smoke", "high"),
-    ("drawing_smoke", "ultra"),
+    ("drawing_smoke", "ultra_and_sensors"),
     ("drawing_smoke", "maps_1"),
     ("drawing_smoke", "maps_2"),
     ("drawing_smoke", "maps_3"),
