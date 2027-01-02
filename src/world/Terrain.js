@@ -1329,6 +1329,7 @@ export class Terrain {
     water.renderOrder = 1;
     this.group.add(water);
     this._waterMesh = water;
+    if (this.craters.geo) this.craters.flood(water);
   }
 
   _buildBases() {
@@ -1919,7 +1920,8 @@ export class Terrain {
     };
     this._treeScale = new THREE.Vector3();
     for (const obstacle of [...this.obstacles, ...(this.scenery ?? [])]) {
-      if (obstacle.fixed || !obstacle.mesh) continue;
+      // Hangar walls are already drawn by their own airfield's batch.
+      if (obstacle.fixed || !obstacle.mesh || obstacle.structureInstance) continue;
       const root = obstacle.mesh;
       obstacle.treeParts = [];
       root.updateMatrix();
