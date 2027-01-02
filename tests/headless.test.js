@@ -1502,6 +1502,19 @@ test('helicopter FLIR +10 deg gimbal with backpedal tilt, Shift A2A missiles, le
   }
   assert.ok((heli.turretPitch * 180) / Math.PI > 28);
 
+  // Free flight leans the nose about 9 degrees into forward and backward travel
+  for (const input of [1, -1]) {
+    heli.exitGunnerMode(sim);
+    heli.position.y = 90;
+    heli.pitch = heli.targetPitch = heli.visualPitch = 0;
+    for (let i = 0; i < 120; i++) {
+      heli.setFlightInput(input, 0, 0);
+      heli.update(DT, sim.terrain, sim);
+    }
+    const lean = (heli.visualPitch * 180) / Math.PI * input;
+    assert.ok(lean > 8 && lean < 10.5, `lean ${lean}`);
+  }
+
   // Shift launches built-in wingtip A2A missile
   advance(sim, 1, { keys: ['ShiftLeft'] });
   assert.equal(heli.stores.aamAmmo, 2);

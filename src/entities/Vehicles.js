@@ -1915,7 +1915,7 @@ export class HelicopterVehicle extends BaseVehicle {
           this.hoverAltitude = Math.max(10, Math.min(155, this.hoverAltitude + verticalCommand(this.inputLift * 18) * dt));
           this.yaw = dampAngle(this.yaw, this.turretYaw, 1.8, dt);
           // Backpedaling [S] pitches nose UP aggressively (-0.54 rad ~ +31° nose up) so FLIR can look way up!
-          const hoverPitchTarget = this.inputForward < -0.1 ? -0.54 : this.inputForward > 0.1 ? 0.18 : 0.0;
+          const hoverPitchTarget = this.inputForward < -0.1 ? -0.54 : this.inputForward > 0.1 ? 0.25 : 0.0;
           this.pitch = damp(this.pitch, hoverPitchTarget, 4.5, dt);
         }
 
@@ -1956,7 +1956,7 @@ export class HelicopterVehicle extends BaseVehicle {
         this.velocity.z = damp(this.velocity.z, desiredVz, 3.0, dt);
         this.velocity.y = damp(this.velocity.y, verticalCommand(desiredVy), 3.6, dt);
 
-        this.visualPitch = damp(this.visualPitch, Math.max(-0.48, Math.min(0.45, this.pitch + this.inputForward * 0.08)), 5.0, dt);
+        this.visualPitch = damp(this.visualPitch, Math.max(-0.56, Math.min(0.53, this.pitch + this.inputForward * 0.16)), 5.0, dt);
       }
     } else if (this.uncontrolled) {
       this.yaw += (this.diveCrash ? 1.2 : 2.6) * dt;

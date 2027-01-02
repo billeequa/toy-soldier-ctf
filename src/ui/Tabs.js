@@ -1,3 +1,5 @@
+import { slideIn } from './Transitions.js';
+
 // Reapply selection after rebuilding inventory cards or receiving a new match.
 export function bindTabs(list) {
   const buttons = [...list.querySelectorAll('[role=tab]')];
@@ -16,7 +18,11 @@ export function bindTabs(list) {
     }
   }
   buttons.forEach((button, i) => {
-    button.addEventListener('click', () => select(panelId(button)));
+    button.addEventListener('click', () => {
+      const previous = buttons.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+      select(panelId(button));
+      if (i !== previous) slideIn(document.getElementById(panelId(button)), Math.sign(i - previous));
+    });
     button.addEventListener('keydown', event => {
       const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[event.key];
       if (next === undefined) return;

@@ -77,7 +77,12 @@ def audio_settings(page):
 def modes_and_mixing(page):
     page.wait_for_function(f"{ENGINE}.music.audio?.readyState >= 2")
     page.locator("#btn-open-play").click()
-    page.locator("#game-mode-pills button", has_text="Team Deathmatch").click()
+    # A pick lights up first, then the next step slides in and the old one is cleared away.
+    page.evaluate("document.querySelector('[data-mode=tdm]').click()")
+    assert page.evaluate("document.querySelector('[data-mode=tdm]').classList.contains('active')")
+    expect(page.locator("#play-step-multiplayer")).to_be_visible()
+    page.wait_for_function("!document.querySelector('.leaving, .is-moving')")
+    expect(page.locator("#play-step-mode")).to_be_hidden()
     page.locator("#btn-play-solo").click()
     page.locator("#btn-play").click()
     page.wait_for_function(f"{ENGINE}.music.state === 'combat' && !{ENGINE}.music.loading && {ENGINE}.music.audio?.readyState >= 2")
