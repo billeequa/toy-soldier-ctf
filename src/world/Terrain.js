@@ -13,6 +13,7 @@ import { resolveAtmosphere } from './Atmosphere.js';
 import { batchRigidParts, combine, mergeInstances } from './RigidParts.js';
 import { galleryHeight } from './Landmarks.js';
 import { Airfield } from './Airfield.js';
+import { stripSkin } from './Architecture.js';
 import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
 import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish, worldFinish } from './SurfaceFinish.js';
@@ -432,12 +433,20 @@ export class Terrain {
     }
     let height = terrain;
     for (const slab of site.boxes) {
-      if (!slab.alive || !slab.slab) continue;
+      if (!slab.alive || !slab.slab || slab.course) continue;
       const top = slab.baseY + slab.height;
       if (slab !== site.floor && previousY < slab.baseY + slab.height * 0.35) continue;
       if (Math.abs(x - slab.x) <= slab.halfWidth && Math.abs(z - slab.z) <= slab.halfDepth) {
         height = Math.max(height, top);
       }
+    }
+    if (site.pitch && site.roof.alive) {
+      const { rise, hip } = site.pitch, run = site.w / 2 + .43;
+      let inward = run - Math.abs(x - site.x);
+      const end = site.d / 2 + .43 - Math.abs(z - site.z);
+      if (hip) inward = Math.min(inward, end);
+      const slope = site.y + 4.05 + rise * inward / run;
+      if (inward >= 0 && end >= 0 && previousY >= slope - .7) height = Math.max(height, slope);
     }
     return height;
   }
@@ -539,6 +548,7 @@ export class Terrain {
     if (!bucket) return;
     for (const ob of bucket) {
       if (!ob.alive) continue;
+      if (ob.course && infantry) continue;
       if (ob.slab) {
         // Roof edges have thickness. A soldier walking into the side of
         // a raised platform cannot move through it with their head or chest.
@@ -749,6 +759,7 @@ export class Terrain {
         mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
         mesh.instanceMatrix.needsUpdate = true;
       }
+      if (ob.skin) stripSkin(ob);
       for (const { mesh, index } of ob.trimInstances ?? []) {
         mesh.setMatrixAt(index, new THREE.Matrix4().makeScale(0, 0, 0));
         mesh.instanceMatrix.needsUpdate = true;

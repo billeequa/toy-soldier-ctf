@@ -4,6 +4,8 @@ import { buildFreighter } from './SandsOfAral.js';
 import { buildGallery, buildSkyline } from './Landmarks.js';
 import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
+import { Architecture } from './Architecture.js';
+import { styleOf } from './BuildingStyles.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
 export const BATTLEFIELDS = {
@@ -237,6 +239,7 @@ export function addFieldStructures(terrain) {
   const floor = worldFinish(design.interior, 'apron', 4.5, .87, .09);
   const trim = worldFinish(design.roof, 'boards', 3.2);
   const boxGeometry = new THREE.BoxGeometry();
+  const architecture = terrain.headless ? null : new Architecture(terrain);
 
   for (const [siteIndex, site] of terrain.structureSites.entries()) {
     const exterior = site.paint === undefined ? wall : worldFinish(site.paint, design.finish, 3.1, .87, .08);
@@ -245,10 +248,24 @@ export function addFieldStructures(terrain) {
     group.position.set(site.x, site.y, site.z);
     terrain.group.add(group);
 
+    const style = styleOf(terrain, site), art = style && architecture;
+    art?.begin(site, style);
+    // What each material stands for where a map has its own construction.
+    const clothe = (obstacle, mat) => {
+      if (obstacle.slab) {
+        if (site.plan === 'gallery' && obstacle !== site.roof) art.block(obstacle, ...(mat === floor || mat === roof ? style.floor : style.wall), { grain: 0 });
+      } else if (mat === exterior || mat === partition) art.panel(obstacle, mat === exterior ? 'wall' : 'inside');
+      else if (mat === trim && site.plan === 'gallery') art.block(obstacle, ...(style.lining ?? style.trim));
+      else if (mat === trim && obstacle.baseY > site.y + .01) art.block(obstacle, ...style.trim);
+      else if (mat === trim && obstacle.height > .5 && Math.min(obstacle.halfWidth, obstacle.halfDepth) > .4) art.block(obstacle, 'boards', style.joinery);
+      else if (mat === trim) art.panel(obstacle, 'wall');
+      else art.block(obstacle, ...(style.tower ?? style.trim), { grain: 0 });
+    };
     const instances = new Map();
     const transform = new THREE.Object3D();
     // The trim shares the existing material batches and leaves openings clear.
     const detail = (x, y, z, w, h, d, mat = trim) => {
+      if (style) { art?.box(...style.trim, x, y, z, w, h, d); return; }
       transform.position.set(x, y, z);
       transform.scale.set(w, h, d);
       transform.updateMatrix();
@@ -272,21 +289,26 @@ export function addFieldStructures(terrain) {
       transform.scale.set(w, top - bottom, d);
       transform.position.set(x, (bottom + top) / 2, z);
       transform.updateMatrix();
-      if (!instances.has(mat)) instances.set(mat, []);
       const matrix = transform.matrix.clone();
-      instances.get(mat).push(matrix);
+      if (!style) {
+        if (!instances.has(mat)) instances.set(mat, []);
+        instances.get(mat).push(matrix);
+      }
       const maxHp = slab ? 1550 : mat === partition ? 540 : 950;
       const obstacle = {
         x: site.x + x, z: site.z + z, baseY: site.y + bottom, height: top - bottom,
         radius: Math.hypot(w, d) / 2, halfWidth: w / 2, halfDepth: d / 2,
-        kind: 'wall', surface, fixed, alive: true, slab, hp: maxHp, maxHp, matrix,
+        kind: 'wall', surface, fixed: fixed === true, alive: true, slab, hp: maxHp, maxHp, matrix,
       };
+      if (fixed === 'course') obstacle.course = true;
       terrain.obstacles.push(obstacle);
       obstacle.bounds = new THREE.Box3(
         new THREE.Vector3(obstacle.x - w / 2, obstacle.baseY, obstacle.z - d / 2),
         new THREE.Vector3(obstacle.x + w / 2, site.y + top, obstacle.z + d / 2)
       );
       site.boxes.push(obstacle);
+      if (style) delete obstacle.matrix;
+      if (art && !obstacle.course) clothe(obstacle, mat);
       return obstacle;
     };
 
@@ -318,7 +340,9 @@ export function addFieldStructures(terrain) {
         ? [[-span * 0.53, 2.5, 1.12, 2.45], [span * 0.53, 2.5, 1.12, 2.45]]
         : [[door, 3.8, 0, 2.85], [door <= 0 ? span - 2 : 2 - span, 2.35, 1.12, 2.45]];
       wallLine(axis, across, -span, span, openings, exterior);
+      if (art) art.wall(axis, side, openings);
       const facade = (along, y, w, h, depth, mat) => {
+        if (style) return;
         const face = across + side * (0.23 + depth / 2);
         if (axis === 'x') detail(along, y, face, w, h, depth, mat);
         else detail(face, y, along, depth, h, w, mat);
@@ -338,7 +362,11 @@ export function addFieldStructures(terrain) {
         outside: new THREE.Vector3(site.x + px + offset[0] * 2.25, site.y, site.z + pz + offset[1] * 2.25),
         inside: new THREE.Vector3(site.x + px - offset[0] * 2.25, site.y, site.z + pz - offset[1] * 2.25),
       });
-      if (axis === 'x' && side === -1) {
+      if (art && axis === 'x' && side === -1) {
+        const f = art.facade('x', -1);
+        if (style.awning) art.canopy(f, door, 5.4, { finish: 'plaster', color: style.awning });
+        art.sign(f, door, style.awning ? 3.72 : 3.36, site.name, '', 3.3, style.awning ? .3 : .12);
+      } else if (!style && axis === 'x' && side === -1) {
         const sign = fieldSign(site.name, `Sector 0${siteIndex + 1} · Entrance`, design.accent, 2.9);
         sign.position.set(px, 3.25, pz - 0.247);
         sign.rotation.y = Math.PI;
@@ -372,6 +400,11 @@ export function addFieldStructures(terrain) {
         if (site.plan === 'armory') box(side * 4.8, -f * 3, 4, 1.25, .12, 1.1, trim, 'wood');
         // The jamb stands proud of the wall's end, or the two faces flicker.
         detail(side * 2.08, 1.48, f * hz, .24, 2.96, .7);
+        if (style) {
+          const [title, note] = site.plan === 'armory' ? ['Field Armory', '[B / E] Supplies'] : ['Drone Bunker', '[Q] FPV'];
+          if (side === f) art?.sign(art.facade('x', f), 0, 3.28, title, note, 3.6, .1);
+          continue;
+        }
         const sign = fieldSign(site.plan === 'armory' ? 'FIELD ARMORY' : 'DRONE BUNKER', site.plan === 'armory' ? '[B / E] SUPPLIES' : '[Q] FPV', '#ffd052', 3.6);
         sign.position.set(0, side === f ? 3.28 : 2.1, side * (hz + (side === f ? .28 : -.28)));
         sign.rotation.y = f > 0 ? 0 : Math.PI;
@@ -380,6 +413,7 @@ export function addFieldStructures(terrain) {
       for (let x = -hx + 2; x < hx; x += 3) detail(x, 3.5, 0, .32, .3, site.d + .5);
       site.floor = box(0, 0, site.w + .4, site.d + .4, -.2, .12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
+      art?.shell();
     } else if (site.plan === 'siq') {
       buildSiq(site, box, exterior, floor, trim, detail);
       for (const side of [-1,1]) {
@@ -413,8 +447,8 @@ export function addFieldStructures(terrain) {
         });
       }
     } else if (site.plan === 'gallery') {
-      buildGallery(terrain, site, group, box, exterior, trim, floor, roof);
-      buildSkyline(terrain, site, group, box, trim);
+      buildGallery(terrain, site, group, box, exterior, trim, floor, roof, art);
+      buildSkyline(terrain, site, group, box, trim, art);
     } else {
       outside('x', -1, site.north);
       outside('x', 1, site.south);
@@ -435,7 +469,26 @@ export function addFieldStructures(terrain) {
 
       site.floor = box(0, 0, site.w + 0.4, site.d + 0.4, -0.2, 0.12, floor, 'concrete', true, true);
       site.roof = box(0, 0, site.w + 0.86, site.d + 0.86, 3.65, 4.05, roof, 'metal', true);
-      if (site.paint !== undefined) {
+      if (style) {
+        if (style.pitch) {
+          // The drawn slope and the one underfoot are the same plane. Shots meet
+          // the solid courses stacked just inside it.
+          const reach = site.w / 2 + .43, rise = Math.min(4.6, reach * style.pitch), courses = 8;
+          site.pitch = { rise, hip: !!style.hip };
+          site.roof.dependents = [];
+          for (let course = 1; course <= courses; course++) {
+            const shrink = 2 * reach * (course - .35) / courses, base = 4.05 + (course - 1) * rise / courses;
+            const depth = site.d + .86 - (style.hip ? shrink : 0);
+            if (depth <= .2 || site.w + .86 - shrink <= .2) break;
+            site.roof.dependents.push(box(0, 0, site.w + .86 - shrink, depth, base, base + rise / courses, roof, 'metal', true, 'course'));
+          }
+        }
+        if (art) {
+          art.shell();
+          if (style.lantern) art.cupola(0, style.lantern);
+          if (style.chimney) art.chimney(...style.chimney);
+        }
+      } else if (site.paint !== undefined) {
         // Shallow courses make the raised roof visible and solid when landing from a parachute.
         site.roof.dependents = [];
         for (let course = 1; course <= 7; course++) {
@@ -446,11 +499,13 @@ export function addFieldStructures(terrain) {
             width, 0.27, 0.06, exterior);
         }
       }
-      for (const x of [-hx, hx]) {
+      if (!style) for (const x of [-hx, hx]) {
         for (const z of [-hz, hz]) detail(x, 1.83, z, 0.61, 3.66, 0.61);
       }
       // Give each landmark a recognizable skyline, keeping traversable roofs flat.
-      if (site.plan === 'relay') {
+      if (style) {
+        // Its style has already given it a roof and chimneys.
+      } else if (site.plan === 'relay') {
         detail(hx - 0.3, 6.1, hz - 0.3, 0.12, 4.1, 0.12);
         for (let i = 0; i < 4; i++) detail(hx - 0.3, 7.85 - i * 0.4, hz - 0.3, 1.2 + i * 0.4, 0.08, 0.08, floor);
       } else if (site.plan === 'warehouse') {
@@ -491,4 +546,5 @@ export function addFieldStructures(terrain) {
       group.add(mesh);
     }
   }
+  architecture?.finish();
 }

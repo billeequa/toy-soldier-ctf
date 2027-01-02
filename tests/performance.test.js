@@ -226,3 +226,22 @@ test('a jointed vehicle is drawn in one piece that follows its turret and hides 
   assert.equal(skin.skeleton.boneMatrices[16], 0);
   assert.ok(!hull.layers.isEnabled(0) || hull.layers.mask === 0);
 });
+
+test('pitched roofs carry a soldier on the slope and lose their footing when destroyed', () => {
+  const terrain = new Terrain(new THREE.Scene(), 'maple_hollow', { headless: true });
+  const site = terrain.structureSites.find(s => s.pitch), run = site.w / 2 + .43, ridge = site.y + 4.05 + site.pitch.rise;
+  assert.ok(Math.abs(terrain.getStandingHeight(site.x, site.z, ridge) - ridge) < .01);
+  // Walk from the eaves to the ridge, one short step at a time.
+  let feet = site.y + 4.05;
+  for (let x = run - .1; x > 0; x -= .1) {
+    feet = terrain.getStandingHeight(site.x + x, site.z, feet);
+    const at = new THREE.Vector3(site.x + x, feet, site.z);
+    terrain.resolveObstacleCollision(at, .45, feet, 1.86, feet, true);
+    assert.ok(Math.abs(at.x - site.x - x) < .01, 'the slope pushes nobody off');
+  }
+  assert.ok(feet > ridge - .2);
+  assert.ok(terrain.getStandingHeight(site.x, site.z, site.y + .2) < site.y + .2, 'the room below keeps its own floor');
+  terrain.damageObstacle(site.roof, site.roof.hp);
+  assert.ok(site.roof.dependents.every(part => !part.alive));
+  assert.ok(terrain.getStandingHeight(site.x, site.z, ridge) < site.y + .2);
+});
