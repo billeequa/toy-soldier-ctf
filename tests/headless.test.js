@@ -959,9 +959,10 @@ test('soldiers on both teams bring down missiles on helicopters, even on maps wi
     const heli = sim.vehicles.find(v => v.type === 'helicopter' && v.team !== team);
     const crew = sim.bots.find(b => b.soldier.team !== team && !b.soldier.vehicle);
     heli.addOccupant(crew.soldier, true);
-    const bot = sim.bots.find(b => b.soldier.team === team && !b.soldier.vehicle);
+    const bot = sim.bots.findLast(b => b.soldier.team === team && !b.soldier.vehicle);
     const s = bot.soldier;
     s.parachuting = false;
+    const post = s.position.clone();
     heli.position.copy(s.position).add(new THREE.Vector3(0, 60, 70));
     heli.altitudeAGL = 60;
     sim.terrain.hasLineOfSight = () => true;
@@ -973,8 +974,12 @@ test('soldiers on both teams bring down missiles on helicopters, even on maps wi
     assert.equal(s.manpadsAmmo, 2, `${team} bot buys missiles`);
     const before = sim.projectiles.explosives.length;
     for (let i = 0; i < 90 && s.manpadsAmmo === 2; i++) {
+      // Some bots start the match in the air; keep this one standing.
       bot.targetEnemy = null;
       s.onGround = true;
+      s.parachuting = false;
+      s.isSwimming = false;
+      s.position.copy(post);
       sim.elapsed += DT;
       bot._engageAircraft(DT, sim);
     }
