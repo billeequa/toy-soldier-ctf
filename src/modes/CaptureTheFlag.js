@@ -146,7 +146,7 @@ export class CaptureTheFlagMode extends BaseMode {
       if (carrier.rig) carrier.rig.flagMount.remove(flag.mesh);
       carrier.carryingFlag = null;
       flag.position.copy(carrier.position);
-      flag.position.y = this.engine.terrain.getHeight(flag.position.x, flag.position.z) + 0.35;
+      flag.position.y = this.engine.terrain.getStandingHeight(flag.position.x, flag.position.z, flag.position.y) + 0.35;
     }
     flag.carrier = null;
     flag.state = 'dropped';
@@ -230,7 +230,8 @@ export class CaptureTheFlagMode extends BaseMode {
 
   /** Attackers fan out over the road, the flank route and the footpath. */
   _approach(soldier, goal) {
-    const { travelRoutes } = this.engine.terrain, lane = travelRoutes[soldier.id % 3]?.[0];
+    const { travelRoutes, mapDef } = this.engine.terrain;
+    const lane = travelRoutes[soldier.id % (mapDef.carrier ? travelRoutes.length : 3)]?.[0];
     const { x, z } = soldier.position, ahead = Math.sign(goal.z - z);
     if (!lane || Math.abs(goal.z - z) < 95) return goal;
     const next = lane.filter(p => (p[1] - z) * ahead > 14 && (goal.z - p[1]) * ahead > 0).sort((a, b) => Math.abs(a[1] - z) - Math.abs(b[1] - z))[0];
@@ -291,6 +292,7 @@ export class CaptureTheFlagMode extends BaseMode {
   }
 
   _flatDist(a, b) {
+    if (this.engine.terrain.mapDef.carrier && Math.abs(a.y - b.y) > 3) return Infinity;
     return Math.hypot(a.x - b.x, a.z - b.z);
   }
 

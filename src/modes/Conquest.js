@@ -20,7 +20,7 @@ export class ConquestMode extends BaseMode {
   onStart() {
     const { terrain, scene } = this.engine;
     this.points = terrain.conquestPoints.map((site) => {
-      const position = new THREE.Vector3(site.x, terrain.getHeight(site.x, site.z), site.z);
+      const position = new THREE.Vector3(site.x, site.y ?? terrain.getHeight(site.x, site.z), site.z);
       const state = {
         ...site, position,
         owner: null, progress: 0, capturingTeam: null, contested: false, underAttack: false,
@@ -53,7 +53,7 @@ export class ConquestMode extends BaseMode {
         const angle = i * Math.PI * 2 / 72;
         const x = Math.cos(angle) * CAPTURE_RADIUS;
         const z = Math.sin(angle) * CAPTURE_RADIUS;
-        boundary.push(new THREE.Vector3(x, terrain.getHeight(site.x + x, site.z + z) - position.y + 0.20, z));
+        boundary.push(new THREE.Vector3(x, (site.y ?? terrain.getHeight(site.x + x, site.z + z)) - position.y + 0.20, z));
       }
       const ring = new THREE.LineLoop(
         new THREE.BufferGeometry().setFromPoints(boundary),
@@ -91,7 +91,7 @@ export class ConquestMode extends BaseMode {
       if (!soldier.alive || soldier.parachuting || soldier.vehicle?.type === 'helicopter') continue;
       const { x, y, z } = soldier.position;
       if (Math.hypot(x - point.x, z - point.z) > CAPTURE_RADIUS) continue;
-      if (y - this.engine.terrain.getHeight(x, z) > 3) continue;
+      if (this.engine.terrain.mapDef.carrier ? Math.abs(y - point.position.y) > 3 : y - this.engine.terrain.getHeight(x, z) > 3) continue;
       present[soldier.team]++;
     }
     return present;

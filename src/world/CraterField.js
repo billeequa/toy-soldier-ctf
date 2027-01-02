@@ -43,6 +43,7 @@ export class CraterField {
   }
 
   dig(pos, blast) {
+    if (this.terrain.mapDef.carrier) return;
     const t = this.terrain;
     const altitude = Math.max(0, pos.y - t.getHeight(pos.x, pos.z));
     const radius = Math.min(MAX_RADIUS, blast * .4 - altitude * .85);

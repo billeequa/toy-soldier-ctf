@@ -36,7 +36,7 @@ export class VehicleFleet {
     this.teamSize = teamSize;
     this.playerCount = teamSize * 2;
     this.limited = this.engine.selectedModeId === 'hardcore';
-    this.composition = getFleetComposition(teamSize, this.engine.selectedModeId);
+    this.composition = this.engine.terrain.mapDef.fleet ?? getFleetComposition(teamSize, this.engine.selectedModeId);
     this.capPerClass = Math.max(2, Math.max(...Object.values(this.composition)) * 2);
     this.tankCap = this.composition.tank * 2;
     this.classes = CLASSES
@@ -85,7 +85,7 @@ export class VehicleFleet {
       team,
       scene: engine.scene,
       spawnPos: padPos,
-      spawnYaw: team === 'blue' ? 0 : Math.PI,
+      spawnYaw: group.kind === 'boat' && engine.terrain.mapDef.carrier ? -Math.PI/2 : team === 'blue' ? 0 : Math.PI,
       aaKind: group.kind,
     });
     vehicle.fleetClass = group.kind;

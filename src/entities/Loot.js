@@ -28,7 +28,7 @@ export class LootManager {
     const mesh = new THREE.Group();
     const itemMesh = pickupModel(data);
     mesh.add(itemMesh);
-    const baseY = terrain.getHeight(x, z) + (data.fixed ? .225 : .38);
+    const baseY = (terrain.mapDef.carrier ? terrain.getStandingHeight(x, z, data.feet) : terrain.getHeight(x, z)) + (data.fixed ? .225 : .38);
     mesh.position.set(x, baseY, z);
     this.scene.add(mesh);
     this.drops.push({ ...data, mesh, itemMesh, pos: mesh.position, baseY, life, phase: Math.random() * 6.28 });
@@ -64,11 +64,11 @@ export class LootManager {
       const w = WEAPONS[id];
       rounds[w.ammoType] = (rounds[w.ammoType] ?? 0) + (soldier.ammo[id] ?? 0);
       if (w.starter) continue;
-      this._spawn({ kind: 'weapon', weaponId: id, label: w.name }, x + Math.cos(angle), z + Math.sin(angle), terrain);
+      this._spawn({ kind: 'weapon', weaponId: id, label: w.name, feet: soldier.position.y }, x + Math.cos(angle), z + Math.sin(angle), terrain);
       angle += 2.4;
     }
     if (Object.values(rounds).some(n => n > 0)) {
-      this._spawn({ kind: 'ammo', rounds, label: 'AMMUNITION' }, x, z, terrain);
+      this._spawn({ kind: 'ammo', rounds, label: 'AMMUNITION', feet: soldier.position.y }, x, z, terrain);
     }
   }
 

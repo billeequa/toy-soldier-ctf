@@ -1,3 +1,5 @@
+import { buildCarrier, carrierFloor, carrierCeiling } from './HelicopterCarrier.js';
+import { CarrierNavigation } from './CarrierNavigation.js';
 import { flatten } from './RigidParts.js';
 import { buildVents, SeaIce } from './GlacierOutpost.js';
 import { buildSaltMine, MINE_CEILING, saltFinish } from './SaltMine.js';
@@ -74,6 +76,27 @@ export class Terrain {
     );
     this.airfieldList = Object.values(this.airfields);
     this.battlefield = this.mapDef.battlefield;
+    if (this.mapDef.carrier) {
+      this.craters = new CraterField(this, TERRAIN_SEGMENTS);
+      this._waterMesh = null;
+      if (!headless) {
+        this._buildSkyDome();
+        const stride = 513;
+        const depths = new Float32Array(stride * stride);
+        for (let j = 0; j < stride; j++) for (let i = 0; i < stride; i++) {
+          const x = this.halfSize * (2*i/(stride-1)-1), z = this.halfSize * (2*j/(stride-1)-1);
+          depths[j*stride+i] = this.mapDef.seabed(x, z);
+        }
+        const heightMap = new THREE.DataTexture(depths, stride, stride, THREE.RedFormat, THREE.FloatType);
+        heightMap.needsUpdate = true;
+        this.landscape = { stride, heightMap };
+        this._buildWaterPlane();
+      }
+      buildCarrier(this, conquest);
+      this._rebuildObstacleGrid();
+      this.navigation = new CarrierNavigation(this);
+      return;
+    }
     initializeBattlefield(this, bz);
     this.conquestPoints = this.battlefield?.objectives.map(([id, name, x, z]) => ({ id, name, x, z })) ||
       this.mapDef.conquestPoints || [
@@ -260,7 +283,12 @@ export class Terrain {
     }
   }
 
+  getVehicleHeight(x, z) {
+    return this.mapDef.vehicleHeight?.(x, z) ?? this.getHeight(x, z);
+  }
+
   getHeight(x, z) {
+    if (this.mapDef.carrier) return this.mapDef.getHeight(x, z);
     if (this.seaIce?.supports(x, z)) return this.seaIce.surface;
     const factor = TERRAIN_SEGMENTS / (2 * this.halfSize);
     const u = (x + this.halfSize) * factor, v = (z + this.halfSize) * factor;
@@ -379,6 +407,7 @@ export class Terrain {
   }
 
   getStandingHeight(x, z, previousY = -Infinity) {
+    if (this.mapDef.carrier) return carrierFloor(this, x, z, previousY);
     const terrain = this.getHeight(x, z);
     const site = this._structureAt(x, z, 0.43);
     if (!site) {
@@ -415,6 +444,7 @@ export class Terrain {
   }
 
   resolveFieldAircraft(aircraft, previousAltitude) {
+    if (this.mapDef.carrier) return this.resolveObstacleCollision(aircraft.position, 2, aircraft.position.y, 3);
     const { position, velocity } = aircraft;
     const rotorRadius = 3;
     const site = this._structureAt(position.x, position.z, rotorRadius + 0.43);
@@ -448,6 +478,7 @@ export class Terrain {
   }
 
   isSheltered({ x, y, z }) {
+    if (this.mapDef.carrier) return carrierCeiling(this, x, z, y, 0, 0) < Infinity;
     const site = this._structureAt(x, z);
     if (site?.roof.alive && y >= site.y && y < site.y + 3.65 && (site.plan !== 'gallery' || Math.abs(x - site.x) <= 5.5)) return true;
     return this.airfieldList.some((airfield) => airfield.isInsideHangar(x, y, z));
@@ -461,7 +492,7 @@ export class Terrain {
   isInsideArmory(soldier) {
     if (!soldier) return false;
     const room = this.getArmoryRoom(soldier.team);
-    if (!room) return false;
+    if (!room || (this.mapDef.carrier && Math.abs(room.y - soldier.position.y) > 2.5)) return false;
     return Math.abs(soldier.position.x - room.x) <= room.w / 2 + 1.2 &&
       Math.abs(soldier.position.z - room.z) <= room.d / 2 + 1.2;
   }
@@ -473,7 +504,7 @@ export class Terrain {
   getSurfaceAt({ x, z }) {
     if (this.seaIce?.supports(x, z)) return 'ice';
     if (this.getHeight(x, z) < (this.getWaterLevel() ?? -Infinity)) return 'water';
-    if (this._structureAt(x, z) || this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
+    if (this.mapDef.carrier || this._structureAt(x, z) || this.airfieldList.some((field) => field.isPaved(x, z))) return 'concrete';
     if (this.mapDef.propStyle === 'snow_pine') return 'snow';
     if (this.mapDef.propStyle === 'desert') return 'sand';
     return 'dirt';
@@ -534,6 +565,7 @@ export class Terrain {
   }
 
   getCeiling(x, z, feet, radius, bodyHeight) {
+    if (this.mapDef.carrier) return carrierCeiling(this, x, z, feet, radius, bodyHeight);
     const site = this._structureAt(x, z, radius + 0.45);
     let ceiling = this.mapDef.underground && feet < MINE_CEILING ? MINE_CEILING : Infinity;
     if (!site) {
@@ -618,7 +650,7 @@ export class Terrain {
         hit = obstacle;
       }
     };
-    for (const site of this.structureSites) {
+    for (const site of this.traceGroups ?? this.structureSites) {
       const bounds = this._expandedBounds.copy(site.bounds).expandByScalar(clearance);
       if (!bounds.containsPoint(origin)) {
         const point = ray.intersectBox(bounds, this._structureHit);
@@ -773,9 +805,9 @@ export class Terrain {
     const x = vehicle.position.x;
     const z = vehicle.position.z;
     const waterY = this.getWaterLevel();
-    let groundY = this.getHeight(x, z);
+    let groundY = this.getVehicleHeight(x, z);
     if (vehicle.type === 'gunboat' && waterY !== null) {
-      groundY = Math.max(groundY, waterY - 0.55);
+      groundY = Math.max(this.getHeight(x, z), waterY - 0.55);
     }
 
     const hulkGroup = new THREE.Group();
@@ -1408,6 +1440,7 @@ export class Terrain {
   }
 
   getJeepPadPos(team, slot = 0) {
+    if (this.mapDef.carrier) return new THREE.Vector3(slot ? 5 : -5, 18.35, team === 'blue' ? -108 : 108);
     const center = team === 'blue' ? this.blueBase : this.redBase;
     const dir = team === 'blue' ? 1 : -1;
     const x = center.x + dir * 20;
@@ -1436,6 +1469,7 @@ export class Terrain {
   }
 
   getBoatSpawnPos(team, slot = 0) {
+    if (this.mapDef.carrier) return new THREE.Vector3(-22, -.15, team === 'blue' ? -104 : 104);
     const bz = this.mapDef.baseZ || 146;
     const baseOffset = Math.min(112 * (this.mapDef.scale ?? 1), bz - 22);
     const zOffset = Math.max(24, baseOffset - slot * 14);
@@ -2125,7 +2159,7 @@ if (style === 'snow_pine') bushMat.color.setHex(0x958a6c);
       material.dispose();
     }
     this.landscape?.heightMap.dispose();
-    this.landscape?.tintMap.dispose();
+    this.landscape?.tintMap?.dispose();
   }
 }
 

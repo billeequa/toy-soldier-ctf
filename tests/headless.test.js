@@ -305,7 +305,7 @@ test('standing, crouching, running and sprinting have distinct poses, grounded s
 
 test('expanded battlefields keep dry armor routes, open water and a path between bases', t => {
   const sim = newMatch(t);
-  for (const map of listMaps().filter(map => map.waterLevel !== null)) {
+  for (const map of listMaps().filter(map => map.waterLevel !== null && !map.carrier)) {
     sim.startMatch({ mapId: map.id, teamSize: 1, modeId: 'conquest' });
     const terrain = sim.terrain;
     assert.equal(terrain.halfSize, map.id === 'pacific_island' ? 309.375 : 375);
@@ -680,8 +680,15 @@ for (const mapId of MAPS) {
       assert.equal(sim.renderer, undefined);
       assert.equal(sim.soldiers.length, 10);
       assert.equal(sim.bots.length, 9);
-      assert.equal(sim.vehicles.length, 4);
-      assert.ok(sim.vehicles.every(v => v.type === 'tank'));
+      if (mapId === 'helicopter_carrier') {
+        for (const team of ['blue', 'red']) {
+          assert.deepEqual(sim.vehicles.filter(v => v.team === team).map(v => v.type).sort(),
+            ['gunboat', 'helicopter', 'helicopter', 'jeep', 'jeep']);
+        }
+      } else {
+        assert.equal(sim.vehicles.length, 4);
+        assert.ok(sim.vehicles.every(v => v.type === 'tank'));
+      }
       assert.equal(sim.terrain.obstacles.length > 50, true);
       if (modeId === 'conquest') {
         assert.equal(sim.deployment.choice, 'blue-base');
@@ -817,7 +824,8 @@ test('full 20v20 battle at 30 Hz and vehicle waves', t => {
 test('landmark stairs reach both rooftop flanks while the through route stays clear below', t => {
   const sim = newMatch(t);
   const names = new Set();
-  for (const mapId of MAPS) {
+  const landmarkMaps = listMaps().filter(m => m.battlefield?.landmark);
+  for (const { id: mapId } of landmarkMaps) {
     sim.startMatch({ mapId, teamSize: 1, modeId: 'tdm' });
     const { terrain, player } = sim;
     const site = terrain.structureSites.find(s => s.plan === 'gallery');
@@ -859,7 +867,7 @@ test('landmark stairs reach both rooftop flanks while the through route stays cl
       assert.ok(terrain.traceStructures(shot, start.set(-side, 0, 0), 8), site.name);
     }
   }
-  assert.equal(names.size, MAPS.length);
+  assert.equal(names.size, landmarkMaps.length);
 });
 
 test('MANPADS needs continuous aim, launches a physical missile and reacts to flares', t => {
@@ -3556,4 +3564,67 @@ test('Flanders bot ducks out of sight in a trench and peeks over the bank', t =>
     if (hidden && bot.cover?.phase === 'peek' && visible) peeked = true;
   }
   assert.ok(hidden && peeked);
+});
+
+test('carrier stairs connect the decks and floors separate flags and gunfire', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier', modeId: 'ctf' });
+  const { player, terrain, mode } = sim;
+  const p = (x,y,z) => new THREE.Vector3(x,y,z);
+  for (const target of [terrain.redBase, p(0,4,0), p(16,13,0), p(0,18,0), p(16,23,0), p(16,28,8)]) {
+    const path = terrain.navigation.findPath(terrain.blueBase, target);
+    assert.ok(path.at(-1)?.distanceTo(target) < .01, target.toArray().join(','));
+  }
+  for (const [x,low,high,a,b] of [[20,9,18,94,114],[-12,4,9,70,82],[12,18,23,-8,2]]) {
+    for (const direction of [1,-1]) {
+      player.spawnAt(p(x,direction>0?low:high,direction>0?a-1:b+1));
+      for (let i=0; i<150 && (direction>0 ? player.position.z<b+.5 : player.position.z>a-.5); i++)
+        player.update(DT, {x:0,z:direction}, terrain, sim);
+      assert.equal(player.position.y, direction>0 ? high : low, JSON.stringify(player.position));
+    }
+  }
+  assert.ok(terrain.structureBetween(p(0,10,108),p(0,19,108)));
+  for (const y of [18,4,9]) {
+    player.spawnAt(p(0,y,108));
+    mode.onUpdate(DT);
+    assert.equal(Boolean(player.carryingFlag), y===9);
+  }
+  mode.onSoldierKilled(player);
+  assert.equal(mode.flags.red.position.y,9.35);
+});
+
+test('carrier well decks launch out to sea and either team can take the single island gun', t => {
+  const sim = newMatch(t, { mapId: 'helicopter_carrier', modeId: 'ctf' });
+  const { artillery, terrain, player } = sim;
+  for (const boat of sim.vehicles.filter(v => v.type === 'gunboat')) {
+    const driver = sim.soldiers.find(s => s.team === boat.team);
+    driver.spawnAt(new THREE.Vector3(-22,1.6,Math.sign(boat.position.z)*99.5));
+    assert.equal(sim.findNearestEnterableVehicle(driver)?.id, boat.id);
+    assert.ok(boat.addOccupant(driver,true));
+    for (let i=0; i<60; i++) { boat.throttle = 1; boat.update(DT,terrain,sim); }
+    assert.ok(boat.position.x < -36);
+    boat.removeOccupant(driver,sim);
+  }
+  const gun = artillery.forTeam('red');
+  assert.equal(artillery.stations.length,1);
+  assert.ok(Math.abs(gun.position.x)-28 > 300);
+  assert.equal(artillery.forTeam('blue'),gun);
+  artillery.update(40);
+  assert.equal(gun.operator,null);
+  assert.equal(gun.shots.length,0);
+  const rival = sim.soldiers.find(s => s.team !== player.team);
+  for (const s of [player,rival]) s.spawnAt(gun.computerPos);
+  const drone = artillery.operate(player);
+  assert.ok(drone);
+  assert.equal(artillery.operate(rival,true),null);
+  drone.position.set(0,70,52);
+  drone.overhead=true;
+  drone.gimbal=-Math.PI/2;
+  assert.equal(artillery.solution(drone).state,'ready');
+  assert.ok(artillery.fire(drone));
+  assert.equal(gun.shots.length,1);
+  artillery.recall(drone);
+  artillery.update(DT);
+  artillery.update(20);
+  assert.ok(artillery.operate(rival,true));
+  assert.equal(gun.operator,rival);
 });

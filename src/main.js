@@ -602,6 +602,7 @@ loadSettings();
 // Main Menu Map / Team / Mode selectors
 function updateMapDesc() {
   const m = getMap(selectedMapId);
+  for (const input of vehicleInputs) input.disabled = Boolean(m.fleet && !m.fleet[input.value]);
   mapDesc.textContent = m ? m.description : '';
   const defaultWeather = weatherPills?.querySelector('[data-weather="auto"]');
   if (defaultWeather) {

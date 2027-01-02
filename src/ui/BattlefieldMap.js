@@ -154,7 +154,7 @@ export function drawMinimap(canvas, engine) {
   if (battery) {
     const x = plot(battery.position.x), y = plot(battery.position.z);
     ctx.fillStyle = '#182631';
-    ctx.strokeStyle = TEAM_COLORS[player.team];
+    ctx.strokeStyle = battery.team === 'neutral' ? '#ffcb54' : TEAM_COLORS[player.team];
     ctx.beginPath();
     ctx.moveTo(x, y - 4.4); ctx.lineTo(x + 4.2, y + 3.4); ctx.lineTo(x - 4.2, y + 3.4);
     ctx.closePath();
@@ -256,6 +256,15 @@ export class BattlefieldMap {
       ctx.font = 'bold 12px system-ui';
       ctx.lineWidth = 3.5;
       ctx.lineJoin = 'round';
+      if (terrain.mapDef.carrier) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffdb73';
+        for (const [label, x, z] of [['Island gun', terrain.artillerySites.neutral.x, -28], ['Well deck', -53, -104], ['Well deck', -53, 104]]) {
+          const u = this.canvas.width/2 + unit*x, v = this.canvas.height/2 + unit*z;
+          ctx.strokeText(label, u, v);
+          ctx.fillText(label, u, v);
+        }
+      }
       for (const site of terrain.structureSites) {
         const side = Math.sign(site.x) || 1;
         const x = this.canvas.width / 2 + unit * (site.x + side * site.w / 2) + side * 5;

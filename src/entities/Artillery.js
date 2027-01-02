@@ -35,7 +35,7 @@ export class ArtilleryBatteries {
   start() {
     this.clear();
     const { terrain, scene, headless } = this.sim;
-    for (const team of TEAMS) {
+    for (const team of [...TEAMS, 'neutral']) {
       const site = terrain.artillerySites?.[team];
       if (!site) continue;
       const computerPos = site.computer
@@ -51,7 +51,7 @@ export class ArtilleryBatteries {
         station.gun.root.position.copy(station.position);
         scene.add(station.gun.root);
         this.pose(station);
-        station.crew = new GunCrew(team, station.gun, (x, z) => terrain.getHeight(x, z));
+        if (team !== 'neutral') station.crew = new GunCrew(team, station.gun, (x, z) => terrain.getHeight(x, z));
       }
       this.stations.push(station);
     }
@@ -63,7 +63,7 @@ export class ArtilleryBatteries {
     this.tracks.clear();
   }
 
-  forTeam(team) { return this.stations.find(s => s.team === team) ?? null; }
+  forTeam(team) { return this.stations.find(s => s.team === team || s.team === 'neutral') ?? null; }
 
   /** The friendly fire-control computer this soldier can reach on foot. */
   near(soldier) {
@@ -172,7 +172,7 @@ export class ArtilleryBatteries {
     const target = point.clone();
     target.x += Math.cos(angle) * off;
     target.z += Math.sin(angle) * off;
-    target.y = this.sim.terrain.getHeight(target.x, target.z);
+    target.y = this.sim.terrain.getVehicleHeight(target.x, target.z);
     return target;
   }
 
@@ -250,7 +250,7 @@ export class ArtilleryBatteries {
       for (const shot of station.shots) score -= near(aim, shot) * 1.4;
       if (score > .6 && (!best || score > best.score)) best = { ...aim, score, count };
     }
-    if (best) best.y = sim.terrain.getHeight(best.x, best.z);
+    if (best) best.y = sim.terrain.getVehicleHeight(best.x, best.z);
     return best;
   }
 
@@ -409,6 +409,7 @@ export class ArtilleryBatteries {
     if (!s.gun) return;
     this.pose(s);
     const { camera } = this.sim, near = !camera || camera.position.distanceToSquared(s.position) < (150 * 60 / (camera.fov ?? 60)) ** 2;
+    if (!s.crew) return;
     s.crew.root.visible = near;
     if (near) s.crew.update(dt, s.cooldown, ARTILLERY.reload, active);
   }

@@ -326,7 +326,7 @@ export class BaseVehicle {
     this.mesh.visible = false;
 
     const isTank = this.type === 'tank';
-    const airborne = this.type === 'helicopter' && this.position.y > engine.terrain.getHeight(this.position.x, this.position.z) + 1.5;
+    const airborne = this.type === 'helicopter' && this.position.y > engine.terrain.getVehicleHeight(this.position.x, this.position.z) + 1.5;
     const crewTeam = this.occupants[0]?.team ?? this.team;
 
     // Award tiered destruction points (more for tanks!) + 100pt cross-class Tank <-> Helicopter bonuses!
@@ -463,7 +463,7 @@ export class BaseVehicle {
     this.hp = this.maxHp;
     this.armor = this.maxArmor;
     this.position.copy(this.spawnPos);
-    this.position.y = terrain.getHeight(this.spawnPos.x, this.spawnPos.z) + 0.35;
+    this.position.y = terrain.getVehicleHeight(this.spawnPos.x, this.spawnPos.z) + 0.35;
     this.velocity.set(0, 0, 0);
     this.yaw = this.spawnYaw;
     this.pitch = 0;
@@ -715,8 +715,8 @@ export class PickupVehicle extends BaseVehicle {
 
     const forwardX = Math.sin(this.yaw);
     const forwardZ = Math.cos(this.yaw);
-    const prevGroundY = terrain.getHeight(this.position.x, this.position.z);
-    const aheadY = terrain.getHeight(this.position.x + forwardX * 2.4, this.position.z + forwardZ * 2.4);
+    const prevGroundY = terrain.getVehicleHeight(this.position.x, this.position.z);
+    const aheadY = terrain.getVehicleHeight(this.position.x + forwardX * 2.4, this.position.z + forwardZ * 2.4);
     const forwardGrade = (aheadY - prevGroundY) / 2.4;
     const effThrottle = this.stalled ? 0 : this.throttle;
     const climbGrade = effThrottle >= 0 ? forwardGrade : -forwardGrade;
@@ -804,14 +804,14 @@ export class PickupVehicle extends BaseVehicle {
     const rightX = -moveZ;
     const rightZ = moveX;
     const sampleWheelFloor = (px, pz) => {
-      const cH = terrain.getHeight(px, pz);
-      const flH = terrain.getHeight(px + moveX * 1.55 + rightX * 1.0, pz + moveZ * 1.55 + rightZ * 1.0);
-      const frH = terrain.getHeight(px + moveX * 1.55 - rightX * 1.0, pz + moveZ * 1.55 - rightZ * 1.0);
-      const rlH = terrain.getHeight(px - moveX * 1.60 + rightX * 1.0, pz - moveZ * 1.60 + rightZ * 1.0);
-      const rrH = terrain.getHeight(px - moveX * 1.60 - rightX * 1.0, pz - moveZ * 1.60 - rightZ * 1.0);
+      const cH = terrain.getVehicleHeight(px, pz);
+      const flH = terrain.getVehicleHeight(px + moveX * 1.55 + rightX * 1.0, pz + moveZ * 1.55 + rightZ * 1.0);
+      const frH = terrain.getVehicleHeight(px + moveX * 1.55 - rightX * 1.0, pz + moveZ * 1.55 - rightZ * 1.0);
+      const rlH = terrain.getVehicleHeight(px - moveX * 1.60 + rightX * 1.0, pz - moveZ * 1.60 + rightZ * 1.0);
+      const rrH = terrain.getVehicleHeight(px - moveX * 1.60 - rightX * 1.0, pz - moveZ * 1.60 - rightZ * 1.0);
       return Math.max(cH, (flH + frH + rlH + rrH) * 0.25 + 0.04);
     };
-    const cH = terrain.getHeight(this.position.x, this.position.z);
+    const cH = terrain.getVehicleHeight(this.position.x, this.position.z);
     const wheelFloor = sampleWheelFloor(this.position.x, this.position.z);
     const prevFloor = this._prevFloor ?? wheelFloor;
     this._prevFloor = wheelFloor;
@@ -1619,7 +1619,7 @@ export class HelicopterVehicle extends BaseVehicle {
     if (this.flightState !== 'select_orbit') return;
     const x = Math.max(-terrain.halfSize + 18, Math.min(terrain.halfSize - 18, aimPoint.x));
     const z = Math.max(-terrain.halfSize + 18, Math.min(terrain.halfSize - 18, aimPoint.z));
-    const y = terrain.getHeight(x, z) + 0.35;
+    const y = terrain.getVehicleHeight(x, z) + 0.35;
     this.orbitMarker.position.set(x, y, z);
   }
 
@@ -1872,7 +1872,7 @@ export class HelicopterVehicle extends BaseVehicle {
     // Hide entire helicopter mesh when player is looking through FLIR camera -> ZERO clipping ever!
     this.mesh.visible = !(playerPiloting && this.isScopedGunnerActive());
 
-    const rawGroundY = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const rawGroundY = terrain.getVehicleHeight(this.position.x, this.position.z) + 0.14;
     const waterY = terrain.getWaterLevel();
     const bob = Math.sin((this._floatPhase = (this._floatPhase || 0) + dt * 2.2)) * 0.07;
     const groundY = waterY !== null ? Math.max(rawGroundY, waterY - 0.14 + bob) : rawGroundY;
@@ -1887,7 +1887,7 @@ export class HelicopterVehicle extends BaseVehicle {
 
         const targetX = this.orbitCenter.x + Math.sin(this.orbitAngle) * this.orbitRadius;
         const targetZ = this.orbitCenter.z + Math.cos(this.orbitAngle) * this.orbitRadius;
-        const targetGround = terrain.getHeight(targetX, targetZ);
+        const targetGround = terrain.getVehicleHeight(targetX, targetZ);
         const targetY = Math.max(targetGround + 16, this.orbitCenter.y + this.orbitAltitude);
 
         const desiredVx = (targetX - this.position.x) * 2.0;
@@ -1987,7 +1987,7 @@ export class HelicopterVehicle extends BaseVehicle {
     for (const airfield of terrain.airfieldList) airfield.resolveAircraftCollision(this, previousAltitude);
     terrain.resolveFieldAircraft(this, previousAltitude);
 
-    const rawNewGround = terrain.getHeight(this.position.x, this.position.z) + 0.14;
+    const rawNewGround = terrain.getVehicleHeight(this.position.x, this.position.z) + 0.14;
     const newGround = waterY !== null ? Math.max(rawNewGround, waterY - 0.14 + bob) : rawNewGround;
     this.floating = waterY !== null && rawNewGround < waterY - 0.25 && this.position.y <= newGround + 0.22;
     if (this.position.y < newGround) {

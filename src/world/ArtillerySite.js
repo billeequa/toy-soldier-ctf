@@ -10,7 +10,7 @@ function paint(kit, materials, group) {
 }
 
 /** M198-style towed howitzer: a carriage that turns, a cradle that lifts and a tube that recoils. */
-function howitzer() {
+export function howitzer() {
   const materials = { paint: worldFinish(0xffffff, 'concrete', 2.2, .7), metal: worldFinish(0xffffff, 'concrete', 1.8, .38) };
   materials.paint.vertexColors = materials.metal.vertexColors = true;
   materials.metal.metalness = .75;
