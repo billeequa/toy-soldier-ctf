@@ -192,7 +192,7 @@ const RELIEF = {
       if (d < near) { next = near; near = d; tone = LATTICE[p * 17 + q * 71 + 900]; } else if (d < next) next = d;
     }
     const bed = ease(.03, .2, next - near);
-    return [bed * .46 - .3 + fractal(u, v, 24, 3, 8) * .2 * bed, (tone - .5) * .3 * bed + fractal(u, v, 3, 2, 5) * .1];
+    return [bed * .34 - .22 + fractal(u, v, 24, 3, 8) * .2 * bed, (tone - .5) * .24 * bed + fractal(u, v, 3, 3, 5) * .2];
   },
   logs(u, v) {
     const row = Math.floor(v * 4), a = v * 4 - row, check = Math.abs(fractal(u * .5, v, 12, 2, row * 7));

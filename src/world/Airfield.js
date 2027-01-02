@@ -7,6 +7,7 @@ import { fieldSign, worldFinish } from './SurfaceFinish.js';
 const PAD_RADIUS = 8;
 const PAD2_OFFSET = 17;
 const HANGAR_OFFSET = 19;
+const ROOF_RISE = 1.5;
 
 export class Airfield {
   constructor(team, map, baseZ) {
@@ -91,7 +92,7 @@ export class Airfield {
     const rotorRadius = 3.0;
     const underRoof = Math.abs(position.x - this.x) < 9.9 && along < -10.65 && along > -27.35;
     const roofBottom = this.y + 7.32;
-    const roofTop = this.y + 7.78;
+    const roofTop = this.y + 7.78 + ROOF_RISE * Math.max(0, 1 - ((position.x - this.x) / 9.9) ** 2);
     if (this.hangarRoof?.alive && underRoof && position.y < roofTop && position.y + rotorHeight > roofBottom) {
       position.y = previousAltitude >= roofTop ? roofTop : roofBottom - rotorHeight;
       helicopter.velocity.y = 0;
@@ -130,7 +131,6 @@ export class Airfield {
     const asphalt = worldFinish(0x777b78, 'apron', 7, 0.96);
     const concrete = worldFinish(0xb9afa0, 'apron', 6, 0.94);
     const apron = new THREE.MeshStandardMaterial({ color: 0x979389, map: getWornApronTexture(), roughness: 0.95, emissive: 0x6e6758, emissiveIntensity: .21 });
-    const siding = worldFinish(blue ? 0x819899 : 0xa58466, 'corrugated', 4, .87, .16);
     const trim = worldFinish(blue ? 0x455c67 : 0x735648, 'corrugated', 4);
     const insignia = new THREE.MeshBasicMaterial({ color: blue ? 0x79b8df : 0xd97e5c });
     const paint = new THREE.MeshBasicMaterial({ color: 0xe7d5a3 });
@@ -146,13 +146,15 @@ export class Airfield {
         }
         return;
       }
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.set(x, y, this.facing * z);
-      mesh.castShadow = solid;
-      mesh.receiveShadow = true;
-      group.add(mesh);
+      const mesh = mat && new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      if (mesh) {
+        mesh.position.set(x, y, this.facing * z);
+        mesh.castShadow = solid;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
       if (solid) {
-        destructible.add(mesh);
+        if (mesh) destructible.add(mesh);
         const obstacle = {
           x: this.x + x, z: this.z + this.facing * z,
           baseY: this.y + y - h / 2, height: h,
@@ -185,23 +187,33 @@ export class Airfield {
       box(0.65, 0.04, 4.6, padX + 1.65, 0.18, 0, paint);
       box(3.4, 0.04, 0.65, padX, 0.18, 0, paint);
     }
+    // Hangar walls are drawn with the rest of the map's buildings.
+    const bare = (w, h, d, x, y, z) => box(w, h, d, x, y, z, null, true);
     for (const x of [-8, 8]) {
       box(0.26, 0.04, 10, x, 0.16, -6, paint);
-      box(0.7, 7.4, 16, x * 1.14, 3.7, -HANGAR_OFFSET, siding, true);
-      box(1.1, 7.4, 0.8, x * 1.14, 3.7, -11, trim, true);
+      bare(0.7, 7.4, 16, x * 1.14, 3.7, -HANGAR_OFFSET);
+      bare(1.1, 7.4, 0.8, x * 1.14, 3.7, -11);
     }
-    box(18.7, 7.4, 0.65, 0, 3.7, -27, siding, true);
-    box(19.8, 0.45, 16.7, 0, 7.55, -HANGAR_OFFSET, siding, true);
-    box(19.9, 1.10, 0.4, 0, 7.16, -10.6, trim);
-    box(4.8, 0.12, 0.42, 0, 6.78, -10.35, paint);
-    box(2.0, 0.44, 0.43, 0, 7.10, -10.33, insignia);
+    bare(18.7, 7.4, 0.65, 0, 3.7, -27);
+    bare(19.8, 0.45, 16.7, 0, 7.55, -HANGAR_OFFSET);
+    // The roof curves up from its eaves. Shots meet the courses inside the curve.
+    const roof = this.hangarRoof;
+    roof.rise = ROOF_RISE;
+    roof.dependents = [];
+    for (let i = 0; i < 3; i++) {
+      const halfWidth = roof.halfWidth * Math.sqrt(1 - (i + .5) / 3), height = ROOF_RISE / 3;
+      const course = { ...roof, baseY: roof.baseY + roof.height + i * height, height, halfWidth, radius: Math.hypot(halfWidth, roof.halfDepth), course: true };
+      delete course.dependents;
+      roof.dependents.push(course);
+      terrain.obstacles.push(course);
+    }
+    terrain.architecture?.hangar(this, blue ? 0x7c8888 : 0x94806a, blue ? 0x46545a : 0x62503f);
     for (const x of [-8.1, 8.1]) {
       box(0.43, 1.2, 0.21, x, 1.8, -10.68, insignia);
     }
-    box(4.8, 0.13, 0.42, 0, 7.42, -10.35, paint);
     const sign = fieldSign(blue ? 'Blue air service' : 'Red air service',
       'Flight line · Bay 01', blue ? '#77baea' : '#e49572', 4.0);
-    sign.position.set(0, 6.93, this.facing * -10.11);
+    sign.position.set(0, 7.72, this.facing * -10.5);
     sign.rotation.y = blue ? 0 : Math.PI;
     group.add(sign);
     const board = fieldSign('Ground crew', 'Park inside the painted lines', '#e5bf66', 3.5);

@@ -4,7 +4,6 @@ import { buildFreighter } from './SandsOfAral.js';
 import { buildGallery, buildSkyline } from './Landmarks.js';
 import { SPAWN_TRENCH, spawnTrenchDepth } from './SpawnTrench.js';
 import { fieldSign, worldFinish } from './SurfaceFinish.js';
-import { Architecture } from './Architecture.js';
 import { styleOf } from './BuildingStyles.js';
 
 // Main roads are wide enough for armor. Narrower flank routes trade travel time for cover and height.
@@ -239,10 +238,13 @@ export function addFieldStructures(terrain) {
   const floor = worldFinish(design.interior, 'apron', 4.5, .87, .09);
   const trim = worldFinish(design.roof, 'boards', 3.2);
   const boxGeometry = new THREE.BoxGeometry();
-  const architecture = terrain.headless ? null : new Architecture(terrain);
+  let carvedStone;
+  const { architecture } = terrain;
 
   for (const [siteIndex, site] of terrain.structureSites.entries()) {
-    const exterior = site.paint === undefined ? wall : worldFinish(site.paint, design.finish, 3.1, .87, .08);
+    // The canyon's own rooms are cut from the cliff, not laid in courses.
+    const carved = site.plan === 'siq' || site.plan === 'treasury';
+    const exterior = carved ? carvedStone ??= worldFinish(0xb07c62, 'stone', 7, .95) : site.paint === undefined ? wall : worldFinish(site.paint, design.finish, 3.1, .87, .08);
     const group = new THREE.Group();
     group.name = site.name;
     group.position.set(site.x, site.y, site.z);
@@ -252,8 +254,10 @@ export function addFieldStructures(terrain) {
     art?.begin(site, style);
     // What each material stands for where a map has its own construction.
     const clothe = (obstacle, mat) => {
-      if (obstacle.slab) {
-        if (site.plan === 'gallery' && obstacle !== site.roof) art.block(obstacle, ...(mat === floor || mat === roof ? style.floor : style.wall), { grain: 0 });
+      if (site.plan === 'freighter') art.hull(obstacle, mat === exterior);
+      else if (obstacle.slab) {
+        if (style.cave) art.block(obstacle, ...(mat === floor ? style.floor : style.roof), { grain: 0 });
+        else if (site.plan === 'gallery') art.block(obstacle, ...(mat === floor || mat === roof ? style.floor : style.wall), { grain: 0 });
       } else if (mat === exterior || mat === partition) art.panel(obstacle, mat === exterior ? 'wall' : 'inside');
       else if (mat === trim && site.plan === 'gallery') art.block(obstacle, ...(style.lining ?? style.trim));
       else if (mat === trim && obstacle.baseY > site.y + .01) art.block(obstacle, ...style.trim);
@@ -415,7 +419,7 @@ export function addFieldStructures(terrain) {
       site.roof = box(0, 0, site.w + .86, site.d + .86, 3.65, 4.05, roof, 'metal', true);
       art?.shell();
     } else if (site.plan === 'siq') {
-      buildSiq(site, box, exterior, floor, trim, detail);
+      buildSiq(site, box, exterior, exterior, trim, detail);
       for (const side of [-1,1]) {
         const sign = fieldSign('SIQ GALLERIES', 'Ammo stores  /  Rim stairs', design.accent, 3.6);
         sign.position.set(-18.12,4.1,20*side);
@@ -430,6 +434,7 @@ export function addFieldStructures(terrain) {
       buildTreasury(site, box, exterior, floor, group, terrain.headless);
     } else if (site.plan === 'freighter') {
       buildFreighter(site, box, exterior, roof, detail);
+      art?.rigging();
     } else if (site.plan === 'ice_cave') {
       wallLine('z', -hx, -hz, hz, [[-4, 4, 0, 2.9]], exterior);
       wallLine('z', hx, -hz, hz, [[4, 4, 0, 2.9]], exterior);
@@ -441,6 +446,7 @@ export function addFieldStructures(terrain) {
       site.roof = box(0, 0, site.w + 1, site.d + 1, 3.4, 4.3, exterior, 'rock', true, true);
       for (const side of [-1, 1]) {
         box(side * 5.7, 0, 6.5, site.d, 4.3, 5.25, exterior, 'rock', true, true);
+        if (side > 0) art?.iceCave();
         site.doors.push({
           inside: new THREE.Vector3(site.x, site.y, site.z + side * (hz - 2.25)),
           outside: new THREE.Vector3(site.x, site.y, site.z + side * (hz + 2.25)),
@@ -486,6 +492,7 @@ export function addFieldStructures(terrain) {
         if (art) {
           art.shell();
           if (style.lantern) art.cupola(0, style.lantern);
+          if (style.mast) art.mast(style.mast);
           if (style.chimney) art.chimney(...style.chimney);
         }
       } else if (site.paint !== undefined) {
@@ -546,5 +553,4 @@ export function addFieldStructures(terrain) {
       group.add(mesh);
     }
   }
-  architecture?.finish();
 }

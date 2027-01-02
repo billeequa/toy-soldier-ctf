@@ -31,9 +31,9 @@ export const sandsOfAral = {
     road: [[-10,-134,6],[-15,-78,6],[-16,0,6],[-15,78,6],[-10,134,6]],
     flank: [[51,-124,6],[71,-74,6],[76,0,6],[71,74,6],[51,124,6]],
     buildings: [
-      ['MV Karavan',25,0,6,'freighter',0x944d35],
-      ['MV Meridian',43,-82,6,'freighter',0x5b7372],
-      ['MV Sarykum',43,82,6,'freighter',0xa05839],
+      ['MV Karavan',25,0,6,'freighter',0x7d5646],
+      ['MV Meridian',43,-82,6,'freighter',0x5f6f6e],
+      ['MV Sarykum',43,82,6,'freighter',0x8a6a52],
       ['Salt Weigh House',-41,-86,7,'warehouse'],['Pier Office',-41,86,7,'relay'],
     ],
     cover: [[6,-108,'crate'],[16,-69,'crate'],[1,-44,'concrete'],[46,-28,'rock'],

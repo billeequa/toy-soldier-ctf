@@ -16,7 +16,7 @@ const CEILING = 3.65, FLOOR = .12;
 const FINISHES = {
   siding: ['clapboard', 1.5, .78], boards: ['boards', 1.6, .84], logs: ['logs', 1.24, .9], shingle: ['shingle', 2, .92],
   pantile: ['pantile', 2, .84], thatch: ['thatch', 2.4, .97], plaster: ['plaster', 3.4, .93], brick: ['masonry', 1.7, .92],
-  rubble: ['rubble', 2.7, .95], cast: ['cast', 2.6, .93], steel: ['corrugated', 2, .6], plate: ['plate', 2.6, .55], stone: ['stone', 4, .95],
+  rubble: ['rubble', 2, .95], snow: ['snow', 5, .95], panel: ['naval', 2.6, .6], cast: ['cast', 2.6, .93], steel: ['corrugated', 2, .6], plate: ['plate', 2.6, .55], stone: ['stone', 4, .95], ice: ['stone', 7, .24],
 };
 
 const tone = new THREE.Color(), corner = new THREE.Vector3(), facing = new THREE.Vector3();
@@ -31,6 +31,7 @@ export class Architecture {
     this.terrain = terrain;
     this.layers = new Map();
     this.signs = [];
+    this.snow = terrain.mapDef.groundStyle === 'snow';
     this.random = finishRandom(911);
     this.owner = null;
   }
@@ -39,6 +40,11 @@ export class Architecture {
     this.site = site;
     this.style = style;
     this.owner = null;
+  }
+
+  /** Snow settles on everything in the open, so rooms need the same finish without it. */
+  sheltered(finish, x, y, z) {
+    return this.snow && FINISHES[finish] && y < CEILING + .1 && Math.abs(x) < this.site.w / 2 && Math.abs(z) < this.site.d / 2 ? finish + '*' : finish;
   }
 
   layer(finish) {
@@ -69,7 +75,8 @@ export class Architecture {
 
   /** Four corners, counter-clockwise from outside. `uv` in metres, `shade` per corner. */
   quad(finish, color, points, uv, shade = [1, 1, 1, 1]) {
-    const layer = this.layer(finish), { position, normal, index } = layer, first = position.length / 3, start = index.length;
+    const centre = [0, 1, 2].map(i => points.reduce((sum, p) => sum + p[i], 0) / points.length);
+    const layer = this.layer(this.sheltered(finish, ...centre)), { position, normal, index } = layer, first = position.length / 3, start = index.length;
     const [a, b, c, d = c] = points;
     facing.set(...b).sub(corner.set(...a)).cross(spot.set(...c).sub(corner)).normalize();
     tone.set(color);
@@ -92,7 +99,7 @@ export class Architecture {
   }
 
   solid(finish, color, shape, x, y, z, { rx = 0, ry = 0, rz = 0, shade = 1, owner, longest = 1, smooth = false } = {}) {
-    const layer = this.layer(finish), { position: at, normal: face, uv } = shape.attributes;
+    const layer = this.layer(this.sheltered(finish, x, y, z)), { position: at, normal: face, uv } = shape.attributes;
     const first = layer.position.length / 3, start = layer.index.length, slip = [this.random() * 9, this.random() * 9];
     turn.makeRotationFromEuler(euler.set(rx, ry, rz));
     tone.set(color).multiplyScalar(shade);
@@ -132,14 +139,16 @@ export class Architecture {
     const { site, style } = this, hx = ob.halfWidth, hz = ob.halfDepth;
     const x = ob.x - site.x, z = ob.z - site.z, lo = ob.baseY - site.y, hi = lo + ob.height;
     this.owner = ob;
-    const alongX = hx >= hz, outer = Math.abs(alongX ? z : x), limit = alongX ? site.d / 2 : site.w / 2;
+    // A pier between two openings can be thinner than the wall, so go by the face it stands in.
+    const inFront = Math.abs(z) > site.d / 2 - .4, atSide = Math.abs(x) > site.w / 2 - .4;
+    const alongX = role === 'wall' && inFront !== atSide ? inFront : hx >= hz, outer = Math.abs(alongX ? z : x), limit = alongX ? site.d / 2 : site.w / 2;
     const outside = role === 'wall' && outer > limit - .4 ? Math.sign(alongX ? z : x) : 0;
     for (const side of [-1, 1]) {
       const shell = role === 'wall' && (outside === side || !outside);
       const [finish, color] = shell ? style.wall : style.inside;
       this.face(finish, color, alongX, side, x, z, hx, hz, lo, hi, shell, shell && style.upright);
     }
-    const [finish, color] = role === 'inside' ? style.inside : style.core ?? style.wall, half = alongX ? hz : hx, far = alongX ? hx : hz;
+    const [finish, color] = role === 'inside' ? style.inside : site.plan === 'gallery' ? style.wall : style.core ?? style.wall, half = alongX ? hz : hx, far = alongX ? hx : hz;
     for (const end of [-1, 1]) {
       const at = (across, y) => alongX ? [x + end * far, y, z + across] : [x + across, y, z + end * far];
       const flip = alongX === (end > 0);
@@ -194,7 +203,7 @@ export class Architecture {
 
   /** Everything on one outer wall, given its openings as [centre, width, sill, head]. */
   wall(axis, side, openings) {
-    const f = this.facade(axis, side), { style } = this, { trim } = style;
+    const f = this.facade(axis, side), { style, site } = this, { trim } = style, quoin = style.quoin ?? trim;
     f.busy = openings.map(([centre, width]) => [centre, width / 2 + .1]);
     f.free = (at, half) => Math.abs(at) + half < f.span + .05 && !f.busy.some(([c, h]) => Math.abs(c - at) < h + half);
     f.claim = (at, half) => f.free(at, half) && Boolean(f.busy.push([at, half]));
@@ -218,8 +227,10 @@ export class Architecture {
       }
       if (door) last = door[0] + door[1] / 2;
     }
+    // The corner itself, where the two outer skins meet.
+    if (axis === 'x') for (const end of [-1, 1]) this.box(style.wall[0], style.wall[1], end * (site.w / 2 + WALL / 2), CEILING / 2, side * (site.d / 2 + WALL / 2), WALL, CEILING, WALL, { grain: style.upright ? 1 : 0, shade: .95 });
     if (style.corner !== 'none') for (const end of [-1, 1]) {
-      if (style.corner === 'quoin') for (let i = 0; i < 9; i++) f.box(trim[0], trim[1], end * (f.span + WALL - (i % 2 ? .17 : .25)), .33 + i * .385, .02, i % 2 ? .38 : .54, .35, .06, { bevel: .02, shade: .9 + i % 3 * .06 });
+      if (style.corner === 'quoin') for (let i = 0; i < 9; i++) f.box(quoin[0], quoin[1], end * (f.span + WALL - (i % 2 ? .17 : .25)), .33 + i * .385, .02, i % 2 ? .38 : .54, .35, .06, { bevel: .02, shade: .9 + i % 3 * .06 });
       else f.box(trim[0], trim[1], end * (f.span + WALL - .07), 1.87, .025, .19, 3.56, .05, { grain: 1 });
     }
   }
@@ -422,6 +433,19 @@ export class Architecture {
     const { site, style } = this, hx = site.w / 2 + .43, hz = site.d / 2 + .43, [finish, color] = style.roof, [edge, edgeColor] = style.coping ?? style.trim;
     const points = [[-hx, EAVE, hz], [hx, EAVE, hz], [hx, EAVE, -hz], [-hx, EAVE, -hz]];
     this.quad(finish, color, points, points.map(p => [p[0], p[2]]));
+    if (style.parapet) {
+      // Walls run on past the roof and end in a soft, hand-finished edge.
+      const [skin, skinColor] = style.wall, up = style.parapet;
+      for (const side of [-1, 1]) for (const along of [true, false]) {
+        const length = (along ? site.w : site.d) + WALL * 2, count = Math.round(length / 2.2);
+        for (let i = 0; i < count; i++) {
+          const at = (i + .5) * length / count - length / 2, top = up * (.8 + this.random() * .4), h = EAVE + top - CEILING, plane = side * (along ? site.d : site.w) / 2;
+          this.box(skin, skinColor, along ? at : plane, CEILING + h / 2, along ? plane : at, along ? length / count + .03 : WALL * 2, h, along ? WALL * 2 : length / count + .03, { bevel: .07, grain: along ? 0 : 2 });
+        }
+      }
+      if (style.vigas) for (let x = -site.w / 2 + 1; x < site.w / 2 - .6; x += 1.45) for (const side of [-1, 1]) if (side > 0 || Math.abs(x - (site.north ?? 0)) > 2.2) this.drum('logs', 0x6d5138, x + this.random() * .1, 3.42, side * (site.d / 2 + .3), .12, .75, { rx: Math.PI / 2, sides: 8 });
+      return;
+    }
     for (const side of [-1, 1]) {
       this.box(edge, edgeColor, 0, 3.88, side * (hz - .06), hx * 2 + .02, .5, .16, { bevel: .03 });
       this.box(edge, edgeColor, side * (hx - .06), 3.88, 0, .16, .5, hz * 2 + .02, { bevel: .03 });
@@ -430,18 +454,102 @@ export class Architecture {
     }
   }
 
+  /** A square roof rising from half-width `half` to `peak`, round a tower. */
+  skirtRoof(y, half, peak, rise, finish, color, wood) {
+    this.roofing = { finish, color, lift: .05 };
+    for (const s of [-1, 1]) {
+      this.courses([s * half, y, s * half], [s * half, y, -s * half], [s * peak, y + rise, s * peak], [s * peak, y + rise, -s * peak], .3);
+      this.courses([-s * half, y, s * half], [s * half, y, s * half], [-s * peak, y + rise, s * peak], [s * peak, y + rise, s * peak], .3);
+      const a = [[s * half, y - .06, -s * half], [s * half, y - .06, s * half], [s * 1.7, y + .18, s * 1.7], [s * 1.7, y + .18, -s * 1.7]], b = a.map(([px, py, pz]) => [pz, py, px]);
+      this.quad('boards', wood, a, a.map(p => [p[2], p[0]]), [.62, .62, .4, .4]); this.quad('boards', wood, b.reverse(), b.map(p => [p[0], p[2]]), [.4, .4, .62, .62]);
+      for (const [x, z, w, d] of [[s * half, 0, .09, half * 2], [0, s * half, half * 2, .09]]) this.box('boards', wood, x, y - .03, z, w, .16, d);
+      for (let k = -half + .25; k < half; k += .5) { this.box('boards', wood, s * (half - .55), y - .1, k, 1, .09, .09, { shade: .7 }); this.box('boards', wood, k, y - .1, s * (half - .55), .09, .09, 1, { shade: .7 }); }
+      for (const t of [-1, 1]) {
+        this.rod([s * half, y + .02, t * half], [s * peak, y + rise + .05, t * peak], .1, color, finish);
+        this.rod([s * half * .97, y + .02, t * half * .97], [s * (half + .32), y + .3, t * (half + .32)], .07, wood, 'boards');
+      }
+    }
+  }
+
+  pagoda(height) {
+    const { site } = this, wood = 0x6b3a26, red = 0x8e3324, tile = 0x4b5a50;
+    this.owner = site.tower;
+    for (let i = 0; i < 3; i++) {
+      const y = 6.7 + i * 2.56, half = 4.1 - i * .6;
+      this.skirtRoof(y, half, i === 2 ? .15 : 1.95, i === 2 ? 2.3 : 1.25, 'pantile', tile, wood);
+      for (const a of [-1, 1]) for (const b of [-1, 0, 1]) { this.drum('boards', red, a * 1.86, y - 1, b * 1.8, .12, 2, { sides: 8 }); this.drum('boards', red, b * 1.8, y - 1, a * 1.86, .12, 2, { sides: 8 }); }
+      for (const s of [-1, 1]) for (const e of [-.9, .9]) {
+        // Paper screens behind a timber lattice.
+        this.box('plaster', 0xcdbf98, e, y - .95, s * 1.82, 1.3, 1.25, .05); this.box('plaster', 0xcdbf98, s * 1.82, y - .95, e, .05, 1.25, 1.3);
+        for (let k = -2; k <= 2; k++) { this.box('boards', wood, e + k * .3, y - .95, s * 1.86, .04, 1.3, .04); this.box('boards', wood, s * 1.86, y - .95, e + k * .3, .04, 1.3, .04); this.box('boards', wood, e, y - .95 + k * .3, s * 1.86, 1.3, .04, .04); this.box('boards', wood, s * 1.86, y - .95 + k * .3, e, .04, .04, 1.3); }
+      }
+    }
+    for (let i = 0; i < 6; i++) this.drum('plate', 0x8f7638, 0, height + 2.1 + i * .24, 0, .32 - i * .04, .07, { sides: 12 });
+    this.drum('plate', 0x8f7638, 0, height + 2.7, 0, .05, 1.9, { sides: 6, top: .02 });
+    this.owner = null;
+  }
+
+  /** A lattice radio mast on a back corner, with its feeder box and guys. */
+  mast(tall = 6.5) {
+    const { site } = this, x = site.w / 2 - 1, z = site.d / 2 - 1, foot = EAVE - .1, top = foot + tall, legs = [[-.28, -.17], [.28, -.17], [0, .3]];
+    this.owner = site.roof;
+    const at = (leg, y) => { const t = 1 - (y - foot) / tall * .75; return [x + leg[0] * t, y, z + leg[1] * t]; };
+    for (let i = 0; i < 3; i++) {
+      this.rod(at(legs[i], foot), at(legs[i], top), .03, 0x8d9494);
+      for (let k = 0; k < 9; k++) this.rod(at(legs[i], foot + k * tall / 9), at(legs[(i + 1) % 3], foot + (k + 1) * tall / 9), .014, 0x8d9494);
+    }
+    this.rod([x, top - .3, z], [x, top + 1.5, z], .02, 0xb8bcb8);
+    for (const [y, r] of [[top - .5, .9], [top - 1.1, 1.2]]) { this.rod([x - r, y, z], [x + r, y, z], .016, 0xb8bcb8); for (let i = -3; i <= 3; i++) this.rod([x + i * r / 3, y, z - .35], [x + i * r / 3, y, z + .35], .01, 0xb8bcb8); }
+    this.solid('plate', 0xc8ccc6, new THREE.CylinderGeometry(.5, .16, .22, 16), x + .15, top - 2.1, z - .35, { rx: -Math.PI / 2, smooth: [2, .3] });
+    this.box('plate', 0x69736b, x - .9, foot + .5, z, .6, .9, .4, { bevel: .02 });
+    this.owner = null;
+  }
+
+  rod(a, b, r, color, finish = 'plate') {
+    const d = spot.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]), length = d.length();
+    const angle = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
+    this.solid(finish, color, new THREE.CylinderGeometry(r, r, length, 5), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, { rx: angle.x, ry: angle.y, rz: angle.z, smooth: [r * 6, length] });
+  }
+
+  /** Blocks of old ice heaped along the walls, and icicles over every way in. */
+  iceCave() {
+    const { site } = this, hx = site.w / 2, hz = site.d / 2, colors = [0x9cc9e2, 0xb9dcec, 0x86b8d8, 0xcfe7f0];
+    const lump = (x, y, z, w, h, d) => {
+      const shape = new THREE.IcosahedronGeometry(1, 1), at = shape.attributes.position, seed = this.random() * 9;
+      for (let i = 0; i < at.count; i++) {
+        const px = at.getX(i), py = at.getY(i), pz = at.getZ(i), k = 1 + .2 * Math.sin(px * 5 + seed) * Math.cos(pz * 4 - seed + py * 3);
+        at.setXYZ(i, px * k * w, py * k * h, pz * k * d);
+      }
+      shape.computeVertexNormals();
+      this.solid('ice', colors[Math.floor(this.random() * 4)], shape, x, y, z, { ry: this.random() * 6, owner: null });
+    };
+    for (const s of [-1, 1]) {
+      for (let z = -hz; z <= hz; z += 2.3) {
+        if (Math.abs(z - s * 4) > 4.2) { lump(s * (hx + .5), .4 + this.random(), z, 1.3 + this.random() * .7, 1.8 + this.random() * 1.4, 1.7); }
+        lump(s * (hx - 1), 4.9 + this.random() * .5, z, 2 + this.random(), .8 + this.random() * .6, 1.9);
+      }
+      for (let x = -hx; x <= hx; x += 2) { if (Math.abs(x) > 5.4) lump(x, .7 + this.random(), s * (hz + .4), 1.6, 2 + this.random() * 1.5, 1.2); lump(x, 4.5 + this.random() * .6, s * (hz + .1), 1.6, .8 + this.random() * .5, 1); }
+      const drip = (x, z) => { const h = .25 + this.random() * .75; this.solid('ice', 0xd3ecf5, new THREE.ConeGeometry(.05 + h * .07, h, 6), x, 3.12 - h / 2 + .06, z, { rx: Math.PI, smooth: [.5, h], owner: null }); };
+      for (let i = 0; i < 20; i++) { drip((this.random() - .5) * 7, s * (hz - .2 + this.random() * .4)); drip(s * (hx - .2 + this.random() * .4), s * 4 + (this.random() - .5) * 4); }
+    }
+  }
+
   /** Lay courses of roofing between an eave line a-b and a ridge line c-d. */
   courses(a, b, c, d, exposure) {
-    const { finish, color, lift } = this.roofing, mix = (p, q, t) => p.map((n, i) => n + (q[i] - n) * t);
+    const mix = (p, q, t) => p.map((n, i) => n + (q[i] - n) * t);
     const slope = Math.hypot(...[0, 1, 2].map(i => (c[i] + d[i] - a[i] - b[i]) / 2)), rows = Math.max(3, Math.round(slope / exposure));
     for (let row = 0; row < rows; row++) {
+      // A winter's snow lies over all but the lowest course.
+      const buried = this.snow && row > 0, finish = buried ? 'snow' : this.roofing.finish, color = buried ? 0xe9f0f6 : this.roofing.color, lift = buried ? .15 : this.roofing.lift;
       const t0 = row / rows, t1 = Math.min(1, (row + 1) / rows), low = [mix(a, c, t0), mix(b, d, t0)], high = [mix(a, c, t1), mix(b, d, t1)];
       const length = Math.hypot(...low[1].map((n, i) => n - low[0][i])), cells = Math.max(1, Math.round(length / 3.4)), up = p => [p[0], p[1] + lift, p[2]];
       for (let i = 0; i < cells; i++) {
-        const s0 = i / cells, s1 = (i + 1) / cells, shade = .86 + this.random() * .24, v0 = t0 * slope, v1 = t1 * slope;
-        const p = [up(mix(...low, s0)), up(mix(...low, s1)), mix(...high, s1), mix(...high, s0)];
+        const s0 = i / cells, s1 = (i + 1) / cells, shade = buried ? 1 : .86 + this.random() * .24, v0 = t0 * slope, v1 = t1 * slope;
+        if (this.style.ruin && this.random() < this.style.ruin * (.4 + Math.sin(i * 2.3 + row * .31 + this.site.x) * .9)) continue;
+        const top = buried ? up : n => n;
+        const p = [up(mix(...low, s0)), up(mix(...low, s1)), top(mix(...high, s1)), top(mix(...high, s0))];
         const uv = [[s0 * length, v0], [s1 * length, v0], [s1 * length, v1], [s0 * length, v1]];
-        this.quad(finish, color, p, uv, [shade, shade, shade * .86, shade * .86]);
+        this.quad(finish, color, p, uv, [shade, shade, buried ? shade : shade * .86, buried ? shade : shade * .86]);
         // The butt edge of the course casts a real line of shadow.
         this.quad(finish, color, [mix(...low, s0), mix(...low, s1), p[1], p[0]], [[s0 * length, v0], [s1 * length, v0], [s1 * length, v0 + .05], [s0 * length, v0 + .05]], [.5, .5, .7, .7]);
       }
@@ -457,6 +565,11 @@ export class Architecture {
       const a = [s * ex, low, s * ez], b = [s * ex, low, -s * ez], c = [0, ridge, s * rz], d = [0, ridge, -s * rz];
       this.courses(a, b, c, d, rough);
       if (hip) this.courses([-s * ex, low, s * ez], [s * ex, low, s * ez], [0, ridge, s * rz], [0, ridge, s * rz], rough);
+      if (style.ruin) {
+        // Stripped tiles show the boarding and battens they hung on.
+        this.quad('boards', 0x54483a, [a, b, d, c], [a, b, d, c].map((p, i) => [p[2], i < 2 ? 0 : 9]), [.7, .7, .6, .6]);
+        for (let k = 1; k < 14; k++) { const t = k / 14; this.box('boards', 0x6b5b47, s * ex * (1 - t), low + (ridge - low) * t + .025, 0, .05, .04, ez * 2 - .1, { grain: 2, shade: .8 }); }
+      }
       // Underside of the overhang, with the rafter tails showing.
       const drop = .1, soffit = [[s * ex, low - drop, -s * ez], [s * ex, low - drop, s * ez], [s * (hx - .2), EAVE + slope * .2 - drop, s * ez], [s * (hx - .2), EAVE + slope * .2 - drop, -s * ez]];
       if (s < 0) soffit.reverse();
@@ -475,6 +588,17 @@ export class Architecture {
       }
     }
     this.solid(trim === 'siding' ? 'boards' : finish === 'pantile' ? 'pantile' : trim, finish === 'pantile' ? color : trimColor, new THREE.CylinderGeometry(.13, .13, rz * 2 + .06, 7), 0, ridge + .01, 0, { rx: Math.PI / 2, smooth: [.5, rz * 2], shade: .82 });
+    if (this.snow) for (const s of [-1, 1]) for (let z = -ez + .1; z < ez; z += .16 + this.random() * .3) { const h = .12 + this.random() * .5; this.solid('ice', 0xd3ecf5, new THREE.ConeGeometry(.035, h, 5), s * (ex + .02), low - .1 - h / 2, z, { rx: Math.PI, smooth: [.2, h] }); }
+    if (hip) for (const s of [-1, 1]) {
+      const wz = s * (site.d / 2 + WALL), wx = s * (site.w / 2 + WALL), lid = EAVE + slope * .19, band = [[-wx, CEILING, wz], [wx, CEILING, wz], [wx, lid, wz], [-wx, lid, wz]];
+      this.quad(style.wall[0], style.wall[1], band, band.map(p => style.upright ? [p[1], p[0]] : [p[0], p[1]]), [.6, .6, .4, .4]);
+      const edge = s * (hz - .2), up = EAVE + slope * .2 - .1, soffit = [[-s * ex, low - .1, s * ez], [-s * (hx - .2), up, edge], [s * (hx - .2), up, edge], [s * ex, low - .1, s * ez]];
+      this.quad('boards', trimColor, soffit, soffit.map(p => [p[0], p[2]]), [.5, .36, .36, .5]);
+      for (let x = -hx + .3; x <= hx - .2; x += .85) this.bar('boards', trimColor, [x, up - .08, edge], [x, low - .14, s * (ez - .05)], .13, .07, { shade: .68 });
+      this.box(trim, trimColor, 0, low - .05, s * (ez - .01), ex * 2, .2, .05, { grain: 0 });
+      // Ridge tiles down each hip.
+      for (const side of [-1, 1]) this.rod([side * ex, low + .05, s * ez], [0, ridge + .03, s * rz], .11, color, finish === 'thatch' ? 'thatch' : finish === 'steel' ? 'plate' : finish);
+    }
     if (hip) return;
     for (const s of [-1, 1]) {
       // Gable wall up to the slope, with its bargeboards standing clear of it.
@@ -501,7 +625,7 @@ export class Architecture {
     }
     for (let z = -9; z <= 9; z += 1.5) this.box('boards', style.joinery, 0, CEILING - .1, z, 10.2, .22, .16, { owner: roof, shade: .8 });
     for (const x of [-2.6, 2.6]) this.box('boards', style.joinery, x, CEILING - .3, 0, .22, .24, 19.4, { owner: roof, shade: .75 });
-    if (!tower) return;
+    if (!tower || style.plainTower) return;
     this.owner = tower;
     const half = 1.8;
     for (const a of [-1, 1]) for (const b of [-1, 1]) this.box(trim, color, a * (half - .04), (EAVE + height) / 2, b * (half - .04), .22, height - EAVE, .22, { grain: 1 });
@@ -628,6 +752,190 @@ export class Architecture {
     this.owner = null;
   }
 
+  // ---- Ships ---------------------------------------------------------------
+
+  /** One piece of a stranded freighter. The ends are plated to a fair line. */
+  hull(ob, shell) {
+    const { site } = this, x = ob.x - site.x, z = ob.z - site.z, lo = ob.baseY - site.y, hi = lo + ob.height;
+    const paint = site.paint, red = 0x63382c, water = 1.7, side = Math.sign(z), deep = Math.abs(z), steel = 0x5a5046;
+    if (deep < 24.5) {
+      const bridge = Math.abs(z + 20) < 3 && lo > 5.4;
+      this.block(ob, 'plate', bridge ? 0xb5ae9c : shell ? paint : ob.slab ? 0x6a5c4e : steel, { grain: 2 });
+      if (!shell || Math.abs(x) < 7.9 || ob.slab) return;
+      this.owner = ob;
+      const s = Math.sign(x), long = ob.halfDepth * 2;
+      if (lo < 1) this.box('plate', red, s * 8.245, water / 2 - .2, z, .02, water + .4, long, { grain: 2 });
+      // Plate seams and the rubbing strake.
+      for (const y of [water, 3.3, hi - .12]) if (y > lo && y < hi) this.box('plate', paint, s * 8.27, y, z, .07, .07, long, { shade: .72 });
+      this.box('plate', paint, s * 8.255, (lo + hi) / 2, z + ob.halfDepth - .04, .04, ob.height, .08, { shade: .78 });
+      this.owner = null;
+      return;
+    }
+    if (ob.slab) return;
+    this.owner = ob;
+    const bow = side > 0, taper = bow ? 2.4 : 1.68, step = Math.round((deep - 25) / 2), t0 = step, t1 = step + (step === 5 && bow ? 1.55 : 1);
+    const half = t => Math.max(.06, (16 - taper * t * (bow && t > 6 ? 1.02 : 1)) / 2), deck = t => 5.52 + (bow ? .24 : .12) * Math.max(0, t - .5);
+    // The hull flares out from the keel to the deck edge.
+    const rows = [[-.4, .8], [water, .9], [3.4, .965], [null, 1]], at = (s, t, [y, flare]) => [s * half(t) * flare, y ?? deck(t) + .32, side * (24 + t * 2 - (1 - flare) * (bow ? t * .55 : 0))];
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const points = [at(s, t0, rows[i]), at(s, t1, rows[i]), at(s, t1, rows[i + 1]), at(s, t0, rows[i + 1])];
+        const uv = points.map(p => [p[2], p[1]]), dark = i ? [.92, .92, 1, 1] : [.6, .6, .95, .95], flip = s * side > 0;
+        this.quad('plate', i ? paint : red, flip ? points.reverse() : points, flip ? uv.reverse() : uv, flip ? dark.reverse() : dark);
+      }
+      // Capping rail, and the bulwark's own inner face.
+      const rim = (t, inset, up) => [s * (half(t) - inset), deck(t) + up, side * (24 + t * 2)], flip = s * side > 0;
+      for (const [points, color] of [[[rim(t0, -.05, .33), rim(t1, -.05, .33), rim(t1, .16, .33), rim(t0, .16, .33)], 0x4d443c], [[rim(t0, .1, .33), rim(t1, .1, .33), rim(t1, .1, 0), rim(t0, .1, 0)], paint]]) {
+        const uv = points.map(p => [p[2], p[0] + p[1]]);
+        this.quad('plate', color, flip ? points.reverse() : points, flip ? uv.reverse() : uv, [.85, .85, .85, .85]);
+      }
+    }
+    const deckPoints = [[-half(t0), deck(t0), side * (24 + t0 * 2)], [half(t0), deck(t0), side * (24 + t0 * 2)], [half(t1), deck(t1), side * (24 + t1 * 2)], [-half(t1), deck(t1), side * (24 + t1 * 2)]];
+    this.quad('plate', 0x6a5c4e, bow ? deckPoints.reverse() : deckPoints, deckPoints.map(p => [p[2], p[0]]));
+    if (step === 5 && !bow) for (let i = 0; i < 3; i++) {
+      const points = [at(1, t1, rows[i]), at(-1, t1, rows[i]), at(-1, t1, rows[i + 1]), at(1, t1, rows[i + 1])];
+      this.quad('plate', i ? paint : red, points, points.map(p => [p[0], p[1]]), [.85, .85, .95, .95]);
+    }
+    this.owner = null;
+  }
+
+  /** Name, portholes, rails, hatches and ground tackle for a freighter. */
+  rigging() {
+    const { site } = this, deck = 5.52, dark = 0x3a332d, pale = 0xb5ae9c, near = (x, z) => this.carrier(x, 3, z);
+    for (const s of [-1, 1]) {
+      for (const z of [-22, -19, -8, -4, 4, 8, 19, 22]) {
+        const owner = near(s * 8, z);
+        this.drum('plate', dark, s * 8.25, 4.35, z, .3, .1, { sides: 14, rz: Math.PI / 2, owner });
+        this.drum('glass', 0x1e282d, s * 8.27, 4.35, z, .22, .1, { sides: 14, rz: Math.PI / 2, owner });
+      }
+      for (let z = -23; z <= 23; z += 2) {
+        if (Math.abs(Math.abs(z) - 14) < 3) continue;
+        const owner = near(s * 8, z);
+        this.box('plate', dark, s * 8, deck + 1.12, z, .05, .95, .05, { owner });
+        for (const y of [1.2, 1.55]) if (Math.sin(z * 3 + s) > -.75) this.box('plate', dark, s * 8, deck + y, z + .5, .035, .035, 2, { owner, rx: Math.sin(z) * .03 });
+      }
+      const f = { ...this.facade('z', s) };
+      this.sign(f, s * -2, 3.55, site.name, 'Aralsk', 4.6, .1);
+      // Anchor hanging from its hawse.
+      const x = s * 3.9, z = 34.4;
+      this.drum('plate', dark, x * 1.02, 4.5, z - .2, .36, .2, { rz: Math.PI / 2, sides: 12, owner: null });
+      this.box('plate', dark, x * 1.08, 3.6, z - .2, .14, 1.6, .16, { owner: null }); this.box('plate', dark, x * 1.08, 2.85, z - .2, .16, .2, 1.1, { owner: null });
+    }
+    // Hatch coamings, a deckhouse door and lifeboat davits.
+    for (const z of [-7, 6]) for (const s of [-1, 1]) {
+      this.box('plate', dark, s * 2.4, deck + .16, z, .12, .32, 7, { owner: site.roof }); this.box('plate', dark, 0, deck + .16, z + s * 3.5, 4.9, .32, .12, { owner: site.roof });
+    }
+    for (const z of [-7, 6]) for (let i = 0; i < 9; i++) if ((i * 7 + z) % 5) this.box('boards', 0x84705a, 0, deck + .3, z - 3.1 + i * .78, 4.7, .07, .74, { owner: site.roof, ry: Math.sin(i * 4) * .03 });
+    for (const s of [-1, 1]) for (const z of [-22.5, -17.5]) this.box('plate', pale, s * 2.6, deck + .85, z + Math.sign(z + 20) * .03, .8, 1.5, .06, { owner: this.carrier(s * 2.6, deck + .8, z) ?? site.roof, shade: .8 });
+    this.box('plate', pale, 0, deck + 3.7, -20, 10.9, .1, 5.9, { owner: site.roof });
+    for (const s of [-1, 1]) this.rod([s * 4.9, deck + 3.7, -22.4], [s * 4.9, deck + 5.9, -22.4], .05, dark);
+  }
+
+  // ---- Airfields -----------------------------------------------------------
+
+  /** A curved-roof hangar over the field's own walls. `f` mirrors the two ends of the map. */
+  hangar(field, paint, trim) {
+    const { facing: f, walls, hangarRoof: roof } = field, lining = 0x8d9490, frame = 0x4b5356;
+    this.begin({ x: field.x, y: field.y, z: field.z, w: 18.3, d: 400, boxes: walls, roof }, { trim: ['plate', trim] });
+    const reach = 9.9, foot = 7.3, arch = x => foot + .48 + roof.rise * (1 - (x / reach) ** 2);
+    for (const ob of walls) {
+      const x = ob.x - field.x, z = ob.z - field.z, hx = ob.halfWidth, hz = ob.halfDepth, back = hx > hz, jamb = Math.abs(ob.height - 7.4) < .1 && hz < .5 && hx < .6;
+      if (ob.height < 7) continue;
+      this.owner = ob;
+      if (jamb) { this.box('plate', trim, x, 3.7, z, hx * 2, 7.4, hz * 2, { grain: 1 }); continue; }
+      const out = back ? -f : Math.sign(x), long = back ? hx * 2 : hz * 2;
+      const put = (finish, color, y, o, h, t, w = long, along = 0, options = {}) => back
+        ? this.box(finish, color, x + along, y, z + out * o, w, h, t, options) : this.box(finish, color, x + out * o, y, z + along, t, h, w, options);
+      // Concrete kerb, ribbed sheeting, a strip of wired glass and the sheeting above.
+      put('cast', 0x8f8d84, .5, 0, 1, .62, long, 0, { grain: back ? 0 : 2 });
+      for (const [y, h] of [[2.95, 3.9], [6.75, 1.3]]) { put('steel', paint, y, .16, h, .05, long, 0, { grain: 1 }); put('steel', lining, y, -.16, h, .05, long, 0, { grain: 1, shade: .8 }); }
+      put('glass', 0x42525a, 5.5, .1, 1.2, .04);
+      for (const y of [4.9, 6.1]) put('plate', trim, y, .05, .12, .4);
+      for (const a of [-.25, 0, .25]) put('plate', frame, 5.5, .1, 1.2, .08, .05, a * long);
+      put('plate', trim, 5.5, .1, 1.2, .09, long, 0, {});
+      this.owner = ob;
+      for (const y of [2.2, 3.6]) put('plate', frame, y, -.24, .12, .12);
+      put('plate', frame, 3.7, -.24, 7.3, .2, .2, long / 2 - .1, { grain: 1 });
+    }
+    this.owner = roof;
+    const near = -10.45 * f, far = -27.5 * f, [z0, z1] = [Math.max(near, far), Math.min(near, far)], n = 16;
+    for (let i = 0; i < n; i++) {
+      const xa = -reach + i * reach * 2 / n, xb = xa + reach * 2 / n, ya = arch(xa), yb = arch(xb), skylight = i === 4 || i === 11;
+      const sheet = [[xa, ya, z0], [xb, yb, z0], [xb, yb, z1], [xa, ya, z1]], uv = sheet.map(p => [p[2], p[0]]);
+      this.quad('steel', skylight ? 0xb9c4bd : paint, sheet, uv, Array(4).fill(.9));
+      const under = [[xa, ya - .1, z1], [xb, yb - .1, z1], [xb, yb - .1, z0], [xa, ya - .1, z0]];
+      this.quad('steel', skylight ? 0xe6efe6 : lining, under, under.map(p => [p[2], p[0]]), Array(4).fill(skylight ? 1 : .72));
+      // Sheeted gables close the curve at both ends.
+      for (const [z, s] of [[-10.7 * f, f], [-27.3 * f, -f]]) for (const face of [s, -s]) {
+        const low = 6.95, points = [[xa, low, z + face * .04], [xb, low, z + face * .04], [xb, yb - .02, z + face * .04], [xa, ya - .02, z + face * .04]], map = points.map(p => [p[0], p[1]]);
+        this.quad('steel', face === s ? paint : lining, face > 0 ? points : points.reverse(), face > 0 ? map : map.reverse(), Array(4).fill(face === s ? .95 : .7));
+      }
+      for (const z of [-10.5 * f, -27.45 * f]) this.bar('plate', trim, [xa, ya - .02, z], [xb, yb - .02, z], .2, .12);
+      for (let k = 1; k < 6; k++) this.bar('plate', frame, [xa, ya - .2, (-10.7 - k * 2.8) * f], [xb, yb - .2, (-10.7 - k * 2.8) * f], .14, .12);
+    }
+    for (let k = 1; k < 6; k++) {
+      const z = (-10.7 - k * 2.8) * f;
+      this.box('plate', frame, 0, 7.36, z, 18.4, .12, .12);
+      for (let i = -3; i <= 3; i++) this.box('plate', frame, i * 2.5, (7.36 + arch(i * 2.5)) / 2, z, .07, arch(i * 2.5) - 7.5, .07);
+    }
+    for (const s of [-1, 1]) this.box('plate', frame, s * 9.95, 7.62, (z0 + z1) / 2, .16, .2, z0 - z1);
+    for (const k of [-14.5, -19, -23.5]) { this.drum('plate', 0x8b9292, 0, arch(0) + .3, k * f, .3, .6); this.drum('plate', 0x8b9292, 0, arch(0) + .72, k * f, .48, .3, { top: .2 }); }
+    this.box('plate', trim, 0, 6.95, -10.6 * f, 19.3, .24, .34, { grain: 0 });
+    // Sliding doors, run back into a stack against each jamb.
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const z = (-10.42 + i * .1) * f, x = s * (9.2 + i * .12), owner = walls.find(ob => Math.abs(ob.x - field.x - s * 9.12) < .1 && Math.abs(ob.z - field.z + 11 * f) < .1);
+      this.box('steel', paint, x, 3.5, z, 1.25, 6.7, .05, { owner, grain: 1, shade: 1 - i * .05 });
+      for (const y of [.3, 3.4, 6.7]) this.box('plate', trim, x, y, z + .03 * f, 1.25, .14, .05, { owner });
+    }
+    this.owner = null;
+  }
+
+  // ---- Houses nobody can enter ---------------------------------------------
+
+  /**
+   * A small closed-up house for the background, `size` times the scale of the
+   * real ones. `draw` adds to it in the same local space, door facing -Z.
+   */
+  cottage(entry, style, { x, y, z, yaw = 0, w, d, size = 1, openings = [[-w / 4, 1.2], [w / 4, 1.2]], sides = [-d / 4, d / 4], draw = null }) {
+    const from = new Map([...this.layers].map(([name, layer]) => [name, layer.position.length]));
+    const reach = w / 2 + .43, site = { x: 0, y: 0, z: 0, w, d, boxes: [], roof: entry, pitch: { rise: reach * style.pitch, hip: !!style.hip } };
+    this.begin(site, style);
+    this.owner = entry;
+    for (const s of [-1, 1]) {
+      this.face(...style.wall, true, s, 0, 0, w / 2 + WALL, d / 2 + WALL, 0, CEILING, true, style.upright);
+      this.face(...style.wall, false, s, 0, 0, w / 2 + WALL, d / 2 + WALL, 0, CEILING, true, style.upright);
+    }
+    const own = f => ({ ...f, box: (finish, color, along, up, out, a, b, c, options) => f.box(finish, color, along, up, out, a, b, c, { ...options, owner: entry }) });
+    const [trim, color] = style.trim, front = own(this.facade('x', -1)), openingsOf = [[front, openings], [own(this.facade('x', 1)), openings]];
+    if (sides) for (const s of [-1, 1]) openingsOf.push([own(this.facade('z', s)), sides.map(at => [at, 1.1])]);
+    for (const [f, list] of openingsOf) for (const [at, wide] of list) {
+      const tall = 1.35, up = 1.95;
+      f.box('glass', 0x2b3a42, at, up, .015, wide, tall, .03);
+      for (const e of [-1, 1]) { f.box(trim, color, at + e * (wide / 2 + .05), up, .04, .14, tall + .1, .08, { grain: 1 }); f.box(trim, color, at, up + e * (tall / 2 + .04), .05, wide + .34, .13, .11); }
+      f.box(trim, color, at, up, .035, .05, tall, .03); f.box(trim, color, at, up + .1, .035, wide, .045, .03);
+      if (style.shutters) for (const e of [-1, 1]) f.box('boards', style.shutterColor, at + e * (wide / 2 + .38), up, .04, .48, tall + .08, .05, { grain: 1 });
+    }
+    this.leaf(front, 0, 2.25, 1);
+    for (const e of [-1, 1]) front.box(trim, color, e * .7, 1.17, .05, .15, 2.34, .1, { grain: 1 });
+    front.box(trim, color, 0, 2.38, .06, 1.66, .16, .13);
+    const [plinth, plinthColor] = style.plinth;
+    if (style.footing !== false) {
+      for (const s of [-1, 1]) { this.box(plinth, plinthColor, 0, -.62, s * (d / 2 + WALL), w + .66, 1.44, .2, { owner: entry, grain: 0 }); this.box(plinth, plinthColor, s * (w / 2 + WALL), -.62, 0, .2, 1.44, d + .66, { owner: entry, grain: 2 }); }
+      for (let i = 0; i < 2; i++) this.box(plinth, plinthColor, 0, -.16 - i * .2, -d / 2 - .55 - i * .32, 1.7, .22, .7, { owner: entry });
+    }
+    this.pitched();
+    this.owner = null;
+    draw?.(this, entry);
+    this.owner = null;
+    // Built square at the origin, then turned and carried to where it stands.
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const [name, { position: p, normal: n }] of this.layers) for (let i = from.get(name) ?? 0; i < p.length; i += 3) {
+      const [px, pz, nx, nz] = [p[i] * size, p[i + 2] * size, n[i], n[i + 2]];
+      p[i] = x + px * c + pz * s; p[i + 1] = y + p[i + 1] * size; p[i + 2] = z - px * s + pz * c;
+      n[i] = nx * c + nz * s; n[i + 2] = -nx * s + nz * c;
+    }
+  }
+
   _signMaterial() {
     const map = finishCanvas(1024, 2048, ctx => this.signs.forEach(({ title, detail, style }, i) => {
       ctx.save();
@@ -657,8 +965,8 @@ export class Architecture {
       if (finish === 'glass') { material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: .07, metalness: .1 }); material.userData.surface = 'glass'; }
       else if (finish === 'sign') material = this._signMaterial();
       else {
-        const [relief, metres, roughness] = FINISHES[finish];
-        material = worldFinish(0xffffff, relief, metres, roughness, .05, snow, true);
+        const [relief, metres, roughness] = FINISHES[finish.replace('*', '')];
+        material = worldFinish(0xffffff, relief, metres, roughness, .05, finish.endsWith('*') || finish === 'ice' ? null : snow, true);
         material.vertexColors = true;
       }
       const geometry = new THREE.BufferGeometry();

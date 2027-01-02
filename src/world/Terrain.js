@@ -13,7 +13,7 @@ import { resolveAtmosphere } from './Atmosphere.js';
 import { batchRigidParts, combine, mergeInstances } from './RigidParts.js';
 import { galleryHeight } from './Landmarks.js';
 import { Airfield } from './Airfield.js';
-import { stripSkin } from './Architecture.js';
+import { Architecture, stripSkin } from './Architecture.js';
 import { cutTrenches, addFieldStructures, gradeBattlefield, initializeBattlefield } from './Battlefields.js';
 import { InfantryNavigation } from './InfantryNavigation.js';
 import { fieldSign, finishCanvas, finishRandom, surfaceBump, surfaceFinish, worldFinish } from './SurfaceFinish.js';
@@ -168,6 +168,7 @@ export class Terrain {
       this._buildWaterPlane();
     }
     if (this.mapDef.breakableIce) this.seaIce = new SeaIce(this);
+    this.architecture = headless ? null : new Architecture(this);
     this._buildBases();
     if (this.mapDef.underground) buildSaltMine(this);
     else for (const airfield of this.airfieldList) airfield.build(this);
@@ -177,6 +178,7 @@ export class Terrain {
     this._buildCoverAndProps();
     dressMap(this);
     if (!headless) {
+      this.architecture.finish();
       this._batchTrees();
       this._mergeStructures();
       if (!this.mapDef.underground) this._buildInstancedFoliage();
@@ -422,7 +424,7 @@ export class Terrain {
         const roof = field.hangarRoof;
         if (roof?.alive && previousY >= roof.baseY + .12 &&
             Math.abs(roof.x - x) <= roof.halfWidth && Math.abs(roof.z - z) <= roof.halfDepth) {
-          return Math.max(terrain, roof.baseY + roof.height);
+          return Math.max(terrain, roof.baseY + roof.height + roof.rise * (1 - ((x - roof.x) / roof.halfWidth) ** 2));
         }
       }
       return terrain;

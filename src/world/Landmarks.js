@@ -126,7 +126,7 @@ export function buildSkyline(terrain, site, group, box, trim, crafted) {
   crafted?.deck(height);
   const art = new THREE.Group();
   group.add(art);
-  const metal = 0x34414b, ivory = 0xffedca, scarlet = 0xc43828, gold = 0xf5ac31;
+  const metal = 0x34414b, ivory = 0xffedca, scarlet = crafted ? 0x9c3526 : 0xc43828, gold = crafted ? 0xb98a3a : 0xf5ac31;
   const wood = 0x713c28, glass = 0x284a60;
   const cube = new THREE.BoxGeometry();
   const paints = new Map();
@@ -215,7 +215,8 @@ export function buildSkyline(terrain, site, group, box, trim, crafted) {
         block(gold, x, 1.86, side * 10.75, 0.06, 0.52, 0.06);
       }
     }
-    for (let i = 0; i < 3; i++) {
+    if (crafted) crafted.pagoda(height);
+    else for (let i = 0; i < 3; i++) {
       const y = 7.4 + i * 2.56, r = 4.4 - i * 0.65;
       band(gold, y, r * 1.89, 0.12);
       drum(0x245052, 0, y + 0.73, 0, r * Math.SQRT2, 1.4, i === 2 ? 0.18 : 2.35, 4).rotation.y = Math.PI / 4;
@@ -224,7 +225,7 @@ export function buildSkyline(terrain, site, group, box, trim, crafted) {
         for (const j of [-1, 0, 1]) block(ivory, dx * 1.82, y - 0.95, j * 0.92, 0.08, 1.12, 0.6);
       }
     }
-    drum(gold, 0, 14.61, 0, 0.45, 2, 0.02);
+    if (!crafted) drum(gold, 0, 14.61, 0, 0.45, 2, 0.02);
   } else if (id === 'alpine_peaks') {
     const end = terrain.structureSites.find(other => other.name === 'Pine Ridge Post');
     const dx = end.x - site.x, dz = end.z - site.z, top = end.y - site.y + 12;
@@ -298,13 +299,20 @@ export function buildSkyline(terrain, site, group, box, trim, crafted) {
       block(metal, x, 1.91, side * 10.31, 2.04, 0.52, 0.12);
       block(0x767960, x, 2.3, side * 10.5, 2.42, 0.22, 0.66);
       for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
-        block(0xab9964, x + (k - 1) * 1.06, 4.36 + j * 0.34, side * 9.85, 1.07, 0.36, 0.76);
+        block(crafted ? 0x877c58 : 0xab9964, x + (k - 1) * 1.06, 4.36 + j * 0.34, side * 9.85, 1.07, 0.36, 0.76);
       }
     }
   } else {
     if (crafted && id === 'maple_hollow') {
       crafted.cap(height);
       for (const side of [-1, 1]) crafted.barnDoors(crafted.facade('x', side), 0, 4.4);
+    } else if (crafted) {
+      for (const side of [-1, 1]) for (const x of [-3.86, 3.86]) {
+        // Blast shutters, ribbed and hazard-edged.
+        block(0x3d474b, x, 1.75, side * 10.32, 2.6, 2.7, .1);
+        for (let i = 0; i < 6; i++) block(0x59656a, x, .65 + i * .44, side * 10.39, 2.5, .1, .07);
+        block(gold, x, 3.2, side * 10.36, 2.7, .16, .12);
+      }
     } else for (const side of [-1, 1]) {
       for (let i = -5; i <= 5; i++) {
         block(ivory, i, 1.85, side * 10.34, 0.082, 3.62, 0.12).visible = Math.abs(i) > 2;
